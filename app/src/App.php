@@ -1,0 +1,87 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Foliore;
+
+use Foliore\Api\Router;
+use Foliore\Http\HttpError;
+use Foliore\Http\Request;
+use Foliore\Http\Response;
+use Foliore\Security\Headers;
+use Foliore\Storage\Database;
+use Foliore\Storage\Migrator;
+use Foliore\Storage\Settings;
+use PDO;
+
+/**
+ * One request: loads config.php, opens the database (bringing its schema up to
+ * date), and hands the request to the API or to the page shell.
+ */
+final class App
+{
+    private ?Config $config = null;
+    private ?PDO $pdo = null;
+    /** @var \Closure(): int */
+    private \Closure $clock;
+
+    /** @param (\Closure(): int)|null $clock */
+    public function __construct(public readonly string $root, ?\Closure $clock = null)
+    {
+        $this->clock = $clock ?? static fn (): int => time();
+    }
+
+    public function config(): Config
+    {
+        return $this->config ??= Config::load($this->root);
+    }
+
+    /** Forgets the loaded configuration, after the installer writes config.php. */
+    public function reloadConfig(): void
+    {
+        $this->config = null;
+        $this->pdo = null;
+    }
+
+    public function now(): int
+    {
+        return ($this->clock)();
+    }
+
+    public function pdo(): PDO
+    {
+        if ($this->pdo === null) {
+            $config = $this->config();
+            $path = $config->databasePath();
+            if (!is_file($path)) {
+                // Opening would silently create an empty library without a password.
+                throw new HttpError(500, 'database_missing', 'The database was not found in the data folder named in config.php.');
+            }
+            $pdo = Database::open($path);
+            (new Migrator($pdo, $this->root . '/app/migrations', $config->dataDir() . '/backups'))->migrate();
+            $this->pdo = $pdo;
+        }
+        return $this->pdo;
+    }
+
+    public function settings(): Settings
+    {
+        return new Settings($this->pdo());
+    }
+
+    public function handle(Request $request): Response
+    {
+        $route = $request->route();
+        try {
+            $response = $route === null ? (new Shell($this))->render($request) : (new Router($this))->dispatch($request, $route);
+        } catch (HttpError $error) {
+            $response = $route === null ? Shell::errorPage($error->getMessage(), $error->status) : Response::error($error);
+        } catch (\Throwable $error) {
+            error_log('[Foliore] ' . $error);
+            $response = $route === null
+                ? Shell::errorPage('Foliore Web hit an unexpected error. The details are in the server\'s PHP error log.', 500)
+                : Response::error(new HttpError(500, 'server_error', 'Unexpected server error. The details are in the PHP error log.'));
+        }
+        return Headers::apply($response);
+    }
+}

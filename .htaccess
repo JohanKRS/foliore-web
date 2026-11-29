@@ -1,0 +1,46 @@
+# Foliore Web for Apache. Nothing here is required for the app to work:
+# the data folder has its own .htaccess, and the installer checks from the
+# browser that it is really hidden.
+
+DirectoryIndex index.php
+
+# Files that must never be downloaded.
+<FilesMatch "^(config\.php|\.install\.lock|\.user\.ini|.*\.sqlite(-wal|-shm|-journal)?)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order deny,allow
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+<IfModule mod_mime.c>
+    AddType text/javascript .js .mjs
+    AddType application/json .json
+    AddType font/woff2 .woff2
+    AddType image/svg+xml .svg
+</IfModule>
+
+# Ask the browser to check for a newer copy of scripts and styles, so an
+# update shows up without clearing the cache.
+<IfModule mod_headers.c>
+    <FilesMatch "\.(js|css|json|svg|woff2)$">
+        Header set Cache-Control "no-cache"
+        Header set X-Content-Type-Options "nosniff"
+    </FilesMatch>
+</IfModule>
+
+# The same limits as .user.ini, for hosts that run PHP inside Apache.
+<IfModule mod_php.c>
+    php_value upload_max_filesize 200M
+    php_value post_max_size 210M
+    php_value memory_limit 256M
+    php_value max_execution_time 300
+</IfModule>
+<IfModule mod_php7.c>
+    php_value upload_max_filesize 200M
+    php_value post_max_size 210M
+    php_value memory_limit 256M
+    php_value max_execution_time 300
+</IfModule>

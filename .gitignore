@@ -1,0 +1,14 @@
+# Written by the installer on each server
+/config.php
+/.install.lock
+
+# The library itself; only the protection files are part of the release
+/data/*
+!/data/.htaccess
+!/data/index.html
+!/data/web.config
+
+# Release builds
+/dist/
+
+.DS_Store
