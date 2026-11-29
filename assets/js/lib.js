@@ -1,0 +1,12 @@
+// Preact and htm, vendored so the app needs no build step and loads nothing
+// from other sites.
+import { h, render, Fragment } from '../vendor/preact/preact.module.js';
+import { useState, useEffect, useRef, useCallback, useMemo } from '../vendor/preact/hooks.module.js';
+import htm from '../vendor/htm/htm.module.js';
+
+export const html = htm.bind(h);
+export { h, render, Fragment, useState, useEffect, useRef, useCallback, useMemo };
+
+export function applyTheme(theme) {
+  document.documentElement.dataset.theme = ['light', 'dark'].includes(theme) ? theme : 'system';
+}
