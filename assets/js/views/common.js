@@ -193,3 +193,11 @@ export function Snackbar({ tone = 'info', onClose, children }) {
         </button>`}
     </div>`;
 }
+
+/** A link that opens another site in a new tab, with the app's open-in-new mark. */
+export function ExternalLink({ href, children }) {
+  return html`
+    <a class="external-link" href=${href} target="_blank" rel="noopener noreferrer">
+      ${children}<span class="icon icon-open-in-new" aria-hidden="true"></span>
+    </a>`;
+}

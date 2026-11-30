@@ -44,6 +44,7 @@ final class Router
         $kindle = new KindleController($this->app);
         $settingsSync = new SettingsSyncController($this->app);
         $ai = new AiController($this->app);
+        $support = new SupportController($this->app);
 
         return match ($request->method . ' ' . $route) {
             'GET state' => $auth->state($request),
@@ -104,6 +105,7 @@ final class Router
             'POST ai/reference' => $ai->reference($request),
             'GET ai/candidate' => $ai->candidate($request),
             'POST ai/use-cover' => $ai->useCover($request),
+            'POST support/report' => $support->report($request),
             'GET settings-sync' => $settingsSync->status($request),
             'POST settings-sync/run' => $settingsSync->run($request),
             'POST settings-sync/passphrase' => $settingsSync->passphrase($request),

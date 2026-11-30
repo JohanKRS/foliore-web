@@ -9,8 +9,10 @@ import { DriveCard } from './drive.js';
 import { BottomBar, Ornament, TopChrome, takeSettingsFocus } from './chrome.js';
 import { KindleSection } from './kindle.js';
 import { AiSection } from './ai.js';
+import { AboutSection } from './about.js';
+import { PublicDomainLinks } from './public-domain.js';
 
-export function SettingsView({ sync, banner, onSignedOut, onLanguage }) {
+export function SettingsView({ sync, banner, bookCount = 0, onSignedOut, onLanguage }) {
   const [settings, setSettings] = useState(null);
   const [error, setError] = useState(null);
   // Kindle and AI settings brought by another installation, and a tick after each change made here.
@@ -65,7 +67,10 @@ export function SettingsView({ sync, banner, onSignedOut, onLanguage }) {
     <${Ornament} className="section-ornament" />
     <${SessionsCard} settings=${settings} onChanged=${reload} onSignedOut=${onSignedOut} />
     <${Ornament} className="section-ornament" />
-    <${About} settings=${settings} />`);
+    <${AboutSection} settings=${settings} />
+    ${bookCount > 0 && html`
+      <${Ornament} className="section-ornament" />
+      <${PublicDomainLinks} />`}`);
 }
 
 function Appearance({ settings, onChange, onLanguage }) {
@@ -226,24 +231,5 @@ function SessionsCard({ settings, onChanged, onSignedOut }) {
         <button class="button" disabled=${settings.sessions < 2} onClick=${signOutOthers}>${t('settings.signOutOthers')}</button>
         <button class="button danger" onClick=${signOut}>${t('settings.signOut')}</button>
       </div>
-    </section>`;
-}
-
-function About({ settings }) {
-  return html`
-    <section class="settings-section about">
-      <h2 class="section-title">${t('settings.about')}</h2>
-      <dl>
-        <dt>${t('settings.version')}</dt><dd>Foliore Web ${settings.version}</dd>
-        <dt>${t('settings.server')}</dt><dd>PHP ${settings.phpVersion}</dd>
-        <dt>${t('settings.deviceId')}</dt><dd class="mono">${settings.deviceId}</dd>
-        <dt>${t('settings.dataFolder')}</dt>
-        <dd>${settings.dataInsideWebFolder ? t('settings.dataInside') : t('settings.dataOutside')}</dd>
-      </dl>
-      <p>${t('settings.license')}</p>
-      <p class="links">
-        <a href="https://github.com/JohanKRS/foliore-web" target="_blank" rel="noopener noreferrer">${t('settings.sourceCode')}</a>
-        <a href="LICENSE" target="_blank" rel="noopener">${t('settings.licenseText')}</a>
-      </p>
     </section>`;
 }

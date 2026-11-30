@@ -9,6 +9,7 @@ import { api, apiUrl } from '../api.js';
 import { t } from '../i18n.js';
 import { Dialog } from './common.js';
 import { AiError, AiWorking, PromptEditor, SourceSwitch } from './ai.js';
+import { SupportDialog } from './support.js';
 
 // Option A and B take turns between two pairs of styles, so "Generate new ones" looks different.
 const STYLES = [['ai.styleA', 'ai.styleB'], ['ai.styleAAlt', 'ai.styleBAlt']];
@@ -32,6 +33,7 @@ function CoverOption({ bookId, label, note, candidate, selected, onSelect }) {
 
 export function AiCoverDialog({ bookId, draft, onUsed, onClose }) {
   const [mode, setMode] = useState('generate');
+  const [support, setSupport] = useState(false);
   const [prompt, setPrompt] = useState(() => coverPrompt ?? t('ai.coverDefaultPrompt'));
   const [editing, setEditing] = useState(false);
   const [reference, setReference] = useState(null);
@@ -156,6 +158,7 @@ export function AiCoverDialog({ bookId, draft, onUsed, onClose }) {
       ${mode === 'find'
         ? html`<p class="muted">${t('ai.findDescription')}</p>`
         : html`
+          <p><button type="button" class="link-button" onClick=${() => setSupport(true)}>${t('support.title')}</button></p>
           <${PromptEditor} id=${`${bookId}-cover-prompt`} label=${t('ai.coverPromptLabel')} value=${prompt} onChange=${changePrompt}
             open=${editing} onToggle=${() => setEditing(!editing)} disabled=${working} />
           ${reference && html`<p class="small muted">${t('ai.seriesReference', { title: reference.title })}</p>`}`}
@@ -194,5 +197,6 @@ export function AiCoverDialog({ bookId, draft, onUsed, onClose }) {
           ${busy === 'use' ? t('status.saving') : t('ai.useCover')}
         </button>
       </div>
+      ${support && html`<${SupportDialog} onClose=${() => setSupport(false)} />`}
     <//>`;
 }

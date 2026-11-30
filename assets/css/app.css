@@ -1204,6 +1204,14 @@ button.ghost:hover {
   --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9.17 6l2 2H20v10H4V6h5.17M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z'/%3E%3C/svg%3E");
 }
 
+.icon-open-in-new {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z'/%3E%3C/svg%3E");
+}
+
+.icon-chevron-right {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z'/%3E%3C/svg%3E");
+}
+
 /* Empty library */
 
 .empty {
@@ -1270,6 +1278,158 @@ button.ghost:hover {
   display: flex;
   flex-wrap: wrap;
   gap: 1.25rem;
+}
+
+/* About: rows that open the credits, as in the app, and the licence texts. */
+.about-thanks {
+  color: var(--muted);
+}
+
+.about-rows {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+}
+
+.about-rows li + li {
+  border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+}
+
+.about-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.about-row-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+}
+
+.about-row-title {
+  font-weight: 500;
+}
+
+.about-row-subtitle {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.about-row:hover .about-row-title {
+  color: var(--brass-ink);
+}
+
+.about-legal {
+  margin-bottom: 0;
+}
+
+.about-service {
+  margin-bottom: 1.25rem;
+}
+
+.about-service h3,
+.legal-text h3 {
+  margin: 0 0 4px;
+  font-family: var(--sans);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.about-service p {
+  margin: 0 0 6px;
+}
+
+.legal-text section,
+.legal-text > p {
+  margin: 0 0 1rem;
+}
+
+.legal-text section p {
+  margin: 0;
+}
+
+.license-text {
+  max-height: min(60vh, 36rem);
+  overflow: auto;
+  margin: 0;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.external-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.external-link .icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+/* Public domain books: the app's invitation in the empty library and at the end of Settings. */
+.public-domain-title {
+  margin: 0 0 4px;
+  font-family: var(--sans);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.public-domain-hint {
+  margin: 0 0 8px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.public-domain-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.public-domain-links a {
+  padding: 8px 0;
+}
+
+.public-domain.start {
+  margin-top: 2rem;
+}
+
+.public-domain.start .public-domain-links {
+  justify-content: center;
+}
+
+/* Support: the address, the message and, after a failure, the way out through e-mail. */
+.support-address {
+  margin-top: 0;
+  font-weight: 500;
+}
+
+.support-outcome.sent {
+  color: var(--moss);
+}
+
+.support-outcome.failed {
+  color: var(--danger);
 }
 
 /* Shared pieces */
