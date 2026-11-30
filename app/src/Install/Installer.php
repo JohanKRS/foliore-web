@@ -6,8 +6,12 @@ namespace Foliore\Install;
 
 use Foliore\Config;
 use Foliore\Paths;
+use Foliore\Security\LibraryKey;
 use Foliore\Security\Passwords;
 use Foliore\Security\SecretBox;
+use Foliore\Security\Vault;
+use Foliore\Security\VaultError;
+use Foliore\Storage\BlobStore;
 use Foliore\Storage\Database;
 use Foliore\Storage\Migrator;
 use Foliore\Storage\Settings;
@@ -20,7 +24,9 @@ use PDO;
  * written last, so an interrupted install simply runs again.
  *
  * Reinstalling over an existing data folder keeps the library: that is how a
- * forgotten password is reset (delete config.php, open the site again).
+ * forgotten password is reset (delete config.php, open the site again). The
+ * books are encrypted with a key the old password unlocked, so keeping them
+ * takes the recovery key shown at the first installation.
  */
 final class Installer
 {
@@ -36,7 +42,7 @@ final class Installer
         return is_file($this->root . '/' . Config::FILE);
     }
 
-    /** @return array{dataDir: string, probeUrl: string|null, existingLibrary: bool} */
+    /** @return array{dataDir: string, probeUrl: string|null, existingLibrary: bool, needsRecoveryKey: bool} */
     public function prepare(string $requestedDataDir): array
     {
         $this->assertNotInstalled();
@@ -50,18 +56,33 @@ final class Installer
         } catch (\RuntimeException $error) {
             throw new InstallError($error->getMessage());
         }
+        $existing = is_file($dir . '/foliore.sqlite');
         return [
             'dataDir' => $dir,
             'probeUrl' => DataFolder::probeUrl($this->root, $dir),
-            'existingLibrary' => is_file($dir . '/foliore.sqlite'),
+            'existingLibrary' => $existing,
+            'needsRecoveryKey' => $existing && self::hasEncryptedFiles($dir . '/foliore.sqlite'),
         ];
     }
 
+    /** True when the existing database has book files locked with its library key. */
+    private static function hasEncryptedFiles(string $database): bool
+    {
+        try {
+            $pdo = Database::open($database);
+            $vault = $pdo->query("SELECT COUNT(*) FROM settings WHERE key = 'vault.public_key'")->fetchColumn();
+            $files = $pdo->query('SELECT COUNT(*) FROM blob')->fetchColumn();
+            return (int) $vault > 0 && (int) $files > 0;
+        } catch (\PDOException) {
+            return false; // an older schema, before books were stored
+        }
+    }
+
     /**
-     * @param array{password: string, dataDir?: string, language?: string, theme?: string} $input
-     * @return Config the configuration that was written
+     * @param array{password: string, dataDir?: string, language?: string, theme?: string, recoveryKey?: string} $input
+     * @return array{config: Config, key: LibraryKey, recoveryKey: ?string} recoveryKey is set when a new one was made
      */
-    public function finish(array $input): Config
+    public function finish(array $input): array
     {
         $lock = fopen($this->root . '/.install.lock', 'c');
         if ($lock === false || !flock($lock, LOCK_EX)) {
@@ -82,7 +103,23 @@ final class Installer
             $pdo = Database::open($dir . '/foliore.sqlite');
             (new Migrator($pdo, $this->root . '/app/migrations', $dir . '/backups'))->migrate();
             $settings = new Settings($pdo);
-            Database::transaction($pdo, static function (PDO $pdo) use ($settings, $input, $language, $theme): void {
+            $keepFiles = Vault::exists($settings) && (new BlobStore($pdo, $dir))->count() > 0;
+            $vault = Database::transaction($pdo, static function (PDO $pdo) use ($settings, $input, $language, $theme, $keepFiles): array {
+                if ($keepFiles) {
+                    $recovery = trim((string) ($input['recoveryKey'] ?? ''));
+                    if ($recovery === '') {
+                        throw new InstallError('recovery_key_required');
+                    }
+                    try {
+                        $key = Vault::unlockWithRecovery($settings, $recovery);
+                    } catch (VaultError) {
+                        throw new InstallError('wrong_recovery_key');
+                    }
+                    Vault::setPassword($settings, $key, $input['password']);
+                    $vault = ['key' => $key, 'recoveryKey' => null];
+                } else {
+                    $vault = Vault::create($settings, $input['password']);
+                }
                 $settings->set('password_hash', Passwords::hash($input['password']));
                 if ($settings->get('device_id') === null) {
                     $settings->set('device_id', 'web-' . self::uuid());
@@ -94,6 +131,7 @@ final class Installer
                 $pdo->exec("DELETE FROM settings WHERE key LIKE 'secret.%'");
                 // A reset password signs out every browser.
                 $pdo->exec('DELETE FROM sessions');
+                return $vault;
             });
             @chmod($dir . '/foliore.sqlite', 0640);
 
@@ -105,7 +143,7 @@ final class Installer
                 'installed_at' => gmdate('c'),
             ];
             Paths::writeAtomic($this->root . '/' . Config::FILE, Config::render($values), 0640);
-            return Config::fromArray($this->root, $values);
+            return ['config' => Config::fromArray($this->root, $values), 'key' => $vault['key'], 'recoveryKey' => $vault['recoveryKey']];
         } finally {
             flock($lock, LOCK_UN);
             fclose($lock);

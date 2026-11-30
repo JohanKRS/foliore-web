@@ -1,0 +1,335 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Foliore\Api;
+
+use Foliore\App;
+use Foliore\Epub\EpubArchive;
+use Foliore\Http\HttpError;
+use Foliore\Http\Request;
+use Foliore\Http\Response;
+use Foliore\Install\Installer;
+use Foliore\Library\Books;
+use Foliore\Library\Editor;
+use Foliore\Library\Importer;
+use Foliore\Security\LibraryKey;
+use Foliore\Security\Vault;
+use Foliore\Storage\BlobStore;
+use Foliore\Storage\Database;
+use Foliore\Storage\TempFiles;
+
+/**
+ * Book uploads in parts, so any size works under the host's request limit and
+ * a dropped connection resumes where it stopped. Each part is sealed to the
+ * library's public key as it arrives: nothing unencrypted is left behind if an
+ * upload is abandoned. Finishing joins the parts and imports the book.
+ */
+final class UploadController
+{
+    private const RECEIVING_EXPIRES = 24 * 3600;
+    private const REVIEW_EXPIRES = 30 * 24 * 3600;
+    public const EXTENSIONS = ['epub'];
+
+    public function __construct(private readonly App $app)
+    {
+    }
+
+    public function start(Request $request): Response
+    {
+        Guard::session($this->app, $request);
+        $data = $request->json();
+        $name = trim(Guard::string($data, 'name', 1024));
+        $size = $data['size'] ?? null;
+        $extension = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+        if (!in_array($extension, self::EXTENSIONS, true)) {
+            throw new HttpError(415, 'not_epub');
+        }
+        if (!is_int($size) || $size <= 0) {
+            throw new HttpError(400, 'empty');
+        }
+        if ($size > EpubArchive::EPUB_BYTES) {
+            throw new HttpError(413, 'too_large');
+        }
+        $this->purgeStale();
+        $id = Installer::uuid();
+        $now = $this->app->now();
+        $this->app->pdo()->prepare('INSERT INTO upload (id, name, size, received, parts, state, created_at, updated_at) VALUES (?, ?, ?, 0, 0, ?, ?, ?)')
+            ->execute([$id, mb_substr($name, 0, 255), $size, 'receiving', $now, $now]);
+        return Response::json(['id' => $id, 'partBytes' => self::partBytes()]);
+    }
+
+    public function part(Request $request): Response
+    {
+        Guard::session($this->app, $request);
+        $upload = $this->upload($request->query['id'] ?? null, 'receiving');
+        $offset = filter_var($request->query['offset'] ?? null, FILTER_VALIDATE_INT);
+        $bytes = $request->binary();
+        if ($offset !== (int) $upload['received']) {
+            // The browser resends from what the server has.
+            throw new HttpError(409, 'upload_offset', 'Resend from the received size.', ['received' => (int) $upload['received']]);
+        }
+        if ($bytes === '' || strlen($bytes) > self::partBytes() || $offset + strlen($bytes) > (int) $upload['size']) {
+            throw new HttpError(400, 'upload_part_size');
+        }
+        $dir = $this->partsDir($upload['id']);
+        if (!is_dir($dir) && !@mkdir($dir, 0750, true) && !is_dir($dir)) {
+            throw new \RuntimeException('Cannot create the upload folder');
+        }
+        $index = (int) $upload['parts'];
+        $sealed = sodium_crypto_box_seal($bytes, Vault::publicKey($this->app->settings()));
+        if (@file_put_contents($dir . '/' . $index . '.part', $sealed, LOCK_EX) !== strlen($sealed)) {
+            throw new \RuntimeException('Cannot store the uploaded part (is the disk full?)');
+        }
+        $received = $offset + strlen($bytes);
+        $this->app->pdo()->prepare('UPDATE upload SET received = ?, parts = ?, updated_at = ? WHERE id = ? AND received = ?')
+            ->execute([$received, $index + 1, $this->app->now(), $upload['id'], $offset]);
+        return Response::json(['received' => $received]);
+    }
+
+    public function finish(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        $key = Guard::libraryKey($this->app, $session);
+        $upload = $this->upload($request->json()['id'] ?? null, 'receiving');
+        if ((int) $upload['received'] !== (int) $upload['size']) {
+            throw new HttpError(409, 'upload_incomplete', 'Some parts are missing.', ['received' => (int) $upload['received']]);
+        }
+        $temp = new TempFiles($this->app->config()->dataDir());
+        $temp->purgeStale();
+        $path = $temp->create('.epub');
+        try {
+            $this->joinParts($upload, $key, $path);
+            $this->deleteParts($upload['id']);
+            $result = $this->importer()->import($path, (string) $upload['name'], $key->publicKey);
+            if ($result['status'] !== 'review') {
+                $this->deleteUpload($upload['id']);
+                return Response::json(['result' => $result + ['name' => $upload['name']]]);
+            }
+            // Same book as one under review from this batch: nothing new to choose.
+            foreach ($this->reviews() as $other) {
+                if (($other['review']['fingerprint'] ?? null) === $result['fingerprint']) {
+                    $this->deleteUpload($upload['id']);
+                    return Response::json(['result' => ['status' => 'duplicate', 'bookId' => $result['existing']['id'], 'name' => $upload['name']]]);
+                }
+            }
+            // Kept, encrypted, until the person chooses which copy stays.
+            $blobs = new BlobStore($this->app->pdo(), $this->app->config()->dataDir());
+            $blob = $blobs->putFile($path, $key->publicKey, $this->app->now());
+            $this->app->pdo()->prepare('UPDATE upload SET state = ?, blob_id = ?, review_json = ?, updated_at = ? WHERE id = ?')
+                ->execute(['review', $blob['id'], Books::json($result), $this->app->now(), $upload['id']]);
+            return Response::json(['result' => ['status' => 'review', 'review' => self::reviewView($upload['id'], (string) $upload['name'], $result), 'name' => $upload['name']]]);
+        } finally {
+            @unlink($path);
+            $temp->cleanUp();
+        }
+    }
+
+    /** Imports waiting for a duplicate choice, so the choice survives a page reload. */
+    public function pending(Request $request): Response
+    {
+        Guard::session($this->app, $request);
+        return Response::json(['reviews' => array_map(
+            static fn (array $upload): array => self::reviewView($upload['id'], $upload['name'], $upload['review']),
+            $this->reviews(),
+        )]);
+    }
+
+    /** Keeps the library's copy, or replaces it with the uploaded one. */
+    public function resolve(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        $data = $request->json();
+        $choice = Guard::string($data, 'choice', 32);
+        if (!in_array($choice, ['keep_library', 'use_imported'], true)) {
+            throw new HttpError(400, 'invalid_field', 'Unknown choice.', ['field' => 'choice']);
+        }
+        $upload = $this->upload($data['id'] ?? null, 'review');
+        $review = json_decode((string) $upload['review_json'], true) ?: [];
+        $blobs = new BlobStore($this->app->pdo(), $this->app->config()->dataDir());
+        if ($choice === 'keep_library') {
+            $this->deleteUpload($upload['id']);
+            $blobs->deleteUnused([$upload['blob_id']]);
+            return Response::json(['result' => ['status' => 'duplicate', 'bookId' => $review['existing']['id'] ?? null, 'name' => $upload['name']]]);
+        }
+        $key = Guard::libraryKey($this->app, $session);
+        $temp = new TempFiles($this->app->config()->dataDir());
+        $path = $temp->create('.epub');
+        try {
+            $blobs->readToFile((string) $upload['blob_id'], $key, $path);
+            $result = $this->importer()->import($path, (string) $upload['name'], $key->publicKey, true);
+        } finally {
+            @unlink($path);
+            $temp->cleanUp();
+        }
+        if ($result['status'] === 'imported' && isset($review['existing']['id'])) {
+            $this->editor()->delete([(string) $review['existing']['id']]);
+        }
+        $this->deleteUpload($upload['id']);
+        $blobs->deleteUnused([$upload['blob_id']]);
+        return Response::json(['result' => $result + ['name' => $upload['name']]]);
+    }
+
+    public function cancel(Request $request): Response
+    {
+        Guard::session($this->app, $request);
+        $id = $request->json()['id'] ?? null;
+        $upload = is_string($id) ? $this->find($id) : null;
+        if ($upload !== null) {
+            $this->deleteUpload($upload['id']);
+            (new BlobStore($this->app->pdo(), $this->app->config()->dataDir()))->deleteUnused([$upload['blob_id']]);
+        }
+        return Response::json(['cancelled' => $upload !== null]);
+    }
+
+    /** The largest part the host accepts in one request, kept well under post_max_size. */
+    public static function partBytes(): int
+    {
+        $limit = self::iniBytes((string) ini_get('post_max_size'));
+        $ceiling = 8 * 1024 * 1024;
+        if ($limit <= 0) {
+            return $ceiling;
+        }
+        return max(256 * 1024, min($ceiling, intdiv($limit, 2)));
+    }
+
+    private static function iniBytes(string $value): int
+    {
+        $value = trim($value);
+        $number = (int) $value;
+        return match (strtolower(substr($value, -1))) {
+            'g' => $number * 1024 * 1024 * 1024,
+            'm' => $number * 1024 * 1024,
+            'k' => $number * 1024,
+            default => $number,
+        };
+    }
+
+    private static function reviewView(string $id, string $name, array $review): array
+    {
+        return [
+            'id' => $id,
+            'name' => $name,
+            'existing' => $review['existing'] ?? null,
+            'incoming' => $review['incoming'] ?? null,
+        ];
+    }
+
+    /** @param array<string, mixed> $upload */
+    private function joinParts(array $upload, LibraryKey $key, string $path): void
+    {
+        $output = fopen($path, 'wb');
+        if ($output === false) {
+            throw new \RuntimeException('Cannot write a temporary file');
+        }
+        try {
+            $dir = $this->partsDir($upload['id']);
+            $written = 0;
+            for ($index = 0; $index < (int) $upload['parts']; $index++) {
+                $sealed = @file_get_contents($dir . '/' . $index . '.part');
+                $bytes = $sealed === false ? false : sodium_crypto_box_seal_open($sealed, $key->keypair());
+                if ($bytes === false) {
+                    throw new HttpError(409, 'upload_damaged');
+                }
+                fwrite($output, $bytes);
+                $written += strlen($bytes);
+            }
+            if ($written !== (int) $upload['size']) {
+                throw new HttpError(409, 'upload_damaged');
+            }
+        } finally {
+            fclose($output);
+        }
+    }
+
+    /** @return array<string, mixed> */
+    private function upload(mixed $id, string $state): array
+    {
+        $upload = is_string($id) ? $this->find($id) : null;
+        if ($upload === null || $upload['state'] !== $state) {
+            throw new HttpError(404, 'upload_not_found');
+        }
+        return $upload;
+    }
+
+    /** @return array<string, mixed>|null */
+    private function find(string $id): ?array
+    {
+        if (!BlobStore::validId($id)) {
+            return null;
+        }
+        $statement = $this->app->pdo()->prepare('SELECT * FROM upload WHERE id = ?');
+        $statement->execute([$id]);
+        $row = $statement->fetch();
+        return $row === false ? null : $row;
+    }
+
+    /** @return list<array{id: string, name: string, review: array}> */
+    private function reviews(): array
+    {
+        $rows = $this->app->pdo()->query("SELECT id, name, review_json FROM upload WHERE state = 'review' ORDER BY created_at")->fetchAll();
+        return array_map(static fn (array $row): array => [
+            'id' => (string) $row['id'],
+            'name' => (string) $row['name'],
+            'review' => json_decode((string) $row['review_json'], true) ?: [],
+        ], $rows);
+    }
+
+    private function deleteUpload(string $id): void
+    {
+        $this->deleteParts($id);
+        $this->app->pdo()->prepare('DELETE FROM upload WHERE id = ?')->execute([$id]);
+    }
+
+    private function deleteParts(string $id): void
+    {
+        $dir = $this->partsDir($id);
+        foreach (glob($dir . '/*.part') ?: [] as $file) {
+            @unlink($file);
+        }
+        @rmdir($dir);
+    }
+
+    private function purgeStale(): void
+    {
+        $now = $this->app->now();
+        $statement = $this->app->pdo()->prepare("SELECT id, blob_id FROM upload WHERE (state = 'receiving' AND updated_at < ?) OR (state = 'review' AND updated_at < ?)");
+        $statement->execute([$now - self::RECEIVING_EXPIRES, $now - self::REVIEW_EXPIRES]);
+        $blobs = [];
+        foreach ($statement->fetchAll() as $row) {
+            $this->deleteUpload((string) $row['id']);
+            $blobs[] = $row['blob_id'];
+        }
+        (new BlobStore($this->app->pdo(), $this->app->config()->dataDir()))->deleteUnused($blobs);
+    }
+
+    private function partsDir(string $id): string
+    {
+        return $this->app->config()->dataDir() . '/tmp/uploads/' . $id;
+    }
+
+    private function importer(): Importer
+    {
+        $pdo = $this->app->pdo();
+        return new Importer(
+            $pdo,
+            new BlobStore($pdo, $this->app->config()->dataDir()),
+            new Books($pdo),
+            (string) $this->app->settings()->get('device_id', 'web'),
+            $this->app->now(),
+        );
+    }
+
+    private function editor(): Editor
+    {
+        $pdo = $this->app->pdo();
+        return new Editor(
+            $pdo,
+            new BlobStore($pdo, $this->app->config()->dataDir()),
+            new Books($pdo),
+            new TempFiles($this->app->config()->dataDir()),
+            (string) $this->app->settings()->get('device_id', 'web'),
+            $this->app->now(),
+        );
+    }
+}

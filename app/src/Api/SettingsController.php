@@ -13,6 +13,8 @@ use Foliore\Install\Installer;
 use Foliore\Security\LoginThrottle;
 use Foliore\Security\Passwords;
 use Foliore\Security\Sessions;
+use Foliore\Security\Vault;
+use Foliore\Storage\Database;
 use Foliore\Version;
 
 final class SettingsController
@@ -91,8 +93,33 @@ final class SettingsController
         if ($problem !== null) {
             throw new HttpError(400, $problem);
         }
-        $settings->set('password_hash', Passwords::hash($new));
-        $signedOut = (new Sessions($pdo))->destroyOthers($session['idHash']);
+        $key = Guard::libraryKey($this->app, $session);
+        $signedOut = Database::transaction($pdo, static function () use ($settings, $key, $new, $pdo, $session): int {
+            Vault::setPassword($settings, $key, $new);
+            $settings->set('password_hash', Passwords::hash($new));
+            return (new Sessions($pdo))->destroyOthers($session['idHash']);
+        });
         return Response::json(['changed' => true, 'signedOutOthers' => $signedOut]);
+    }
+
+    /** Makes a new recovery key after the password is confirmed; the old key stops working. */
+    public function recoveryKey(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        $data = $request->json();
+        $password = Guard::string($data, 'password', 4096);
+        $now = $this->app->now();
+        $throttle = new LoginThrottle($this->app->pdo());
+        $wait = $throttle->retryAfter($request->ip(), $now);
+        if ($wait > 0) {
+            throw new HttpError(429, 'too_many_attempts', 'Too many wrong passwords. Wait and try again.', ['retryAfter' => $wait]);
+        }
+        $settings = $this->app->settings();
+        if (!Passwords::verify($password, (string) $settings->get('password_hash', ''))) {
+            $throttle->record($request->ip(), false, $now);
+            throw new HttpError(400, 'wrong_current_password');
+        }
+        $key = Guard::libraryKey($this->app, $session);
+        return Response::json(['recoveryKey' => Vault::newRecoveryKey($settings, $key)]);
     }
 }

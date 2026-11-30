@@ -7,6 +7,7 @@ namespace Foliore\Http;
 final class Request
 {
     public const MAX_JSON_BYTES = 1_048_576;
+    public const MAX_BINARY_BYTES = 8 * 1_048_576;
 
     /**
      * @param array<string, mixed> $query
@@ -28,8 +29,10 @@ final class Request
         $body = '';
         if ($method === 'POST') {
             $length = (int) ($_SERVER['CONTENT_LENGTH'] ?? 0);
-            if ($length <= self::MAX_JSON_BYTES) {
-                $body = (string) file_get_contents('php://input', false, null, 0, self::MAX_JSON_BYTES + 1);
+            $binary = str_starts_with(strtolower((string) ($_SERVER['CONTENT_TYPE'] ?? '')), 'application/octet-stream');
+            $limit = $binary ? self::MAX_BINARY_BYTES : self::MAX_JSON_BYTES;
+            if ($length <= $limit) {
+                $body = (string) file_get_contents('php://input', false, null, 0, $limit + 1);
             }
         }
         return new self($method, $_GET, $_SERVER, array_map('strval', $_COOKIE), $body);
@@ -43,6 +46,15 @@ final class Request
         }
         $value = $this->server[$key] ?? null;
         return $value === null ? null : (string) $value;
+    }
+
+    /** The raw body of a file upload. */
+    public function binary(): string
+    {
+        if (strlen($this->body) > self::MAX_BINARY_BYTES) {
+            throw new HttpError(413, 'payload_too_large');
+        }
+        return $this->body;
     }
 
     /** @return array<string, mixed> */
