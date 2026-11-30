@@ -132,13 +132,13 @@ final class BlobStore
         }
     }
 
-    /** @return array{sha256: string, size: int}|null */
+    /** Checksum and size of the plain content. @return array{sha256: string, size: int, createdAt: int}|null */
     public function info(string $id): ?array
     {
-        $statement = $this->pdo->prepare('SELECT sha256, size FROM blob WHERE id = ?');
+        $statement = $this->pdo->prepare('SELECT sha256, size, created_at FROM blob WHERE id = ?');
         $statement->execute([$id]);
         $row = $statement->fetch();
-        return $row === false ? null : ['sha256' => (string) $row['sha256'], 'size' => (int) $row['size']];
+        return $row === false ? null : ['sha256' => (string) $row['sha256'], 'size' => (int) $row['size'], 'createdAt' => (int) $row['created_at']];
     }
 
     /** Deletes the given blobs that nothing refers to any more. */

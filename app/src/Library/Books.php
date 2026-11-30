@@ -71,13 +71,45 @@ final class Books
     {
         $this->saveBook($book, true);
         $this->saveMetadata($book['id'], $metadata, true);
-        $this->pdo->prepare('INSERT INTO epub_technical_info (book_id, epub_version, opf_path, nav_path, ncx_path, cover_href, package_identifier,
+        $this->saveTechnical($book['id'], $technical);
+    }
+
+    /** Inserts or replaces a book's rows, the way the app stores a downloaded book (insertImportedBook). */
+    public function store(array $book, array $metadata, array $technical): void
+    {
+        $exists = $this->pdo->prepare('SELECT 1 FROM book WHERE id = ?');
+        $exists->execute([$book['id']]);
+        if ($exists->fetchColumn() === false) {
+            $this->insert($book, $metadata, $technical);
+            return;
+        }
+        $this->saveBook($book);
+        $this->saveMetadata($book['id'], $metadata);
+        $this->saveTechnical($book['id'], $technical);
+    }
+
+    public function saveTechnical(string $bookId, array $technical): void
+    {
+        $this->pdo->prepare('INSERT OR REPLACE INTO epub_technical_info (book_id, epub_version, opf_path, nav_path, ncx_path, cover_href, package_identifier,
             has_nav, has_ncx, manifest_item_count, spine_item_count, warnings_json, errors_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
             ->execute([
-                $book['id'], $technical['epubVersion'], $technical['opfPath'], $technical['navPath'], $technical['ncxPath'],
+                $bookId, $technical['epubVersion'], $technical['opfPath'], $technical['navPath'], $technical['ncxPath'],
                 $technical['coverHref'], $technical['packageIdentifier'], $technical['hasNav'] ? 1 : 0, $technical['hasNcx'] ? 1 : 0,
                 $technical['manifestItemCount'], $technical['spineItemCount'], self::json($technical['warnings']), self::json($technical['errors']),
             ]);
+    }
+
+    /** LibraryRepository.markSynced: only when the book is still the version that was synced. */
+    public function markSynced(string $bookId, string $syncedAt, ?int $expectedRevision, ?string $expectedUpdatedAt): void
+    {
+        $this->pdo->prepare('UPDATE book SET sync_status = \'SYNCED\', last_synced_at = ? WHERE id = ?
+            AND (? IS NULL OR revision = ?) AND (? IS NULL OR updated_at = ?)')
+            ->execute([$syncedAt, $bookId, $expectedRevision, $expectedRevision, $expectedUpdatedAt, $expectedUpdatedAt]);
+    }
+
+    public function markConflict(string $bookId): void
+    {
+        $this->pdo->prepare('UPDATE book SET sync_status = \'CONFLICT\' WHERE id = ?')->execute([$bookId]);
     }
 
     public function saveBook(array $book, bool $insert = false): void
@@ -148,6 +180,24 @@ final class Books
         $line = '{"type":' . self::json($type) . ',"at":' . self::json($at) . ',"bookId":' . self::json($bookId)
             . ($revision === null ? '' : ',"revision":' . $revision) . '}';
         $this->pdo->prepare('INSERT INTO book_change (book_id, line) VALUES (?, ?)')->execute([$bookId, $line]);
+    }
+
+    /** Replaces the book's changes.jsonl with these lines, as they are. @param list<string> $lines */
+    public function replaceChanges(string $bookId, array $lines): void
+    {
+        $this->pdo->prepare('DELETE FROM book_change WHERE book_id = ?')->execute([$bookId]);
+        $insert = $this->pdo->prepare('INSERT INTO book_change (book_id, line) VALUES (?, ?)');
+        foreach ($lines as $line) {
+            $insert->execute([$bookId, $line]);
+        }
+    }
+
+    /** Gives another book the same originals (OriginalFileArchive.copyBook); blobs are shared. */
+    public function copyOriginals(string $fromId, string $toId, callable $newId): void
+    {
+        foreach ($this->originals($fromId) as $original) {
+            $this->addOriginal($toId, $newId() . '.' . strtolower($original['format']), $original['name'], $original['format'], $original['blobId'], $original['size'], $original['createdAt']);
+        }
     }
 
     /** @return list<string> */

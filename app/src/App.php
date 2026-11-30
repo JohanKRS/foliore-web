@@ -25,6 +25,12 @@ final class App
     /** @var \Closure(): int */
     private \Closure $clock;
 
+    /** Tests replace Google: a fake Drive client for a token, the token endpoint, the OAuth client. */
+    public ?\Closure $driveClient = null;
+    public ?\Closure $googlePost = null;
+    /** @var array{id: string, secret: string}|null */
+    public ?array $googleClient = null;
+
     /** @param (\Closure(): int)|null $clock */
     public function __construct(public readonly string $root, ?\Closure $clock = null)
     {

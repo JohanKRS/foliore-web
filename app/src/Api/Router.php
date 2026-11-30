@@ -38,6 +38,7 @@ final class Router
         $settings = new SettingsController($this->app);
         $library = new LibraryController($this->app);
         $uploads = new UploadController($this->app);
+        $sync = new SyncController($this->app);
 
         return match ($request->method . ' ' . $route) {
             'GET state' => $auth->state($request),
@@ -70,6 +71,12 @@ final class Router
             'POST uploads/finish' => $uploads->finish($request),
             'POST uploads/resolve' => $uploads->resolve($request),
             'POST uploads/cancel' => $uploads->cancel($request),
+            'GET sync' => $sync->status($request),
+            'POST sync/google/start' => $sync->googleStart($request),
+            'POST sync/google/finish' => $sync->googleFinish($request),
+            'POST sync/google/disconnect' => $sync->googleDisconnect($request),
+            'POST sync/start' => $sync->start($request),
+            'POST sync/step' => $sync->step($request),
             default => throw new HttpError(404, 'not_found', 'Unknown API route.'),
         };
     }

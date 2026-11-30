@@ -13,7 +13,9 @@ use Foliore\Http\HttpError;
 use Foliore\Security\LibraryKey;
 use Foliore\Storage\BlobStore;
 use Foliore\Storage\Database;
+use Foliore\Storage\Settings;
 use Foliore\Storage\TempFiles;
+use Foliore\Sync\SyncDeletions;
 use PDO;
 
 /**
@@ -218,18 +220,30 @@ final class Editor
         });
     }
 
-    /** @param list<string> $bookIds @return int books deleted */
+    /**
+     * Deletes books for good: the synced library deletes them too, on every
+     * device, even ones edited elsewhere (AndroidBookDeleter.kt).
+     *
+     * @param list<string> $bookIds
+     * @return int books deleted
+     */
     public function delete(array $bookIds): int
     {
         $blobs = [];
         $deleted = Database::transaction($this->pdo, function () use ($bookIds, &$blobs): int {
             $count = 0;
+            $removedIds = [];
             foreach (array_unique($bookIds) as $bookId) {
                 $removed = $this->books->delete($bookId);
                 if ($removed !== []) {
                     $blobs = array_merge($blobs, $removed);
+                    $removedIds[] = $bookId;
                     $count++;
                 }
+            }
+            $scope = (new Settings($this->pdo))->get(SyncDeletions::SCOPE_SETTING);
+            if ($scope !== null && $removedIds !== []) {
+                (new SyncDeletions($this->pdo))->record($scope, $removedIds);
             }
             return $count;
         });
