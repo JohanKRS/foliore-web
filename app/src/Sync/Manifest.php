@@ -14,7 +14,10 @@ namespace Foliore\Sync;
  */
 final class Manifest
 {
-    public const SCHEMA = 4;
+    /** The version this client writes: 5 adds the Trash (docs/trash.md). */
+    public const SCHEMA = 5;
+    /** The oldest version it reads. */
+    public const OLDEST_SCHEMA = 4;
     public const DEVICE_NAME = 'Foliore Web';
 
     /**
@@ -31,7 +34,7 @@ final class Manifest
             || ($manifest->has('deviceName') && !($manifest->get('deviceName') === null || is_string($manifest->get('deviceName'))))) {
             throw new SyncError('failed', 'Invalid library index');
         }
-        if ($schema !== self::SCHEMA) {
+        if ($schema < self::OLDEST_SCHEMA || $schema > self::SCHEMA) {
             throw new SyncError('unsupported', 'Unsupported library version');
         }
         $books = [];
@@ -79,7 +82,7 @@ final class Manifest
                 return null;
             }
         }
-        foreach (['conflictOriginId', 'coverHash', 'stateBundleFile'] as $key) {
+        foreach (['conflictOriginId', 'coverHash', 'stateBundleFile', 'trashedAt'] as $key) {
             if (!self::isTextOrNull($item->get($key))) {
                 return null;
             }
@@ -120,6 +123,7 @@ final class Manifest
             'autoMerged' => $item->get('autoMerged') === true,
             'files' => $files,
             'stateBundleFile' => $item->get('stateBundleFile'),
+            'trashedAt' => $item->get('trashedAt'),
         ]);
     }
 
@@ -127,7 +131,7 @@ final class Manifest
      * Encodes a ManifestBookSnapshot from its fields, leaving out the ones
      * that hold their default value.
      *
-     * @param array{bookId: string, revision: int, updatedAt: string, updatedByDeviceId: string, originalHashSha256: string, metadataFile: string, originalFile: string, preparedFile: ?string, coverFile: ?string, deleted: bool, conflictOriginId?: ?string, metadataSnapshot?: ?JsonObject, coverHash?: ?string, autoMerged?: bool, files?: list<JsonObject>, stateBundleFile?: ?string} $fields
+     * @param array{bookId: string, revision: int, updatedAt: string, updatedByDeviceId: string, originalHashSha256: string, metadataFile: string, originalFile: string, preparedFile: ?string, coverFile: ?string, deleted: bool, conflictOriginId?: ?string, metadataSnapshot?: ?JsonObject, coverHash?: ?string, autoMerged?: bool, files?: list<JsonObject>, stateBundleFile?: ?string, trashedAt?: ?string} $fields
      */
     public static function encodeBook(array $fields): JsonObject
     {
@@ -161,6 +165,9 @@ final class Manifest
         if (($fields['stateBundleFile'] ?? null) !== null) {
             $book->set('stateBundleFile', $fields['stateBundleFile']);
         }
+        if (($fields['trashedAt'] ?? null) !== null) {
+            $book->set('trashedAt', $fields['trashedAt']);
+        }
         return $book;
     }
 
@@ -184,6 +191,7 @@ final class Manifest
             'autoMerged' => $book->get('autoMerged') === true,
             'files' => $book->objects('files'),
             'stateBundleFile' => $book->get('stateBundleFile'),
+            'trashedAt' => Trash::of($book),
         ];
         return self::encodeBook(array_replace($fields, $changes));
     }

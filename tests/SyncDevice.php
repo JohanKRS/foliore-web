@@ -111,6 +111,27 @@ final class SyncDevice
             });
     }
 
+    public function trash(string $bookId): void
+    {
+        $this->now += 10;
+        if ($this->editor()->trash([$bookId]) !== 1) {
+            throw new \RuntimeException("$bookId was not moved to the Trash");
+        }
+    }
+
+    public function restore(string $bookId): void
+    {
+        $this->now += 10;
+        if ($this->editor()->restore([$bookId]) !== 1) {
+            throw new \RuntimeException("$bookId was not restored");
+        }
+    }
+
+    public function trashedAt(string $bookId): ?string
+    {
+        return $this->books->get($bookId)['book']['trashedAt'] ?? null;
+    }
+
     public function reading(): Reading
     {
         return new Reading($this->pdo, $this->deviceId, fn (): int => $this->now * 1000);

@@ -12,7 +12,7 @@ use PDO;
  * EpubTechnicalInfo (LibraryRepository.kt). Values keep the app's names and
  * enum strings so a synced book maps one to one.
  *
- * @phpstan-type Book array{id: string, originalFilePath: string, preparedFilePath: ?string, coverImagePath: ?string, coverThumbPath: ?string, originalHashSha256: string, fileSizeBytes: int, importedAt: string, updatedAt: string, lastPreparedAt: ?string, lastExportedAt: ?string, lastSyncedAt: ?string, status: string, syncStatus: string, revision: int, updatedByDeviceId: string, technicalStatus: ?string, contentFingerprint: ?string}
+ * @phpstan-type Book array{id: string, originalFilePath: string, preparedFilePath: ?string, coverImagePath: ?string, coverThumbPath: ?string, originalHashSha256: string, fileSizeBytes: int, importedAt: string, updatedAt: string, lastPreparedAt: ?string, lastExportedAt: ?string, lastSyncedAt: ?string, status: string, syncStatus: string, revision: int, updatedByDeviceId: string, technicalStatus: ?string, contentFingerprint: ?string, trashedAt: ?string}
  * @phpstan-type Metadata array{title: string, subtitle: ?string, authors: list<string>, sortAuthor: ?string, language: ?string, publisher: ?string, publishedDate: ?string, description: ?string, tags: list<string>, isbn: ?string, identifiers: array<string, string>, seriesName: ?string, seriesIndex: ?float, source: string}
  */
 final class Books
@@ -46,14 +46,57 @@ final class Books
         return $row === false ? null : self::fromRow($row);
     }
 
+    /** The books in the library (true) or in the Trash (false). @return list<array{book: array, metadata: array, technical: ?array}> */
+    public function shelf(bool $library): array
+    {
+        $rows = $this->pdo->query(self::SELECT . ' WHERE b.trashed_at IS ' . ($library ? 'NULL' : 'NOT NULL') . ' ORDER BY b.imported_at DESC, m.title')->fetchAll();
+        return array_map([self::class, 'fromRow'], $rows);
+    }
+
     public function count(): int
     {
         return (int) $this->pdo->query('SELECT COUNT(*) FROM book')->fetchColumn();
     }
 
+    public function trashCount(): int
+    {
+        return (int) $this->pdo->query('SELECT COUNT(*) FROM book WHERE trashed_at IS NOT NULL')->fetchColumn();
+    }
+
+    /**
+     * Moves a book to the Trash (a timestamp) or back to the library (null).
+     * Only the state changes: not the revision, the sync status or the files.
+     * With $expected, only while the book still has that state.
+     */
+    public function setTrashed(string $id, ?string $trashedAt, ?string $expected = null, bool $checkExpected = false): bool
+    {
+        $statement = $checkExpected
+            ? $this->pdo->prepare('UPDATE book SET trashed_at = ? WHERE id = ? AND trashed_at IS ?')
+            : $this->pdo->prepare('UPDATE book SET trashed_at = ? WHERE id = ?');
+        $statement->execute($checkExpected ? [$trashedAt, $id, $expected] : [$trashedAt, $id]);
+        return $statement->rowCount() > 0;
+    }
+
+    /** Moves a book from the library to the Trash. */
+    public function moveToTrash(string $id, string $at): bool
+    {
+        $statement = $this->pdo->prepare('UPDATE book SET trashed_at = ? WHERE id = ? AND trashed_at IS NULL');
+        $statement->execute([$at, $id]);
+        return $statement->rowCount() > 0;
+    }
+
+    /** Brings a book back from the Trash. */
+    public function restore(string $id): bool
+    {
+        $statement = $this->pdo->prepare('UPDATE book SET trashed_at = NULL WHERE id = ? AND trashed_at IS NOT NULL');
+        $statement->execute([$id]);
+        return $statement->rowCount() > 0;
+    }
+
+    /** Duplicate checks skip the Trash (docs/trash.md). */
     public function findIdByHash(string $sha256): ?string
     {
-        $statement = $this->pdo->prepare('SELECT id FROM book WHERE original_hash_sha256 = ? LIMIT 1');
+        $statement = $this->pdo->prepare('SELECT id FROM book WHERE original_hash_sha256 = ? AND trashed_at IS NULL LIMIT 1');
         $statement->execute([$sha256]);
         $id = $statement->fetchColumn();
         return $id === false ? null : (string) $id;
@@ -61,7 +104,7 @@ final class Books
 
     public function findIdByFingerprint(string $fingerprint): ?string
     {
-        $statement = $this->pdo->prepare('SELECT id FROM book WHERE content_fingerprint = ? ORDER BY imported_at LIMIT 1');
+        $statement = $this->pdo->prepare('SELECT id FROM book WHERE content_fingerprint = ? AND trashed_at IS NULL ORDER BY imported_at LIMIT 1');
         $statement->execute([$fingerprint]);
         $id = $statement->fetchColumn();
         return $id === false ? null : (string) $id;
@@ -266,6 +309,7 @@ final class Books
                 'updatedByDeviceId' => (string) $row['updated_by_device_id'],
                 'technicalStatus' => self::nullable($row['technical_status']),
                 'contentFingerprint' => self::nullable($row['content_fingerprint'] ?? null),
+                'trashedAt' => self::nullable($row['trashed_at'] ?? null),
             ],
             'metadata' => [
                 'title' => (string) $row['title'],

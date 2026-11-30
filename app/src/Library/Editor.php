@@ -16,6 +16,7 @@ use Foliore\Storage\Database;
 use Foliore\Storage\Settings;
 use Foliore\Storage\TempFiles;
 use Foliore\Sync\SyncDeletions;
+use Foliore\Sync\Trash;
 use PDO;
 
 /**
@@ -258,6 +259,53 @@ final class Editor
         return $deleted;
     }
 
+    /** Moves books to the Trash (docs/trash.md). @param list<string> $bookIds @return int how many moved */
+    public function trash(array $bookIds): int
+    {
+        $at = Importer::timestamp($this->now);
+        return Database::transaction($this->pdo, function () use ($bookIds, $at): int {
+            $count = 0;
+            foreach (array_unique($bookIds) as $bookId) {
+                $count += $this->books->moveToTrash($bookId, $at) ? 1 : 0;
+            }
+            return $count;
+        });
+    }
+
+    /** Brings books back from the Trash. @param list<string> $bookIds @return int how many */
+    public function restore(array $bookIds): int
+    {
+        return Database::transaction($this->pdo, function () use ($bookIds): int {
+            $count = 0;
+            foreach (array_unique($bookIds) as $bookId) {
+                $count += $this->books->restore($bookId) ? 1 : 0;
+            }
+            return $count;
+        });
+    }
+
+    /** Deletes every book in the Trash permanently. */
+    public function emptyTrash(): int
+    {
+        return $this->delete(array_map(static fn (array $item): string => $item['book']['id'], $this->books->shelf(false)));
+    }
+
+    /**
+     * Deletes permanently the books 30 days in the Trash. Only for a library
+     * that does not sync: a synced one does it during the sync, after hearing
+     * from the other devices (docs/trash.md).
+     */
+    public function deleteExpiredTrash(): int
+    {
+        $expired = [];
+        foreach ($this->books->shelf(false) as $item) {
+            if (Trash::expired($item['book']['trashedAt'], $this->now)) {
+                $expired[] = $item['book']['id'];
+            }
+        }
+        return $expired === [] ? 0 : $this->delete($expired);
+    }
+
     public function deleteOriginal(string $bookId, string $originalId): void
     {
         $this->require($bookId);
@@ -305,11 +353,15 @@ final class Editor
         ]);
     }
 
+    /** A book that can be changed: in the library, not in the Trash. */
     private function require(string $bookId): array
     {
         $book = $this->books->get($bookId);
         if ($book === null) {
             throw new HttpError(404, 'book_not_found');
+        }
+        if ($book['book']['trashedAt'] !== null) {
+            throw new HttpError(409, 'book_in_trash');
         }
         return $book;
     }

@@ -4,15 +4,16 @@ import { t } from '../i18n.js';
 import { useUploads } from '../uploads.js';
 import { ebookFormat } from '../convert.js';
 import { useSync } from '../sync.js';
-import { Notice } from './common.js';
+import { Notice, Snackbar } from './common.js';
 import { BookView } from './book.js';
 import { LibraryView } from './library.js';
 import { SettingsView } from './settings.js';
+import { TrashView } from './trash.js';
 import { DuplicatesDialog, UploadPanel } from './import.js';
 
-const PAGES = ['library', 'settings'];
+const PAGES = ['library', 'settings', 'trash'];
 
-/** #/library, #/settings and #/book/<id>. */
+/** #/library, #/settings, #/trash and #/book/<id>. */
 function routeFromHash() {
   const path = location.hash.replace(/^#\/?/, '');
   if (path.startsWith('book/')) return { page: 'book', id: decodeURIComponent(path.slice(5)) };
@@ -47,6 +48,9 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
   const [route, setRoute] = useState(routeFromHash());
   const [dataExposed, setDataExposed] = useState(false);
   const [books, setBooks] = useState(null);
+  const [trashCount, setTrashCount] = useState(0);
+  // The books just moved to the Trash, for the snackbar's Undo.
+  const [trashed, setTrashed] = useState(null);
   const [booksError, setBooksError] = useState(null);
   const [dragging, setDragging] = useState(false);
   const [reviewing, setReviewing] = useState(false);
@@ -55,7 +59,9 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
 
   const loadBooks = useCallback(async () => {
     try {
-      setBooks((await api('books')).books);
+      const result = await api('books');
+      setBooks(result.books);
+      setTrashCount(result.trash || 0);
       setBooksError(null);
     } catch (failure) {
       if (failure.code !== 'not_signed_in') setBooksError(failure);
@@ -84,6 +90,26 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
   }, [reloadBooks]);
 
   const uploads = useUploads(changed);
+
+  /** Deleting moves books to the Trash, with an Undo for a few seconds. */
+  const moveToTrash = useCallback(async (ids) => {
+    const result = await api('books/trash', { ids });
+    await changed();
+    setTrashed({ ids, count: result.trashed });
+  }, [changed]);
+
+  async function undoTrash() {
+    const ids = trashed.ids;
+    setTrashed(null);
+    await api('books/restore', { ids });
+    await changed();
+  }
+
+  useEffect(() => {
+    if (!trashed) return undefined;
+    const timer = setTimeout(() => setTrashed(null), 8000);
+    return () => clearTimeout(timer);
+  }, [trashed]);
 
   useEffect(() => {
     sync.hold(uploads.busy);
@@ -162,11 +188,22 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
     <div class="layout">
       ${route.page === 'library' && html`
         <${LibraryView} books=${books} error=${booksError} onReload=${changed} onImport=${uploads.add} sync=${sync} banner=${banner}
+          trashCount=${trashCount} onTrash=${moveToTrash}
           syncOffer=${Boolean(sync.status && sync.status.available && !sync.status.connected)} />`}
-      ${route.page === 'book' && html`<${BookView} key=${route.id} id=${route.id} onChanged=${changed} sync=${sync} banner=${banner} />`}
+      ${route.page === 'book' && html`
+        <${BookView} key=${route.id} id=${route.id} onChanged=${changed} onTrash=${moveToTrash} sync=${sync} banner=${banner} />`}
+      ${route.page === 'trash' && html`<${TrashView} books=${books} onChanged=${changed} sync=${sync} banner=${banner} />`}
       ${route.page === 'settings' && html`
-        <${SettingsView} sync=${sync} banner=${banner} bookCount=${books ? books.length : 0} onSignedOut=${onSignedOut}
-          onLanguage=${onLanguage} />`}
+        <${SettingsView} sync=${sync} banner=${banner} bookCount=${books ? books.length : 0} trashCount=${trashCount}
+          onSignedOut=${onSignedOut} onLanguage=${onLanguage} />`}
+      ${trashed && html`
+        <${Snackbar} onClose=${() => setTrashed(null)}>
+          <p>${t('trash.moved', { count: trashed.count })}</p>
+          <div class="snackbar-actions">
+            <button type="button" class="button small" onClick=${undoTrash}>${t('trash.undo')}</button>
+            ${route.page !== 'trash' && html`<a class="button small quiet" href="#/trash" onClick=${() => setTrashed(null)}>${t('trash.open')}</a>`}
+          </div>
+        <//>`}
       <${UploadPanel} uploads=${uploads} onReview=${() => setReviewing(true)} />
       ${reviewing && uploads.reviews.length > 0 && html`
         <${DuplicatesDialog} reviews=${uploads.reviews} onResolve=${uploads.resolve} onClose=${() => setReviewing(false)} />`}

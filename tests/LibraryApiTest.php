@@ -339,6 +339,52 @@ final class LibraryApiTest extends TestCase
         }
     }
 
+    public function testTrash(): void
+    {
+        [$app, $cookies, $csrf] = $this->installed();
+        $file = $this->makeEpub(['title' => 'Lucíola']);
+        $bookId = $this->upload($app, $cookies, $csrf, $file)['bookId'];
+        $otherId = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Senhora', 'identifier' => 'urn:x:senhora', 'text' => 'Outro']))['bookId'];
+        $this->now += 10;
+        $this->assertSame(['trashed' => 1], self::body($this->request($app, 'POST', 'books/trash', ['ids' => [$bookId, 'missing']], $cookies, $csrf)));
+
+        $list = self::body($this->request($app, 'GET', 'books', null, $cookies));
+        $this->assertSame([$otherId], array_column($list['books'], 'id'));
+        $this->assertSame(1, $list['trash']);
+        $trash = self::body($this->request($app, 'GET', 'trash', null, $cookies));
+        $this->assertSame([$bookId], array_column($trash['books'], 'id'));
+        $this->assertSame(gmdate('Y-m-d\TH:i:s\Z', $this->now), $trash['books'][0]['trashedAt']);
+        $this->assertSame(($this->now + 30 * 86400) * 1000, $trash['books'][0]['deleteAt']);
+        $this->assertFalse($trash['syncing']);
+        $this->assertSame('book_in_trash', self::errorCode($this->request($app, 'POST', 'books/update', ['id' => $bookId, 'metadata' => ['title' => 'X']], $cookies, $csrf)));
+        $this->assertSame('book_in_trash', self::errorCode($this->request($app, 'POST', 'books/prepare', ['id' => $bookId], $cookies, $csrf)));
+
+        // The same file again is a new book; the trashed one stays in the Trash.
+        $again = $this->upload($app, $cookies, $csrf, $file);
+        $this->assertSame('imported', $again['status']);
+        $this->assertTrue($again['bookId'] !== $bookId);
+        $this->request($app, 'POST', 'books/delete', ['ids' => [$again['bookId']]], $cookies, $csrf);
+
+        $this->assertSame(['restored' => 1], self::body($this->request($app, 'POST', 'books/restore', ['ids' => [$bookId, $otherId]], $cookies, $csrf)));
+        $this->assertSame(0, self::body($this->request($app, 'GET', 'books', null, $cookies))['trash']);
+        $this->assertSame(200, $this->request($app, 'POST', 'books/update', ['id' => $bookId, 'metadata' => ['title' => 'Lucíola (1862)']], $cookies, $csrf)->status);
+
+        $this->request($app, 'POST', 'books/trash', ['ids' => [$bookId, $otherId]], $cookies, $csrf);
+        $this->assertSame(['deleted' => 2], self::body($this->request($app, 'POST', 'trash/empty', [], $cookies, $csrf)));
+        $this->assertSame([], self::body($this->request($app, 'GET', 'trash', null, $cookies))['books']);
+        $this->assertSame([], glob($this->root . '/data/blobs/*') ?: []);
+
+        // Without sync, 30 days in the Trash delete a book when the library is listed.
+        $kept = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Kept', 'identifier' => 'urn:x:kept', 'text' => 'Kept']))['bookId'];
+        $gone = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Gone', 'identifier' => 'urn:x:gone', 'text' => 'Gone']))['bookId'];
+        $this->request($app, 'POST', 'books/trash', ['ids' => [$gone]], $cookies, $csrf);
+        $this->now += 29 * 86400;
+        $this->request($app, 'POST', 'books/trash', ['ids' => [$kept]], $cookies, $csrf);
+        $this->now += 86400;
+        $this->assertSame(1, self::body($this->request($app, 'GET', 'books', null, $cookies))['trash']);
+        $this->assertSame([$kept], array_column(self::body($this->request($app, 'GET', 'trash', null, $cookies))['books'], 'id'));
+    }
+
     public function testOnlineMetadataThroughTheApi(): void
     {
         [$app, $cookies, $csrf] = $this->installed();

@@ -2,7 +2,7 @@ import { html, useEffect, useLayoutEffect, useMemo, useRef, useState } from '../
 import { api } from '../api.js';
 import { errorText, language, t } from '../i18n.js';
 import { authorsLabel, coverUrl, placeholderTone, seriesLabel } from '../format.js';
-import { ConfirmDialog, Dialog, Notice } from './common.js';
+import { Dialog, Notice } from './common.js';
 import { BatchEditDialog } from './edit.js';
 import { BottomBar, ChromeButton, TopChrome } from './chrome.js';
 import { sendToKindle } from '../kindle.js';
@@ -225,7 +225,7 @@ function EmptyLibrary({ onPick, syncOffer }) {
     </div>`;
 }
 
-export function LibraryView({ books, error, onReload, onImport, syncOffer, sync, banner }) {
+export function LibraryView({ books, error, onReload, onImport, onTrash, trashCount = 0, syncOffer, sync, banner }) {
   const [options, setOptions] = useState(loadOptions);
   const [query, setQuery] = useState(rememberedQuery);
   const [searching, setSearching] = useState(rememberedQuery !== '');
@@ -344,12 +344,15 @@ export function LibraryView({ books, error, onReload, onImport, syncOffer, sync,
   const selectedIds = visible.filter((book) => selected.has(book.id)).map((book) => book.id)
     .concat([...selected].filter((id) => !visible.some((book) => book.id === id)));
 
-  async function deleteSelected() {
-    const result = await api('books/delete', { ids: selectedIds });
-    setDialog(null);
-    endBatch();
-    await onReload();
-    setNotice(t('batch.deleted', { count: result.deleted }));
+  /** Deleting moves the books to the Trash; the snackbar offers Undo. */
+  async function trashSelected() {
+    setNotice(null);
+    try {
+      await onTrash(selectedIds);
+      endBatch();
+    } catch (failure) {
+      setNotice(errorText(failure));
+    }
   }
 
   const filtered = options.filter !== 'all' || options.series !== 'all';
@@ -360,6 +363,7 @@ export function LibraryView({ books, error, onReload, onImport, syncOffer, sync,
     : html`
       ${hasBooks && html`<${ChromeButton} icon="tune" label=${t('organize.title')} onClick=${() => setOrganizing(true)} />`}
       ${hasBooks && html`<${ChromeButton} icon="search" label=${t('library.searchLabel')} pressed=${searching} onClick=${toggleSearch} />`}
+      ${trashCount > 0 && html`<${ChromeButton} icon="delete" label=${t('trash.openCount', { count: trashCount })} onClick=${() => { location.hash = '#/trash'; }} />`}
       <${ChromeButton} icon="add" label=${t('library.import')} onClick=${pickFiles} />`;
 
   return html`
@@ -383,7 +387,7 @@ export function LibraryView({ books, error, onReload, onImport, syncOffer, sync,
             <button type="button" class="button small" disabled=${!selected.size || Boolean(kindle && kindle.progress)} onClick=${sendSelected}>
               <span class="icon icon-mail" aria-hidden="true"></span>${t('kindle.button')}
             </button>
-            <button type="button" class="button small danger" disabled=${!selected.size} onClick=${() => setDialog('delete')}>${t('action.delete')}</button>
+            <button type="button" class="button small danger" disabled=${!selected.size} onClick=${trashSelected}>${t('action.delete')}</button>
           </div>
         </div>`}
     <//>
@@ -437,9 +441,6 @@ export function LibraryView({ books, error, onReload, onImport, syncOffer, sync,
       ${dialog === 'edit' && html`
         <${BatchEditDialog} ids=${selectedIds} onClose=${() => setDialog(null)}
           onDone=${async (count) => { setDialog(null); endBatch(); await onReload(); setNotice(t('batch.done', { count })); }} />`}
-      ${dialog === 'delete' && html`
-        <${ConfirmDialog} title=${t('batch.deleteTitle', { count: selectedIds.length })} body=${t('batch.deleteBody', { count: selectedIds.length })}
-          confirmLabel=${t('action.delete')} onConfirm=${deleteSelected} onClose=${() => setDialog(null)} />`}
     </section>
     <${BottomBar} active="library" sync=${sync} />`;
 }
