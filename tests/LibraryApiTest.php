@@ -161,6 +161,91 @@ final class LibraryApiTest extends TestCase
         $this->assertSame(3, count(glob($this->root . '/data/blobs/*') ?: []));
     }
 
+    /** A converted Kindle book goes up as the EPUB followed by the Kindle file. */
+    private function uploadKindle(App $app, array $cookies, array $csrf, string $epub, string $source, string $name): array
+    {
+        $bytes = $epub . $source;
+        $start = $this->request($app, 'POST', 'uploads/start', ['name' => $name, 'size' => strlen($bytes), 'converted' => strlen($epub)], $cookies, $csrf);
+        $this->assertSame(200, $start->status, $start->body);
+        $id = self::body($start)['id'];
+        for ($offset = 0; $offset < strlen($bytes); $offset += 4096) {
+            $part = $this->rawRequest($app, 'POST', ['api' => 'uploads/part', 'id' => $id, 'offset' => (string) $offset], substr($bytes, $offset, 4096), $cookies, $csrf);
+            $this->assertSame(200, $part->status, $part->body);
+        }
+        $finish = $this->request($app, 'POST', 'uploads/finish', ['id' => $id], $cookies, $csrf);
+        $this->assertSame(200, $finish->status, $finish->body);
+        return self::body($finish)['result'];
+    }
+
+    public function testKindleBooksArriveConvertedWithTheirOriginal(): void
+    {
+        [$app, $cookies, $csrf] = $this->installed();
+        $epub = (string) file_get_contents($this->makeEpub(['title' => 'Kindle book']));
+        // The server never reads the Kindle file: any bytes do here.
+        $source = substr(str_repeat("BOOKMOBI\x00kindle source\x01", 600), 0, 9001);
+        $result = $this->uploadKindle($app, $cookies, $csrf, $epub, $source, 'Kindle Book.azw3');
+        $this->assertSame('imported', $result['status']);
+        $book = self::body($this->rawRequest($app, 'GET', ['api' => 'books/get', 'id' => $result['bookId']], '', $cookies))['book'];
+        $this->assertSame('Kindle book', $book['metadata']['title'] ?? $book['title'] ?? null);
+        $this->assertSame([['name' => 'Kindle Book.azw3', 'format' => 'AZW3', 'size' => strlen($source)]],
+            array_map(static fn (array $original): array => array_diff_key($original, ['id' => 0]), $book['originals']));
+        $original = $this->rawRequest($app, 'GET', ['api' => 'books/original', 'id' => $result['bookId'], 'original' => $book['originals'][0]['id']], '', $cookies);
+        $this->assertSame($source, $original->output(), 'the Kindle file is kept as it was chosen');
+        $this->assertSame('application/vnd.amazon.ebook', $original->headers['Content-Type']);
+        $pdo = Database::open($this->root . '/data/foliore.sqlite');
+        $this->assertSame(hash('sha256', $epub), (string) $pdo->query('SELECT original_hash_sha256 FROM book')->fetchColumn(), 'the book is the EPUB, like the app');
+        $this->assertSame([], array_merge(glob($this->root . '/data/tmp/*.source') ?: [], glob($this->root . '/data/tmp/*.epub') ?: []), 'no temporary file is left');
+        foreach ($this->dataFiles() as $contents) {
+            $this->assertFalse(str_contains($contents, 'kindle source'), 'the Kindle file is stored encrypted');
+        }
+
+        // The same converted EPUB again: already in the library.
+        $this->assertSame('duplicate', $this->uploadKindle($app, $cookies, $csrf, $epub, $source, 'again.mobi')['status']);
+
+        // Like the app, a conversion must open without errors.
+        $brokenPath = $this->temporaryDir() . '/broken.epub';
+        $zip = new \ZipArchive();
+        $zip->open($brokenPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE);
+        $zip->addFromString('mimetype', 'application/epub+zip');
+        $zip->addFromString('OEBPS/part00000.html', '<html/>');
+        $zip->close();
+        $broken = $this->uploadKindle($app, $cookies, $csrf, (string) file_get_contents($brokenPath), $source, 'broken.mobi');
+        $this->assertSame(['failed', 'conversion_failed'], [$broken['status'], $broken['reason']]);
+
+        // Same content with another cover: the person chooses, and the Kindle file follows the choice.
+        $edition = (string) file_get_contents($this->makeEpub(['title' => 'Kindle book, new cover', 'cover' => self::jpeg(300, 450, [1, 2, 3])]));
+        $otherSource = str_repeat('another kindle file ', 50);
+        $review = $this->uploadKindle($app, $cookies, $csrf, $edition, $otherSource, 'Edition.mobi');
+        $this->assertSame('review', $review['status']);
+        $this->now += 60;
+        $resolved = self::body($this->request($app, 'POST', 'uploads/resolve', ['id' => $review['review']['id'], 'choice' => 'use_imported'], $cookies, $csrf))['result'];
+        $this->assertSame('imported', $resolved['status']);
+        $book = self::body($this->rawRequest($app, 'GET', ['api' => 'books/get', 'id' => $resolved['bookId']], '', $cookies))['book'];
+        $this->assertSame(['Edition.mobi', 'MOBI', strlen($otherSource)], [$book['originals'][0]['name'], $book['originals'][0]['format'], $book['originals'][0]['size']]);
+        $original = $this->rawRequest($app, 'GET', ['api' => 'books/original', 'id' => $resolved['bookId'], 'original' => $book['originals'][0]['id']], '', $cookies);
+        $this->assertSame($otherSource, $original->output());
+        $this->assertSame('application/x-mobipocket-ebook', $original->headers['Content-Type']);
+
+        $third = $this->uploadKindle($app, $cookies, $csrf, $epub, $source, 'Kindle Book.azw3');
+        $this->assertSame('review', $third['status']);
+        $this->request($app, 'POST', 'uploads/resolve', ['id' => $third['review']['id'], 'choice' => 'keep_library'], $cookies, $csrf);
+        $this->assertSame(4, (int) $pdo->query('SELECT COUNT(*) FROM blob')->fetchColumn(), 'the book, its Kindle file, cover and thumbnail');
+        $this->assertSame(4, count(glob($this->root . '/data/blobs/*') ?: []));
+    }
+
+    public function testKindleUploadChecks(): void
+    {
+        [$app, $cookies, $csrf] = $this->installed();
+        $start = fn (array $data): ?string => self::errorCode($this->request($app, 'POST', 'uploads/start', $data, $cookies, $csrf));
+        $this->assertSame('not_epub', $start(['name' => 'book.mobi', 'size' => 10]), 'the browser converts Kindle books first');
+        $this->assertSame('not_epub', $start(['name' => 'book.azw3', 'size' => 10, 'converted' => 10]));
+        $this->assertSame('not_epub', $start(['name' => 'book.azw3', 'size' => 10, 'converted' => '5']));
+        $this->assertSame('invalid_field', $start(['name' => 'book.epub', 'size' => 10, 'converted' => 5]));
+        $this->assertSame('too_large', $start(['name' => 'big.mobi', 'size' => 300 * 1024 * 1024, 'converted' => 10]));
+        $this->assertSame('too_large', $start(['name' => 'big.mobi', 'size' => 300 * 1024 * 1024, 'converted' => 290 * 1024 * 1024]));
+        $this->assertSame(null, $start(['name' => 'fine.azw3', 'size' => 400 * 1024 * 1024, 'converted' => 200 * 1024 * 1024]), 'each file has its own limit');
+    }
+
     public function testUploadChecks(): void
     {
         [$app, $cookies, $csrf] = $this->installed();

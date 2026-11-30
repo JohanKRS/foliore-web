@@ -4,7 +4,7 @@ Foliore Web is the self-hosted web version of [Foliore](https://github.com/Johan
 
 [Leia em português](#português)
 
-> **Status: early.** This version covers installation, the password, importing EPUB files from the browser, the library with search, filters and sorting, editing metadata and covers, looking up metadata in open catalogs, downloading the prepared EPUB, sending books to a Kindle by e-mail, reading in the browser, syncing books, reading positions and settings with the Foliore app through Google Drive, and the optional AI features with your own OpenAI API key. Signing in with ChatGPT comes in a next version.
+> **Status: early.** This version covers installation, the password, importing EPUB, MOBI and AZW3 files from the browser, the library with search, filters and sorting, editing metadata and covers, looking up metadata in open catalogs, downloading the prepared EPUB, sending books to a Kindle by e-mail, reading in the browser, syncing books, reading positions and settings with the Foliore app through Google Drive, and the optional AI features with your own OpenAI API key. Signing in with ChatGPT comes in a next version.
 
 ## Requirements
 
@@ -42,6 +42,10 @@ Upload the new files over the old ones, keeping `config.php` and the data folder
 ## Forgot the password
 
 Delete `config.php` on the server and open the address again. Choose the same data folder and type the **recovery key** shown when you installed: the library is kept, its books open with the new password, and every browser is signed out. Without the recovery key the books cannot be opened again, so keep it somewhere safe. Settings can make a new one (the old one then stops working).
+
+## MOBI and AZW3
+
+Kindle books in MOBI or AZW3 are imported too, as in the app. They are converted to EPUB in your browser, before anything is sent, by [libmobi](https://github.com/bfabiszewski/libmobi): the same library and the same steps as the app, compiled to WebAssembly. The server checks the EPUB again and keeps the Kindle file, encrypted, in the book's **Original files**. Books with DRM cannot be converted, and neither can print replica (AZW4) books.
 
 ## Read in the browser
 
@@ -99,7 +103,7 @@ Purchased EPUBs often may not be shared, and a web server is easier to reach tha
 - The password is hashed with Argon2id (bcrypt where PHP lacks it). After 5 wrong passwords from one address, each new try waits 30 seconds, doubling up to 15 minutes.
 - Sessions live in the database (only a hash of the cookie is stored), last 30 days from the last visit, and use `HttpOnly`, `SameSite=Strict` and `Secure` cookies. Settings shows how many browsers are signed in and can sign the others out.
 - Every change needs a JSON request with a custom header and a per-session token, so other sites cannot act on your behalf.
-- Pages send a strict Content Security Policy: no inline scripts, nothing loaded from other sites. Preact and htm are bundled in `assets/vendor`.
+- Pages send a strict Content Security Policy: no inline scripts, nothing loaded from other sites. Preact, htm and the MOBI converter are bundled in `assets/vendor`; the policy allows compiling WebAssembly (`'wasm-unsafe-eval'`), not `eval`.
 - The reader takes the book's own scripts out and shows each chapter in a sandboxed frame with its own policy, so a book cannot run code or load anything from the internet. Its links to other sites open only after you confirm.
 - The Google Drive sign-in, the SMTP password and the OpenAI API key are sealed with the library's key, like the books, so they work only while you are signed in.
 
@@ -114,11 +118,13 @@ tools/build-release.sh                       # dist/foliore-web-<version>.zip
 
 There is no build step: the browser loads the ES modules in `assets/js` directly. Interface text lives in `assets/i18n/<language>.json`, one file per language the Android app supports.
 
+The one compiled file is `assets/vendor/libmobi/mobi.wasm`, the MOBI and AZW3 converter. It is built from the unchanged libmobi sources in `third-party/libmobi` by `third-party/libmobi/foliore/build.sh` (clang and wasi-libc on Ubuntu 24.04), and CI checks that the committed file matches them.
+
 A release is published by pushing a tag `v<version>` that matches `app/src/Version.php` and a section in `CHANGELOG.md`. The release workflow writes Foliore's Google sign-in into the ZIP (`app/google-client.php`) from the `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` Actions secrets; it is never committed.
 
 ## License
 
-[GNU General Public License version 3](LICENSE). Bundled: [Preact](https://preactjs.com/) (MIT), [htm](https://github.com/developit/htm) (Apache 2.0) and Cormorant Garamond (SIL Open Font License).
+[GNU General Public License version 3](LICENSE). Bundled: [Preact](https://preactjs.com/) (MIT), [htm](https://github.com/developit/htm) (Apache 2.0), Cormorant Garamond (SIL Open Font License) and [libmobi](https://github.com/bfabiszewski/libmobi) (LGPL 3.0 or later, with miniz in the public domain; sources in `third-party/libmobi`, also in the release ZIP).
 
 ---
 
@@ -126,7 +132,7 @@ A release is published by pushing a tag `v<version>` that matches `app/src/Versi
 
 O Foliore Web é a versão web, para hospedar você mesmo, do [Foliore](https://github.com/JohanKRS/foliore), o gerenciador de bibliotecas EPUB gratuito e de código aberto. Funciona em quase qualquer hospedagem com PHP: envie a pasta, abra o endereço e siga três etapas. A biblioteca fica num banco SQLite, os livros ficam criptografados com a sua senha e a biblioteca sincroniza com o app Foliore para Android pelo Google Drive.
 
-> **Estado: inicial.** Esta versão traz a instalação, a senha, a importação de EPUBs pelo navegador, a biblioteca com busca, filtros e ordenação, a edição de metadados e capas, a busca de metadados em catálogos abertos, o download do EPUB preparado, o envio de livros para o Kindle por e-mail, a leitura no navegador, a sincronização de livros, posições de leitura e ajustes com o app Foliore pelo Google Drive, e as funções opcionais de IA com a sua própria chave de API da OpenAI. O login com o ChatGPT chega numa próxima versão.
+> **Estado: inicial.** Esta versão traz a instalação, a senha, a importação de EPUB, MOBI e AZW3 pelo navegador, a biblioteca com busca, filtros e ordenação, a edição de metadados e capas, a busca de metadados em catálogos abertos, o download do EPUB preparado, o envio de livros para o Kindle por e-mail, a leitura no navegador, a sincronização de livros, posições de leitura e ajustes com o app Foliore pelo Google Drive, e as funções opcionais de IA com a sua própria chave de API da OpenAI. O login com o ChatGPT chega numa próxima versão.
 
 ### Requisitos
 
@@ -151,6 +157,10 @@ Envie os arquivos novos por cima dos antigos, mantendo o `config.php` e a pasta 
 ### Esqueci a senha
 
 Apague o `config.php` no servidor e abra o endereço de novo. Escolha a mesma pasta de dados e digite a **chave de recuperação** mostrada na instalação: a biblioteca é mantida, os livros abrem com a senha nova e todos os navegadores saem da conta. Sem a chave de recuperação, os livros não podem mais ser abertos, então guarde-a em um lugar seguro. Nas Configurações dá para criar uma nova (a anterior deixa de funcionar).
+
+### MOBI e AZW3
+
+Livros do Kindle em MOBI ou AZW3 também são importados, como no app. Eles são convertidos para EPUB no seu navegador, antes de qualquer envio, pela [libmobi](https://github.com/bfabiszewski/libmobi): a mesma biblioteca e os mesmos passos do app, compilados para WebAssembly. O servidor confere o EPUB de novo e guarda o arquivo do Kindle, criptografado, em **Arquivos originais** do livro. Livros com DRM não podem ser convertidos, nem livros de réplica impressa (AZW4).
 
 ### Ler no navegador
 
@@ -208,10 +218,10 @@ EPUBs comprados muitas vezes não podem ser compartilhados, e um servidor web é
 - A senha é guardada com Argon2id (ou bcrypt, se o PHP não tiver). Depois de 5 senhas erradas vindas do mesmo endereço, cada nova tentativa espera 30 segundos, dobrando até 15 minutos.
 - As sessões ficam no banco (só um hash do cookie é guardado), duram 30 dias desde a última visita e usam cookies `HttpOnly`, `SameSite=Strict` e `Secure`. As Configurações mostram quantos navegadores estão conectados e desconectam os outros.
 - Toda alteração exige um pedido JSON com um cabeçalho próprio e um token da sessão, então outros sites não agem em seu nome.
-- As páginas usam uma Content Security Policy rígida: sem scripts embutidos e nada carregado de outros sites.
+- As páginas usam uma Content Security Policy rígida: sem scripts embutidos e nada carregado de outros sites. A política permite compilar WebAssembly (`'wasm-unsafe-eval'`), para o conversor de MOBI, mas não `eval`.
 - O leitor tira os scripts do próprio livro e mostra cada capítulo num quadro isolado com uma política própria, então um livro não consegue rodar código nem carregar nada da internet. Links para outros sites só abrem depois que você confirma.
 - O login do Google Drive, a senha do SMTP e a chave de API da OpenAI são selados com a chave da biblioteca, como os livros, então só funcionam enquanto você está conectado.
 
 ### Licença
 
-[Licença Pública Geral GNU, versão 3](LICENSE).
+[Licença Pública Geral GNU, versão 3](LICENSE). Inclui: [Preact](https://preactjs.com/) (MIT), [htm](https://github.com/developit/htm) (Apache 2.0), Cormorant Garamond (SIL Open Font License) e [libmobi](https://github.com/bfabiszewski/libmobi) (LGPL 3.0 ou posterior, com o miniz em domínio público; código em `third-party/libmobi`, também no ZIP do release).

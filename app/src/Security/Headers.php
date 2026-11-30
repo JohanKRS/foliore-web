@@ -8,8 +8,12 @@ use Foliore\Http\Response;
 
 final class Headers
 {
-    /** Content Security Policy for the app shell: no inline scripts, nothing from other sites. */
-    public const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
+    /**
+     * Content Security Policy for the app shell: no inline scripts, nothing
+     * from other sites. WebAssembly may be compiled (not eval): the MOBI and
+     * AZW3 converter is libmobi, built to assets/vendor/libmobi/mobi.wasm.
+     */
+    public const CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; "
         . "font-src 'self'; connect-src 'self'; media-src 'self' blob:; frame-src 'self' blob:; worker-src 'self' blob:; "
         . "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 

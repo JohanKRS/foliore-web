@@ -1,0 +1,29 @@
+Foliore Web uses libmobi 0.12, copyright Bartek Fabiszewski and contributors,
+under LGPL-3.0-or-later, to convert MOBI and AZW3 books to EPUB in the
+browser. Upstream revision (the same as the Foliore app):
+906274205c11944b628da1c553b255acb1af7c55
+https://github.com/bfabiszewski/libmobi
+
+The src directory, AUTHORS, COPYING, COPYING.GPL and README.md are unchanged
+upstream files. src/miniz.c is the public domain miniz library that libmobi
+ships; here it replaces the system zlib. Encryption support is disabled.
+
+Foliore Web supplies foliore/mobi_wasm.c, a port of the app's
+mobi_conversion.c that reads the book from memory and hands each extracted
+file to the page, and foliore/build.sh. Both are also distributed under
+LGPL-3.0-or-later.
+
+The result is assets/vendor/libmobi/mobi.wasm, a separate WebAssembly file
+that the page loads (assets/js/convert.js). You may modify libmobi or the
+adapter and replace that file with your own build:
+
+1. On Ubuntu 24.04, install clang-18, lld-18, wasi-libc and
+   libclang-rt-18-dev-wasm32.
+2. Run third-party/libmobi/foliore/build.sh. It writes
+   assets/vendor/libmobi/mobi.wasm.
+3. Upload that file over the one on your server.
+
+The complete corresponding source is this directory, which is part of the
+Foliore Web repository and of every release ZIP. Keep it and these licenses
+when redistributing modified LGPL components, and identify your changes as
+the licenses require.

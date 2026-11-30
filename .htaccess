@@ -19,13 +19,14 @@ DirectoryIndex index.php
     AddType text/javascript .js .mjs
     AddType application/json .json
     AddType font/woff2 .woff2
+    AddType application/wasm .wasm
     AddType image/svg+xml .svg
 </IfModule>
 
 # Ask the browser to check for a newer copy of scripts and styles, so an
 # update shows up without clearing the cache.
 <IfModule mod_headers.c>
-    <FilesMatch "\.(js|css|json|svg|woff2)$">
+    <FilesMatch "\.(js|css|json|svg|woff2|wasm)$">
         Header set Cache-Control "no-cache"
         Header set X-Content-Type-Options "nosniff"
     </FilesMatch>

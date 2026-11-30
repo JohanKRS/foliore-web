@@ -40,6 +40,16 @@ jobs:
       - name: Check scripts and translations
         run: node tools/check-assets.mjs
 
+  libmobi:
+    name: MOBI converter matches its sources
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install clang and wasi-libc
+        run: sudo apt-get update && sudo apt-get install -y clang-18 lld-18 wasi-libc libclang-rt-18-dev-wasm32
+      - name: Rebuild mobi.wasm and compare
+        run: third-party/libmobi/foliore/build.sh --check
+
   package:
     name: Release ZIP
     runs-on: ubuntu-latest
@@ -56,4 +66,6 @@ jobs:
           unzip -l dist/foliore-web-*.zip > dist/listing.txt
           grep -q 'foliore-web/index.php' dist/listing.txt
           grep -q 'foliore-web/data/.htaccess' dist/listing.txt
+          grep -q 'foliore-web/assets/vendor/libmobi/mobi.wasm' dist/listing.txt
+          grep -q 'foliore-web/third-party/libmobi/foliore/mobi_wasm.c' dist/listing.txt
           ! grep -Eq 'tests/|tools/|config\.php|google-client\.php|\.sqlite' dist/listing.txt

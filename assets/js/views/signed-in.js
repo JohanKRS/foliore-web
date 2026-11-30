@@ -2,6 +2,7 @@ import { html, useCallback, useEffect, useRef, useState } from '../lib.js';
 import { DATA_PROBE_TEXT, api, isPubliclyReadable, onSignedOut as whenSignedOut } from '../api.js';
 import { t } from '../i18n.js';
 import { useUploads } from '../uploads.js';
+import { ebookFormat } from '../convert.js';
 import { useSync } from '../sync.js';
 import { Notice } from './common.js';
 import { BookView } from './book.js';
@@ -32,8 +33,8 @@ async function droppedFiles(dataTransfer) {
   async function walk(entry, depth) {
     if (entry.isFile) {
       const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
-      // Inside folders only EPUBs count; a single dropped file is always tried, to say why it failed.
-      if (depth === 0 || /\.epub$/i.test(file.name)) files.push(file);
+      // Inside folders only books count; a single dropped file is always tried, to say why it failed.
+      if (depth === 0 || ebookFormat(file.name) !== null) files.push(file);
     } else if (entry.isDirectory && depth < 8) {
       for (const child of await readAll(entry.createReader())) await walk(child, depth + 1);
     }

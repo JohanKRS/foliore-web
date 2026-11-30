@@ -1,9 +1,11 @@
 // Importing books from this browser. Each file goes up in parts small enough
 // for any host's limits; the server encrypts every part as it arrives. A lost
-// connection resumes from what the server already has.
+// connection resumes from what the server already has. MOBI and AZW3 books
+// are converted to EPUB here first, and go up with the original file.
 
 import { useCallback, useEffect, useRef, useState } from './lib.js';
 import { ApiError, api, apiBinary } from './api.js';
+import { ConversionError, convertToEpub, ebookFormat } from './convert.js';
 
 const RETRIES = 5;
 
@@ -19,21 +21,40 @@ function pause(ms, signal) {
 
 const retryable = (error) => error instanceof ApiError && (error.status === 0 || error.status >= 500 || error.status === 429);
 
-/** Uploads and imports one file. Resolves with the server's result: imported, duplicate, review or failed. */
-export async function uploadBook(file, { onProgress, signal } = {}) {
-  if (!/\.epub$/i.test(file.name)) return { status: 'failed', reason: 'not_epub', name: file.name };
+/**
+ * Uploads and imports one file. Resolves with the server's result: imported,
+ * duplicate, review or failed. onConverting runs before a Kindle book is converted.
+ */
+export async function uploadBook(file, { onProgress, onConverting, signal } = {}) {
+  const format = ebookFormat(file.name);
+  if (format === null) return { status: 'failed', reason: 'not_epub', name: file.name };
   if (file.size === 0) return { status: 'failed', reason: 'empty', name: file.name };
-  const { id, partBytes } = await api('uploads/start', { name: file.name, size: file.size });
+  let body = file;
+  let converted;
+  if (format !== 'epub') {
+    onConverting?.();
+    try {
+      const epub = await convertToEpub(file);
+      // The EPUB, then the Kindle file it came from: the server keeps both.
+      body = new Blob([epub, file]);
+      converted = epub.size;
+    } catch (error) {
+      if (error instanceof ConversionError) return { status: 'failed', reason: error.reason, name: file.name };
+      throw error;
+    }
+    if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
+  }
+  const { id, partBytes } = await api('uploads/start', { name: file.name, size: body.size, converted });
   let offset = 0;
   let failures = 0;
   try {
-    while (offset < file.size) {
+    while (offset < body.size) {
       if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-      const part = file.slice(offset, Math.min(file.size, offset + partBytes));
+      const part = body.slice(offset, Math.min(body.size, offset + partBytes));
       try {
         offset = (await apiBinary('uploads/part', { id, offset }, part, signal)).received;
         failures = 0;
-        onProgress?.(offset / file.size);
+        onProgress?.(offset / body.size);
       } catch (error) {
         if (error instanceof ApiError && error.code === 'upload_offset' && Number.isInteger(error.details.received)) {
           offset = error.details.received;
@@ -96,7 +117,8 @@ export function useUploads(onChanged) {
       try {
         const result = await uploadBook(item.file, {
           signal: controller.current.signal,
-          onProgress: (progress) => update(item.key, { progress }),
+          onConverting: () => update(item.key, { converting: true }),
+          onProgress: (progress) => update(item.key, { progress, converting: false }),
         });
         update(item.key, { state: result.status, reason: result.reason, bookId: result.bookId, progress: 1 });
         if (result.status === 'review' && result.review) {

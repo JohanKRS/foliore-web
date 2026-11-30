@@ -24,12 +24,16 @@ use Foliore\Storage\TempFiles;
  * a dropped connection resumes where it stopped. Each part is sealed to the
  * library's public key as it arrives: nothing unencrypted is left behind if an
  * upload is abandoned. Finishing joins the parts and imports the book.
+ *
+ * A MOBI or AZW3 book is converted by the browser first. Its upload carries
+ * the EPUB followed by the Kindle file, and `converted` says where the EPUB
+ * ends.
  */
 final class UploadController
 {
     private const RECEIVING_EXPIRES = 24 * 3600;
     private const REVIEW_EXPIRES = 30 * 24 * 3600;
-    public const EXTENSIONS = ['epub'];
+    public const EXTENSIONS = ['epub', 'mobi', 'azw3'];
 
     public function __construct(private readonly App $app)
     {
@@ -48,14 +52,28 @@ final class UploadController
         if (!is_int($size) || $size <= 0) {
             throw new HttpError(400, 'empty');
         }
-        if ($size > EpubArchive::EPUB_BYTES) {
-            throw new HttpError(413, 'too_large');
+        $converted = $data['converted'] ?? null;
+        if ($extension === 'epub') {
+            if ($converted !== null) {
+                throw new HttpError(400, 'invalid_field', 'Only Kindle books are converted.', ['field' => 'converted']);
+            }
+            if ($size > EpubArchive::EPUB_BYTES) {
+                throw new HttpError(413, 'too_large');
+            }
+        } else {
+            // Kindle books are converted in the browser; the server never reads them.
+            if (!is_int($converted) || $converted <= 0 || $converted >= $size) {
+                throw new HttpError(415, 'not_epub');
+            }
+            if ($converted > EpubArchive::EPUB_BYTES || $size - $converted > EpubArchive::EPUB_BYTES) {
+                throw new HttpError(413, 'too_large');
+            }
         }
         $this->purgeStale();
         $id = Installer::uuid();
         $now = $this->app->now();
-        $this->app->pdo()->prepare('INSERT INTO upload (id, name, size, received, parts, state, created_at, updated_at) VALUES (?, ?, ?, 0, 0, ?, ?, ?)')
-            ->execute([$id, mb_substr($name, 0, 255), $size, 'receiving', $now, $now]);
+        $this->app->pdo()->prepare('INSERT INTO upload (id, name, size, received, parts, state, converted_size, created_at, updated_at) VALUES (?, ?, ?, 0, 0, ?, ?, ?, ?)')
+            ->execute([$id, mb_substr($name, 0, 255), $size, 'receiving', $converted, $now, $now]);
         return Response::json(['id' => $id, 'partBytes' => self::partBytes()]);
     }
 
@@ -98,10 +116,11 @@ final class UploadController
         $temp = new TempFiles($this->app->config()->dataDir());
         $temp->purgeStale();
         $path = $temp->create('.epub');
+        $source = $upload['converted_size'] === null ? null : $temp->create('.source');
         try {
-            $this->joinParts($upload, $key, $path);
+            $this->joinParts($upload, $key, $path, $source);
             $this->deleteParts($upload['id']);
-            $result = $this->importer()->import($path, (string) $upload['name'], $key->publicKey);
+            $result = $this->importer()->import($path, (string) $upload['name'], $key->publicKey, false, $source);
             if ($result['status'] !== 'review') {
                 $this->deleteUpload($upload['id']);
                 return Response::json(['result' => $result + ['name' => $upload['name']]]);
@@ -122,11 +141,15 @@ final class UploadController
             }
             $blobs = new BlobStore($this->app->pdo(), $this->app->config()->dataDir());
             $blob = $blobs->putFile($path, $key->publicKey, $this->app->now());
-            $this->app->pdo()->prepare('UPDATE upload SET state = ?, blob_id = ?, review_json = ?, updated_at = ? WHERE id = ?')
-                ->execute(['review', $blob['id'], Books::json($result), $this->app->now(), $upload['id']]);
+            $sourceBlob = $source === null ? null : $blobs->putFile($source, $key->publicKey, $this->app->now())['id'];
+            $this->app->pdo()->prepare('UPDATE upload SET state = ?, blob_id = ?, source_blob_id = ?, review_json = ?, updated_at = ? WHERE id = ?')
+                ->execute(['review', $blob['id'], $sourceBlob, Books::json($result), $this->app->now(), $upload['id']]);
             return Response::json(['result' => ['status' => 'review', 'review' => $this->reviewView($upload['id'], (string) $upload['name'], $result, $key), 'name' => $upload['name']]]);
         } finally {
             @unlink($path);
+            if ($source !== null) {
+                @unlink($source);
+            }
             $temp->cleanUp();
         }
     }
@@ -157,24 +180,31 @@ final class UploadController
         $blobs = new BlobStore($this->app->pdo(), $this->app->config()->dataDir());
         if ($choice === 'keep_library') {
             $this->deleteUpload($upload['id']);
-            $blobs->deleteUnused([$upload['blob_id']]);
+            $blobs->deleteUnused([$upload['blob_id'], $upload['source_blob_id']]);
             return Response::json(['result' => ['status' => 'duplicate', 'bookId' => $review['existing']['id'] ?? null, 'name' => $upload['name']]]);
         }
         $key = Guard::libraryKey($this->app, $session);
         $temp = new TempFiles($this->app->config()->dataDir());
         $path = $temp->create('.epub');
+        $source = $upload['source_blob_id'] === null ? null : $temp->create('.source');
         try {
             $blobs->readToFile((string) $upload['blob_id'], $key, $path);
-            $result = $this->importer()->import($path, (string) $upload['name'], $key->publicKey, true);
+            if ($source !== null) {
+                $blobs->readToFile((string) $upload['source_blob_id'], $key, $source);
+            }
+            $result = $this->importer()->import($path, (string) $upload['name'], $key->publicKey, true, $source);
         } finally {
             @unlink($path);
+            if ($source !== null) {
+                @unlink($source);
+            }
             $temp->cleanUp();
         }
         if ($result['status'] === 'imported' && isset($review['existing']['id'])) {
             $this->editor()->delete([(string) $review['existing']['id']]);
         }
         $this->deleteUpload($upload['id']);
-        $blobs->deleteUnused([$upload['blob_id']]);
+        $blobs->deleteUnused([$upload['blob_id'], $upload['source_blob_id']]);
         return Response::json(['result' => $result + ['name' => $upload['name']]]);
     }
 
@@ -185,7 +215,7 @@ final class UploadController
         $upload = is_string($id) ? $this->find($id) : null;
         if ($upload !== null) {
             $this->deleteUpload($upload['id']);
-            (new BlobStore($this->app->pdo(), $this->app->config()->dataDir()))->deleteUnused([$upload['blob_id']]);
+            (new BlobStore($this->app->pdo(), $this->app->config()->dataDir()))->deleteUnused([$upload['blob_id'], $upload['source_blob_id']]);
         }
         return Response::json(['cancelled' => $upload !== null]);
     }
@@ -242,11 +272,18 @@ final class UploadController
         return ['id' => $id, 'name' => $name, 'existing' => $existing, 'incoming' => $incoming];
     }
 
-    /** @param array<string, mixed> $upload */
-    private function joinParts(array $upload, LibraryKey $key, string $path): void
+    /**
+     * Writes the uploaded bytes to $path; for a converted Kindle book, the
+     * EPUB goes to $path and the Kindle file after it to $source.
+     *
+     * @param array<string, mixed> $upload
+     */
+    private function joinParts(array $upload, LibraryKey $key, string $path, ?string $source = null): void
     {
+        $boundary = $source === null ? (int) $upload['size'] : (int) $upload['converted_size'];
         $output = fopen($path, 'wb');
-        if ($output === false) {
+        $rest = $source === null ? null : fopen($source, 'wb');
+        if ($output === false || $rest === false) {
             throw new \RuntimeException('Cannot write a temporary file');
         }
         try {
@@ -258,7 +295,14 @@ final class UploadController
                 if ($bytes === false) {
                     throw new HttpError(409, 'upload_damaged');
                 }
-                fwrite($output, $bytes);
+                $head = max(0, min(strlen($bytes), $boundary - $written));
+                fwrite($output, substr($bytes, 0, $head));
+                if ($head < strlen($bytes)) {
+                    if ($rest === null) {
+                        throw new HttpError(409, 'upload_damaged');
+                    }
+                    fwrite($rest, substr($bytes, $head));
+                }
                 $written += strlen($bytes);
             }
             if ($written !== (int) $upload['size']) {
@@ -266,6 +310,9 @@ final class UploadController
             }
         } finally {
             fclose($output);
+            if ($rest !== null) {
+                fclose($rest);
+            }
         }
     }
 
@@ -320,12 +367,13 @@ final class UploadController
     private function purgeStale(): void
     {
         $now = $this->app->now();
-        $statement = $this->app->pdo()->prepare("SELECT id, blob_id FROM upload WHERE (state = 'receiving' AND updated_at < ?) OR (state = 'review' AND updated_at < ?)");
+        $statement = $this->app->pdo()->prepare("SELECT id, blob_id, source_blob_id FROM upload WHERE (state = 'receiving' AND updated_at < ?) OR (state = 'review' AND updated_at < ?)");
         $statement->execute([$now - self::RECEIVING_EXPIRES, $now - self::REVIEW_EXPIRES]);
         $blobs = [];
         foreach ($statement->fetchAll() as $row) {
             $this->deleteUpload((string) $row['id']);
             $blobs[] = $row['blob_id'];
+            $blobs[] = $row['source_blob_id'];
         }
         (new BlobStore($this->app->pdo(), $this->app->config()->dataDir()))->deleteUnused($blobs);
     }

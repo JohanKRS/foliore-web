@@ -12,7 +12,7 @@ namespace Foliore;
  */
 final class Assets
 {
-    private const TYPES = ['js', 'css', 'json', 'svg', 'woff2'];
+    private const TYPES = ['js', 'css', 'json', 'svg', 'woff2', 'wasm'];
 
     /** @var list<string>|null */
     private ?array $files = null;
