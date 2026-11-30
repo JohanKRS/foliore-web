@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Foliore\Install;
 
+use Foliore\Config;
+
 /** What the server needs, checked before installing and shown in the installer. */
 final class Requirements
 {
@@ -35,7 +37,9 @@ final class Requirements
             'required' => true,
             'value' => $sqlite ?? '',
         ];
-        $items[] = ['id' => 'root_writable', 'ok' => is_writable($root), 'required' => true, 'value' => $root];
+        // config.php is written there: next to index.php, or in FOLIORE_CONFIG_DIR.
+        $configDir = Config::directory($root);
+        $items[] = ['id' => 'root_writable', 'ok' => is_writable($configDir), 'required' => true, 'value' => $configDir];
         foreach (self::RECOMMENDED_EXTENSIONS as $extension) {
             $items[] = ['id' => 'ext_' . $extension, 'ok' => extension_loaded($extension), 'required' => false, 'value' => $extension];
         }

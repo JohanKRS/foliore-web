@@ -1,0 +1,22 @@
+# Foliore Web with Docker Compose. From this folder:
+#
+#   docker compose up -d       # then open http://localhost:8080
+#
+# The library and config.php live in the foliore-web volume. To update, put the
+# new release's files here and run `docker compose up -d --build`.
+services:
+  foliore-web:
+    build: .
+    image: foliore-web
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    volumes:
+      - foliore-web:/var/lib/foliore
+    # Behind a reverse proxy that serves HTTPS, name its addresses so wrong
+    # passwords are slowed down per visitor rather than for everyone:
+    # environment:
+    #   FOLIORE_TRUSTED_PROXIES: "172.16.0.0/12"
+
+volumes:
+  foliore-web:

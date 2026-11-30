@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Foliore\Api;
 
 use Foliore\App;
+use Foliore\Config;
 use Foliore\Http\HttpError;
 use Foliore\Http\Request;
 use Foliore\Http\Response;
@@ -33,6 +34,7 @@ final class InstallController
             'localNetwork' => $request->isLocalNetwork(),
             'languages' => Installer::LANGUAGES,
             'themes' => Installer::THEMES,
+            'dataDir' => Config::defaultDataDir($this->app->root),
         ]);
     }
 

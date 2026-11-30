@@ -39,7 +39,8 @@ export function InstallView({ state, onInstalled, onLanguage }) {
         ${!requirements && !loadError && html`<p class="muted">${t('status.loading')}</p>`}
         ${requirements && step === 1 && html`<${RequirementsStep} requirements=${requirements} onNext=${() => setStep(2)} />`}
         ${requirements && step === 2 && html`
-          <${FolderStep} folder=${folder} onFolder=${setFolder} onBack=${() => setStep(1)} onNext=${() => setStep(3)} />`}
+          <${FolderStep} folder=${folder} suggested=${requirements.dataDir || 'data'} onFolder=${setFolder}
+            onBack=${() => setStep(1)} onNext=${() => setStep(3)} />`}
         ${requirements && step === 3 && !recoveryKey && html`
           <${PasswordStep} folder=${folder} onBack=${() => setStep(2)} onLanguage=${onLanguage}
             onInstalled=${(key) => (key ? setRecoveryKey(key) : onInstalled())} />`}
@@ -70,8 +71,8 @@ function RequirementsStep({ requirements, onNext }) {
     </div>`;
 }
 
-function FolderStep({ folder, onFolder, onBack, onNext }) {
-  const [path, setPath] = useState(folder ? folder.requested : 'data');
+function FolderStep({ folder, suggested, onFolder, onBack, onNext }) {
+  const [path, setPath] = useState(folder ? folder.requested : suggested);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
 

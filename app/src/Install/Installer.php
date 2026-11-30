@@ -39,7 +39,7 @@ final class Installer
 
     public function isInstalled(): bool
     {
-        return is_file($this->root . '/' . Config::FILE);
+        return is_file(Config::path($this->root));
     }
 
     /** @return array{dataDir: string, probeUrl: string|null, existingLibrary: bool, needsRecoveryKey: bool} */
@@ -84,7 +84,7 @@ final class Installer
      */
     public function finish(array $input): array
     {
-        $lock = fopen($this->root . '/.install.lock', 'c');
+        $lock = fopen(Config::directory($this->root) . '/.install.lock', 'c');
         if ($lock === false || !flock($lock, LOCK_EX)) {
             throw new InstallError('install_locked');
         }
@@ -142,12 +142,12 @@ final class Installer
                 'secret_key' => base64_encode($secretKey),
                 'installed_at' => gmdate('c'),
             ];
-            Paths::writeAtomic($this->root . '/' . Config::FILE, Config::render($values), 0640);
+            Paths::writeAtomic(Config::path($this->root), Config::render($values), 0640);
             return ['config' => Config::fromArray($this->root, $values), 'key' => $vault['key'], 'recoveryKey' => $vault['recoveryKey']];
         } finally {
             flock($lock, LOCK_UN);
             fclose($lock);
-            @unlink($this->root . '/.install.lock');
+            @unlink(Config::directory($this->root) . '/.install.lock');
         }
     }
 

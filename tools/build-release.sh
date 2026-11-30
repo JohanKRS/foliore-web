@@ -18,6 +18,8 @@ out="dist/$name"
 rm -rf dist
 mkdir -p "$out"
 cp -R index.php .htaccess .user.ini LICENSE README.md CHANGELOG.md app assets "$out/"
+# Docker: the unzipped folder builds an image that includes the Google sign-in below.
+cp -R Dockerfile compose.yaml .dockerignore docker "$out/"
 # libmobi's sources travel with the WebAssembly file built from them (LGPL).
 mkdir "$out/third-party"
 cp -R third-party/libmobi "$out/third-party/"
