@@ -303,14 +303,19 @@ final class LibraryController
 
     private function editor(): Editor
     {
-        $pdo = $this->app->pdo();
+        return self::editorFor($this->app);
+    }
+
+    public static function editorFor(App $app): Editor
+    {
+        $pdo = $app->pdo();
         return new Editor(
             $pdo,
-            $this->blobs(),
+            new BlobStore($pdo, $app->config()->dataDir()),
             new Books($pdo),
-            new TempFiles($this->app->config()->dataDir()),
-            (string) $this->app->settings()->get('device_id', 'web'),
-            $this->app->now(),
+            new TempFiles($app->config()->dataDir()),
+            (string) $app->settings()->get('device_id', 'web'),
+            $app->now(),
         );
     }
 

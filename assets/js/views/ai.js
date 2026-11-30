@@ -1,0 +1,280 @@
+// The AI features with the person's own OpenAI API key (the app's
+// OpenAiApiService): the key in Settings, the AI tab of the metadata dialog,
+// and the pieces the cover dialog shares with it. Nothing changes in a book
+// until the person applies a preview (and saves) or uses a cover.
+
+import { html, useEffect, useRef, useState } from '../lib.js';
+import { api } from '../api.js';
+import { errorText, t } from '../i18n.js';
+import { languageName } from '../languages.js';
+import { formatSeriesIndex } from '../format.js';
+import { Notice, PasswordField, Progress } from './common.js';
+
+let known = null;
+
+/** Whether this server has an API key ({ hasApiKey }), or null until the server answered. */
+export function useAiStatus() {
+  const [status, setStatus] = useState(known);
+  useEffect(() => {
+    let alive = true;
+    api('ai').then((result) => {
+      known = result.ai;
+      if (alive) setStatus(result.ai);
+    }, () => {});
+    return () => { alive = false; };
+  }, []);
+  return status;
+}
+
+/** The AI part of Settings: the OpenAI API key, kept sealed on this server. */
+export function AiSection({ synced = null, onSaved = () => {} }) {
+  const [status, setStatus] = useState(null);
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [notice, setNotice] = useState(null);
+
+  function remember(next) {
+    known = next;
+    setStatus(next);
+  }
+
+  useEffect(() => {
+    api('ai').then((result) => remember(result.ai), setError);
+  }, []);
+
+  useEffect(() => {
+    // A key saved or removed on another installation arrived with the settings sync.
+    if (synced && status && synced.hasApiKey !== status.hasApiKey) remember(synced);
+  }, [synced]);
+
+  async function run(route, body, message) {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      remember((await api(route, body)).ai);
+      setKey('');
+      setNotice(message);
+      onSaved();
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const save = (event) => {
+    event.preventDefault();
+    run('ai/key', { apiKey: key }, t('ai.keySaved'));
+  };
+
+  return html`
+    <section class="settings-section ai-settings" id="ai-settings">
+      <h2 class="section-title">${t('ai.title')}</h2>
+      <p>${t('ai.intro')}</p>
+      ${status
+        ? html`
+          <form class="kindle-group" onSubmit=${save}>
+            <h3 class="group-title">${t('ai.keyHeading')}</h3>
+            <p class=${`kindle-state ${status.hasApiKey ? 'ready' : ''}`}>${status.hasApiKey ? t('ai.keyConfigured') : t('ai.keyMissing')}</p>
+            <${PasswordField} id="openai-key" label=${status.hasApiKey ? t('ai.keyReplaceLabel') : t('ai.keyLabel')} value=${key} onInput=${setKey}
+              autocomplete="off" required=${false} maxLength=${1024} hint=${t('ai.keyHint')} />
+            <p class="hint ai-key-link">
+              <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">${t('ai.keyLink')}</a>
+            </p>
+            <div class="actions">
+              <button type="submit" class="button primary" disabled=${busy || key.trim() === ''}>${t('ai.keySave')}</button>
+              <button type="button" class="button quiet" disabled=${busy || !status.hasApiKey}
+                onClick=${() => run('ai/key-clear', {}, t('ai.keyCleared'))}>${t('ai.keyClear')}</button>
+            </div>
+          </form>`
+        : !error && html`<p class="muted">${t('status.loading')}</p>`}
+      ${error && html`<${Notice} tone="danger">${errorText(error)}<//>`}
+      ${notice && html`<${Notice} tone="success">${notice}<//>`}
+    </section>`;
+}
+
+/** The time a request has been running, as m:ss, since an answer checked on the web can take a minute. */
+function useElapsed() {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const started = Date.now();
+    const timer = setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
+/** AiGeneratingStatus: what is running, for how long, and an optional hint under the bar. */
+export function AiWorking({ label, hint }) {
+  const elapsed = useElapsed();
+  return html`
+    <div class="ai-working">
+      <p class="ai-working-line"><span>${label}</span><span class="ai-elapsed">${elapsed}</span></p>
+      <${Progress} label=${label} />
+      ${hint && html`<p class="small muted">${hint}</p>`}
+    </div>`;
+}
+
+/** AiErrorMessage: why a request failed, with OpenAI's own words when the reason is not a known one. */
+export function AiError({ error }) {
+  const detail = error.code === 'ai_request_failed' && typeof error.details?.detail === 'string' ? error.details.detail.trim() : '';
+  return html`
+    <${Notice} tone="danger">
+      <p>${errorText(error.code === 'ai_request_failed' ? { code: error.code } : error)}</p>
+      ${detail && html`<p class="small server-reply">${detail}</p>`}
+    <//>`;
+}
+
+/** AiDataNoticeToggle: which account pays, and what is sent, one tap away. */
+export function AiDataNotice() {
+  const [open, setOpen] = useState(false);
+  return html`
+    <div class="ai-data">
+      <button type="button" class="ai-data-toggle" aria-expanded=${open} onClick=${() => setOpen(!open)}>
+        <span class="icon icon-info" aria-hidden="true"></span>
+        <span>${t('ai.usingApiKey')}</span>
+        <span class=${`icon ${open ? 'icon-expand-less' : 'icon-expand-more'}`} aria-hidden="true"></span>
+      </button>
+      ${open && html`<p class="small muted">${t('ai.disclosure')}</p>`}
+    </div>`;
+}
+
+/** The two equal buttons the app uses to switch a dialog between sources or modes. */
+export function SourceSwitch({ options, value, onChange, disabled = false }) {
+  return html`
+    <div class="source-switch" role="group">
+      ${options.map((option) => html`
+        <button type="button" class="button" aria-pressed=${option.value === value}
+          disabled=${disabled && option.value !== value} onClick=${() => onChange(option.value)}>${option.label}</button>`)}
+    </div>`;
+}
+
+/** The text sent with the request, shown and edited only when asked (the app's "Edit prompt"). */
+export function PromptEditor({ id, label, value, onChange, open, onToggle, disabled }) {
+  return html`
+    <div class="ai-prompt">
+      <button type="button" class="link-button ai-prompt-toggle" disabled=${disabled} aria-expanded=${open} onClick=${onToggle}>
+        <span class="icon icon-edit" aria-hidden="true"></span>${open ? t('ai.hidePrompt') : t('ai.editPrompt')}
+      </button>
+      ${open && html`
+        <div class="field">
+          <label for=${id}>${label}</label>
+          <textarea id=${id} rows="7" maxlength="8000" value=${value} disabled=${disabled}
+            onInput=${(event) => onChange(event.currentTarget.value)}></textarea>
+        </div>`}
+    </div>`;
+}
+
+// The prompts stay as edited while the page is open, like in the app's editor.
+let metadataPrompt = null;
+
+const PREVIEW_ROWS = [
+  ['title', (p) => p.title],
+  ['subtitle', (p) => p.subtitle],
+  ['authors', (p) => p.authors.join(', ')],
+  ['sortAuthor', (p) => p.sortAuthor],
+  ['series', (p) => p.seriesName],
+  ['seriesIndex', (p) => formatSeriesIndex(p.seriesIndex)],
+  ['language', (p) => (p.language ? languageName(p.language) : null)],
+  ['publisher', (p) => p.publisher],
+  ['publishedDate', (p) => p.publishedDate],
+  ['tags', (p) => p.tags.join(', ')],
+  ['isbn', (p) => p.isbn],
+  ['description', (p) => p.description],
+];
+
+/** MetadataPreviewContent: every field as the preview would set it. */
+function PreviewRows({ preview }) {
+  if (!preview) return html`<p class="muted">${t('ai.previewEmpty')}</p>`;
+  return html`
+    <dl class="ai-preview">
+      ${PREVIEW_ROWS.map(([field, value]) => {
+        const text = value(preview);
+        return html`
+          <div class=${field === 'description' ? 'wide' : ''}>
+            <dt>${t(`edit.field.${field}`)}</dt>
+            <dd class=${`${text ? '' : 'muted'} ${field === 'description' ? 'clamp' : ''}`}>${text || '-'}</dd>
+          </div>`;
+      })}
+    </dl>`;
+}
+
+/**
+ * The AI tab of the metadata dialog: a preview of the book's details, filled
+ * and checked on the web from what is in the editor. Applying it puts every
+ * field into the editor; saving keeps them.
+ */
+export function AiMetadataPanel({ bookId, draft, onApply }) {
+  const [prompt, setPrompt] = useState(() => metadataPrompt ?? t('ai.metadataDefaultPrompt'));
+  const [editing, setEditing] = useState(false);
+  const [preview, setPreview] = useState(null);
+  const [running, setRunning] = useState(false);
+  const [error, setError] = useState(null);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+
+  async function generate() {
+    setRunning(true);
+    setError(null);
+    try {
+      const result = await api('ai/metadata', { id: bookId, metadata: draft, prompt });
+      if (alive.current) setPreview(result.preview);
+    } catch (failure) {
+      if (alive.current) setError(failure);
+    } finally {
+      if (alive.current) setRunning(false);
+    }
+  }
+
+  const changePrompt = (value) => {
+    metadataPrompt = value;
+    setPrompt(value);
+  };
+  const ready = preview && !running;
+
+  return html`
+    <h3 class="lookup-label">${t('ai.previewLabel')}</h3>
+    ${running && html`<${AiWorking} label=${t('ai.progressMetadata')} hint=${t('ai.metadataHint')} />`}
+    ${!running && error && html`<${AiError} error=${error} />`}
+    ${!running && html`<${PreviewRows} preview=${preview} />`}
+    <${PromptEditor} id=${`${bookId}-ai-prompt`} label=${t('ai.metadataPromptLabel')} value=${prompt} onChange=${changePrompt}
+      open=${editing} onToggle=${() => setEditing(!editing)} disabled=${running} />
+    <${AiDataNotice} />
+    <div class="actions">
+      ${ready && html`
+        <button type="button" class="button" onClick=${generate}>
+          <span class="icon icon-auto-awesome" aria-hidden="true"></span>${t('ai.regeneratePreview')}
+        </button>`}
+      ${ready
+        ? html`
+          <button type="button" class="button primary" onClick=${() => onApply(preview)}>
+            <span class="icon icon-check" aria-hidden="true"></span>${t('ai.applyPreview')}
+          </button>`
+        : html`
+          <button type="button" class="button primary" disabled=${running || prompt.trim() === ''} onClick=${generate}>
+            <span class="icon icon-auto-awesome" aria-hidden="true"></span>${running ? t('ai.generating') : t('ai.generatePreview')}
+          </button>`}
+    </div>`;
+}
+
+/** applyMetadataPreview in the app: the preview replaces the editor's fields; identifiers stay as they are. */
+export function applyPreview(draft, preview) {
+  const text = (value) => (value === null || value === undefined ? '' : String(value));
+  return {
+    ...draft,
+    title: preview.title,
+    subtitle: text(preview.subtitle),
+    authors: preview.authors.join(', '),
+    sortAuthor: text(preview.sortAuthor),
+    seriesName: text(preview.seriesName),
+    seriesIndex: text(preview.seriesIndex),
+    language: preview.language ? languageName(preview.language) : '',
+    publisher: text(preview.publisher),
+    publishedDate: text(preview.publishedDate),
+    tags: preview.tags.join(', '),
+    isbn: text(preview.isbn),
+    description: text(preview.description),
+  };
+}

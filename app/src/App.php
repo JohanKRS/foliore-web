@@ -36,6 +36,9 @@ final class App
     public ?\Closure $metadataFetch = null;
     /** Tests send Kindle e-mail to a local SMTP server that trusts their own certificate. */
     public ?\Foliore\Kindle\SmtpClient $smtpClient = null;
+    /** Tests answer OpenAI here (see Ai\OpenAi) and the covers it finds (see Ai\CoverDownload). */
+    public ?\Closure $openAiPost = null;
+    public ?\Closure $aiImageFetch = null;
 
     /** @param (\Closure(): int)|null $clock */
     public function __construct(public readonly string $root, ?\Closure $clock = null)

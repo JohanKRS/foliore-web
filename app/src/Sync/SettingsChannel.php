@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Foliore\Sync;
 
+use Foliore\Ai\AiSettings;
 use Foliore\Http\HttpError;
 use Foliore\Kindle\KindleSettings;
 use Foliore\Security\LibraryKey;
@@ -15,8 +16,8 @@ use Foliore\Storage\Settings;
  * library. Each group of settings is replaced as a whole by its newest
  * record; passwords and keys travel encrypted with the settings passphrase.
  *
- * This server uses kindleEmail and smtp. Other groups (openai, and any a newer
- * version adds) are kept and written back as they are.
+ * This server uses all three groups. Any group a newer version adds is kept
+ * and written back as it is.
  */
 final class SettingsChannel
 {
@@ -28,7 +29,7 @@ final class SettingsChannel
     /** The secret fields of each group that has any. */
     public const SECRETS = ['smtp' => ['password'], 'openai' => ['apiKey']];
     /** The groups this server applies to its own settings. */
-    public const LOCAL_GROUPS = ['kindleEmail', 'smtp'];
+    public const LOCAL_GROUPS = ['kindleEmail', 'smtp', 'openai'];
     private const MIME = 'application/json';
     private const PASSPHRASE = 'settings.sync.passphrase';
     private const SALT = 'settings.sync.salt';
@@ -289,9 +290,14 @@ final class SettingsChannel
         $merged = $this->merged();
         $applied = $this->applied();
         $status = $this->kindle->status();
+        $ai = new AiSettings($this->settings);
         foreach (self::LOCAL_GROUPS as $group) {
             if (!isset($merged[$group]) && !isset($applied[$group])) {
-                $hasLocal = $group === 'kindleEmail' ? $status['kindleEmail'] !== null : $status['smtpReady'];
+                $hasLocal = match ($group) {
+                    'kindleEmail' => $status['kindleEmail'] !== null,
+                    'smtp' => $status['smtpReady'],
+                    default => $ai->status()['hasApiKey'],
+                };
                 if ($hasLocal) {
                     $this->changed($group);
                 }
@@ -306,9 +312,20 @@ final class SettingsChannel
                 continue;
             }
             if ($record['deleted']) {
-                $group === 'kindleEmail' ? $this->kindle->clearEmail() : $this->kindle->clearSmtp();
+                match ($group) {
+                    'kindleEmail' => $this->kindle->clearEmail(),
+                    'smtp' => $this->kindle->clearSmtp(),
+                    default => $ai->clearApiKey(),
+                };
             } elseif ($group === 'kindleEmail') {
                 $this->kindle->saveEmail($record['value']['email']);
+            } elseif ($group === 'openai') {
+                $apiKey = $this->secret()?->decrypt($record['value']['apiKey'], 'openai', 'apiKey');
+                if ($apiKey === null) {
+                    $locked[] = $group;
+                    continue;
+                }
+                $ai->saveApiKey($apiKey, $this->key->publicKey);
             } else {
                 $password = $this->secret()?->decrypt($record['value']['password'], 'smtp', 'password');
                 if ($password === null) {
@@ -475,7 +492,9 @@ final class SettingsChannel
     /** Whether this server has its own value for a group with a secret. */
     private function holds(string $group): bool
     {
-        return $group === 'smtp' && $this->kindle->status()['smtpReady'] && $this->kindle->password($this->key) !== null;
+        return $group === 'openai'
+            ? (new AiSettings($this->settings))->apiKey($this->key) !== null
+            : $this->kindle->status()['smtpReady'] && $this->kindle->password($this->key) !== null;
     }
 
     /** This server's record for a group from its own settings, or null while a secret waits for the passphrase. */
@@ -485,6 +504,19 @@ final class SettingsChannel
         $status = $this->kindle->status();
         if ($group === 'kindleEmail') {
             return $status['kindleEmail'] === null ? array_replace($record, ['deleted' => true]) : $record + ['value' => ['email' => $status['kindleEmail']]];
+        }
+        if ($group === 'openai') {
+            $apiKey = (new AiSettings($this->settings))->apiKey($this->key);
+            if ($apiKey === null) {
+                return array_replace($record, ['deleted' => true]);
+            }
+            $secret = $this->secret();
+            if ($secret === null) {
+                return null;
+            }
+            $encrypted = $secret->encrypt($apiKey, 'openai', 'apiKey', (string) base64_decode((string) $this->settings->get(self::SALT), true));
+            $this->saveKeys();
+            return $record + ['value' => ['apiKey' => $encrypted]];
         }
         if ($group !== 'smtp') {
             throw new \InvalidArgumentException('This server does not keep ' . $group);

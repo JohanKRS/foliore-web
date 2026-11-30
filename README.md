@@ -4,12 +4,12 @@ Foliore Web is the self-hosted web version of [Foliore](https://github.com/Johan
 
 [Leia em português](#português)
 
-> **Status: early.** This version covers installation, the password, importing EPUB files from the browser, the library with search, filters and sorting, editing metadata and covers, looking up metadata in open catalogs, downloading the prepared EPUB, sending books to a Kindle by e-mail, reading in the browser, and syncing books and reading positions with the Foliore app through Google Drive. AI features come in the next versions.
+> **Status: early.** This version covers installation, the password, importing EPUB files from the browser, the library with search, filters and sorting, editing metadata and covers, looking up metadata in open catalogs, downloading the prepared EPUB, sending books to a Kindle by e-mail, reading in the browser, syncing books, reading positions and settings with the Foliore app through Google Drive, and the optional AI features with your own OpenAI API key. Signing in with ChatGPT comes in a next version.
 
 ## Requirements
 
 - PHP 8.1 or newer, with `pdo_sqlite`, `sodium`, `zip`, `dom`, `mbstring` and `json` (most hosts have them on).
-- Recommended: `curl` and `openssl` (Google Drive, online metadata and Send to Kindle), `gd` (cover thumbnails), `fileinfo`, `intl`.
+- Recommended: `curl` and `openssl` (Google Drive, online metadata, Send to Kindle and AI), `gd` (cover thumbnails), `fileinfo`, `intl`.
 - Apache, LiteSpeed, Nginx, Caddy or IIS. No database server, Composer, Node or command line needed.
 - Any upload size limit works: books go up in parts of up to 8 MB (half of `post_max_size` when that is smaller), up to 256 MB per book.
 - HTTPS on any address reachable from the internet.
@@ -55,6 +55,14 @@ Delete `config.php` on the server and open the address again. Choose the same da
 - The server does the searching, so the browser only talks to Foliore Web. The catalogs see the server's address and the title, authors and ISBN being looked up. No account or key is needed.
 - Answers are kept for 15 minutes, and Open Library requests are spaced at least a second apart, to stay within its limits.
 
+## AI (optional)
+
+Foliore Web works fully without AI. With your own OpenAI API key, added in **Settings → Artificial intelligence**, it does what the app does with one:
+
+- **Search metadata** opens on an **AI** tab: a preview of the book's details, filled in and checked on the web from what is in the editor (this can take up to a minute). **Apply preview** puts them into the form, and nothing is kept until you save. The open catalogs stay on their own tab.
+- **Generate covers** on the book page draws two new covers in different styles, or finds covers already published for the book. Found covers are downloaded and checked by the server (only from public `https` addresses), and belong to their rights holders: use them only in your personal library. **Use cover** replaces the book's cover right away. A drawn cover you use becomes the visual reference for the next books of the same series, also in the app.
+- The book's details and the prompt (which you can edit) go to OpenAI with your key, and the usage is billed to your OpenAI account. The key is sealed with the library key on the server, never comes back to the browser, and travels to your other installations only encrypted with the settings passphrase.
+
 ## Send to Kindle
 
 **Kindle** on a book's page, or on books selected in the library, e-mails the prepared EPUB to your Kindle, as the app does. Set it up in **Settings → Kindle**:
@@ -71,7 +79,7 @@ In **Settings → Google Drive**, choose **Connect Google Drive** and sign in to
 - The web and the app share one library in the hidden Foliore area of Drive, in the app's format: books, edits, covers and deletions go both ways, and the app's reading positions are kept. A book deleted here is deleted on the phone, and the other way round. Edits made on both sides at once are merged when they touch different fields; otherwise both versions are kept, as in the app.
 - The sync runs while the library is open in a browser: when you open it, shortly after each change, when you come back to the tab, and with **Sync now**. The server cannot sync on its own, because the books are encrypted with your password.
 - Reading positions also take a faster path: leaving a book, or closing or hiding the tab, sends a small file with this library's positions and bookmarks, and opening a book reads the other devices' files. If the phone is further along, the reader asks whether to continue from there. The format is in [docs/reading-channel.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/reading-channel.md).
-- The Kindle address and the SMTP sender travel with the library too, so they are typed once. The SMTP password (and the app's OpenAI key) only travel encrypted with a passphrase you type once on each installation, in **Settings → Google Drive**; Drive never sees them in the clear. The theme, the language and the Google sign-in stay on each installation. The format is in [docs/settings-sync.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/settings-sync.md); the app reads it from its next version.
+- The Kindle address and the SMTP sender travel with the library too, so they are typed once. The SMTP password and the OpenAI API key only travel encrypted with a passphrase you type once on each installation, in **Settings → Google Drive**; Drive never sees them in the clear. The theme, the language and the Google sign-in stay on each installation. The format is in [docs/settings-sync.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/settings-sync.md), shared with the app.
 - If the Drive library was deleted or emptied elsewhere, the sync pauses instead of uploading everything again, until you choose **Recreate in Drive from this library**.
 - **Disconnect without deleting** forgets the Google sign-in on this server only. It never revokes Foliore's access, which would sign out the app too.
 - The release ZIP includes Foliore's Google sign-in. A copy built from the source code needs its own OAuth client of the *Desktop app* type in Google Cloud (Drive API on, scope `drive.appdata`), set in `config.php` as `'google_client_id'` and `'google_client_secret'`. It then sees its own Drive folder, not the app's.
@@ -93,7 +101,7 @@ Purchased EPUBs often may not be shared, and a web server is easier to reach tha
 - Every change needs a JSON request with a custom header and a per-session token, so other sites cannot act on your behalf.
 - Pages send a strict Content Security Policy: no inline scripts, nothing loaded from other sites. Preact and htm are bundled in `assets/vendor`.
 - The reader takes the book's own scripts out and shows each chapter in a sandboxed frame with its own policy, so a book cannot run code or load anything from the internet. Its links to other sites open only after you confirm.
-- The Google Drive sign-in is sealed with the library's key, like the books, so it works only while you are signed in. Keys stored later (OpenAI) are encrypted with a key kept in `config.php`, outside the database.
+- The Google Drive sign-in, the SMTP password and the OpenAI API key are sealed with the library's key, like the books, so they work only while you are signed in.
 
 ## Development
 
@@ -118,12 +126,12 @@ A release is published by pushing a tag `v<version>` that matches `app/src/Versi
 
 O Foliore Web é a versão web, para hospedar você mesmo, do [Foliore](https://github.com/JohanKRS/foliore), o gerenciador de bibliotecas EPUB gratuito e de código aberto. Funciona em quase qualquer hospedagem com PHP: envie a pasta, abra o endereço e siga três etapas. A biblioteca fica num banco SQLite, os livros ficam criptografados com a sua senha e a biblioteca sincroniza com o app Foliore para Android pelo Google Drive.
 
-> **Estado: inicial.** Esta versão traz a instalação, a senha, a importação de EPUBs pelo navegador, a biblioteca com busca, filtros e ordenação, a edição de metadados e capas, a busca de metadados em catálogos abertos, o download do EPUB preparado, o envio de livros para o Kindle por e-mail, a leitura no navegador e a sincronização de livros e posições de leitura com o app Foliore pelo Google Drive. As funções de IA chegam nas próximas versões.
+> **Estado: inicial.** Esta versão traz a instalação, a senha, a importação de EPUBs pelo navegador, a biblioteca com busca, filtros e ordenação, a edição de metadados e capas, a busca de metadados em catálogos abertos, o download do EPUB preparado, o envio de livros para o Kindle por e-mail, a leitura no navegador, a sincronização de livros, posições de leitura e ajustes com o app Foliore pelo Google Drive, e as funções opcionais de IA com a sua própria chave de API da OpenAI. O login com o ChatGPT chega numa próxima versão.
 
 ### Requisitos
 
 - PHP 8.1 ou mais novo, com `pdo_sqlite`, `sodium`, `zip`, `dom`, `mbstring` e `json` (a maioria das hospedagens já tem).
-- Recomendado: `curl` e `openssl` (Google Drive, metadados online e envio para o Kindle), `gd` (miniaturas das capas), `fileinfo`, `intl`.
+- Recomendado: `curl` e `openssl` (Google Drive, metadados online, envio para o Kindle e IA), `gd` (miniaturas das capas), `fileinfo`, `intl`.
 - Apache, LiteSpeed, Nginx, Caddy ou IIS. Sem servidor de banco de dados, Composer, Node ou linha de comando.
 - Qualquer limite de envio funciona: os livros sobem em partes de até 8 MB (metade do `post_max_size`, se for menor), até 256 MB por livro.
 - HTTPS em qualquer endereço acessível pela internet.
@@ -156,6 +164,14 @@ Apague o `config.php` no servidor e abra o endereço de novo. Escolha a mesma pa
 - Quem faz a busca é o servidor, então o navegador só fala com o Foliore Web. Os catálogos veem o endereço do servidor e o título, os autores e o ISBN buscados. Não precisa de conta nem de chave.
 - As respostas ficam guardadas por 15 minutos, e os pedidos ao Open Library ficam a pelo menos um segundo de distância, para respeitar os limites dele.
 
+### IA (opcional)
+
+O Foliore Web funciona por completo sem IA. Com a sua própria chave de API da OpenAI, adicionada em **Configurações → Inteligência artificial**, ele faz o que o app faz com uma:
+
+- **Buscar metadados** abre na aba **IA**: uma prévia dos dados do livro, preenchidos e conferidos na web a partir do que está no editor (pode levar até um minuto). **Aplicar prévia** coloca os dados no formulário, e nada fica gravado até você salvar. Os catálogos abertos continuam na aba deles.
+- **Gerar capas**, na página do livro, desenha duas capas novas em estilos diferentes, ou encontra capas já publicadas do livro. As capas encontradas são baixadas e conferidas pelo servidor (só de endereços `https` públicos) e pertencem aos seus titulares: use-as só na sua biblioteca pessoal. **Usar capa** troca a capa do livro na hora. Uma capa desenhada que você usa vira a referência visual dos próximos livros da mesma série, também no app.
+- Os dados do livro e o prompt (que você pode editar) vão para a OpenAI com a sua chave, e o uso é cobrado na sua conta da OpenAI. A chave fica selada com a chave da biblioteca no servidor, nunca volta para o navegador e só vai para as suas outras instalações criptografada com a frase-senha dos ajustes.
+
 ### Enviar para o Kindle
 
 **Kindle**, na página do livro ou com livros selecionados na biblioteca, manda o EPUB preparado por e-mail para o seu Kindle, como o app. Configure em **Configurações → Kindle**:
@@ -172,7 +188,7 @@ Em **Configurações → Google Drive**, escolha **Conectar Google Drive** e ent
 - A web e o app compartilham uma biblioteca na área oculta do Foliore no Drive, no formato do app: livros, edições, capas e exclusões vão e voltam, e as posições de leitura do app são mantidas. Um livro apagado aqui é apagado no celular, e vice-versa. Edições feitas nos dois lados ao mesmo tempo são mescladas quando mexem em campos diferentes; senão, as duas versões ficam, como no app.
 - A sincronização roda enquanto a biblioteca está aberta num navegador: ao abrir, pouco depois de cada mudança, ao voltar para a aba e em **Sincronizar agora**. O servidor não sincroniza sozinho, porque os livros estão criptografados com a sua senha.
 - As posições de leitura também têm um caminho mais rápido: sair de um livro, ou fechar ou esconder a aba, envia um arquivo pequeno com as posições e marcadores desta biblioteca, e abrir um livro lê os arquivos dos outros aparelhos. Se o celular estiver mais adiante, o leitor pergunta se você quer continuar de lá. O formato está em [docs/reading-channel.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/reading-channel.md).
-- O e-mail do Kindle e o remetente SMTP também vão junto com a biblioteca, então você só digita uma vez. A senha do SMTP (e a chave da OpenAI do app) só vão criptografadas com uma frase-senha que você digita uma vez em cada instalação, em **Configurações → Google Drive**; o Drive nunca as vê abertas. O tema, o idioma e o login do Google ficam em cada instalação. O formato está em [docs/settings-sync.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/settings-sync.md); o app passa a lê-lo na próxima versão.
+- O e-mail do Kindle e o remetente SMTP também vão junto com a biblioteca, então você só digita uma vez. A senha do SMTP e a chave de API da OpenAI só vão criptografadas com uma frase-senha que você digita uma vez em cada instalação, em **Configurações → Google Drive**; o Drive nunca as vê abertas. O tema, o idioma e o login do Google ficam em cada instalação. O formato está em [docs/settings-sync.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/settings-sync.md), o mesmo do app.
 - Se a biblioteca do Drive foi apagada ou esvaziada em outro lugar, a sincronização pausa em vez de enviar tudo de novo, até você escolher **Recriar no Drive com esta biblioteca**.
 - **Desconectar sem apagar** esquece o login do Google só neste servidor. Nunca revoga o acesso do Foliore, o que desconectaria o app também.
 - O ZIP do release já inclui o login do Google do Foliore. Uma cópia feita a partir do código-fonte precisa de um cliente OAuth próprio do tipo *App para computador* no Google Cloud (API do Drive ativada, escopo `drive.appdata`), configurado no `config.php` como `'google_client_id'` e `'google_client_secret'`. Essa cópia vê a própria pasta no Drive, não a do app.
@@ -194,7 +210,7 @@ EPUBs comprados muitas vezes não podem ser compartilhados, e um servidor web é
 - Toda alteração exige um pedido JSON com um cabeçalho próprio e um token da sessão, então outros sites não agem em seu nome.
 - As páginas usam uma Content Security Policy rígida: sem scripts embutidos e nada carregado de outros sites.
 - O leitor tira os scripts do próprio livro e mostra cada capítulo num quadro isolado com uma política própria, então um livro não consegue rodar código nem carregar nada da internet. Links para outros sites só abrem depois que você confirma.
-- O login do Google Drive é selado com a chave da biblioteca, como os livros, então só funciona enquanto você está conectado. Chaves guardadas no futuro (OpenAI) são criptografadas com uma chave que fica no `config.php`, fora do banco.
+- O login do Google Drive, a senha do SMTP e a chave de API da OpenAI são selados com a chave da biblioteca, como os livros, então só funcionam enquanto você está conectado.
 
 ### Licença
 

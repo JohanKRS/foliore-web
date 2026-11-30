@@ -9,7 +9,7 @@ import { SettingsSyncBlock } from './settings-sync.js';
 const REDIRECT_ADDRESS = 'http://127.0.0.1:8765';
 
 /** The Google Drive section of the settings page, with the settings that travel once it is connected. */
-export function DriveCard({ sync, settingsStamp, onKindle }) {
+export function DriveCard({ sync, settingsStamp, onSynced }) {
   const [disconnecting, setDisconnecting] = useState(false);
   const { status, progress, failure } = sync;
 
@@ -78,7 +78,7 @@ export function DriveCard({ sync, settingsStamp, onKindle }) {
           ${t('sync.disconnect')}
         </button>
       </div>
-      <${SettingsSyncBlock} sync=${sync} stamp=${settingsStamp} onKindle=${onKindle} />
+      <${SettingsSyncBlock} sync=${sync} stamp=${settingsStamp} onSynced=${onSynced} />
       ${disconnecting && html`
         <${ConfirmDialog} title=${t('sync.disconnectTitle')} body=${t('sync.disconnectBody')} confirmLabel=${t('sync.disconnect')}
           danger=${false} onClose=${() => setDisconnecting(false)}

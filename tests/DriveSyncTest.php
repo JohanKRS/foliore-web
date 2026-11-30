@@ -333,11 +333,11 @@ final class DriveSyncTest extends TestCase
         $this->assertSame('done', $synced['settings']);
         $this->assertSame(null, $one('GET', 'kindle')['kindle']['kindleEmail']);
 
-        // A group this server does not use (the app's OpenAI key) is kept and written back as it is.
+        // The app's OpenAI key arrives too, and its record is written back as it is.
         $now += 60;
         $libraryId = (string) $first->settings()->get('sync.libraryId');
         $openai = ['updatedAt' => $now * 1000, 'deviceId' => 'android-1', 'deleted' => false, 'value' => [
-            'apiKey' => (new \Foliore\Sync\SettingsSecret('livros no drive'))->encrypt('sk-test', 'openai', 'apiKey', random_bytes(16)),
+            'apiKey' => (new \Foliore\Sync\SettingsSecret('livros no drive'))->encrypt('sk-test-0123456789', 'openai', 'apiKey', random_bytes(16)),
         ]];
         $drive->uploadText(DriveClient::APP_DATA_ROOT, 'foliore-settings-android-1.json', 'application/json',
             \Foliore\Sync\SettingsChannel::encodeFile($libraryId, 'android-1', $now * 1000, ['openai' => $openai]));
@@ -345,18 +345,21 @@ final class DriveSyncTest extends TestCase
         $own = json_decode($files()['foliore-settings-' . $first->settings()->get('device_id') . '.json'], true);
         $this->assertSame($openai, $own['groups']['openai']);
         $this->assertSame(true, $own['groups']['kindleEmail']['deleted']);
+        $firstKey = \Foliore\Security\Vault::unlockWithPassword($first->settings(), 'correct horse battery');
+        $this->assertSame('sk-test-0123456789', (new \Foliore\Ai\AiSettings($first->settings()))->apiKey($firstKey));
 
         // A new passphrase for every installation: this one seals its password again, the others ask for it.
         $now += 60;
         $this->assertSame(400, $two('POST', 'settings-sync/passphrase', ['passphrase' => 'uma frase nova'])->status);
         $this->assertSame([], self::body($two('POST', 'settings-sync/passphrase', ['passphrase' => 'uma frase nova', 'replace' => true]))['settingsSync']['locked']);
-        $this->assertSame(['smtp'], $one('POST', 'settings-sync/run', [])['settingsSync']['locked']);
+        $this->assertSame(['smtp', 'openai'], $one('POST', 'settings-sync/run', [])['settingsSync']['locked']);
         $this->assertSame('smtp.example.org', $one('GET', 'kindle')['kindle']['smtpHost'], 'the old values stay until then');
         $this->assertSame(400, $this->request($first, 'POST', 'settings-sync/passphrase', ['passphrase' => 'livros no drive'], $firstCookies, $firstCsrf)->status);
         $this->assertSame([], $one('POST', 'settings-sync/passphrase', ['passphrase' => 'uma frase nova'])['settingsSync']['locked']);
         $own = json_decode($files()['foliore-settings-' . $first->settings()->get('device_id') . '.json'], true);
-        $this->assertSame($openai, $own['groups']['openai'], 'what this server cannot open travels on as it is');
         $this->assertSame($second->settings()->get('device_id'), $own['groups']['smtp']['deviceId']);
+        $this->assertSame($second->settings()->get('device_id'), $own['groups']['openai']['deviceId'], 'sealed again with the new passphrase');
+        $this->assertSame('sk-test-0123456789', (new \Foliore\Ai\AiSettings($first->settings()))->apiKey($firstKey));
     }
 
     public function testChangeWaitingForThePassphraseGivesWayToANewerOne(): void
