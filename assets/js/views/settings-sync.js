@@ -8,7 +8,7 @@ import { api } from '../api.js';
 import { errorText, t } from '../i18n.js';
 import { ConfirmDialog, Notice, PasswordField } from './common.js';
 
-export function SettingsSyncBlock({ sync, stamp, onKindle }) {
+export function SettingsSyncBlock({ sync, stamp, onSynced }) {
   const [state, setState] = useState(null);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
@@ -22,7 +22,7 @@ export function SettingsSyncBlock({ sync, stamp, onKindle }) {
 
   function loaded(result) {
     setState(result.settingsSync);
-    if (result.kindle) onKindle(result.kindle);
+    onSynced(result);
   }
 
   useEffect(() => {
@@ -102,6 +102,9 @@ export function SettingsSyncBlock({ sync, stamp, onKindle }) {
   }
 
   const locked = state.locked.length > 0;
+  // What waits for the passphrase, said for each group this server uses.
+  const lockedText = { smtp: t('settingsSync.locked'), openai: t('settingsSync.lockedAi') };
+  const pendingText = { smtp: t('settingsSync.pending'), openai: t('settingsSync.pendingAi') };
   const showForm = !state.hasPassphrase || locked || changing;
   const label = changing ? t('settingsSync.newPassphrase') : t('settingsSync.passphrase');
   const hint = changing ? t('settingsSync.changeHint')
@@ -112,8 +115,8 @@ export function SettingsSyncBlock({ sync, stamp, onKindle }) {
       ${heading}
       ${!state.available && html`<p class="muted">${t('settingsSync.afterFirstSync')}</p>`}
       ${state.outcome === 'failed' && html`<${Notice} tone="warning">${t('settingsSync.failed')}<//>`}
-      ${locked && html`<${Notice} tone="warning">${t('settingsSync.locked')}<//>`}
-      ${state.pending.length > 0 && html`<${Notice}>${t('settingsSync.pending')}<//>`}
+      ${state.locked.filter((group) => lockedText[group]).map((group) => html`<${Notice} tone="warning">${lockedText[group]}<//>`)}
+      ${state.pending.filter((group) => pendingText[group]).map((group) => html`<${Notice}>${pendingText[group]}<//>`)}
       ${showForm
         ? html`
           <form onSubmit=${submit}>

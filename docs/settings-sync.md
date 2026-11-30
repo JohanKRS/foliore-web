@@ -225,11 +225,13 @@ So the first installation to sync a setting defines it.
 ## In Foliore Web
 
 - `kindleEmail` and `smtp` map to the Kindle settings (`kindle.*`, the SMTP
-  password sealed with the library key). Foliore Web has no AI settings yet,
-  so `openai` is kept and written back as it is.
+  password sealed with the library key), and `openai` to the OpenAI API key
+  in Settings, Artificial intelligence (`ai.openai.apiKey`, sealed with the
+  library key).
 - The passphrase, the derived keys, the merged state and each group's last
   applied record go in the `settings` table (the passphrase and the keys
   sealed with the library key).
 - The channel runs at the end of every full sync, when the settings page
-  opens, and after the Kindle settings are saved or cleared. The passphrase is
+  opens, and after the Kindle settings or the OpenAI key are saved or
+  cleared. The passphrase is
   set in Settings, in the Google Drive section.

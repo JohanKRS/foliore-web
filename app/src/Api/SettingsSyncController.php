@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Foliore\Api;
 
+use Foliore\Ai\AiSettings;
 use Foliore\App;
 use Foliore\Http\Request;
 use Foliore\Http\Response;
@@ -117,6 +118,7 @@ final class SettingsSyncController
             'settingsSync' => ['available' => self::connected($this->app)] + self::channel($this->app, $key, false)->status()
                 + ($outcome === null ? [] : ['outcome' => $outcome]),
             'kindle' => (new KindleSettings($this->app->settings()))->status(),
+            'ai' => (new AiSettings($this->app->settings()))->status(),
         ];
     }
 }

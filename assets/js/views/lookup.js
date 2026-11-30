@@ -4,6 +4,7 @@ import { errorText, t } from '../i18n.js';
 import { languageName } from '../languages.js';
 import { authorsLabel, formatSeriesIndex } from '../format.js';
 import { Dialog, Notice, Progress } from './common.js';
+import { AiMetadataPanel, SourceSwitch } from './ai.js';
 
 // The app's MetadataField, in its order. The cover is only taken when ticked.
 export const LOOKUP_FIELDS = ['title', 'subtitle', 'authors', 'sortAuthor', 'series', 'seriesIndex', 'language', 'publisher',
@@ -73,10 +74,13 @@ function ResultCard({ candidate }) {
  * The app's "Search metadata" dialog: this server searches Open Library,
  * Internet Archive and BnF for the book as it is in the editor, and the ticked
  * fields of the chosen result go into the editor. The cover, when ticked, is
- * replaced right away, like in the app.
+ * replaced right away, like in the app. With an OpenAI API key, the AI comes
+ * first, as its own tab, and the open sources are searched only when their
+ * tab is shown.
  */
-export function MetadataLookupDialog({ bookId, draft, onApply, onCoverChanged, onClose }) {
-  const [searching, setSearching] = useState(true);
+export function MetadataLookupDialog({ bookId, draft, aiReady = false, onApply, onApplyPreview, onCoverChanged, onClose }) {
+  const [source, setSource] = useState(aiReady ? 'ai' : 'open');
+  const [searching, setSearching] = useState(!aiReady);
   const [result, setResult] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
   const [fields, setFields] = useState(() => new Set(DEFAULT_FIELDS));
@@ -105,7 +109,9 @@ export function MetadataLookupDialog({ bookId, draft, onApply, onCoverChanged, o
     }
   }
 
-  useEffect(() => { runSearch(); }, []);
+  useEffect(() => {
+    if (source === 'open' && search.current === 0) runSearch();
+  }, [source]);
 
   const candidates = result?.candidates || [];
   const selected = candidates.find((candidate) => candidate.id === selectedId) || candidates[0] || null;
@@ -169,8 +175,21 @@ export function MetadataLookupDialog({ bookId, draft, onApply, onCoverChanged, o
   }
 
   const status = result?.status;
+  const sources = aiReady && html`
+    <${SourceSwitch} value=${source} onChange=${setSource} options=${[
+      { value: 'ai', label: t('ai.sourceAi') },
+      { value: 'open', label: t('ai.sourceOpen') },
+    ]} />`;
+  if (source === 'ai') {
+    return html`
+      <${Dialog} title=${t('ai.metadataTitle')} onClose=${onClose} className="lookup-dialog">
+        ${sources}
+        <${AiMetadataPanel} bookId=${bookId} draft=${draft} onApply=${(preview) => { onApplyPreview(preview); onClose(); }} />
+      <//>`;
+  }
   return html`
-    <${Dialog} title=${t('lookup.button')} onClose=${onClose} className="lookup-dialog">
+    <${Dialog} title=${aiReady ? t('ai.metadataTitle') : t('lookup.button')} onClose=${onClose} className="lookup-dialog">
+      ${sources}
       <p class="hint">${t('lookup.sourcesHint')}</p>
       ${searching && html`
         <div class="lookup-progress">

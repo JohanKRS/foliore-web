@@ -6,6 +6,8 @@ import { ConfirmDialog, Dialog, Notice } from './common.js';
 import { BackChrome, BottomBar, Ornament } from './chrome.js';
 import { LanguageList, draftFrom, fieldOf, metadataFrom } from './edit.js';
 import { MetadataLookupDialog, applyLookup } from './lookup.js';
+import { applyPreview, useAiStatus } from './ai.js';
+import { AiCoverDialog } from './ai-covers.js';
 import { Cover } from './library.js';
 import { sendToKindle } from '../kindle.js';
 import { KindleProgress, KindleResult, kindleFailure } from './kindle.js';
@@ -190,6 +192,8 @@ export function BookView({ id, onChanged, sync, banner }) {
   const [dialog, setDialog] = useState(null);
   const [leaving, setLeaving] = useState(null);
   const [kindle, setKindle] = useState(null);
+  const ai = useAiStatus();
+  const aiReady = Boolean(ai && ai.hasApiKey);
   const coverInput = useRef(null);
   const ids = useId();
   const fieldId = (name) => `${ids}-${name}`;
@@ -414,6 +418,10 @@ export function BookView({ id, onChanged, sync, banner }) {
             <button type="button" class="button" disabled=${working} onClick=${() => coverInput.current?.click()}>
               <span class="icon icon-image" aria-hidden="true"></span>${busy === 'cover' ? t('status.saving') : t('book.replaceCover')}
             </button>
+            ${aiReady && html`
+              <button type="button" class="button" disabled=${working || draft.title.trim() === ''} onClick=${() => setDialog('covers')}>
+                <span class="icon icon-auto-awesome" aria-hidden="true"></span>${t('ai.coverButton')}
+              </button>`}
             <button type="button" class="button quiet" disabled=${working} onClick=${recoverCover} title=${t('book.recoverCoverHint')}>
               <span class="icon icon-restore" aria-hidden="true"></span>${busy === 'recover' ? t('status.saving') : t('book.recoverCover')}
             </button>
@@ -482,9 +490,13 @@ export function BookView({ id, onChanged, sync, banner }) {
     <${BottomBar} active="library" sync=${sync} actions=${actions} onLeave=${leave} />
 
     ${dialog === 'lookup' && html`
-      <${MetadataLookupDialog} bookId=${book.id} draft=${metadataFrom(draft, book)} onClose=${() => setDialog(null)}
+      <${MetadataLookupDialog} bookId=${book.id} draft=${metadataFrom(draft, book)} aiReady=${aiReady} onClose=${() => setDialog(null)}
         onCoverChanged=${(next) => updated(next, t('book.coverUpdated'))}
-        onApply=${(metadata, chosen) => setDraft((current) => applyLookup(current, metadata, chosen))} />`}
+        onApply=${(metadata, chosen) => setDraft((current) => applyLookup(current, metadata, chosen))}
+        onApplyPreview=${(preview) => setDraft((current) => applyPreview(current, preview))} />`}
+    ${dialog === 'covers' && html`
+      <${AiCoverDialog} bookId=${book.id} draft=${metadataFrom(draft, book)} onClose=${() => setDialog(null)}
+        onUsed=${(next) => updated(next, t('book.coverUpdated'))} />`}
     ${dialog === 'description' && html`
       <${DescriptionDialog} value=${draft.description} onClose=${() => setDialog(null)}
         onApply=${(description) => setDraft((current) => ({ ...current, description }))} />`}

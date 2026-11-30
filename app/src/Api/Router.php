@@ -43,6 +43,7 @@ final class Router
         $metadata = new MetadataController($this->app);
         $kindle = new KindleController($this->app);
         $settingsSync = new SettingsSyncController($this->app);
+        $ai = new AiController($this->app);
 
         return match ($request->method . ' ' . $route) {
             'GET state' => $auth->state($request),
@@ -93,6 +94,16 @@ final class Router
             'POST kindle/smtp-clear' => $kindle->clearSmtp($request),
             'POST kindle/prepare' => $kindle->prepare($request),
             'POST kindle/send' => $kindle->send($request),
+            'GET ai' => $ai->status($request),
+            'POST ai/key' => $ai->saveKey($request),
+            'POST ai/key-clear' => $ai->clearKey($request),
+            'POST ai/metadata' => $ai->metadata($request),
+            'POST ai/find-covers' => $ai->findCovers($request),
+            'POST ai/fetch-cover' => $ai->fetchCover($request),
+            'POST ai/generate-cover' => $ai->generateCover($request),
+            'POST ai/reference' => $ai->reference($request),
+            'GET ai/candidate' => $ai->candidate($request),
+            'POST ai/use-cover' => $ai->useCover($request),
             'GET settings-sync' => $settingsSync->status($request),
             'POST settings-sync/run' => $settingsSync->run($request),
             'POST settings-sync/passphrase' => $settingsSync->passphrase($request),

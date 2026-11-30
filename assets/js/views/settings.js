@@ -8,12 +8,13 @@ import { RecoveryKeyPanel } from './recovery.js';
 import { DriveCard } from './drive.js';
 import { BottomBar, Ornament, TopChrome, takeSettingsFocus } from './chrome.js';
 import { KindleSection } from './kindle.js';
+import { AiSection } from './ai.js';
 
 export function SettingsView({ sync, banner, onSignedOut, onLanguage }) {
   const [settings, setSettings] = useState(null);
   const [error, setError] = useState(null);
-  // Kindle settings brought by another installation, and a tick after each Kindle change made here.
-  const [syncedKindle, setSyncedKindle] = useState(null);
+  // Kindle and AI settings brought by another installation, and a tick after each change made here.
+  const [synced, setSynced] = useState(null);
   const [settingsStamp, setSettingsStamp] = useState(0);
 
   async function reload() {
@@ -52,9 +53,11 @@ export function SettingsView({ sync, banner, onSignedOut, onLanguage }) {
   return page(html`
     <${Appearance} settings=${settings} onChange=${setSettings} onLanguage=${onLanguage} />
     <${Ornament} className="section-ornament" />
-    <${KindleSection} synced=${syncedKindle} onSaved=${() => setSettingsStamp((stamp) => stamp + 1)} />
+    <${KindleSection} synced=${synced && synced.kindle} onSaved=${() => setSettingsStamp((stamp) => stamp + 1)} />
     <${Ornament} className="section-ornament" />
-    <${DriveCard} sync=${sync} settingsStamp=${settingsStamp} onKindle=${setSyncedKindle} />
+    <${AiSection} synced=${synced && synced.ai} onSaved=${() => setSettingsStamp((stamp) => stamp + 1)} />
+    <${Ornament} className="section-ornament" />
+    <${DriveCard} sync=${sync} settingsStamp=${settingsStamp} onSynced=${setSynced} />
     <${Ornament} className="section-ornament" />
     <${ChangePassword} onChanged=${reload} />
     <${Ornament} className="section-ornament" />

@@ -1,0 +1,154 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Foliore\Ai;
+
+use Foliore\Metadata\Fetcher;
+
+/**
+ * OpenAI's Responses and Images APIs with the person's own API key, as the
+ * app's OpenAiApiService and OpenAiHttp do. A request can take a minute or
+ * more (the model checks details on the web, an image takes long to draw), so
+ * each browser request makes only one of them.
+ */
+final class OpenAi
+{
+    public const RESPONSES = 'https://api.openai.com/v1/responses';
+    public const IMAGES = 'https://api.openai.com/v1/images/generations';
+    public const TEXT_MODEL = 'gpt-5.5';
+    public const IMAGE_MODEL = 'gpt-image-1.5';
+    public const IMAGE_SIZE = '1024x1536';
+    public const MAX_BODY_BYTES = 4 * 1024 * 1024;
+    /** A 1024 x 1536 PNG can take over 8 MiB once base64-encoded in JSON. */
+    public const MAX_IMAGE_RESPONSE_BYTES = 16 * 1024 * 1024;
+    private const TIMEOUT = 240;
+
+    /**
+     * @param (\Closure(string $url, string $apiKey, string $body, int $maxBytes): array{status: int, body: string})|null $post
+     *   tests answer here instead of OpenAI
+     */
+    public function __construct(private readonly string $apiKey, private readonly ?\Closure $post = null)
+    {
+    }
+
+    /**
+     * A Responses API request with the API key's text model, answered whole.
+     *
+     * @throws AiFailure
+     */
+    public function response(array $body): array
+    {
+        $request = $body + ['model' => self::TEXT_MODEL];
+        $answer = $this->post(self::RESPONSES, $request, self::MAX_BODY_BYTES);
+        return $answer;
+    }
+
+    /**
+     * One image for the prompt, as PNG bytes.
+     *
+     * @throws AiFailure
+     */
+    public function image(string $prompt): string
+    {
+        $answer = $this->post(self::IMAGES, [
+            'model' => self::IMAGE_MODEL,
+            'prompt' => $prompt,
+            'size' => self::IMAGE_SIZE,
+            'n' => 1,
+        ], self::MAX_IMAGE_RESPONSE_BYTES);
+        $data = is_array($answer['data'] ?? null) ? $answer['data'] : [];
+        $b64 = is_array($data[0] ?? null) && is_string($data[0]['b64_json'] ?? null) ? $data[0]['b64_json'] : null;
+        $bytes = $b64 === null ? false : base64_decode($b64, true);
+        if (!is_string($bytes) || $bytes === '') {
+            throw new AiFailure('request_failed', 'Empty cover response');
+        }
+        return $bytes;
+    }
+
+    /**
+     * The text of the answer's message (the SDK's output_text is not in raw
+     * JSON); reasoning items can carry text too, so only message parts count.
+     */
+    public static function outputText(array $response): ?string
+    {
+        if (is_string($response['output_text'] ?? null)) {
+            return $response['output_text'];
+        }
+        $last = null;
+        foreach (is_array($response['output'] ?? null) ? $response['output'] : [] as $item) {
+            if (!is_array($item) || ($item['type'] ?? 'message') !== 'message') {
+                continue;
+            }
+            foreach (is_array($item['content'] ?? null) ? $item['content'] : [] as $part) {
+                if (is_array($part) && ($part['type'] ?? 'output_text') === 'output_text' && is_string($part['text'] ?? null) && trim($part['text']) !== '') {
+                    $last = $part['text'];
+                }
+            }
+        }
+        return $last;
+    }
+
+    /** @throws AiFailure */
+    private function post(string $url, array $body, int $maxBytes): array
+    {
+        $json = json_encode($body, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        ['status' => $status, 'body' => $text] = $this->post !== null
+            ? ($this->post)($url, $this->apiKey, $json, $maxBytes)
+            : self::curl($url, $this->apiKey, $json, $maxBytes);
+        if ($status < 200 || $status > 299) {
+            throw AiFailure::fromResponse($status, $text);
+        }
+        $decoded = json_decode($text, true);
+        if (!is_array($decoded)) {
+            throw new AiFailure('request_failed', 'Unreadable answer from OpenAI');
+        }
+        return $decoded;
+    }
+
+    /** @return array{status: int, body: string} */
+    private static function curl(string $url, string $apiKey, string $json, int $maxBytes): array
+    {
+        if (!extension_loaded('curl')) {
+            throw new AiFailure('request_failed', 'PHP\'s curl extension is not available.');
+        }
+        // Waiting for the network does not count towards PHP's time limit on Linux; elsewhere, ask for more.
+        @set_time_limit(self::TIMEOUT + 30);
+        $body = '';
+        $tooLarge = false;
+        $handle = curl_init($url);
+        curl_setopt_array($handle, [
+            CURLOPT_POST => true,
+            CURLOPT_POSTFIELDS => $json,
+            CURLOPT_HTTPHEADER => [
+                'Authorization: Bearer ' . $apiKey,
+                'Content-Type: application/json',
+                'Accept: application/json',
+            ],
+            CURLOPT_USERAGENT => Fetcher::userAgent(),
+            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_CONNECTTIMEOUT => 20,
+            CURLOPT_TIMEOUT => self::TIMEOUT,
+            CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$body, &$tooLarge, $maxBytes): int {
+                if (strlen($body) + strlen($chunk) > $maxBytes) {
+                    $tooLarge = true;
+                    return 0;
+                }
+                $body .= $chunk;
+                return strlen($chunk);
+            },
+        ]);
+        $ok = curl_exec($handle);
+        $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
+        $error = curl_error($handle);
+        curl_close($handle);
+        if ($tooLarge) {
+            throw new AiFailure('request_failed', 'The answer from OpenAI was too large.');
+        }
+        if ($ok === false) {
+            throw new AiFailure('request_failed', $error !== '' ? $error : 'OpenAI could not be reached.');
+        }
+        return ['status' => $status, 'body' => $body];
+    }
+}

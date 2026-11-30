@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Foliore\Sync;
 
+use Foliore\Ai\CoverPrompts;
 use Foliore\Epub\ContentFingerprint;
 use Foliore\Epub\EpubArchive;
 use Foliore\Epub\EpubError;
@@ -938,6 +939,12 @@ final class SyncEngine
         $reading = $localReading->state()->merge($remoteReading->forBooks($readingIds))->forBooks($readingIds);
         $readingChanged = !$reading->equals($remoteReading);
 
+        // AI cover prompts chosen on any device (syncAiCoverPrompts in the app): the index gets new ones from here.
+        $coverPrompts = new CoverPrompts(new Settings($this->pdo));
+        $remotePrompts = Manifest::aiCoverPrompts($remote?->list('aiCoverPrompts') ?? []);
+        $prompts = Manifest::aiCoverPrompts([...$coverPrompts->all(), ...$remotePrompts]);
+        $promptsChanged = Json::encode($prompts) !== Json::encode($remotePrompts);
+
         $autoMerged = false;
         foreach ($remoteBooks as $book) {
             $autoMerged = $autoMerged || $book->get('autoMerged') === true;
@@ -949,7 +956,7 @@ final class SyncEngine
             }
         }
 
-        if ($this->state['counters']['uploaded'] > 0 || $rewrite || $readingChanged) {
+        if ($this->state['counters']['uploaded'] > 0 || $rewrite || $readingChanged || $promptsChanged) {
             $books = [];
             foreach ($remoteBooks as $id => $book) {
                 $books[(string) $id] = isset($removed[$id]) ? Manifest::withFields($book, ['deleted' => true]) : $book;
@@ -973,7 +980,7 @@ final class SyncEngine
                 $this->libraryId($remote),
                 $this->state['syncedAt'],
                 $this->deviceId,
-                Manifest::aiCoverPrompts($remote?->list('aiCoverPrompts') ?? []),
+                $prompts,
                 $reading,
                 $books,
             );
@@ -984,6 +991,7 @@ final class SyncEngine
             $this->libraryId($remote);
         }
 
+        $coverPrompts->replaceAll($prompts);
         $localReading->merge($reading);
         $live = [];
         foreach ($this->books->all() as $book) {

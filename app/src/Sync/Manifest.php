@@ -317,8 +317,7 @@ final class Manifest
 
     /**
      * AI cover prompts as the app keeps them (AiCoverPromptRepository): the
-     * latest record per id, oldest first, at most 250. The web has none of
-     * its own, so this only carries the app's records forward.
+     * latest record per id, oldest first, at most 250 (see Ai\CoverPrompts).
      *
      * @param list<mixed> $records
      * @return list<JsonObject>
