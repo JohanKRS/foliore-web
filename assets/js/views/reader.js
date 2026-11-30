@@ -1,0 +1,555 @@
+// The reader (index.php?read=<book>), after ReaderScreen.kt in the app: the
+// book in a frame laid out by the app's reader script, with the same bars,
+// table of contents, search, bookmarks and reading options. Positions and
+// bookmarks are the app's records; with Google Drive connected, the other
+// devices' positions are fetched when the book opens and this one's are sent
+// when the person leaves it.
+
+import { assetUrl, html, useEffect, useRef, useState } from '../lib.js';
+import { ApiError, api, apiKeepalive } from '../api.js';
+import { errorText, t } from '../i18n.js';
+import { ChoiceGroup, Dialog, Notice } from './common.js';
+import { Publication, parseBookLink } from '../reader/publication.js';
+import { ReaderFrame } from '../reader/frame.js';
+
+const PREFERENCES_KEY = 'foliore.reader.preferences';
+const SAVE_DELAY_MS = 1500;
+const PULL_WAIT_MS = 8000;
+const DEFAULTS = {
+  theme: 'paper', font: 'serif', fontSize: 20, lineHeight: 1.6, margin: 24, mode: 'pages',
+  publisherStyles: false, justify: false, adaptIllustrations: true,
+};
+const PAPER = { paper: '#f7f2e8', light: '#ffffff', dark: '#191c1b' };
+const SCRIPTS = () => [assetUrl('assets/reader/image-tones.js'), assetUrl('assets/reader/runtime.js')];
+
+/** ReaderPreferences.normalized(). */
+function normalize(value) {
+  const p = { ...DEFAULTS, ...(value && typeof value === 'object' ? value : {}) };
+  const clamp = (number, min, max, fallback) => (Number.isFinite(Number(number)) ? Math.min(max, Math.max(min, Number(number))) : fallback);
+  return {
+    theme: ['paper', 'light', 'dark'].includes(p.theme) ? p.theme : 'paper',
+    font: ['serif', 'sans-serif', 'monospace'].includes(p.font) ? p.font : 'serif',
+    fontSize: Math.round(clamp(p.fontSize, 12, 36, 20)),
+    lineHeight: Math.round(clamp(p.lineHeight, 1.2, 2.2, 1.6) * 10) / 10,
+    margin: Math.round(clamp(p.margin, 8, 64, 24)),
+    mode: ['pages', 'scroll'].includes(p.mode) ? p.mode : 'pages',
+    publisherStyles: p.publisherStyles === true,
+    justify: p.justify === true,
+    adaptIllustrations: p.adaptIllustrations !== false,
+  };
+}
+
+function loadPreferences() {
+  try {
+    return normalize(JSON.parse(localStorage.getItem(PREFERENCES_KEY) || 'null'));
+  } catch {
+    return normalize(null);
+  }
+}
+
+function savePreferences(value) {
+  try {
+    localStorage.setItem(PREFERENCES_KEY, JSON.stringify(value));
+  } catch {
+    // Private windows may refuse storage; the options still apply until the page closes.
+  }
+}
+
+const startOf = (href, progression = 0) => ({ href, progression, textOffset: 0, quote: '' });
+let tokens = 0;
+const navigation = (section, locator, fragment = null, user = false) => ({ section, locator, fragment, user, token: (tokens += 1) });
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+export function ReaderView({ id }) {
+  const [book, setBook] = useState(null);
+  const [publication, setPublication] = useState(null);
+  const [failure, setFailure] = useState(null);
+  const [nav, setNav] = useState(null);
+  const [locator, setLocator] = useState(null);
+  const [pageInfo, setPageInfo] = useState({ page: 1, pages: 1 });
+  const [prefs, setPrefs] = useState(loadPreferences);
+  const [bookmarks, setBookmarks] = useState([]);
+  const [chrome, setChrome] = useState(true);
+  const [dialog, setDialog] = useState(null);
+  const [linkText, setLinkText] = useState(null);
+  const [image, setImage] = useState(null);
+  const [highlight, setHighlight] = useState('');
+  const [slider, setSlider] = useState(null);
+  const [offer, setOffer] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const host = useRef(null);
+  const frame = useRef(null);
+  const latest = useRef({});
+  const pending = useRef({ locator: null, timer: null });
+
+  latest.current = { publication, nav, locator, prefs, highlight };
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = prefs.theme === 'dark' ? 'dark' : 'light';
+    savePreferences(prefs);
+  }, [prefs]);
+
+  // Opens the book: its prepared EPUB, where it was left, and (alongside) the other devices' positions.
+  useEffect(() => {
+    let cancelled = false;
+    let opened = null;
+    setFailure(null);
+    (async () => {
+      if (typeof DecompressionStream === 'undefined') {
+        setFailure('unsupported');
+        return;
+      }
+      try {
+        const [open, reading] = await Promise.all([api('books/open', { id }), api('reading', undefined, { id })]);
+        if (cancelled) return;
+        setBook(open.book);
+        document.title = `${open.book.title} · Foliore`;
+        const response = await fetch(open.file, { credentials: 'same-origin', cache: 'no-store' });
+        if (!response.ok) throw new ApiError(response.status, 'file_missing');
+        const opening = await Publication.open(await response.arrayBuffer());
+        if (cancelled) {
+          opening.close();
+          return;
+        }
+        opened = opening;
+        const stored = reading.position?.locator;
+        const section = Math.max(0, opening.sections.findIndex((item) => item.href === stored?.href));
+        const start = stored && stored.href === opening.sections[section].href ? stored : startOf(opening.sections[section].href);
+        setPublication(opening);
+        setBookmarks(reading.bookmarks);
+        setLocator(start);
+        setNav(navigation(section, start));
+        pull(opening, reading.position);
+      } catch (error) {
+        if (!cancelled) setFailure(error);
+      }
+    })();
+
+    async function pull(opening, openedWith) {
+      try {
+        const result = await Promise.race([
+          api('reading/pull', { id }),
+          new Promise((resolve) => { setTimeout(() => resolve(null), PULL_WAIT_MS); }),
+        ]);
+        const remote = result?.position;
+        if (cancelled || !remote || remote.own || remote.clock <= (openedWith?.clock || 0)) return;
+        const section = opening.sections.findIndex((item) => item.href === remote.locator.href);
+        const here = latest.current.locator;
+        if (section < 0 || (here && here.href === remote.locator.href && here.textOffset === remote.locator.textOffset)) return;
+        setBookmarks(result.bookmarks);
+        setOffer({ section, locator: remote.locator, deviceName: remote.deviceName });
+      } catch {
+        // Without the other devices the book still opens where it was left here.
+      }
+    }
+
+    return () => {
+      cancelled = true;
+      opened?.close();
+    };
+  }, [id, attempt]);
+
+  // The frame, once the book is open.
+  useEffect(() => {
+    if (!publication || !host.current) return undefined;
+    const controller = new ReaderFrame(host.current, publication, SCRIPTS(), {
+      onPosition: (value, page, pages, user) => position(value, page, pages, user),
+      onChapter: (direction) => chapter(direction),
+      onToggleChrome: () => setChrome((value) => !value),
+      onLink: (href) => openLink(href),
+      onImage: (src, alt) => { setImage({ src, alt }); setDialog('image'); },
+      onEscape: () => setChrome(true),
+      onError: (error) => setFailure(error),
+    }, { title: book?.title || t('reader.title'), imageOpenLabel: t('reader.imageOpen') });
+    frame.current = controller;
+    return () => {
+      controller.dispose();
+      frame.current = null;
+    };
+  }, [publication]);
+
+  useEffect(() => {
+    if (nav && frame.current) frame.current.navigate(nav, prefs, highlight);
+  }, [nav && nav.token, publication]);
+
+  useEffect(() => {
+    frame.current?.updateSettings(prefs, latest.current.nav?.locator);
+  }, [prefs]);
+
+  // Leaving: the last position is saved and this library's reading file sent, even as the page closes.
+  useEffect(() => {
+    const leave = () => {
+      frame.current?.flush();
+      clearTimeout(pending.current.timer);
+      const last = pending.current.locator;
+      pending.current.locator = null;
+      apiKeepalive('reading/leave', last ? { id, locator: last } : { id });
+    };
+    const visibility = () => { if (document.visibilityState === 'hidden') leave(); };
+    window.addEventListener('pagehide', leave);
+    document.addEventListener('visibilitychange', visibility);
+    return () => {
+      window.removeEventListener('pagehide', leave);
+      document.removeEventListener('visibilitychange', visibility);
+    };
+  }, [id]);
+
+  // Keys work when the page, not the frame, has the focus.
+  useEffect(() => {
+    const keys = (event) => {
+      if (dialog || event.defaultPrevented || event.target.closest?.('input, textarea, select, button, a, dialog')) return;
+      if (event.key === 'ArrowRight' || event.key === 'PageDown') {
+        event.preventDefault();
+        frame.current?.step(1);
+      } else if (event.key === 'ArrowLeft' || event.key === 'PageUp') {
+        event.preventDefault();
+        frame.current?.step(-1);
+      } else if (event.key === 'Escape') {
+        setChrome(true);
+      }
+    };
+    window.addEventListener('keydown', keys);
+    return () => window.removeEventListener('keydown', keys);
+  }, [dialog]);
+
+  function position(value, page, pages, user) {
+    const current = latest.current.nav;
+    const sections = latest.current.publication?.sections;
+    if (!current || !sections || value.href !== current.locator.href) return;
+    setLocator(value);
+    setPageInfo({ page, pages });
+    if (!user) return;
+    latest.current.nav = { ...current, locator: value, fragment: null, user: false };
+    setNav((state) => (state && state.token === current.token ? { ...state, locator: value, fragment: null, user: false } : state));
+    setOffer(null);
+    pending.current.locator = value;
+    clearTimeout(pending.current.timer);
+    pending.current.timer = setTimeout(() => {
+      const last = pending.current.locator;
+      pending.current.locator = null;
+      if (last) api('reading/position', { id, locator: last }).catch(() => { pending.current.locator ??= last; });
+    }, SAVE_DELAY_MS);
+  }
+
+  function go(section, target = null, fragment = null) {
+    const sections = latest.current.publication?.sections;
+    if (!sections || section < 0 || section >= sections.length) return;
+    const destination = target || startOf(sections[section].href);
+    setLocator(destination);
+    setNav(navigation(section, destination, fragment, true));
+  }
+
+  function chapter(direction) {
+    const current = latest.current.nav;
+    const sections = latest.current.publication?.sections;
+    if (!current || !sections) return;
+    const next = current.section + direction;
+    if (next < 0 || next >= sections.length) return;
+    go(next, startOf(sections[next].href, direction < 0 ? 1 : 0));
+  }
+
+  async function openLink(href) {
+    const opened = latest.current.publication;
+    const inside = parseBookLink(href);
+    if (inside) {
+      const [path, fragment] = inside;
+      const section = opened.sections.findIndex((item) => item.href === path);
+      if (section >= 0) {
+        go(section, null, fragment);
+      } else {
+        setLinkText(await opened.linkedText(path, fragment).catch(() => null));
+        setDialog('note');
+      }
+    } else if (/^(https?:|mailto:)/i.test(href)) {
+      setLinkText(href);
+      setDialog('external');
+    }
+  }
+
+  if (failure) {
+    return html`
+      <main class="center-page">
+        <section class="card narrow">
+          <${Notice} tone="danger">${failure === 'unsupported' ? t('reader.unsupported')
+            : failure.code === 'book_not_found' ? t('book.notFound') : t('reader.openFailed')}<//>
+          ${failure !== 'unsupported' && failure.code && failure.code !== 'book_not_found' && html`<p class="muted small">${errorText(failure)}</p>`}
+          <div class="actions">
+            ${failure !== 'unsupported' && html`
+              <button type="button" class="button primary" onClick=${() => { setPublication(null); setAttempt((n) => n + 1); }}>${t('action.retry')}</button>`}
+            <a class="button" href=${`./#/book/${encodeURIComponent(id)}`}>${t('reader.back')}</a>
+          </div>
+        </section>
+      </main>`;
+  }
+
+  const sections = publication?.sections || [];
+  const section = nav ? nav.section : 0;
+  const fixed = Boolean(sections[section]?.fixed);
+  const paginated = prefs.mode === 'pages' && !fixed;
+  const progression = locator?.progression || 0;
+  const overall = sections.length ? Math.max(0, Math.min(100, Math.floor(((section + progression) / sections.length) * 100))) : 0;
+  const ready = Boolean(publication && nav);
+
+  return html`
+    <div class=${`reader theme-${prefs.theme} ${chrome ? '' : 'immersive'} ${paginated ? 'paginated' : 'flowing'}`}
+      style=${{ '--reader-paper': PAPER[prefs.theme] }}>
+      <header class="reader-bar top" inert=${!chrome}>
+        <a class="icon-button" href=${`./#/book/${encodeURIComponent(id)}`} aria-label=${t('reader.back')} title=${t('reader.back')}>
+          <span class="icon icon-back" aria-hidden="true"></span>
+        </a>
+        <h1 class="reader-title">${book?.title || t('reader.title')}</h1>
+        <${BarButton} icon="search" label=${t('reader.search')} disabled=${!ready} onClick=${() => setDialog('search')} />
+        <${BarButton} icon="text" label=${t('reader.settings')} onClick=${() => setDialog('settings')} />
+        <${BarButton} icon="fullscreen" label=${t('reader.fullscreen')} disabled=${!ready} onClick=${() => { setChrome(false); frame.current?.focus(); }} />
+      </header>
+
+      <div class="reader-page">
+        <div class="reader-host" ref=${host}></div>
+        ${!ready && html`<div class="reader-loading" role="status"><span class="spinner" aria-hidden="true"></span><span>${t('reader.loading')}</span></div>`}
+        ${offer && html`
+          <div class="reader-offer" role="status">
+            <p>${offer.deviceName ? t('reader.continueOn', { device: offer.deviceName }) : t('reader.continueElsewhere')}
+              <span class="muted"> ${t('reader.continueWhere', {
+                chapter: sections[offer.section]?.title || '',
+                percent: Math.floor(((offer.section + (offer.locator.progression || 0)) / sections.length) * 100),
+              })}</span></p>
+            <div class="actions tight">
+              <button type="button" class="button primary small" onClick=${() => { go(offer.section, offer.locator); setOffer(null); }}>${t('reader.continue')}</button>
+              <button type="button" class="button small" onClick=${() => setOffer(null)}>${t('reader.stay')}</button>
+            </div>
+          </div>`}
+        ${!chrome && html`
+          <button type="button" class="reader-show" onClick=${() => setChrome(true)} aria-label=${t('reader.showControls')} title=${t('reader.showControls')}>
+            <span class="icon icon-fullscreen-exit" aria-hidden="true"></span>
+          </button>`}
+      </div>
+
+      <footer class="reader-bar bottom" inert=${!chrome}>
+        ${ready && html`
+          <div class="reader-status">
+            <span class="reader-section">${sections[section]?.title || ''}</span>
+            <span>${paginated ? t('reader.page', { page: pageInfo.page, pages: pageInfo.pages })
+              : t('reader.chapter', { chapter: section + 1, chapters: sections.length })} · ${t('reader.percent', { percent: overall })}</span>
+          </div>
+          <div class="reader-controls">
+            <${BarButton} icon="contents" label=${t('reader.contents')} onClick=${() => setDialog('toc')} />
+            <${BarButton} icon="prev" label=${t('reader.previous')}
+              disabled=${!(section > 0 || (paginated ? pageInfo.page > 1 : progression > 0))} onClick=${() => frame.current?.step(-1)} />
+            <input type="range" class="reader-slider" min="0" max="1000" step="1" aria-label=${t('reader.pageProgress')}
+              value=${Math.round((slider ?? progression) * 1000)}
+              onInput=${(event) => setSlider(Number(event.currentTarget.value) / 1000)}
+              onChange=${(event) => { frame.current?.seek(Number(event.currentTarget.value) / 1000); setSlider(null); }} />
+            <${BarButton} icon="next" label=${t('reader.next')}
+              disabled=${!(section < sections.length - 1 || (paginated ? pageInfo.page < pageInfo.pages : progression < 1))} onClick=${() => frame.current?.step(1)} />
+            <${BarButton} icon="bookmarks" label=${t('reader.bookmarks')} onClick=${() => setDialog('bookmarks')} />
+          </div>`}
+      </footer>
+
+      ${dialog === 'toc' && html`
+        <${Dialog} title=${t('reader.contents')} onClose=${() => setDialog(null)} className="reader-dialog">
+          <ul class="reader-list toc">
+            ${publication.toc.map((entry) => html`
+              <li style=${{ '--depth': entry.depth }}>
+                <button type="button" class=${entry.href === locator?.href ? 'current' : ''}
+                  onClick=${() => { go(sections.findIndex((item) => item.href === entry.href), null, entry.fragment); setDialog(null); }}>
+                  ${entry.title || '—'}
+                </button>
+              </li>`)}
+          </ul>
+        <//>`}
+
+      ${dialog === 'bookmarks' && html`
+        <${BookmarksDialog} id=${id} bookmarks=${bookmarks} locator=${locator} title=${sections[section]?.title || ''}
+          onChange=${setBookmarks} onClose=${() => setDialog(null)}
+          onOpen=${(bookmark) => {
+            go(sections.findIndex((item) => item.href === bookmark.locator.href), bookmark.locator);
+            setDialog(null);
+          }} />`}
+
+      ${dialog === 'search' && html`
+        <${SearchDialog} publication=${publication} onClose=${() => setDialog(null)}
+          onClear=${() => { setHighlight(''); frame.current?.highlight(''); }}
+          onOpen=${(result) => {
+            setHighlight(result.query);
+            go(result.section, { href: sections[result.section].href, progression: 0, textOffset: result.offset, quote: result.query });
+            setDialog(null);
+          }} />`}
+
+      ${dialog === 'settings' && html`
+        <${SettingsDialog} value=${prefs} fixed=${fixed} onChange=${(next) => setPrefs(normalize(next))} onClose=${() => setDialog(null)} />`}
+
+      ${dialog === 'note' && html`
+        <${Dialog} title=${t('reader.note')} onClose=${() => setDialog(null)} className="reader-dialog small">
+          <p class="reader-note">${linkText || t('reader.linkUnavailable')}</p>
+        <//>`}
+
+      ${dialog === 'external' && html`
+        <${Dialog} title=${t('reader.externalLink')} onClose=${() => setDialog(null)} className="reader-dialog small">
+          <p class="reader-link">${linkText}</p>
+          <div class="actions end">
+            <a class="button primary" href=${linkText} target="_blank" rel="noopener noreferrer" onClick=${() => setDialog(null)}>${t('reader.openLink')}</a>
+          </div>
+        <//>`}
+
+      ${dialog === 'image' && image && html`
+        <${Dialog} title=${image.alt || t('reader.imageOpen')} onClose=${() => setDialog(null)} className="reader-dialog image">
+          <div class="reader-image"><img src=${image.src} alt=${image.alt} /></div>
+        <//>`}
+    </div>`;
+}
+
+function BarButton({ icon, label, onClick, disabled = false }) {
+  return html`
+    <button type="button" class="icon-button" aria-label=${label} title=${label} disabled=${disabled} onClick=${onClick}>
+      <span class=${`icon icon-${icon}`} aria-hidden="true"></span>
+    </button>`;
+}
+
+function BookmarksDialog({ id, bookmarks, locator, title, onChange, onOpen, onClose }) {
+  const [error, setError] = useState(null);
+  const run = async (action) => {
+    setError(null);
+    try {
+      onChange((await action()).bookmarks);
+    } catch (failure) {
+      setError(failure);
+    }
+  };
+  return html`
+    <${Dialog} title=${t('reader.bookmarks')} onClose=${onClose} className="reader-dialog">
+      <div class="reader-add">
+        <button type="button" class="button" disabled=${!locator}
+          onClick=${() => run(() => api('reading/bookmark', { id, locator, title }))}>
+          <span class="icon icon-bookmark-add" aria-hidden="true"></span>${t('reader.addBookmark')}
+        </button>
+      </div>
+      ${error && html`<${Notice} tone="danger">${errorText(error)}<//>`}
+      ${bookmarks.length === 0 && html`<p class="muted">${t('reader.noBookmarks')}</p>`}
+      <ul class="reader-list bookmarks">
+        ${bookmarks.map((bookmark) => html`
+          <li key=${bookmark.id}>
+            <button type="button" class="bookmark" onClick=${() => onOpen(bookmark)}>
+              <strong>${bookmark.title}</strong>
+              <span class="muted">${bookmark.locator.quote.trim()
+                || t('reader.percent', { percent: Math.floor(bookmark.locator.progression * 100) })}</span>
+            </button>
+            <button type="button" class="icon-button" aria-label=${t('reader.deleteBookmark')} title=${t('reader.deleteBookmark')}
+              onClick=${() => run(() => api('reading/bookmark-delete', { id, bookmark: bookmark.id }))}>
+              <span class="icon icon-delete" aria-hidden="true"></span>
+            </button>
+          </li>`)}
+      </ul>
+    <//>`;
+}
+
+/** ReaderViewModel.search: up to 250 matches, case-insensitive, with their offsets in the chapter's text. */
+function SearchDialog({ publication, onOpen, onClear, onClose }) {
+  const [query, setQuery] = useState('');
+  const [state, setState] = useState({ results: [], searching: false, failed: false });
+  const run = useRef(0);
+
+  useEffect(() => {
+    const token = (run.current += 1);
+    const needle = query.trim().slice(0, 160);
+    if (needle.length < 2) {
+      setState({ results: [], searching: false, failed: false });
+      return undefined;
+    }
+    setState({ results: [], searching: true, failed: false });
+    const timer = setTimeout(async () => {
+      try {
+        const results = [];
+        const pattern = new RegExp(escapeRegExp(needle), 'gi');
+        for (let index = 0; index < publication.sections.length && results.length < 250; index += 1) {
+          const text = await publication.text(index);
+          if (run.current !== token) return;
+          pattern.lastIndex = 0;
+          for (let match = pattern.exec(text); match && results.length < 250; match = pattern.exec(text)) {
+            const offset = match.index;
+            results.push({
+              section: index,
+              offset,
+              query: match[0],
+              excerpt: text.slice(Math.max(0, offset - 45), Math.min(text.length, offset + needle.length + 80)).replace(/\s+/g, ' '),
+            });
+          }
+        }
+        if (run.current === token) setState({ results, searching: false, failed: false });
+      } catch {
+        if (run.current === token) setState({ results: [], searching: false, failed: true });
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  return html`
+    <${Dialog} title=${t('reader.search')} onClose=${onClose} className="reader-dialog">
+      <div class="field search-field">
+        <input type="text" enterkeyhint="search" value=${query} placeholder=${t('reader.searchHint')} aria-label=${t('reader.searchHint')} autofocus
+          maxlength="160" onInput=${(event) => setQuery(event.currentTarget.value)} />
+        ${query && html`
+          <button type="button" class="icon-button" aria-label=${t('reader.clearSearch')} title=${t('reader.clearSearch')}
+            onClick=${() => { setQuery(''); onClear(); }}>
+            <span class="icon icon-close" aria-hidden="true"></span>
+          </button>`}
+      </div>
+      ${state.searching && html`<div class="progress indeterminate" role="progressbar" aria-label=${t('reader.search')}><span></span></div>`}
+      ${!state.searching && state.failed && html`<p class="muted small">${t('reader.searchFailed')}</p>`}
+      ${!state.searching && !state.failed && query.trim().length >= 2 && html`
+        <p class="muted small">${state.results.length ? t('reader.results', { count: state.results.length }) : t('reader.noResults')}</p>`}
+      <ul class="reader-list results">
+        ${state.results.map((result) => html`
+          <li>
+            <button type="button" onClick=${() => onOpen(result)}>
+              <strong>${publication.sections[result.section].title}</strong>
+              <span>${result.excerpt}</span>
+            </button>
+          </li>`)}
+      </ul>
+    <//>`;
+}
+
+function SettingsDialog({ value, fixed, onChange, onClose }) {
+  const set = (changes) => onChange({ ...value, ...changes });
+  const editable = !value.publisherStyles && !fixed;
+  return html`
+    <${Dialog} title=${t('reader.settings')} onClose=${onClose} className="reader-dialog settings">
+      <${ChoiceGroup} name="reader-theme" label=${t('reader.theme')} value=${value.theme} onChange=${(theme) => set({ theme })}
+        options=${[['paper', 'reader.themePaper'], ['light', 'reader.themeLight'], ['dark', 'reader.themeDark']].map(([v, key]) => ({ value: v, label: t(key) }))} />
+      <${Toggle} label=${t('reader.adaptIllustrations')} checked=${value.adaptIllustrations} onChange=${(adaptIllustrations) => set({ adaptIllustrations })} />
+      <${ChoiceGroup} name="reader-mode" label=${t('reader.mode')} value=${value.mode} disabled=${fixed} onChange=${(mode) => set({ mode })}
+        options=${[['pages', 'reader.pages'], ['scroll', 'reader.scroll']].map(([v, key]) => ({ value: v, label: t(key) }))} />
+      <${Toggle} label=${t('reader.publisherStyles')} checked=${value.publisherStyles} disabled=${fixed} onChange=${(publisherStyles) => set({ publisherStyles })} />
+      ${fixed && html`<p class="hint">${t('reader.fixedLayout')}</p>`}
+      <${ChoiceGroup} name="reader-font" label=${t('reader.font')} value=${value.font} disabled=${!editable} onChange=${(font) => set({ font })}
+        options=${[['serif', 'reader.fontSerif'], ['sans-serif', 'reader.fontSans'], ['monospace', 'reader.fontMono']].map(([v, key]) => ({ value: v, label: t(key) }))} />
+      <${Range} label=${t('reader.fontSize')} min="12" max="36" step="1" value=${value.fontSize} disabled=${!editable} display=${`${value.fontSize}px`}
+        onChange=${(fontSize) => set({ fontSize })} />
+      <${Range} label=${t('reader.lineHeight')} min="1.2" max="2.2" step="0.1" value=${value.lineHeight} disabled=${!editable} display=${value.lineHeight.toFixed(1)}
+        onChange=${(lineHeight) => set({ lineHeight })} />
+      <${Range} label=${t('reader.margins')} min="8" max="64" step="1" value=${value.margin} disabled=${fixed} display=${`${value.margin}px`}
+        onChange=${(margin) => set({ margin })} />
+      <${Toggle} label=${t('reader.justify')} checked=${value.justify} disabled=${!editable} onChange=${(justify) => set({ justify })} />
+      <p class="hint">${t('reader.syncNote')}</p>
+      <div class="actions">
+        <button type="button" class="button" onClick=${() => onChange(DEFAULTS)}>${t('reader.resetSettings')}</button>
+      </div>
+    <//>`;
+}
+
+function Toggle({ label, checked, onChange, disabled = false }) {
+  return html`
+    <label class=${`toggle ${disabled ? 'disabled' : ''}`}>
+      <span>${label}</span>
+      <input type="checkbox" role="switch" checked=${checked} disabled=${disabled} onChange=${(event) => onChange(event.currentTarget.checked)} />
+    </label>`;
+}
+
+function Range({ label, min, max, step, value, display, onChange, disabled = false }) {
+  return html`
+    <label class=${`range ${disabled ? 'disabled' : ''}`}>
+      <span class="range-label"><span>${label}</span><span class="muted">${display}</span></span>
+      <input type="range" min=${min} max=${max} step=${step} value=${value} disabled=${disabled}
+        onInput=${(event) => onChange(Number(event.currentTarget.value))} />
+    </label>`;
+}

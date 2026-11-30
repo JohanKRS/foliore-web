@@ -1,6 +1,8 @@
 // Interface text. Each language is a flat JSON file in assets/i18n; anything
 // missing falls back to English, then to the key itself.
 
+import { assetUrl } from './lib.js';
+
 export const LANGUAGES = {
   en: 'English',
   'pt-BR': 'Português (Brasil)',
@@ -18,7 +20,7 @@ let current = 'en';
 let plurals = new Intl.PluralRules('en');
 
 async function fetchStrings(language) {
-  const response = await fetch(`assets/i18n/${language}.json`, { cache: 'no-cache' });
+  const response = await fetch(assetUrl(`assets/i18n/${language}.json`), { cache: 'no-cache' });
   if (!response.ok) throw new Error(`Missing language ${language}`);
   return response.json();
 }

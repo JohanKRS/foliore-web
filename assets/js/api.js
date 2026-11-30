@@ -68,6 +68,18 @@ export async function api(route, body, params = {}) {
   return send(apiUrl(route, params), { method: 'POST', headers: postHeaders('application/json'), body: JSON.stringify(body) });
 }
 
+/** A POST the browser finishes even while the page closes; nothing waits for its answer. */
+export function apiKeepalive(route, body) {
+  try {
+    fetch(apiUrl(route), {
+      method: 'POST', credentials: 'same-origin', cache: 'no-store', keepalive: true,
+      headers: postHeaders('application/json'), body: JSON.stringify(body),
+    }).catch(() => {});
+  } catch {
+    // A page being torn down may refuse new requests; the next visit saves again.
+  }
+}
+
 /** POST a file or part of one as the raw body. */
 export async function apiBinary(route, params, blob, signal) {
   return send(apiUrl(route, params), { method: 'POST', headers: postHeaders('application/octet-stream'), body: blob, signal });

@@ -13,6 +13,10 @@ async function loadState() {
   return state;
 }
 
+// index.php?read=<book>: the reader, a page of its own (see Shell.php).
+const readerBook = document.documentElement.dataset.page === 'reader' ? new URLSearchParams(location.search).get('read') : null;
+let ReaderView = null;
+
 function App({ initial }) {
   const [state, setState] = useState(initial);
   // Bumped after a language change so every view picks up the new text.
@@ -32,6 +36,9 @@ function App({ initial }) {
   }
   if (!state.authenticated) {
     return html`<${LoginView} state=${state} onSignedIn=${refresh} />`;
+  }
+  if (readerBook && ReaderView) {
+    return html`<${ReaderView} id=${readerBook} />`;
   }
   return html`<${SignedInView} state=${state} onSignedOut=${refresh} onLanguage=${changeLanguage} />`;
 }
@@ -56,6 +63,7 @@ async function boot() {
     render(vnode, root);
   };
   try {
+    if (readerBook) ({ ReaderView } = await import('./views/reader.js'));
     const state = await loadState();
     show(html`<${App} initial=${state} />`);
   } catch (error) {

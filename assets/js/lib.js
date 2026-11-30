@@ -10,3 +10,12 @@ export { h, render, Fragment, useState, useEffect, useLayoutEffect, useRef, useC
 export function applyTheme(theme) {
   document.documentElement.dataset.theme = ['light', 'dark'].includes(theme) ? theme : 'system';
 }
+
+/**
+ * The address of a file under assets/ with the page's asset stamp, which
+ * changes with each update, so a host's cache never serves an old copy.
+ */
+export function assetUrl(path) {
+  const stamp = document.documentElement.dataset.assets;
+  return stamp ? `${path}?v=${encodeURIComponent(stamp)}` : path;
+}

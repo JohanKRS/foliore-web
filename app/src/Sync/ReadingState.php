@@ -6,9 +6,9 @@ namespace Foliore\Sync;
 
 /**
  * Reading positions and bookmarks carried in the manifest's readingState
- * (ReadingState.kt, ReadingStateSync.kt). The web has no reader yet, so it
- * only keeps this state intact: merged across commits like the app does and
- * dropped for deleted books.
+ * (ReadingState.kt, ReadingStateSync.kt): merged across commits and devices
+ * like the app does, and dropped for deleted books. The reader keeps its own
+ * records in Library\Reading.
  *
  * Records are normalized to what kotlinx would encode with encodeDefaults on.
  */
@@ -43,6 +43,34 @@ final class ReadingState
             }
         }
         return new self($positions, $bookmarks);
+    }
+
+    /**
+     * Records as the app would decode them, from JSON objects; ones that do
+     * not decode are left out.
+     *
+     * @param list<JsonObject> $positions
+     * @param list<JsonObject> $bookmarks
+     */
+    public static function of(array $positions = [], array $bookmarks = []): self
+    {
+        return self::read(new JsonObject(['readingState' => new JsonObject(['positions' => $positions, 'bookmarks' => $bookmarks])]));
+    }
+
+    /** ReadingLocator.valid(), for a locator from of(). */
+    public static function isValidLocator(?JsonObject $locator): bool
+    {
+        return self::validLocator($locator);
+    }
+
+    /** ReadingState.nextClock(): later than now and than every record here. */
+    public function nextClock(int $nowMillis): int
+    {
+        $max = 0;
+        foreach (array_merge($this->positions, $this->bookmarks) as $record) {
+            $max = max($max, (int) $record->int('clock'));
+        }
+        return max($nowMillis, $max + 1);
     }
 
     /** @param list<JsonObject> $manifests @param array<string, true> $liveBookIds */

@@ -10,6 +10,7 @@ use Foliore\Epub\EpubError;
 use Foliore\Epub\EpubParser;
 use Foliore\Install\Installer;
 use Foliore\Library\Books;
+use Foliore\Library\Reading;
 use Foliore\Library\Importer;
 use Foliore\Security\LibraryKey;
 use Foliore\Storage\BlobError;
@@ -931,8 +932,10 @@ final class SyncEngine
                 $readingIds[(string) $id] = true;
             }
         }
+        // Positions and bookmarks: what the reader saved here, merged with the index's.
         $remoteReading = $remote === null ? new ReadingState() : ReadingState::read($remote);
-        $reading = (new ReadingState())->merge($remoteReading->forBooks($readingIds))->forBooks($readingIds);
+        $localReading = $this->reading();
+        $reading = $localReading->state()->merge($remoteReading->forBooks($readingIds))->forBooks($readingIds);
         $readingChanged = !$reading->equals($remoteReading);
 
         $autoMerged = false;
@@ -980,6 +983,13 @@ final class SyncEngine
         } elseif ($remote !== null) {
             $this->libraryId($remote);
         }
+
+        $localReading->merge($reading);
+        $live = [];
+        foreach ($this->books->all() as $book) {
+            $live[(string) $book['book']['id']] = true;
+        }
+        $localReading->retain($live);
 
         $scope = $this->state['scope'];
         Database::transaction($this->pdo, function () use ($conflicted, $synced, $indexed, $scope): void {
@@ -1176,6 +1186,11 @@ final class SyncEngine
     private function now(): int
     {
         return ($this->clock)();
+    }
+
+    private function reading(): Reading
+    {
+        return new Reading($this->pdo, $this->deviceId, fn (): int => $this->now() * 1000);
     }
 
     private function log(string $message): void

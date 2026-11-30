@@ -7,6 +7,7 @@ namespace Foliore\Tests;
 use Foliore\Library\Books;
 use Foliore\Library\Editor;
 use Foliore\Library\Importer;
+use Foliore\Library\Reading;
 use Foliore\Security\LibraryKey;
 use Foliore\Storage\BlobStore;
 use Foliore\Storage\Database;
@@ -108,6 +109,11 @@ final class SyncDevice
             $this->deviceId, fn (): int => $this->now, function (string $message): void {
                 $this->log[] = $message;
             });
+    }
+
+    public function reading(): Reading
+    {
+        return new Reading($this->pdo, $this->deviceId, fn (): int => $this->now * 1000);
     }
 
     public function title(string $bookId): ?string

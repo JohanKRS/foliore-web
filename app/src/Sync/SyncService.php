@@ -151,7 +151,9 @@ final class SyncService
         $root = $drive->listChildren(DriveClient::APP_DATA_ROOT);
         $markerIds = [];
         foreach ($root as $child) {
-            if ($child['name'] === Journal::DELETION_MARKER && $child['mimeType'] !== DriveClient::FOLDER_MIME_TYPE) {
+            // Reading files (docs/reading-channel.md) never make a library on their own.
+            if (($child['name'] === Journal::DELETION_MARKER || ReadingChannel::isReadingFile($child['name']))
+                && $child['mimeType'] !== DriveClient::FOLDER_MIME_TYPE) {
                 $markerIds[$child['id']] = true;
             }
         }
@@ -159,7 +161,8 @@ final class SyncService
         $files = array_values(array_filter($items, static fn (array $f): bool => $f['mimeType'] !== DriveClient::FOLDER_MIME_TYPE));
         $rootItems = count(array_filter($root, static fn (array $f): bool => !isset($markerIds[$f['id']])));
         $bytes = array_sum(array_map(static fn (array $f): int => (int) ($f['size'] ?? 0), $files));
-        $markerPresent = $markerIds !== [] && $remote === null;
+        $markerPresent = $remote === null && array_filter($root, static fn (array $f): bool => $f['name'] === Journal::DELETION_MARKER
+            && $f['mimeType'] !== DriveClient::FOLDER_MIME_TYPE) !== [];
         $hasBackup = !$markerPresent && $remote !== null;
         $orphaned = !$hasBackup && ($items !== [] || $files !== [] || $rootItems > 0);
         $localBooks = $this->books->all();

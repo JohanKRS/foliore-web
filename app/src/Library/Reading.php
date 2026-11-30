@@ -1,0 +1,230 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Foliore\Library;
+
+use Foliore\Install\Installer;
+use Foliore\Storage\Database;
+use Foliore\Sync\Json;
+use Foliore\Sync\JsonNumber;
+use Foliore\Sync\JsonObject;
+use Foliore\Sync\ReadingState;
+use PDO;
+
+/**
+ * This library's reading positions and bookmarks, as the app's records
+ * (ReadingStateRepository.kt). Every write is a merge, record by record, so a
+ * page turned here and records brought by the sync never undo each other.
+ */
+final class Reading
+{
+    /** @param \Closure(): int $nowMillis */
+    public function __construct(
+        private readonly PDO $pdo,
+        private readonly string $deviceId,
+        private readonly \Closure $nowMillis,
+    ) {
+    }
+
+    public function state(): ReadingState
+    {
+        $positions = [];
+        $bookmarks = [];
+        foreach ($this->pdo->query('SELECT kind, record_json FROM reading_record ORDER BY kind, id') as $row) {
+            $record = Json::decodeObject((string) $row['record_json']);
+            if ($row['kind'] === 'position') {
+                $positions[] = $record;
+            } else {
+                $bookmarks[] = $record;
+            }
+        }
+        return ReadingState::of($positions, $bookmarks);
+    }
+
+    /** Merges records in; returns true when anything here changed. */
+    public function merge(ReadingState $incoming): bool
+    {
+        if ($incoming->isEmpty()) {
+            return false;
+        }
+        return Database::transaction($this->pdo, function () use ($incoming): bool {
+            $current = $this->state();
+            $merged = $current->merge($incoming);
+            $stored = [];
+            foreach ([['position', 'bookId', $current->positions], ['bookmark', 'id', $current->bookmarks]] as [$kind, $key, $records]) {
+                foreach ($records as $record) {
+                    $stored[$kind . ':' . $record->get($key)] = Json::encode($record);
+                }
+            }
+            $write = $this->pdo->prepare('INSERT INTO reading_record (kind, id, book_id, record_json) VALUES (?, ?, ?, ?)
+                ON CONFLICT (kind, id) DO UPDATE SET book_id = excluded.book_id, record_json = excluded.record_json');
+            $changed = false;
+            foreach ([['position', 'bookId', $merged->positions], ['bookmark', 'id', $merged->bookmarks]] as [$kind, $key, $records]) {
+                foreach ($records as $record) {
+                    $id = (string) $record->get($key);
+                    $json = Json::encode($record);
+                    if (($stored[$kind . ':' . $id] ?? null) !== $json) {
+                        $write->execute([$kind, $id, (string) $record->get('bookId'), $json]);
+                        $changed = true;
+                    }
+                }
+            }
+            return $changed;
+        });
+    }
+
+    /** Forgets the records of books no longer in the library. @param array<string, true> $liveBookIds */
+    public function retain(array $liveBookIds): void
+    {
+        Database::transaction($this->pdo, function () use ($liveBookIds): void {
+            $delete = $this->pdo->prepare('DELETE FROM reading_record WHERE book_id = ?');
+            foreach ($this->pdo->query('SELECT DISTINCT book_id FROM reading_record')->fetchAll(PDO::FETCH_COLUMN) as $bookId) {
+                if (!isset($liveBookIds[(string) $bookId])) {
+                    $delete->execute([$bookId]);
+                }
+            }
+        });
+    }
+
+    public function forget(string $bookId): void
+    {
+        $this->pdo->prepare('DELETE FROM reading_record WHERE book_id = ?')->execute([$bookId]);
+    }
+
+    public function position(string $bookId, string $contentHash): ?JsonObject
+    {
+        foreach ($this->records('position', $bookId) as $record) {
+            if ($record->get('contentHash') === $contentHash) {
+                return $record;
+            }
+        }
+        return null;
+    }
+
+    /** @return list<JsonObject> the book's bookmarks, oldest first */
+    public function bookmarks(string $bookId, string $contentHash): array
+    {
+        $bookmarks = array_values(array_filter(
+            $this->records('bookmark', $bookId),
+            static fn (JsonObject $b): bool => $b->get('contentHash') === $contentHash && $b->get('deleted') !== true,
+        ));
+        usort($bookmarks, static fn (JsonObject $a, JsonObject $b): int => ((int) $a->int('clock')) <=> ((int) $b->int('clock')));
+        return $bookmarks;
+    }
+
+    /** ReadingStateRepository.savePosition: a new record unless the book is already there. */
+    public function savePosition(string $bookId, string $contentHash, JsonObject $locator): bool
+    {
+        $current = $this->position($bookId, $contentHash);
+        if ($current !== null && Json::equals($current->object('locator'), $locator)) {
+            return false;
+        }
+        return $this->merge(ReadingState::of([new JsonObject([
+            'bookId' => $bookId,
+            'contentHash' => $contentHash,
+            'locator' => $locator,
+            'clock' => new JsonNumber((string) $this->nextClock()),
+            'deviceId' => $this->deviceId,
+        ])]));
+    }
+
+    /** ReadingStateRepository.addBookmark: one bookmark per point of the book. */
+    public function addBookmark(string $bookId, string $contentHash, JsonObject $locator, string $title): ?string
+    {
+        foreach ($this->bookmarks($bookId, $contentHash) as $bookmark) {
+            $other = $bookmark->object('locator');
+            if ($other?->get('href') === $locator->get('href') && $other?->int('textOffset') === $locator->int('textOffset')) {
+                return null;
+            }
+        }
+        $id = Installer::uuid();
+        $this->merge(ReadingState::of([], [new JsonObject([
+            'id' => $id,
+            'bookId' => $bookId,
+            'contentHash' => $contentHash,
+            'locator' => $locator,
+            'title' => mb_substr($title, 0, 240),
+            'clock' => new JsonNumber((string) $this->nextClock()),
+            'deviceId' => $this->deviceId,
+            'deleted' => false,
+        ])]));
+        return $id;
+    }
+
+    /** ReadingStateRepository.deleteBookmark: a newer copy marked deleted, so other devices drop it too. */
+    public function deleteBookmark(string $id): bool
+    {
+        $stmt = $this->pdo->prepare("SELECT record_json FROM reading_record WHERE kind = 'bookmark' AND id = ?");
+        $stmt->execute([$id]);
+        $json = $stmt->fetchColumn();
+        if ($json === false) {
+            return false;
+        }
+        $bookmark = Json::decodeObject((string) $json);
+        return $this->merge(ReadingState::of([], [$bookmark->with([
+            'deleted' => true,
+            'clock' => new JsonNumber((string) $this->nextClock()),
+            'deviceId' => $this->deviceId,
+        ])]));
+    }
+
+    /**
+     * A locator from the browser, as the app would store it, or null when it
+     * is not one the app would accept.
+     *
+     * @param mixed $value
+     */
+    public static function locator(mixed $value): ?JsonObject
+    {
+        if (!is_array($value) || !is_string($value['href'] ?? null)) {
+            return null;
+        }
+        $progression = $value['progression'] ?? 0;
+        $offset = $value['textOffset'] ?? 0;
+        $quote = $value['quote'] ?? '';
+        if (!is_int($progression) && !is_float($progression) || !is_int($offset) || !is_string($quote)) {
+            return null;
+        }
+        $locator = new JsonObject([
+            'href' => $value['href'],
+            'progression' => JsonNumber::double((float) $progression),
+            'textOffset' => new JsonNumber((string) $offset),
+            'quote' => $quote,
+        ]);
+        return ReadingState::isValidLocator($locator) ? $locator : null;
+    }
+
+    /** A record as the browser gets it. @return array<string, mixed> */
+    public static function export(JsonObject $record): array
+    {
+        $locator = $record->object('locator');
+        $out = [
+            'locator' => [
+                'href' => (string) $locator?->get('href'),
+                'progression' => $locator?->get('progression') instanceof JsonNumber ? $locator->get('progression')->toFloat() : 0.0,
+                'textOffset' => (int) $locator?->int('textOffset'),
+                'quote' => (string) $locator?->get('quote'),
+            ],
+            'clock' => (int) $record->int('clock'),
+            'deviceId' => (string) $record->get('deviceId'),
+        ];
+        if ($record->has('id')) {
+            $out = ['id' => (string) $record->get('id'), 'title' => (string) $record->get('title')] + $out;
+        }
+        return $out;
+    }
+
+    private function nextClock(): int
+    {
+        return $this->state()->nextClock(($this->nowMillis)());
+    }
+
+    /** @return list<JsonObject> */
+    private function records(string $kind, string $bookId): array
+    {
+        $stmt = $this->pdo->prepare('SELECT record_json FROM reading_record WHERE kind = ? AND book_id = ? ORDER BY id');
+        $stmt->execute([$kind, $bookId]);
+        return array_map(static fn (string $json): JsonObject => Json::decodeObject($json), $stmt->fetchAll(PDO::FETCH_COLUMN));
+    }
+}

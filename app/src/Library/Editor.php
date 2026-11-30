@@ -208,16 +208,23 @@ final class Editor
     /** Prepares the EPUB when it is missing or outdated, and records the export. */
     public function export(string $bookId, LibraryKey $key): array
     {
-        $current = $this->require($bookId);
-        $prepared = $current['book']['preparedFilePath'];
-        if ($prepared === null || $current['book']['status'] === 'OUTDATED_PREPARED' || $this->blobs->info($prepared) === null) {
-            $current = $this->prepare($bookId, $key);
-        }
+        $this->ensurePrepared($bookId, $key);
         return Database::transaction($this->pdo, function () use ($bookId): array {
             $current = $this->require($bookId);
             $this->books->saveBook(array_replace($current['book'], ['lastExportedAt' => Importer::timestamp($this->now)]));
             return $this->require($bookId);
         });
+    }
+
+    /** The book with a current prepared EPUB, preparing it first when needed (the reader opens it). */
+    public function ensurePrepared(string $bookId, LibraryKey $key): array
+    {
+        $current = $this->require($bookId);
+        $prepared = $current['book']['preparedFilePath'];
+        if ($prepared === null || $current['book']['status'] === 'OUTDATED_PREPARED' || $this->blobs->info($prepared) === null) {
+            $current = $this->prepare($bookId, $key);
+        }
+        return $current;
     }
 
     /**

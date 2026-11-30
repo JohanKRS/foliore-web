@@ -153,6 +153,13 @@ final class DriveClient
         return $this->uploadMultipart($parentId, $name, $mimeType, $text);
     }
 
+    /** Replaces a small file's content in place, keeping its id and name. @return DriveFile */
+    public function updateText(string $fileId, string $mimeType, string $text): array
+    {
+        return self::file($this->json('PATCH', '/upload/drive/v3/files/' . rawurlencode($fileId) . '?uploadType=media&fields=' . rawurlencode(self::FILE_FIELDS),
+            $text, $mimeType));
+    }
+
     public function delete(string $fileId): void
     {
         $this->deleteMany([$fileId]);

@@ -83,8 +83,9 @@ abstract class TestCase
      * @param array<string, mixed>|null $json
      * @param array<string, string> $cookies
      * @param array<string, string> $headers
+     * @param array<string, string> $query more of the address's query, such as an id
      */
-    protected function request(App $app, string $method, string $route, ?array $json = null, array $cookies = [], array $headers = [], string $ip = '203.0.113.7'): Response
+    protected function request(App $app, string $method, string $route, ?array $json = null, array $cookies = [], array $headers = [], string $ip = '203.0.113.7', array $query = []): Response
     {
         $server = [
             'REQUEST_METHOD' => $method,
@@ -107,7 +108,7 @@ abstract class TestCase
             }
         }
         $body = $json === null ? '' : json_encode($json, JSON_THROW_ON_ERROR);
-        return $app->handle(new Request($method, ['api' => $route], $server, $cookies, $body));
+        return $app->handle(new Request($method, ['api' => $route] + $query, $server, $cookies, $body));
     }
 
     /**

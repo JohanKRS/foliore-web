@@ -205,7 +205,10 @@ export function BookView({ id, onChanged }) {
             ${book.publishedDate && html`<span class="chip">${formatPublished(book.publishedDate)}</span>`}
           </p>
           <div class="actions">
-            <button type="button" class="button primary" disabled=${busy !== null} onClick=${downloadEpub}>
+            <a class="button primary" href=${`index.php?read=${encodeURIComponent(book.id)}`}>
+              <span class="icon icon-read" aria-hidden="true"></span>${t('reader.read')}
+            </a>
+            <button type="button" class="button" disabled=${busy !== null} onClick=${downloadEpub}>
               <span class="icon icon-download" aria-hidden="true"></span>
               ${busy === 'download' ? t('book.preparing') : t('book.download')}
             </button>
