@@ -72,7 +72,19 @@ final class ReadingTest extends TestCase
             $this->assertSame(null, Reading::locator($bad + ['progression' => 0, 'textOffset' => 0, 'quote' => '']), json_encode($bad));
         }
 
+        // Progress read here counts for this edition only; a position synced from elsewhere tells when it was last read.
+        $reading->saveProgress('book-1', self::HASH, 0.4);
+        $reading->saveProgress('book-3', str_repeat('c', 64), 1.7);
+        $activity = $reading->activity(['book-1' => self::HASH, 'book-2' => self::HASH, 'book-3' => str_repeat('d', 64)]);
+        $this->assertSame(['book-1'], array_keys($activity), 'unread books and other editions are left out');
+        $this->assertSame(0.4, $activity['book-1']['fraction']);
+        $this->assertSame($now + 5001, $activity['book-1']['lastReadAt'], 'the newest of this progress and the synced position');
+        $reading->merge(ReadingState::of([self::position('book-2', self::locator('a.xhtml'), $now + 9000, 'android-1')]));
+        $this->assertSame(['fraction' => null, 'lastReadAt' => $now + 9000], $reading->activity(['book-2' => self::HASH])['book-2']);
+
         $reading->retain(['book-2' => true]);
+        $this->assertSame([], $reading->activity(['book-1' => self::HASH]), 'progress of books no longer here is dropped');
+        $reading->retain([]);
         $this->assertTrue($reading->state()->isEmpty(), 'records of books no longer here are dropped');
     }
 
@@ -99,10 +111,23 @@ final class ReadingTest extends TestCase
         $removed = self::body($this->request($app, 'POST', 'reading/bookmark-delete', ['id' => $id, 'bookmark' => $added['bookmarks'][0]['id']], $cookies, $csrf));
         $this->assertSame([], $removed['bookmarks']);
 
+        // The library learns how far the book was read and when, and the book page offers to continue.
+        $this->assertSame(null, self::body($this->request($app, 'GET', 'books', null, $cookies))['books'][0]['reading']['fraction'], 'a position alone is not progress read here');
+        $this->assertSame(['saved' => false], self::body($this->request($app, 'POST', 'reading/position', ['id' => $id, 'fraction' => 0.375], $cookies, $csrf)));
+        $listed = self::body($this->request($app, 'GET', 'books', null, $cookies))['books'][0]['reading'];
+        $this->assertSame(0.375, $listed['fraction']);
+        $this->assertSame(1_800_000_000_000, $listed['lastReadAt']);
+        $this->assertSame(0.375, self::body($this->request($app, 'GET', 'books/get', null, $cookies, [], '203.0.113.7', ['id' => $id]))['book']['reading']['fraction']);
+        foreach ([1.5, -0.1, '0.5', true] as $bad) {
+            $this->assertSame('invalid_field', self::errorCode($this->request($app, 'POST', 'reading/position', ['id' => $id, 'fraction' => $bad], $cookies, $csrf)), json_encode($bad));
+        }
+
         // Without Google Drive, leaving and pulling only save here.
         $this->assertSame(['saved' => true, 'channel' => 'off'], self::body($this->request($app, 'POST', 'reading/leave',
             ['id' => $id, 'locator' => ['href' => 'OEBPS/text/chapter.xhtml', 'progression' => 0.75, 'textOffset' => 90, 'quote' => '']], $cookies, $csrf)));
         $this->assertSame('off', self::body($this->request($app, 'POST', 'reading/pull', ['id' => $id], $cookies, $csrf))['channel']);
+        $this->assertSame(['saved' => false, 'channel' => 'off'], self::body($this->request($app, 'POST', 'reading/leave', ['id' => $id, 'fraction' => 0.5], $cookies, $csrf)));
+        $this->assertSame(0.5, self::body($this->request($app, 'GET', 'books', null, $cookies))['books'][0]['reading']['fraction']);
 
         // The reader opens the prepared EPUB without counting it as an export.
         $open = self::body($this->request($app, 'POST', 'books/open', ['id' => $id], $cookies, $csrf));
@@ -143,9 +168,11 @@ final class ReadingTest extends TestCase
         $this->assertSame(20, $a->reading()->position($id, $hash)->object('locator')->int('textOffset'));
         $this->assertSame(['Marcado'], array_map(static fn (JsonObject $x): string => $x->get('title'), $a->reading()->bookmarks($id, $hash)));
 
+        $a->reading()->saveProgress($id, $hash, 0.6);
         $a->editor()->delete([$id]);
-        $a->sync();
         $this->assertTrue($a->reading()->state()->isEmpty(), 'a deleted book takes its positions and bookmarks with it');
+        $this->assertSame([], $a->reading()->activity([$id => $hash]));
+        $a->sync();
         $b->sync();
         $this->assertTrue($b->reading()->state()->isEmpty());
     }

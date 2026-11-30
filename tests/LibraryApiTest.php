@@ -254,6 +254,60 @@ final class LibraryApiTest extends TestCase
         }
     }
 
+    public function testOnlineMetadataThroughTheApi(): void
+    {
+        [$app, $cookies, $csrf] = $this->installed();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Dune', 'authors' => ['Frank Herbert']]))['bookId'];
+        $asked = [];
+        $cover = self::jpeg(400, 600, [200, 120, 40]);
+        $app->metadataFetch = static function (string $url) use (&$asked, $cover): string {
+            $asked[] = $url;
+            return match (true) {
+                str_starts_with($url, 'https://openlibrary.org/search.json') => '{"docs":[{"key":"/works/OL893415W","title":"Dune","author_name":["Frank Herbert"],'
+                    . '"author_key":["OL79034A"],"editions":{"numFound":3,"docs":[{"key":"/books/OL1M","title":"Dune","language":["eng"],"isbn":["9780441172719"],'
+                    . '"publisher":["Ace"],"publish_date":["1990"],"cover_i":123}]}}]}',
+                $url === 'https://openlibrary.org/books/OL1M.json' => '{"key":"/books/OL1M","title":"Dune","publishers":["Ace Books"],"publish_date":"1990",'
+                    . '"isbn_13":["9780441172719"],"works":[{"key":"/works/OL893415W"}],"series":["Dune ; 1"],"covers":[123]}',
+                $url === 'https://openlibrary.org/works/OL893415W.json' => '{"key":"/works/OL893415W","title":"Dune","description":{"value":"A desert planet."},"subjects":["Science fiction"]}',
+                str_starts_with($url, 'https://covers.openlibrary.org/') => $cover,
+                str_starts_with($url, 'https://archive.org/advancedsearch.php') => '{"response":{"docs":[]}}',
+                str_starts_with($url, 'https://catalogue.bnf.fr/') => '<r xmlns:srw="http://www.loc.gov/zing/srw/"><srw:numberOfRecords>0</srw:numberOfRecords></r>',
+                default => throw new \Foliore\Metadata\HttpFailure(404),
+            };
+        };
+        $draft = ['title' => 'Dune', 'authors' => ['Frank Herbert'], 'language' => 'en', 'isbn' => null];
+        $this->assertSame(401, $this->request($app, 'POST', 'metadata/search', ['id' => $bookId, 'metadata' => $draft], [], $csrf)->status);
+        $this->assertSame('book_not_found', self::errorCode($this->request($app, 'POST', 'metadata/search', ['id' => 'nope', 'metadata' => $draft], $cookies, $csrf)));
+        $search = $this->request($app, 'POST', 'metadata/search', ['id' => $bookId, 'metadata' => $draft], $cookies, $csrf);
+        $this->assertSame(200, $search->status, $search->body);
+        $found = self::body($search);
+        $this->assertSame('ready', $found['status']);
+        $first = $found['candidates'][0];
+        $this->assertSame(['openlibrary:/books/OL1M', 'Ace', '9780441172719'], [$first['id'], $first['metadata']['publisher'], $first['metadata']['isbn']]);
+        $this->assertTrue(str_contains($search->body, '"identifiers":{'));
+
+        $resolved = $this->request($app, 'POST', 'metadata/resolve', ['candidate' => $first], $cookies, $csrf);
+        $this->assertSame(200, $resolved->status, $resolved->body);
+        $detail = self::body($resolved)['candidate'];
+        $this->assertSame(['Ace Books', 'Dune', 1, 'A desert planet.', true], [$detail['metadata']['publisher'], $detail['metadata']['seriesName'],
+            $detail['metadata']['seriesIndex'], $detail['metadata']['description'], $detail['detailsResolved']]);
+        $coverUrl = 'https://covers.openlibrary.org/b/id/123-L.jpg?default=false';
+        $this->assertSame(['url' => $coverUrl, 'width' => 400, 'height' => 600], $detail['cover']);
+
+        $preview = $this->request($app, 'GET', 'metadata/cover', null, $cookies, [], '203.0.113.7', ['url' => $coverUrl]);
+        $this->assertSame([200, 'image/jpeg', $cover], [$preview->status, $preview->headers['Content-Type'], $preview->body]);
+        $this->assertSame(400, $this->request($app, 'GET', 'metadata/cover', null, $cookies, [], '203.0.113.7', ['url' => 'https://example.com/a.jpg'])->status);
+        $this->assertSame(400, $this->request($app, 'POST', 'metadata/resolve', ['candidate' => ['id' => 'x']], $cookies, $csrf)->status);
+
+        $before = self::body($this->request($app, 'GET', 'books/get', null, $cookies, [], '203.0.113.7', ['id' => $bookId]))['book']['coverFull'];
+        $applied = $this->request($app, 'POST', 'books/cover-from-url', ['id' => $bookId, 'url' => $coverUrl], $cookies, $csrf);
+        $this->assertSame(200, $applied->status, $applied->body);
+        $this->assertFalse(self::body($applied)['book']['coverFull'] === $before);
+        $this->assertSame(400, $this->request($app, 'POST', 'books/cover-from-url', ['id' => $bookId, 'url' => 'https://example.com/a.jpg'], $cookies, $csrf)->status);
+        // Catalog answers were kept: showing and applying the cover asked for it once.
+        $this->assertSame(1, count(array_filter($asked, static fn (string $url): bool => $url === $coverUrl)));
+    }
+
     public function testBatchEdit(): void
     {
         [$app, $cookies, $csrf] = $this->installed();

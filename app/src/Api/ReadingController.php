@@ -52,13 +52,16 @@ final class ReadingController
         return Response::json(['channel' => $outcome] + $this->view($book));
     }
 
-    /** The reader moved through the book. */
+    /**
+     * The reader moved through the book (locator), or only measured where it
+     * is after laying the chapter out (fraction, for the library's progress).
+     */
     public function position(Request $request): Response
     {
         Guard::session($this->app, $request);
         $data = $request->json();
         $book = $this->book($data['id'] ?? null);
-        $saved = $this->reading()->savePosition($book['id'], $book['originalHashSha256'], $this->locator($data['locator'] ?? null));
+        $saved = $this->save($book, $data);
         return Response::json(['saved' => $saved]);
     }
 
@@ -71,10 +74,7 @@ final class ReadingController
         $session = Guard::session($this->app, $request);
         $data = $request->json();
         $book = $this->book($data['id'] ?? null);
-        $saved = false;
-        if (isset($data['locator'])) {
-            $saved = $this->reading()->savePosition($book['id'], $book['originalHashSha256'], $this->locator($data['locator']));
-        }
+        $saved = $this->save($book, $data);
         ignore_user_abort(true);
         $channel = $this->channel(Guard::libraryKey($this->app, $session));
         $outcome = 'off';
@@ -112,6 +112,27 @@ final class ReadingController
             }
         }
         return Response::json(['bookmarks' => $this->bookmarks($book)]);
+    }
+
+    /**
+     * Saves the position and the progress a request carries; both are optional.
+     *
+     * @param array{id: string, originalHashSha256: string} $book
+     * @param array<string, mixed> $data
+     */
+    private function save(array $book, array $data): bool
+    {
+        $reading = $this->reading();
+        $locator = isset($data['locator']) ? $this->locator($data['locator']) : null;
+        $fraction = $data['fraction'] ?? null;
+        if ($fraction !== null && (!is_int($fraction) && !is_float($fraction) || $fraction < 0 || $fraction > 1)) {
+            throw new HttpError(400, 'invalid_field', 'The reading progress is not valid.', ['field' => 'fraction']);
+        }
+        $saved = $locator !== null && $reading->savePosition($book['id'], $book['originalHashSha256'], $locator);
+        if ($fraction !== null) {
+            $reading->saveProgress($book['id'], $book['originalHashSha256'], (float) $fraction);
+        }
+        return $saved;
     }
 
     /** @param array{id: string, originalHashSha256: string} $book */

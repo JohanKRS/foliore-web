@@ -171,6 +171,9 @@ final class Books
         $this->pdo->prepare('DELETE FROM epub_technical_info WHERE book_id = ?')->execute([$id]);
         $this->pdo->prepare('DELETE FROM book_metadata WHERE book_id = ?')->execute([$id]);
         $this->pdo->prepare('DELETE FROM book WHERE id = ?')->execute([$id]);
+        // Its positions and bookmarks go too: the synced index drops the records of deleted books.
+        $this->pdo->prepare('DELETE FROM reading_record WHERE book_id = ?')->execute([$id]);
+        $this->pdo->prepare('DELETE FROM reading_progress WHERE book_id = ?')->execute([$id]);
         return $blobs;
     }
 

@@ -206,7 +206,7 @@ export function BookView({ id, onChanged }) {
           </p>
           <div class="actions">
             <a class="button primary" href=${`index.php?read=${encodeURIComponent(book.id)}`}>
-              <span class="icon icon-read" aria-hidden="true"></span>${t('reader.read')}
+              <span class="icon icon-read" aria-hidden="true"></span>${t(book.reading?.fraction != null ? 'book.continueReading' : 'reader.read')}
             </a>
             <button type="button" class="button" disabled=${busy !== null} onClick=${downloadEpub}>
               <span class="icon icon-download" aria-hidden="true"></span>
@@ -229,6 +229,7 @@ export function BookView({ id, onChanged }) {
 
       ${editing
         ? html`<${MetadataForm} book=${book} onCancel=${() => setEditing(false)}
+            onCoverChanged=${(next) => updated(next, t('book.coverUpdated'))}
             onSaved=${(next) => { setEditing(false); updated(next, t('edit.saved')); window.scrollTo(0, 0); }} />`
         : html`
           <section class="card section">

@@ -56,6 +56,13 @@ function savePreferences(value) {
 }
 
 const startOf = (href, progression = 0) => ({ href, progression, textOffset: 0, quote: '' });
+
+/** Where the reader is in the whole book, as its footer counts it; null before the book is open. */
+function wholeBook({ publication, nav, locator }) {
+  const sections = publication?.sections;
+  if (!sections?.length || !nav) return null;
+  return Math.min(1, Math.max(0, (nav.section + (locator?.progression || 0)) / sections.length));
+}
 let tokens = 0;
 const navigation = (section, locator, fragment = null, user = false) => ({ section, locator, fragment, user, token: (tokens += 1) });
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -80,7 +87,7 @@ export function ReaderView({ id }) {
   const host = useRef(null);
   const frame = useRef(null);
   const latest = useRef({});
-  const pending = useRef({ locator: null, timer: null });
+  const pending = useRef({ locator: null, fraction: null, timer: null });
 
   latest.current = { publication, nav, locator, prefs, highlight };
 
@@ -183,7 +190,9 @@ export function ReaderView({ id }) {
       clearTimeout(pending.current.timer);
       const last = pending.current.locator;
       pending.current.locator = null;
-      apiKeepalive('reading/leave', last ? { id, locator: last } : { id });
+      pending.current.fraction = null;
+      const fraction = wholeBook(latest.current);
+      apiKeepalive('reading/leave', { id, ...(last && { locator: last }), ...(fraction !== null && { fraction }) });
     };
     const visibility = () => { if (document.visibilityState === 'hidden') leave(); };
     window.addEventListener('pagehide', leave);
@@ -218,16 +227,24 @@ export function ReaderView({ id }) {
     if (!current || !sections || value.href !== current.locator.href) return;
     setLocator(value);
     setPageInfo({ page, pages });
-    if (!user) return;
-    latest.current.nav = { ...current, locator: value, fragment: null, user: false };
-    setNav((state) => (state && state.token === current.token ? { ...state, locator: value, fragment: null, user: false } : state));
-    setOffer(null);
-    pending.current.locator = value;
+    // Every measured place counts for the library's progress, as in the app; only the person's moves are positions.
+    pending.current.fraction = Math.min(1, Math.max(0, (current.section + value.progression) / sections.length));
+    if (user) {
+      latest.current.nav = { ...current, locator: value, fragment: null, user: false };
+      setNav((state) => (state && state.token === current.token ? { ...state, locator: value, fragment: null, user: false } : state));
+      setOffer(null);
+      pending.current.locator = value;
+    }
     clearTimeout(pending.current.timer);
     pending.current.timer = setTimeout(() => {
-      const last = pending.current.locator;
+      const { locator: last, fraction } = pending.current;
       pending.current.locator = null;
-      if (last) api('reading/position', { id, locator: last }).catch(() => { pending.current.locator ??= last; });
+      pending.current.fraction = null;
+      if (!last && fraction === null) return;
+      api('reading/position', { id, ...(last && { locator: last }), ...(fraction !== null && { fraction }) }).catch(() => {
+        pending.current.locator ??= last;
+        pending.current.fraction ??= fraction;
+      });
     }, SAVE_DELAY_MS);
   }
 

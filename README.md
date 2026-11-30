@@ -4,12 +4,12 @@ Foliore Web is the self-hosted web version of [Foliore](https://github.com/Johan
 
 [Leia em português](#português)
 
-> **Status: early.** This version covers installation, the password, importing EPUB files from the browser, the library with search, filters and sorting, editing metadata and covers, downloading the prepared EPUB, reading in the browser, and syncing books and reading positions with the Foliore app through Google Drive. Online metadata comes in the next versions.
+> **Status: early.** This version covers installation, the password, importing EPUB files from the browser, the library with search, filters and sorting, editing metadata and covers, looking up metadata in open catalogs, downloading the prepared EPUB, reading in the browser, and syncing books and reading positions with the Foliore app through Google Drive. AI features come in the next versions.
 
 ## Requirements
 
 - PHP 8.1 or newer, with `pdo_sqlite`, `sodium`, `zip`, `dom`, `mbstring` and `json` (most hosts have them on).
-- Recommended: `curl` and `openssl` (Google Drive), `gd` (cover thumbnails), `fileinfo`, `intl`.
+- Recommended: `curl` and `openssl` (Google Drive and online metadata), `gd` (cover thumbnails), `fileinfo`, `intl`.
 - Apache, LiteSpeed, Nginx, Caddy or IIS. No database server, Composer, Node or command line needed.
 - Any upload size limit works: books go up in parts of up to 8 MB (half of `post_max_size` when that is smaller), up to 256 MB per book.
 - HTTPS on any address reachable from the internet.
@@ -45,7 +45,15 @@ Delete `config.php` on the server and open the address again. Choose the same da
 
 ## Read in the browser
 
-**Read** on a book's page opens the reader, the same one as the app: pages or scrolling, paper, light and dark themes, the book's own formatting or yours (font, size, spacing, margins), the table of contents, search, bookmarks, notes in a box, and fixed-layout books scaled to the window. The keyboard, the mouse wheel and taps on the page edges turn pages. Positions and bookmarks are kept in the app's format, so they move between the browser and the phone.
+**Read** on a book's page opens the reader, the same one as the app: pages or scrolling, paper, light and dark themes, the book's own formatting or yours (font, size, spacing, margins), the table of contents, search, bookmarks, notes in a box, and fixed-layout books scaled to the window. The keyboard, the mouse wheel and taps on the page edges turn pages. Positions and bookmarks are kept in the app's format, so they move between the browser and the phone. The library shows how far you read each book under its cover and can sort by **Recently read**.
+
+## Online metadata
+
+**Search metadata** in the book editor looks the book up in three open catalogs: Open Library, Internet Archive and the Bibliothèque nationale de France (BnF). It uses the title, authors, ISBN and language in the editor, with the same search and ranking as the app.
+
+- Choose a result, tick the fields you want and **Apply selected fields**: they go into the form, and nothing is kept until you save. The cover is only taken when ticked, and then replaces the book's cover right away, as in the app.
+- The server does the searching, so the browser only talks to Foliore Web. The catalogs see the server's address and the title, authors and ISBN being looked up. No account or key is needed.
+- Answers are kept for 15 minutes, and Open Library requests are spaced at least a second apart, to stay within its limits.
 
 ## Sync with the Foliore app
 
@@ -100,12 +108,12 @@ A release is published by pushing a tag `v<version>` that matches `app/src/Versi
 
 O Foliore Web é a versão web, para hospedar você mesmo, do [Foliore](https://github.com/JohanKRS/foliore), o gerenciador de bibliotecas EPUB gratuito e de código aberto. Funciona em quase qualquer hospedagem com PHP: envie a pasta, abra o endereço e siga três etapas. A biblioteca fica num banco SQLite, os livros ficam criptografados com a sua senha e a biblioteca sincroniza com o app Foliore para Android pelo Google Drive.
 
-> **Estado: inicial.** Esta versão traz a instalação, a senha, a importação de EPUBs pelo navegador, a biblioteca com busca, filtros e ordenação, a edição de metadados e capas, o download do EPUB preparado, a leitura no navegador e a sincronização de livros e posições de leitura com o app Foliore pelo Google Drive. Os metadados online chegam nas próximas versões.
+> **Estado: inicial.** Esta versão traz a instalação, a senha, a importação de EPUBs pelo navegador, a biblioteca com busca, filtros e ordenação, a edição de metadados e capas, a busca de metadados em catálogos abertos, o download do EPUB preparado, a leitura no navegador e a sincronização de livros e posições de leitura com o app Foliore pelo Google Drive. As funções de IA chegam nas próximas versões.
 
 ### Requisitos
 
 - PHP 8.1 ou mais novo, com `pdo_sqlite`, `sodium`, `zip`, `dom`, `mbstring` e `json` (a maioria das hospedagens já tem).
-- Recomendado: `curl` e `openssl` (Google Drive), `gd` (miniaturas das capas), `fileinfo`, `intl`.
+- Recomendado: `curl` e `openssl` (Google Drive e metadados online), `gd` (miniaturas das capas), `fileinfo`, `intl`.
 - Apache, LiteSpeed, Nginx, Caddy ou IIS. Sem servidor de banco de dados, Composer, Node ou linha de comando.
 - Qualquer limite de envio funciona: os livros sobem em partes de até 8 MB (metade do `post_max_size`, se for menor), até 256 MB por livro.
 - HTTPS em qualquer endereço acessível pela internet.
@@ -128,7 +136,15 @@ Apague o `config.php` no servidor e abra o endereço de novo. Escolha a mesma pa
 
 ### Ler no navegador
 
-**Ler** na página do livro abre o leitor, o mesmo do app: páginas ou rolagem, temas papel, claro e escuro, a formatação do livro ou a sua (fonte, tamanho, espaçamento, margens), sumário, busca, marcadores, notas numa caixa e livros de layout fixo ajustados à janela. O teclado, a roda do mouse e toques nas bordas da página viram as páginas. Posições e marcadores ficam no formato do app, então passam do navegador para o celular e vice-versa.
+**Ler** na página do livro abre o leitor, o mesmo do app: páginas ou rolagem, temas papel, claro e escuro, a formatação do livro ou a sua (fonte, tamanho, espaçamento, margens), sumário, busca, marcadores, notas numa caixa e livros de layout fixo ajustados à janela. O teclado, a roda do mouse e toques nas bordas da página viram as páginas. Posições e marcadores ficam no formato do app, então passam do navegador para o celular e vice-versa. A biblioteca mostra sob cada capa quanto você já leu e pode ordenar por **Lidos recentemente**.
+
+### Metadados online
+
+**Buscar metadados**, no editor do livro, procura o livro em três catálogos abertos: Open Library, Internet Archive e Biblioteca Nacional da França (BnF). Usa o título, os autores, o ISBN e o idioma que estão no editor, com a mesma busca e ordenação do app.
+
+- Escolha um resultado, marque os campos que quiser e use **Aplicar selecionados**: eles vão para o formulário, e nada fica gravado até você salvar. A capa só é usada se for marcada, e aí substitui a capa do livro na hora, como no app.
+- Quem faz a busca é o servidor, então o navegador só fala com o Foliore Web. Os catálogos veem o endereço do servidor e o título, os autores e o ISBN buscados. Não precisa de conta nem de chave.
+- As respostas ficam guardadas por 15 minutos, e os pedidos ao Open Library ficam a pelo menos um segundo de distância, para respeitar os limites dele.
 
 ### Sincronizar com o app Foliore
 

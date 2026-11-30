@@ -4,6 +4,7 @@ import { errorText, t } from '../i18n.js';
 import { languageChoices, languageFromName, languageName } from '../languages.js';
 import { splitList } from '../format.js';
 import { Dialog, Notice } from './common.js';
+import { MetadataLookupDialog, applyLookup } from './lookup.js';
 
 /** The suggestions under every language field, in the interface language. */
 function LanguageList({ id }) {
@@ -35,10 +36,30 @@ function draftFrom(book) {
     isbn: asText(book.isbn),
     tags: (book.tags || []).join(', '),
     description: asText(book.description),
+    identifiers: { ...(book.identifiers || {}) },
   };
 }
 
 const orNull = (value) => (value.trim() === '' ? null : value.trim());
+
+/** The draft as the metadata the server takes. */
+function metadataFrom(draft, book) {
+  return {
+    title: draft.title.trim(),
+    subtitle: orNull(draft.subtitle),
+    authors: splitList(draft.authors),
+    sortAuthor: orNull(draft.sortAuthor),
+    seriesName: orNull(draft.seriesName),
+    seriesIndex: orNull(draft.seriesIndex),
+    language: draft.language.trim() === '' ? null : languageFromName(draft.language, book.language),
+    publisher: orNull(draft.publisher),
+    publishedDate: orNull(draft.publishedDate),
+    isbn: orNull(draft.isbn),
+    tags: splitList(draft.tags),
+    description: orNull(draft.description),
+    identifiers: draft.identifiers,
+  };
+}
 
 /** Which field an error from the server is about, to show it there. */
 function fieldOf(error) {
@@ -48,9 +69,10 @@ function fieldOf(error) {
 }
 
 /** Edits one book's metadata, like the app's "Edit book" screen. */
-export function MetadataForm({ book, onSaved, onCancel }) {
+export function MetadataForm({ book, onSaved, onCancel, onCoverChanged }) {
   const [draft, setDraft] = useState(() => draftFrom(book));
   const [busy, setBusy] = useState(false);
+  const [lookup, setLookup] = useState(false);
   const [error, setError] = useState(null);
   const ids = useId();
   const id = (name) => `${ids}-${name}`;
@@ -82,21 +104,7 @@ export function MetadataForm({ book, onSaved, onCancel }) {
     setBusy(true);
     setError(null);
     try {
-      const metadata = {
-        title: draft.title.trim(),
-        subtitle: orNull(draft.subtitle),
-        authors: splitList(draft.authors),
-        sortAuthor: orNull(draft.sortAuthor),
-        seriesName: orNull(draft.seriesName),
-        seriesIndex: orNull(draft.seriesIndex),
-        language: draft.language.trim() === '' ? null : languageFromName(draft.language, book.language),
-        publisher: orNull(draft.publisher),
-        publishedDate: orNull(draft.publishedDate),
-        isbn: orNull(draft.isbn),
-        tags: splitList(draft.tags),
-        description: orNull(draft.description),
-      };
-      const result = await api('books/update', { id: book.id, metadata });
+      const result = await api('books/update', { id: book.id, metadata: metadataFrom(draft, book) });
       onSaved(result.book);
     } catch (failure) {
       setError(failure);
@@ -109,7 +117,12 @@ export function MetadataForm({ book, onSaved, onCancel }) {
 
   return html`
     <form class="card section metadata-form" onSubmit=${save} novalidate>
-      <h2>${t('edit.title')}</h2>
+      <div class="section-heading">
+        <h2>${t('edit.title')}</h2>
+        <button type="button" class="button small" disabled=${busy || draft.title.trim() === ''} onClick=${() => setLookup(true)}>
+          <span class="icon icon-search" aria-hidden="true"></span>${t('lookup.button')}
+        </button>
+      </div>
       <${Field} id=${id('title')} label=${`${t('edit.field.title')} *`} error=${fieldError('title')}>
         <input ...${bind('title')} required maxlength="1000" autofocus />
       <//>
@@ -160,7 +173,11 @@ export function MetadataForm({ book, onSaved, onCancel }) {
         <button type="button" class="button" onClick=${onCancel} disabled=${busy}>${t('action.cancel')}</button>
         <button type="submit" class="button primary" disabled=${busy || !dirty}>${busy ? t('status.saving') : t('action.save')}</button>
       </div>
-    </form>`;
+    </form>
+    ${lookup && html`
+      <${MetadataLookupDialog} bookId=${book.id} draft=${metadataFrom(draft, book)} onClose=${() => setLookup(false)}
+        onCoverChanged=${onCoverChanged}
+        onApply=${(metadata, chosen) => setDraft((current) => applyLookup(current, metadata, chosen))} />`}`;
 }
 
 /** Sets the same values on many books. Empty fields change nothing. */

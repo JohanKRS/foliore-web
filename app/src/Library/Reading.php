@@ -78,10 +78,12 @@ final class Reading
     public function retain(array $liveBookIds): void
     {
         Database::transaction($this->pdo, function () use ($liveBookIds): void {
-            $delete = $this->pdo->prepare('DELETE FROM reading_record WHERE book_id = ?');
-            foreach ($this->pdo->query('SELECT DISTINCT book_id FROM reading_record')->fetchAll(PDO::FETCH_COLUMN) as $bookId) {
-                if (!isset($liveBookIds[(string) $bookId])) {
-                    $delete->execute([$bookId]);
+            foreach (['reading_record', 'reading_progress'] as $table) {
+                $delete = $this->pdo->prepare("DELETE FROM $table WHERE book_id = ?");
+                foreach ($this->pdo->query("SELECT DISTINCT book_id FROM $table")->fetchAll(PDO::FETCH_COLUMN) as $bookId) {
+                    if (!isset($liveBookIds[(string) $bookId])) {
+                        $delete->execute([$bookId]);
+                    }
                 }
             }
         });
@@ -90,6 +92,7 @@ final class Reading
     public function forget(string $bookId): void
     {
         $this->pdo->prepare('DELETE FROM reading_record WHERE book_id = ?')->execute([$bookId]);
+        $this->pdo->prepare('DELETE FROM reading_progress WHERE book_id = ?')->execute([$bookId]);
     }
 
     public function position(string $bookId, string $contentHash): ?JsonObject
@@ -127,6 +130,54 @@ final class Reading
             'clock' => new JsonNumber((string) $this->nextClock()),
             'deviceId' => $this->deviceId,
         ])]));
+    }
+
+    /**
+     * How far through the whole book the reader is, (chapter + progression)
+     * / chapters as the reader's footer shows it, and when it was last open.
+     * Kept for this library only, like ReadingStateRepository.saveProgress.
+     */
+    public function saveProgress(string $bookId, string $contentHash, float $fraction): void
+    {
+        if (!is_finite($fraction)) {
+            return;
+        }
+        $this->pdo->prepare('INSERT INTO reading_progress (book_id, content_hash, fraction, read_at) VALUES (?, ?, ?, ?)
+            ON CONFLICT (book_id) DO UPDATE SET content_hash = excluded.content_hash, fraction = excluded.fraction, read_at = excluded.read_at')
+            ->execute([$bookId, $contentHash, max(0.0, min(1.0, $fraction)), ($this->nowMillis)()]);
+    }
+
+    /**
+     * The library's reading activity, as LibraryViewModel.readingActivity:
+     * the progress read here (null when this edition was never opened here)
+     * and the last time the book was read anywhere, by this progress or the
+     * newest synced position. Books never read are left out.
+     *
+     * @param array<string, string> $hashes the content hash of each book, by id
+     * @return array<string, array{fraction: ?float, lastReadAt: int}>
+     */
+    public function activity(array $hashes): array
+    {
+        $activity = [];
+        foreach ($this->pdo->query('SELECT book_id, content_hash, fraction, read_at FROM reading_progress') as $row) {
+            $bookId = (string) $row['book_id'];
+            if (($hashes[$bookId] ?? null) === $row['content_hash']) {
+                $activity[$bookId] = ['fraction' => (float) $row['fraction'], 'lastReadAt' => (int) $row['read_at']];
+            }
+        }
+        foreach ($this->pdo->query("SELECT book_id, record_json FROM reading_record WHERE kind = 'position'") as $row) {
+            $bookId = (string) $row['book_id'];
+            $record = Json::decodeObject((string) $row['record_json']);
+            if (($hashes[$bookId] ?? null) !== $record->get('contentHash')) {
+                continue;
+            }
+            $clock = (int) $record->int('clock');
+            $activity[$bookId] = [
+                'fraction' => $activity[$bookId]['fraction'] ?? null,
+                'lastReadAt' => max($activity[$bookId]['lastReadAt'] ?? 0, $clock),
+            ];
+        }
+        return array_filter($activity, static fn (array $entry): bool => $entry['lastReadAt'] > 0);
     }
 
     /** ReadingStateRepository.addBookmark: one bookmark per point of the book. */

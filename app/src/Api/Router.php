@@ -40,6 +40,7 @@ final class Router
         $uploads = new UploadController($this->app);
         $sync = new SyncController($this->app);
         $reading = new ReadingController($this->app);
+        $metadata = new MetadataController($this->app);
 
         return match ($request->method . ' ' . $route) {
             'GET state' => $auth->state($request),
@@ -67,6 +68,10 @@ final class Router
             'POST books/export' => $library->export($request),
             'POST books/open' => $library->open($request),
             'POST books/delete-original' => $library->deleteOriginal($request),
+            'POST books/cover-from-url' => $library->coverFromUrl($request),
+            'POST metadata/search' => $metadata->search($request),
+            'POST metadata/resolve' => $metadata->resolve($request),
+            'GET metadata/cover' => $metadata->cover($request),
             'GET uploads' => $uploads->pending($request),
             'POST uploads/start' => $uploads->start($request),
             'POST uploads/part' => $uploads->part($request),

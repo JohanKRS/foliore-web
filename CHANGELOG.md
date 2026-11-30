@@ -25,6 +25,8 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 - The reader, the same as the app's: pages or scrolling, paper, light and dark themes, the book's formatting or your own font, size, spacing and margins, the table of contents, search with highlights, bookmarks, notes and images in a box, links that ask before leaving, a full-screen mode, and fixed-layout books scaled to the window. Each chapter opens in a sandboxed frame without the book's scripts.
 - Reading positions and bookmarks in the app's records, carried by the full sync both ways.
 - A light reading sync, shared with the app ([docs/reading-channel.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/reading-channel.md)): leaving a book or the tab sends a small file with this library's positions and bookmarks to Drive, and opening a book reads the other devices' files and offers a newer position from another device.
+- Reading progress: a bar under each cover shows how far the book was read here, the book page offers **Continue reading**, and the library can sort by **Recently read**, as in the app.
+- Online metadata: **Search metadata** in the editor searches Open Library, Internet Archive and the BnF from the server, ranks the results like the app, completes the chosen one with its edition, series and cover, and applies only the ticked fields.
 
 ### Changed
 
