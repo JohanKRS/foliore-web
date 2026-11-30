@@ -151,8 +151,8 @@ final class SyncService
         $root = $drive->listChildren(DriveClient::APP_DATA_ROOT);
         $markerIds = [];
         foreach ($root as $child) {
-            // Reading files (docs/reading-channel.md) never make a library on their own.
-            if (($child['name'] === Journal::DELETION_MARKER || ReadingChannel::isReadingFile($child['name']))
+            // Reading and settings files (docs/reading-channel.md, docs/settings-sync.md) never make a library on their own.
+            if (($child['name'] === Journal::DELETION_MARKER || ReadingChannel::isReadingFile($child['name']) || SettingsChannel::isSettingsFile($child['name']))
                 && $child['mimeType'] !== DriveClient::FOLDER_MIME_TYPE) {
                 $markerIds[$child['id']] = true;
             }

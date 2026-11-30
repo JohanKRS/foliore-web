@@ -79,7 +79,7 @@ final class SyncController
         $recreate = ($request->json()['recreate'] ?? false) === true;
         $service = $this->service($key);
         $this->requireConnected();
-        return Response::json($service->start($recreate, self::budget()));
+        return Response::json($this->withSettings($service->start($recreate, self::budget()), $key));
     }
 
     public function step(Request $request): Response
@@ -87,7 +87,16 @@ final class SyncController
         $session = Guard::session($this->app, $request);
         $key = Guard::libraryKey($this->app, $session);
         $this->requireConnected();
-        return Response::json($this->service($key)->step(self::budget()));
+        return Response::json($this->withSettings($this->service($key)->step(self::budget()), $key));
+    }
+
+    /** A finished sync also brings the settings that travel with the library (docs/settings-sync.md). */
+    private function withSettings(array $progress, LibraryKey $key): array
+    {
+        if (($progress['state'] ?? null) === 'done') {
+            $progress['settings'] = SettingsSyncController::sync($this->app, $key);
+        }
+        return $progress;
     }
 
     private function requireConnected(): void

@@ -165,7 +165,7 @@ final class ReadingChannel
      *
      * @param list<array{name: string, modifiedTime: ?string}> $root
      */
-    private static function hasLibrary(array $root): bool
+    public static function hasLibrary(array $root): bool
     {
         $marker = null;
         foreach ($root as $file) {

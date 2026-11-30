@@ -101,6 +101,15 @@ final class KindleSettings
         }
     }
 
+    /** The SMTP password, or null when there is none or it does not open. */
+    public function password(LibraryKey $key): ?string
+    {
+        $sealed = $this->settings->get(self::PASSWORD);
+        $raw = $sealed === null ? false : base64_decode($sealed, true);
+        $password = $raw === false ? false : sodium_crypto_box_seal_open($raw, $key->keypair());
+        return is_string($password) ? $password : null;
+    }
+
     /** Everything needed to send, or null while something is missing or the password does not open. */
     public function credentials(LibraryKey $key): ?Credentials
     {
@@ -108,9 +117,8 @@ final class KindleSettings
         if (!$status['ready']) {
             return null;
         }
-        $raw = base64_decode((string) $this->settings->get(self::PASSWORD), true);
-        $password = $raw === false ? false : sodium_crypto_box_seal_open($raw, $key->keypair());
-        if (!is_string($password)) {
+        $password = $this->password($key);
+        if ($password === null) {
             return null;
         }
         return new Credentials(

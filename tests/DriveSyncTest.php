@@ -161,7 +161,7 @@ final class DriveSyncTest extends TestCase
         $this->assertFalse(str_contains(json_encode($app->settings()->get('sync.google.refresh')), 'refresh-1'), 'the refresh token is stored sealed');
 
         $sync = self::body($this->request($app, 'POST', 'sync/start', [], $cookies, $csrf));
-        $this->assertSame(['state' => 'done', 'result' => ['uploaded' => 1, 'downloaded' => 0, 'conflicted' => 0]], $sync);
+        $this->assertSame(['state' => 'done', 'result' => ['uploaded' => 1, 'downloaded' => 0, 'conflicted' => 0], 'settings' => 'done'], $sync);
         $status = self::body($this->request($app, 'GET', 'sync', null, $cookies));
         $this->assertSame('synced', $status['last']['outcome']);
         $this->assertSame(0, $status['unsynced']);
@@ -177,7 +177,7 @@ final class DriveSyncTest extends TestCase
         $this->assertSame('refresh-1', end($posts)['refresh_token']);
         $this->assertSame('remote_removed', self::body($this->request($app, 'GET', 'sync', null, $cookies))['last']['outcome']);
         $recreated = self::body($this->request($app, 'POST', 'sync/start', ['recreate' => true], $cookies, $csrf));
-        $this->assertSame(['state' => 'done', 'result' => ['uploaded' => 1, 'downloaded' => 0, 'conflicted' => 0]], $recreated);
+        $this->assertSame(['state' => 'done', 'result' => ['uploaded' => 1, 'downloaded' => 0, 'conflicted' => 0], 'settings' => 'done'], $recreated);
 
         $disconnected = self::body($this->request($app, 'POST', 'sync/google/disconnect', [], $cookies, $csrf));
         $this->assertSame(false, $disconnected['connected']);
@@ -272,6 +272,125 @@ final class DriveSyncTest extends TestCase
         $this->assertSame('done', self::body($this->request($app, 'POST', 'sync/start', ['recreate' => true], $cookies, $csrf))['state']);
         $this->assertSame(['saved' => true, 'channel' => 'sent'], $leave(['textOffset' => 130] + $here));
         $this->assertSame(130, $file($own)['json']['positions'][0]['locator']['textOffset']);
+    }
+
+    public function testSettingsTravelBetweenInstallations(): void
+    {
+        $now = 1_800_000_000;
+        [$first, $firstCookies, $firstCsrf] = $this->connectedApp($now);
+        [$second, $secondCookies, $secondCsrf] = $this->connectedApp($now);
+        $one = fn (string $method, string $route, ?array $body = null): array => self::body($this->request($first, $method, $route, $body, $firstCookies, $method === 'POST' ? $firstCsrf : []));
+        $two = fn (string $method, string $route, ?array $body = null): \Foliore\Http\Response => $this->request($second, $method, $route, $body, $secondCookies, $method === 'POST' ? $secondCsrf : []);
+        $drive = new DriveClient('good-token', $this->base);
+        $files = function () use ($drive): array {
+            $texts = [];
+            foreach ($drive->listChildren(DriveClient::APP_DATA_ROOT) as $child) {
+                if (\Foliore\Sync\SettingsChannel::isSettingsFile($child['name'])) {
+                    $texts[$child['name']] = $drive->readTexts([$child['id']])[$child['id']];
+                }
+            }
+            return $texts;
+        };
+        $smtp = ['sender' => 'me@example.org', 'host' => 'smtp.example.org', 'port' => 587, 'username' => 'me@example.org', 'password' => 'app-password-123'];
+
+        // Without a passphrase, the address travels and the SMTP sender waits.
+        $this->assertSame('done', $one('POST', 'kindle/email', ['email' => 'leitor@kindle.com'])['settingsSync']);
+        $one('POST', 'kindle/smtp', $smtp);
+        $status = $one('GET', 'settings-sync')['settingsSync'];
+        $this->assertSame(['smtp'], $status['pending']);
+        $this->assertSame(['kindleEmail'], $status['synced']);
+        $this->assertSame(400, $this->request($first, 'POST', 'settings-sync/passphrase', ['passphrase' => 'short'], $firstCookies, $firstCsrf)->status);
+        $status = $one('POST', 'settings-sync/passphrase', ['passphrase' => 'livros no drive'])['settingsSync'];
+        $this->assertSame([], $status['pending']);
+        $this->assertSame(['kindleEmail', 'smtp'], $status['synced']);
+        $texts = $files();
+        $this->assertSame(1, count($texts));
+        $this->assertFalse(str_contains((string) reset($texts), 'app-password-123'), 'the password is never in Drive as it is');
+        $this->assertTrue(str_contains((string) reset($texts), '"kdf":"pbkdf2-sha256"'));
+
+        // The other installation gets the address at once and the sender once it has the passphrase.
+        $now += 60;
+        $run = self::body($two('POST', 'settings-sync/run', []));
+        $this->assertSame('done', $run['settingsSync']['outcome']);
+        $this->assertSame('leitor@kindle.com', $run['kindle']['kindleEmail']);
+        $this->assertSame(null, $run['kindle']['senderEmail']);
+        $this->assertSame(['smtp'], $run['settingsSync']['locked']);
+        $wrong = $two('POST', 'settings-sync/passphrase', ['passphrase' => 'outra frase qualquer']);
+        $this->assertSame(400, $wrong->status);
+        $this->assertSame('passphrase_mismatch', self::body($wrong)['error']['code']);
+        $right = self::body($two('POST', 'settings-sync/passphrase', ['passphrase' => ' livros no drive ']));
+        $this->assertSame([], $right['settingsSync']['locked']);
+        $this->assertSame('smtp.example.org', $right['kindle']['smtpHost']);
+        $this->assertTrue($right['kindle']['ready']);
+        $secondKey = \Foliore\Security\Vault::unlockWithPassword($second->settings(), 'correct horse battery');
+        $this->assertSame('app-password-123', (new \Foliore\Kindle\KindleSettings($second->settings()))->password($secondKey));
+        $this->assertSame(2, count($files()), 'each installation writes its own file');
+
+        // Clearing travels too, and a full sync brings it.
+        $now += 60;
+        $this->assertSame(200, $two('POST', 'kindle/email-clear', [])->status);
+        $synced = $one('POST', 'sync/start', []);
+        $this->assertSame('done', $synced['settings']);
+        $this->assertSame(null, $one('GET', 'kindle')['kindle']['kindleEmail']);
+
+        // A group this server does not use (the app's OpenAI key) is kept and written back as it is.
+        $now += 60;
+        $libraryId = (string) $first->settings()->get('sync.libraryId');
+        $openai = ['updatedAt' => $now * 1000, 'deviceId' => 'android-1', 'deleted' => false, 'value' => [
+            'apiKey' => (new \Foliore\Sync\SettingsSecret('livros no drive'))->encrypt('sk-test', 'openai', 'apiKey', random_bytes(16)),
+        ]];
+        $drive->uploadText(DriveClient::APP_DATA_ROOT, 'foliore-settings-android-1.json', 'application/json',
+            \Foliore\Sync\SettingsChannel::encodeFile($libraryId, 'android-1', $now * 1000, ['openai' => $openai]));
+        $this->assertSame(['openai', 'smtp'], $one('POST', 'settings-sync/run', [])['settingsSync']['synced']);
+        $own = json_decode($files()['foliore-settings-' . $first->settings()->get('device_id') . '.json'], true);
+        $this->assertSame($openai, $own['groups']['openai']);
+        $this->assertSame(true, $own['groups']['kindleEmail']['deleted']);
+
+        // A new passphrase for every installation: this one seals its password again, the others ask for it.
+        $now += 60;
+        $this->assertSame(400, $two('POST', 'settings-sync/passphrase', ['passphrase' => 'uma frase nova'])->status);
+        $this->assertSame([], self::body($two('POST', 'settings-sync/passphrase', ['passphrase' => 'uma frase nova', 'replace' => true]))['settingsSync']['locked']);
+        $this->assertSame(['smtp'], $one('POST', 'settings-sync/run', [])['settingsSync']['locked']);
+        $this->assertSame('smtp.example.org', $one('GET', 'kindle')['kindle']['smtpHost'], 'the old values stay until then');
+        $this->assertSame(400, $this->request($first, 'POST', 'settings-sync/passphrase', ['passphrase' => 'livros no drive'], $firstCookies, $firstCsrf)->status);
+        $this->assertSame([], $one('POST', 'settings-sync/passphrase', ['passphrase' => 'uma frase nova'])['settingsSync']['locked']);
+        $own = json_decode($files()['foliore-settings-' . $first->settings()->get('device_id') . '.json'], true);
+        $this->assertSame($openai, $own['groups']['openai'], 'what this server cannot open travels on as it is');
+        $this->assertSame($second->settings()->get('device_id'), $own['groups']['smtp']['deviceId']);
+    }
+
+    public function testChangeWaitingForThePassphraseGivesWayToANewerOne(): void
+    {
+        $now = 1_800_000_000;
+        [$first, $firstCookies, $firstCsrf] = $this->connectedApp($now);
+        [$second, $secondCookies, $secondCsrf] = $this->connectedApp($now);
+        $one = fn (string $route, array $body): array => self::body($this->request($first, 'POST', $route, $body, $firstCookies, $firstCsrf));
+        $two = fn (string $route, array $body): array => self::body($this->request($second, 'POST', $route, $body, $secondCookies, $secondCsrf));
+        $smtp = static fn (string $host): array => ['sender' => 'me@example.org', 'host' => $host, 'port' => 587, 'username' => 'me@example.org', 'password' => 'app-password-123'];
+
+        $one('settings-sync/passphrase', ['passphrase' => 'livros no drive']);
+        $one('kindle/smtp', $smtp('smtp.first.example'));
+        // The second installation saves its own sender before it has the passphrase: it waits.
+        $now += 60;
+        $two('kindle/smtp', $smtp('smtp.second.example'));
+        $this->assertSame(['smtp'], self::body($this->request($second, 'GET', 'settings-sync', null, $secondCookies))['settingsSync']['pending']);
+        // Meanwhile the first one saves a newer sender.
+        $now += 60;
+        $one('kindle/smtp', $smtp('smtp.newest.example'));
+        $now += 60;
+        $done = $two('settings-sync/passphrase', ['passphrase' => 'livros no drive']);
+        $this->assertSame([], $done['settingsSync']['pending']);
+        $this->assertSame('smtp.newest.example', $done['kindle']['smtpHost'], 'the newer change wins, as in the app');
+        $this->assertSame('smtp.newest.example', $one('settings-sync/run', [])['kindle']['smtpHost']);
+
+        // A change that waited and is still the newest goes out with the time it was made.
+        $now += 60;
+        $this->request($second, 'POST', 'settings-sync/forget', [], $secondCookies, $secondCsrf);
+        $two('kindle/smtp', $smtp('smtp.waited.example'));
+        $now += 60;
+        $done = $two('settings-sync/passphrase', ['passphrase' => 'livros no drive']);
+        $this->assertSame('smtp.waited.example', $done['kindle']['smtpHost']);
+        $this->assertSame('smtp.waited.example', $one('settings-sync/run', [])['kindle']['smtpHost']);
     }
 
     /**

@@ -850,15 +850,35 @@ button.ghost:hover {
   font-weight: 500;
 }
 
-.kindle-state {
+.kindle-state,
+.sync-state {
   margin: 0 0 12px;
   color: var(--muted);
   font-size: 14px;
   overflow-wrap: anywhere;
 }
 
-.kindle-state.ready {
+.kindle-state.ready,
+.sync-state.ready {
   color: var(--moss);
+}
+
+/* The settings that travel with the library, under the Google Drive buttons. */
+.settings-sync {
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+  scroll-margin-top: 80px;
+}
+
+.settings-sync .actions + .notice,
+.settings-sync form + .notice,
+.settings-sync .actions + .hint {
+  margin-top: 16px;
+}
+
+.settings-sync .link-button {
+  text-align: start;
 }
 
 .field-row.smtp-server {

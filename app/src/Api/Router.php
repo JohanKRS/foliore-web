@@ -42,6 +42,7 @@ final class Router
         $reading = new ReadingController($this->app);
         $metadata = new MetadataController($this->app);
         $kindle = new KindleController($this->app);
+        $settingsSync = new SettingsSyncController($this->app);
 
         return match ($request->method . ' ' . $route) {
             'GET state' => $auth->state($request),
@@ -92,6 +93,10 @@ final class Router
             'POST kindle/smtp-clear' => $kindle->clearSmtp($request),
             'POST kindle/prepare' => $kindle->prepare($request),
             'POST kindle/send' => $kindle->send($request),
+            'GET settings-sync' => $settingsSync->status($request),
+            'POST settings-sync/run' => $settingsSync->run($request),
+            'POST settings-sync/passphrase' => $settingsSync->passphrase($request),
+            'POST settings-sync/forget' => $settingsSync->forget($request),
             'GET sync' => $sync->status($request),
             'POST sync/google/start' => $sync->googleStart($request),
             'POST sync/google/finish' => $sync->googleFinish($request),
