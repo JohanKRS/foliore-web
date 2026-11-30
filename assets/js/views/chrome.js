@@ -50,19 +50,24 @@ export function ChromeButton({ icon, label, onClick, pressed, disabled = false }
     </button>`;
 }
 
-let syncFocus = false;
+let settingsFocus = null;
 
-/** Opens Settings at the Google Drive section, where a sync that needs a look is set up. */
-export function openSyncSettings() {
-  syncFocus = true;
+/** Opens Settings at one of its sections, by the section's id. */
+export function openSettingsAt(sectionId) {
+  settingsFocus = sectionId;
   if (location.hash === '#/settings') window.dispatchEvent(new HashChangeEvent('hashchange'));
   else location.hash = '#/settings';
 }
 
-/** Whether Settings should open at its sync section; asked once. */
-export function takeSyncFocus() {
-  const focus = syncFocus;
-  syncFocus = false;
+/** Opens Settings at the Google Drive section, where a sync that needs a look is set up. */
+export function openSyncSettings() {
+  openSettingsAt('sync-settings');
+}
+
+/** The section Settings should open at, if any; asked once. */
+export function takeSettingsFocus() {
+  const focus = settingsFocus;
+  settingsFocus = null;
   return focus;
 }
 

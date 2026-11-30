@@ -7,6 +7,8 @@ import { BackChrome, BottomBar, Ornament } from './chrome.js';
 import { LanguageList, draftFrom, fieldOf, metadataFrom } from './edit.js';
 import { MetadataLookupDialog, applyLookup } from './lookup.js';
 import { Cover } from './library.js';
+import { sendToKindle } from '../kindle.js';
+import { KindleProgress, KindleResult, kindleFailure } from './kindle.js';
 
 // Covers go up as JPEG no larger than the server keeps (1400 × 2100), so a
 // photo from a phone fits any host's upload limit.
@@ -187,6 +189,7 @@ export function BookView({ id, onChanged, sync, banner }) {
   const [saveError, setSaveError] = useState(null);
   const [dialog, setDialog] = useState(null);
   const [leaving, setLeaving] = useState(null);
+  const [kindle, setKindle] = useState(null);
   const coverInput = useRef(null);
   const ids = useId();
   const fieldId = (name) => `${ids}-${name}`;
@@ -267,11 +270,37 @@ export function BookView({ id, onChanged, sync, banner }) {
     }
   }
 
-  const downloadEpub = () => run('download', async () => {
-    const result = await api('books/export', { id });
-    updated(result.book);
-    download(result.download, result.fileName);
-  });
+  // Export and Kindle take the book as it is on the screen, as in the app: unsaved changes are saved first.
+  const downloadEpub = async () => {
+    if (dirty && !(await save())) return;
+    await run('download', async () => {
+      const result = await api('books/export', { id });
+      updated(result.book);
+      download(result.download, result.fileName);
+    });
+  };
+
+  async function sendKindle() {
+    if (dirty && !(await save())) return;
+    setBusy('kindle');
+    setNotice(null);
+    setActionError(null);
+    setKindle({ progress: { preparing: true, done: 0, total: 1 } });
+    let report;
+    try {
+      report = await sendToKindle([id], (progress) => setKindle({ progress }));
+    } catch (failure) {
+      report = kindleFailure([id], failure);
+    }
+    setKindle({ report });
+    setBusy(null);
+    try {
+      setBook((await api('books/get', undefined, { id })).book);
+      onChanged();
+    } catch {
+      // The page keeps the book as it was; the next visit shows it current.
+    }
+  }
 
   const replaceCover = (file) => run('cover', async () => {
     const result = await apiBinary('books/cover', { id }, await coverForUpload(file));
@@ -326,6 +355,9 @@ export function BookView({ id, onChanged, sync, banner }) {
         </a>`}
     <button type="button" class="button" disabled=${working} onClick=${downloadEpub}>
       <span class="icon icon-share" aria-hidden="true"></span>${busy === 'download' ? t('book.preparing') : t('book.export')}
+    </button>
+    <button type="button" class="button" disabled=${working} onClick=${sendKindle}>
+      <span class="icon icon-mail" aria-hidden="true"></span>${t('kindle.button')}
     </button>`;
 
   return html`
@@ -445,6 +477,8 @@ export function BookView({ id, onChanged, sync, banner }) {
         </p>
       </div>
     </div>
+    ${kindle && kindle.progress && html`<${KindleProgress} progress=${kindle.progress} />`}
+    ${kindle && kindle.report && html`<${KindleResult} report=${kindle.report} onClose=${() => setKindle(null)} />`}
     <${BottomBar} active="library" sync=${sync} actions=${actions} onLeave=${leave} />
 
     ${dialog === 'lookup' && html`
