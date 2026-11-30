@@ -138,6 +138,19 @@ if ($method === 'POST' && $path === '/upload/drive/v3/files' && ($query['uploadT
     $content = substr(explode("\r\n\r\n", $parts[2], 2)[1], 0, -2);
     $reply(200, $create($metadata, $content));
 }
+if ($method === 'PATCH' && preg_match('#^/upload/drive/v3/files/([A-Za-z0-9_-]+)$#', $path, $m) === 1 && ($query['uploadType'] ?? '') === 'media') {
+    if (!isset($index[$m[1]])) {
+        $error(404, 'notFound');
+    }
+    $content = (string) file_get_contents('php://input');
+    file_put_contents("$dir/content/{$m[1]}", $content);
+    $index[$m[1]]['size'] = strlen($content);
+    $index[$m[1]]['sha256Checksum'] = hash('sha256', $content);
+    $index[$m[1]]['version'] = (string) ((int) $index[$m[1]]['version'] + 1);
+    $index[$m[1]]['modifiedTime'] = gmdate('Y-m-d\TH:i:s.000\Z', (int) (getenv('FAKE_DRIVE_TIME') ?: time()));
+    $save();
+    $reply(200, $public($m[1]));
+}
 if ($method === 'POST' && $path === '/upload/drive/v3/files' && ($query['uploadType'] ?? '') === 'resumable') {
     $session = bin2hex(random_bytes(8));
     file_put_contents("$dir/session-$session.json", (string) file_get_contents('php://input'));

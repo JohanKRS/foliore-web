@@ -24,6 +24,7 @@ final class App
     private ?PDO $pdo = null;
     /** @var \Closure(): int */
     private \Closure $clock;
+    private readonly bool $realClock;
 
     /** Tests replace Google: a fake Drive client for a token, the token endpoint, the OAuth client. */
     public ?\Closure $driveClient = null;
@@ -34,6 +35,7 @@ final class App
     /** @param (\Closure(): int)|null $clock */
     public function __construct(public readonly string $root, ?\Closure $clock = null)
     {
+        $this->realClock = $clock === null;
         $this->clock = $clock ?? static fn (): int => time();
     }
 
@@ -52,6 +54,12 @@ final class App
     public function now(): int
     {
         return ($this->clock)();
+    }
+
+    /** Milliseconds, for the clocks of reading records (the app's System.currentTimeMillis()). */
+    public function nowMillis(): int
+    {
+        return $this->realClock ? (int) floor(microtime(true) * 1000) : $this->now() * 1000;
     }
 
     public function pdo(): PDO

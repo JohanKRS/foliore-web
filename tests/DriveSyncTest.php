@@ -186,6 +186,123 @@ final class DriveSyncTest extends TestCase
         }
     }
 
+    public function testReadingChannelThroughTheApi(): void
+    {
+        $now = 1_800_000_000;
+        [$app, $cookies, $csrf] = $this->connectedApp($now);
+        $id = self::body($this->request($app, 'GET', 'books', null, $cookies))['books'][0]['id'];
+        $deviceId = (string) $app->settings()->get('device_id');
+        $libraryId = (string) $app->settings()->get('sync.libraryId');
+        $own = "foliore-reading-$deviceId.json";
+        $drive = new DriveClient('good-token', $this->base);
+        $file = function (string $name) use ($drive): ?array {
+            foreach ($drive->listChildren(DriveClient::APP_DATA_ROOT) as $child) {
+                if ($child['name'] === $name) {
+                    return $child + ['json' => json_decode($drive->readTexts([$child['id']])[$child['id']], true)];
+                }
+            }
+            return null;
+        };
+        $count = fn (string $prefix): int => count(array_filter($this->requests(), static fn (string $line): bool => str_starts_with($line, $prefix)));
+        $leave = fn (array $locator): array => self::body($this->request($app, 'POST', 'reading/leave', ['id' => $id, 'locator' => $locator], $cookies, $csrf));
+        $here = ['href' => 'OEBPS/text/chapter.xhtml', 'progression' => 0.25, 'textOffset' => 12, 'quote' => 'Era uma vez'];
+
+        // Leaving the book sends this library's file, once.
+        $this->assertSame(['saved' => true, 'channel' => 'sent'], $leave($here));
+        $sent = $file($own);
+        $this->assertSame('foliore-reading', $sent['json']['format']);
+        $this->assertSame(1, $sent['json']['version']);
+        $this->assertSame($libraryId, $sent['json']['libraryId']);
+        $this->assertSame($deviceId, $sent['json']['deviceId']);
+        $this->assertSame('Foliore Web', $sent['json']['deviceName']);
+        $this->assertSame(12, $sent['json']['positions'][0]['locator']['textOffset']);
+        $this->assertSame(['saved' => false, 'channel' => 'unchanged'], $leave($here), 'nothing new, nothing sent');
+        $this->assertSame(0, $count('PATCH '));
+
+        // A new place replaces the file's content in place.
+        $now += 60;
+        $this->assertSame(['saved' => true, 'channel' => 'sent'], $leave(['textOffset' => 40] + $here));
+        $this->assertSame(1, $count('PATCH /upload/drive/v3/files/' . $sent['id']));
+        $this->assertSame(40, $file($own)['json']['positions'][0]['locator']['textOffset']);
+        $this->assertSame($sent['id'], $file($own)['id']);
+
+        // The phone's file brings a newer position, named after the phone; a second pull downloads nothing.
+        $hash = self::body($this->request($app, 'GET', 'reading', null, $cookies, [], '203.0.113.7', ['id' => $id]))['contentHash'];
+        $phone = static fn (string $library, int $clock, int $offset, string $device = 'android-1'): string => json_encode([
+            'format' => 'foliore-reading', 'version' => 1, 'libraryId' => $library, 'deviceId' => $device, 'deviceName' => 'Pixel 8', 'updatedAt' => $clock,
+            'positions' => [['bookId' => $id, 'contentHash' => $hash, 'locator' => ['href' => 'OEBPS/text/chapter.xhtml', 'progression' => 0.5, 'textOffset' => $offset, 'quote' => 'Noite'], 'clock' => $clock, 'deviceId' => $device]],
+            'bookmarks' => [],
+        ]);
+        $drive->uploadText(DriveClient::APP_DATA_ROOT, 'foliore-reading-android-1.json', 'application/json', $phone($libraryId, $now * 1000 + 5000, 77));
+        $pulled = self::body($this->request($app, 'POST', 'reading/pull', ['id' => $id], $cookies, $csrf));
+        $this->assertSame('done', $pulled['channel']);
+        $this->assertSame(77, $pulled['position']['locator']['textOffset']);
+        $this->assertSame(false, $pulled['position']['own']);
+        $this->assertSame('Pixel 8', $pulled['position']['deviceName']);
+        $downloads = $count('GET /drive/v3/files/f');
+        $this->assertSame('done', self::body($this->request($app, 'POST', 'reading/pull', ['id' => $id], $cookies, $csrf))['channel']);
+        $this->assertSame($downloads, $count('GET /drive/v3/files/f'), 'files not changed since the last pull are not downloaded again');
+
+        // A file from another library is not read.
+        $drive->uploadText(DriveClient::APP_DATA_ROOT, 'foliore-reading-android-2.json', 'application/json', $phone('another-library', $now * 1000 + 9000, 99, 'android-2'));
+        $this->assertSame(77, self::body($this->request($app, 'POST', 'reading/pull', ['id' => $id], $cookies, $csrf))['position']['locator']['textOffset']);
+
+        // The library is deleted elsewhere: nothing is written next to the marker, and a stray reading file does not count as a library.
+        file_put_contents($this->drive . '/files.json', '{}');
+        $drive->uploadText(DriveClient::APP_DATA_ROOT, Journal::DELETION_MARKER, 'application/json', '{"deletedAt":"2026-11-22T10:00:00Z","deletedByDeviceId":"phone"}');
+        $drive->uploadText(DriveClient::APP_DATA_ROOT, 'foliore-reading-android-1.json', 'application/json', $phone($libraryId, $now * 1000 + 9000, 88));
+        $now += 60;
+        $this->assertSame(['saved' => true, 'channel' => 'unchanged'], $leave(['textOffset' => 120] + $here));
+        $this->assertSame(null, $file($own));
+        $downloads = $count('GET /drive/v3/files/f');
+        $this->assertSame(120, self::body($this->request($app, 'POST', 'reading/pull', ['id' => $id], $cookies, $csrf))['position']['locator']['textOffset']);
+        $this->assertSame($downloads, $count('GET /drive/v3/files/f'), 'nothing is read without a library');
+        $paused = self::body($this->request($app, 'POST', 'sync/start', [], $cookies, $csrf));
+        $this->assertSame('remote_removed', $paused['state']);
+        $this->assertSame(0, $paused['files'], 'the reading file is not counted as a library file');
+
+        // Recreated (its commits are newer than the marker): the file is written again.
+        $index = json_decode((string) file_get_contents($this->drive . '/files.json'), true);
+        foreach ($index as $fileId => $entry) {
+            if ($entry['name'] === Journal::DELETION_MARKER) {
+                $index[$fileId]['modifiedTime'] = '2026-11-22T10:00:00.000Z';
+            }
+        }
+        file_put_contents($this->drive . '/files.json', json_encode($index));
+        $this->assertSame('done', self::body($this->request($app, 'POST', 'sync/start', ['recreate' => true], $cookies, $csrf))['state']);
+        $this->assertSame(['saved' => true, 'channel' => 'sent'], $leave(['textOffset' => 130] + $here));
+        $this->assertSame(130, $file($own)['json']['positions'][0]['locator']['textOffset']);
+    }
+
+    /**
+     * A site with one book, signed in to the fake Google and synced once.
+     *
+     * @return array{0: App, 1: array<string, string>, 2: array<string, string>}
+     */
+    private function connectedApp(int &$now): array
+    {
+        $root = $this->temporarySite();
+        $app = new App($root, function () use (&$now): int {
+            return $now;
+        });
+        $app->googleClient = ['id' => 'client-id.apps.googleusercontent.com', 'secret' => 'not-a-real-secret'];
+        $app->driveClient = fn (string $token): DriveClient => new DriveClient($token, $this->base, static function (float $s): void {
+        });
+        $app->googlePost = static fn (string $url, array $form): array => ['status' => 200, 'body' => json_encode(
+            ['access_token' => 'good-token', 'expires_in' => 3599, 'scope' => GoogleAuth::SCOPE] + ($form['grant_type'] === 'authorization_code' ? ['refresh_token' => 'refresh-1'] : []),
+        )];
+        $install = $this->request($app, 'POST', 'install/finish', ['password' => 'correct horse battery', 'passwordConfirm' => 'correct horse battery', 'dataDir' => '', 'language' => 'en', 'theme' => 'system']);
+        $cookies = [Sessions::COOKIE => (string) self::cookieValue($install, Sessions::COOKIE)];
+        $csrf = ['X-Foliore-CSRF' => self::body($install)['csrf']];
+        $pdo = $app->pdo();
+        (new Importer($pdo, new BlobStore($pdo, $root . '/data'), new Books($pdo), 'web-api', $now))->import($this->makeEpub(['title' => 'Lido']), 'lido.epub', Vault::publicKey($app->settings()));
+        $start = self::body($this->request($app, 'POST', 'sync/google/start', [], $cookies, $csrf));
+        parse_str((string) parse_url($start['url'], PHP_URL_QUERY), $query);
+        $this->request($app, 'POST', 'sync/google/finish', ['url' => 'http://127.0.0.1:8765/?state=' . $query['state'] . '&code=4/0Abc&scope=' . rawurlencode(GoogleAuth::SCOPE)], $cookies, $csrf);
+        $this->assertSame('done', self::body($this->request($app, 'POST', 'sync/start', [], $cookies, $csrf))['state']);
+        return [$app, $cookies, $csrf];
+    }
+
     public function testGoogleClientComesFromConfigOrTheReleaseFile(): void
     {
         $root = $this->temporaryDir();

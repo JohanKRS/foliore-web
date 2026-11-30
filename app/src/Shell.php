@@ -29,6 +29,8 @@ final class Shell
         } else {
             $language = Api\AuthController::preferredLanguage($request);
         }
+        // index.php?read=<book>: the reader, a page of its own for its own policy.
+        $reader = isset($request->query['read']) && is_string($request->query['read']);
         $assets = new Assets($this->app->root);
         $stamp = $assets->stamp();
         $nonce = rtrim(strtr(base64_encode(random_bytes(18)), '+/', '-_'), '=');
@@ -38,10 +40,11 @@ final class Shell
             'stamp' => $stamp,
             'importMap' => json_encode($assets->importMap($stamp), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_THROW_ON_ERROR),
             'nonce' => $nonce,
+            'page' => $reader ? 'reader' : 'app',
         ]);
         $response = Response::html($html);
         $response->headers['Cache-Control'] = 'no-store';
-        $response->headers['Content-Security-Policy'] = Security\Headers::csp($nonce);
+        $response->headers['Content-Security-Policy'] = Security\Headers::csp($nonce, $reader);
         return $response;
     }
 

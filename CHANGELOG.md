@@ -22,7 +22,12 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 - Google sign-in from Settings with Foliore's own Google client, included in the release ZIP. The sign-in is sealed with the library key and is never revoked on disconnect, so the app stays signed in.
 - The sync runs while the library is open: on opening it, shortly after changes, when the tab comes back into view and on request, a few seconds per request so it fits any host's time limit. A sign of it shows in the top bar.
 - If the Drive library was deleted or emptied elsewhere, the sync pauses until you choose to recreate it from this library, as in the app.
+- The reader, the same as the app's: pages or scrolling, paper, light and dark themes, the book's formatting or your own font, size, spacing and margins, the table of contents, search with highlights, bookmarks, notes and images in a box, links that ask before leaving, a full-screen mode, and fixed-layout books scaled to the window. Each chapter opens in a sandboxed frame without the book's scripts.
+- Reading positions and bookmarks in the app's records, carried by the full sync both ways.
+- A light reading sync, shared with the app ([docs/reading-channel.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/reading-channel.md)): leaving a book or the tab sends a small file with this library's positions and bookmarks to Drive, and opening a book reads the other devices' files and offers a newer position from another device.
 
 ### Changed
 
 - The installer checks `post_max_size` instead of `upload_max_filesize`, since books now go up in parts.
+- Scripts, styles and translations are requested with a version stamp, so an update reaches browsers even through a host's cache.
+- The book page opens the reader with **Read**; downloading the EPUB moves next to it.

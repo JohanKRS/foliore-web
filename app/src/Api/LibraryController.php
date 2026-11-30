@@ -126,6 +126,17 @@ final class LibraryController
         ]);
     }
 
+    /** The book for the reader: its prepared EPUB is made current and its address returned. */
+    public function open(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        $book = $this->editor()->ensurePrepared($this->bookId($request->json()['id'] ?? null), Guard::libraryKey($this->app, $session));
+        return Response::json([
+            'book' => self::detail($book, new Books($this->app->pdo())),
+            'file' => 'index.php?api=books/file&id=' . rawurlencode($book['book']['id']) . '&v=' . rawurlencode((string) $book['book']['preparedFilePath']),
+        ]);
+    }
+
     /** The prepared EPUB, as a download. */
     public function file(Request $request): Response
     {

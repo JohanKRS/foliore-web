@@ -13,10 +13,21 @@ final class Headers
         . "font-src 'self'; connect-src 'self'; media-src 'self' blob:; frame-src 'self' blob:; worker-src 'self' blob:; "
         . "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
+    /**
+     * The reader's page. A book's chapter is a blob: document in a frame,
+     * which takes this policy: the book keeps its own styles and fonts, its
+     * images come from blob: and data: addresses, and no script runs but the
+     * reader's own (scripts and handlers are also taken out of the book).
+     */
+    public const READER_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' blob:; img-src 'self' data: blob:; "
+        . "font-src 'self' data: blob:; connect-src 'self'; media-src 'self' blob:; frame-src blob:; worker-src 'self' blob:; "
+        . "object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'";
+
     /** The policy with one inline script allowed by its nonce (the page's import map). */
-    public static function csp(?string $nonce = null): string
+    public static function csp(?string $nonce = null, bool $reader = false): string
     {
-        return $nonce === null ? self::CSP : str_replace("script-src 'self'", "script-src 'self' 'nonce-$nonce'", self::CSP);
+        $policy = $reader ? self::READER_CSP : self::CSP;
+        return $nonce === null ? $policy : str_replace("script-src 'self'", "script-src 'self' 'nonce-$nonce'", $policy);
     }
 
     public static function apply(Response $response): Response

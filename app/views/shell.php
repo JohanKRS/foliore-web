@@ -5,6 +5,7 @@
  * @var string $stamp changes with every update of the assets
  * @var string $importMap JSON
  * @var string $nonce
+ * @var string $page "app", or "reader" for index.php?read=<book>
  */
 if (!defined('FOLIORE_ROOT')) {
     http_response_code(404);
@@ -14,7 +15,7 @@ use Foliore\Shell;
 
 $v = rawurlencode($stamp);
 ?><!doctype html>
-<html lang="<?= Shell::e($language) ?>" data-theme="<?= Shell::e($theme) ?>" data-assets="<?= Shell::e($stamp) ?>">
+<html lang="<?= Shell::e($language) ?>" data-theme="<?= Shell::e($theme) ?>" data-assets="<?= Shell::e($stamp) ?>" data-page="<?= Shell::e($page) ?>">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">

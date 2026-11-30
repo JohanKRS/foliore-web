@@ -39,6 +39,7 @@ final class Router
         $library = new LibraryController($this->app);
         $uploads = new UploadController($this->app);
         $sync = new SyncController($this->app);
+        $reading = new ReadingController($this->app);
 
         return match ($request->method . ' ' . $route) {
             'GET state' => $auth->state($request),
@@ -64,6 +65,7 @@ final class Router
             'POST books/recover-cover' => $library->recoverCover($request),
             'POST books/prepare' => $library->prepare($request),
             'POST books/export' => $library->export($request),
+            'POST books/open' => $library->open($request),
             'POST books/delete-original' => $library->deleteOriginal($request),
             'GET uploads' => $uploads->pending($request),
             'POST uploads/start' => $uploads->start($request),
@@ -71,6 +73,12 @@ final class Router
             'POST uploads/finish' => $uploads->finish($request),
             'POST uploads/resolve' => $uploads->resolve($request),
             'POST uploads/cancel' => $uploads->cancel($request),
+            'GET reading' => $reading->show($request),
+            'POST reading/pull' => $reading->pull($request),
+            'POST reading/position' => $reading->position($request),
+            'POST reading/leave' => $reading->leave($request),
+            'POST reading/bookmark' => $reading->addBookmark($request),
+            'POST reading/bookmark-delete' => $reading->deleteBookmark($request),
             'GET sync' => $sync->status($request),
             'POST sync/google/start' => $sync->googleStart($request),
             'POST sync/google/finish' => $sync->googleFinish($request),

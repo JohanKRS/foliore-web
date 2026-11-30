@@ -108,16 +108,28 @@ final class SyncController
         return max(3.0, min(20.0, $limit / 3));
     }
 
+    /** Google sign-in for this server. */
+    public static function googleAuth(App $app): GoogleAuth
+    {
+        $config = $app->config();
+        return new GoogleAuth($app->settings(), $app->googleClient ?? GoogleAuth::client($config), new SecretBox($config->secretKey()),
+            $app->now(), $app->googlePost);
+    }
+
+    /** A Drive client for an access token (a fake one in tests). */
+    public static function driveClient(App $app, string $token): DriveClient
+    {
+        return $app->driveClient !== null ? ($app->driveClient)($token) : new DriveClient($token);
+    }
+
     private function auth(): GoogleAuth
     {
-        $config = $this->app->config();
-        return new GoogleAuth($this->app->settings(), $this->app->googleClient ?? GoogleAuth::client($config), new SecretBox($config->secretKey()),
-            $this->app->now(), $this->app->googlePost);
+        return self::googleAuth($this->app);
     }
 
     private function drive(string $token): DriveClient
     {
-        return $this->app->driveClient !== null ? ($this->app->driveClient)($token) : new DriveClient($token);
+        return self::driveClient($this->app, $token);
     }
 
     private function service(LibraryKey $key): SyncService

@@ -4,7 +4,7 @@ Foliore Web is the self-hosted web version of [Foliore](https://github.com/Johan
 
 [Leia em português](#português)
 
-> **Status: early.** This version covers installation, the password, importing EPUB files from the browser, the library with search, filters and sorting, editing metadata and covers, downloading the prepared EPUB, and syncing with the Foliore app through Google Drive. The reader and online metadata come in the next versions.
+> **Status: early.** This version covers installation, the password, importing EPUB files from the browser, the library with search, filters and sorting, editing metadata and covers, downloading the prepared EPUB, reading in the browser, and syncing books and reading positions with the Foliore app through Google Drive. Online metadata comes in the next versions.
 
 ## Requirements
 
@@ -43,12 +43,17 @@ Upload the new files over the old ones, keeping `config.php` and the data folder
 
 Delete `config.php` on the server and open the address again. Choose the same data folder and type the **recovery key** shown when you installed: the library is kept, its books open with the new password, and every browser is signed out. Without the recovery key the books cannot be opened again, so keep it somewhere safe. Settings can make a new one (the old one then stops working).
 
+## Read in the browser
+
+**Read** on a book's page opens the reader, the same one as the app: pages or scrolling, paper, light and dark themes, the book's own formatting or yours (font, size, spacing, margins), the table of contents, search, bookmarks, notes in a box, and fixed-layout books scaled to the window. The keyboard, the mouse wheel and taps on the page edges turn pages. Positions and bookmarks are kept in the app's format, so they move between the browser and the phone.
+
 ## Sync with the Foliore app
 
 In **Settings → Google Drive**, choose **Connect Google Drive** and sign in to the same Google account as the Foliore app. After you allow access, Google sends you to an address starting with `http://127.0.0.1:8765` that does not load: copy the whole address from the address bar and paste it back into Foliore Web. This roundabout step is the only way Google lets a self-hosted server reach the app's hidden Drive folder.
 
 - The web and the app share one library in the hidden Foliore area of Drive, in the app's format: books, edits, covers and deletions go both ways, and the app's reading positions are kept. A book deleted here is deleted on the phone, and the other way round. Edits made on both sides at once are merged when they touch different fields; otherwise both versions are kept, as in the app.
 - The sync runs while the library is open in a browser: when you open it, shortly after each change, when you come back to the tab, and with **Sync now**. The server cannot sync on its own, because the books are encrypted with your password.
+- Reading positions also take a faster path: leaving a book, or closing or hiding the tab, sends a small file with this library's positions and bookmarks, and opening a book reads the other devices' files. If the phone is further along, the reader asks whether to continue from there. The format is in [docs/reading-channel.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/reading-channel.md).
 - If the Drive library was deleted or emptied elsewhere, the sync pauses instead of uploading everything again, until you choose **Recreate in Drive from this library**.
 - **Disconnect without deleting** forgets the Google sign-in on this server only. It never revokes Foliore's access, which would sign out the app too.
 - The release ZIP includes Foliore's Google sign-in. A copy built from the source code needs its own OAuth client of the *Desktop app* type in Google Cloud (Drive API on, scope `drive.appdata`), set in `config.php` as `'google_client_id'` and `'google_client_secret'`. It then sees its own Drive folder, not the app's.
@@ -59,7 +64,7 @@ Purchased EPUBs often may not be shared, and a web server is easier to reach tha
 
 - Each file is encrypted with its own key (XChaCha20-Poly1305, 64 KB at a time, so damaged or swapped files are refused). File keys are sealed to the library's key (X25519).
 - The library key is locked twice: with your password (Argon2id) and with the recovery key. The server stores neither. While you are signed in, your session cookie opens a copy kept for that session only; signing out, or the session expiring, locks it again.
-- Uploads are encrypted part by part as they arrive. A book is only decrypted in memory or in a short-lived temporary file while it is imported, prepared or downloaded.
+- Uploads are encrypted part by part as they arrive. A book is only decrypted in memory or in a short-lived temporary file while it is imported, prepared, downloaded or sent to your browser to read.
 - A copied data folder, a backup or a direct link to a file shows only encrypted bytes. Titles, authors and the other metadata stay readable in the database, so the library can list and search them.
 - It does not protect against someone who knows your password, or who controls the server while you use it.
 
@@ -69,6 +74,7 @@ Purchased EPUBs often may not be shared, and a web server is easier to reach tha
 - Sessions live in the database (only a hash of the cookie is stored), last 30 days from the last visit, and use `HttpOnly`, `SameSite=Strict` and `Secure` cookies. Settings shows how many browsers are signed in and can sign the others out.
 - Every change needs a JSON request with a custom header and a per-session token, so other sites cannot act on your behalf.
 - Pages send a strict Content Security Policy: no inline scripts, nothing loaded from other sites. Preact and htm are bundled in `assets/vendor`.
+- The reader takes the book's own scripts out and shows each chapter in a sandboxed frame with its own policy, so a book cannot run code or load anything from the internet. Its links to other sites open only after you confirm.
 - The Google Drive sign-in is sealed with the library's key, like the books, so it works only while you are signed in. Keys stored later (OpenAI) are encrypted with a key kept in `config.php`, outside the database.
 
 ## Development
@@ -94,7 +100,7 @@ A release is published by pushing a tag `v<version>` that matches `app/src/Versi
 
 O Foliore Web é a versão web, para hospedar você mesmo, do [Foliore](https://github.com/JohanKRS/foliore), o gerenciador de bibliotecas EPUB gratuito e de código aberto. Funciona em quase qualquer hospedagem com PHP: envie a pasta, abra o endereço e siga três etapas. A biblioteca fica num banco SQLite, os livros ficam criptografados com a sua senha e a biblioteca sincroniza com o app Foliore para Android pelo Google Drive.
 
-> **Estado: inicial.** Esta versão traz a instalação, a senha, a importação de EPUBs pelo navegador, a biblioteca com busca, filtros e ordenação, a edição de metadados e capas, o download do EPUB preparado e a sincronização com o app Foliore pelo Google Drive. O leitor e os metadados online chegam nas próximas versões.
+> **Estado: inicial.** Esta versão traz a instalação, a senha, a importação de EPUBs pelo navegador, a biblioteca com busca, filtros e ordenação, a edição de metadados e capas, o download do EPUB preparado, a leitura no navegador e a sincronização de livros e posições de leitura com o app Foliore pelo Google Drive. Os metadados online chegam nas próximas versões.
 
 ### Requisitos
 
@@ -120,12 +126,17 @@ Envie os arquivos novos por cima dos antigos, mantendo o `config.php` e a pasta 
 
 Apague o `config.php` no servidor e abra o endereço de novo. Escolha a mesma pasta de dados e digite a **chave de recuperação** mostrada na instalação: a biblioteca é mantida, os livros abrem com a senha nova e todos os navegadores saem da conta. Sem a chave de recuperação, os livros não podem mais ser abertos, então guarde-a em um lugar seguro. Nas Configurações dá para criar uma nova (a anterior deixa de funcionar).
 
+### Ler no navegador
+
+**Ler** na página do livro abre o leitor, o mesmo do app: páginas ou rolagem, temas papel, claro e escuro, a formatação do livro ou a sua (fonte, tamanho, espaçamento, margens), sumário, busca, marcadores, notas numa caixa e livros de layout fixo ajustados à janela. O teclado, a roda do mouse e toques nas bordas da página viram as páginas. Posições e marcadores ficam no formato do app, então passam do navegador para o celular e vice-versa.
+
 ### Sincronizar com o app Foliore
 
 Em **Configurações → Google Drive**, escolha **Conectar Google Drive** e entre na mesma conta Google do app Foliore. Depois de permitir o acesso, o Google leva você a um endereço começando com `http://127.0.0.1:8765` que não carrega: copie o endereço inteiro da barra de endereços e cole de volta no Foliore Web. Esse passo a mais é o único jeito de o Google deixar um servidor próprio chegar à pasta oculta do app no Drive.
 
 - A web e o app compartilham uma biblioteca na área oculta do Foliore no Drive, no formato do app: livros, edições, capas e exclusões vão e voltam, e as posições de leitura do app são mantidas. Um livro apagado aqui é apagado no celular, e vice-versa. Edições feitas nos dois lados ao mesmo tempo são mescladas quando mexem em campos diferentes; senão, as duas versões ficam, como no app.
 - A sincronização roda enquanto a biblioteca está aberta num navegador: ao abrir, pouco depois de cada mudança, ao voltar para a aba e em **Sincronizar agora**. O servidor não sincroniza sozinho, porque os livros estão criptografados com a sua senha.
+- As posições de leitura também têm um caminho mais rápido: sair de um livro, ou fechar ou esconder a aba, envia um arquivo pequeno com as posições e marcadores desta biblioteca, e abrir um livro lê os arquivos dos outros aparelhos. Se o celular estiver mais adiante, o leitor pergunta se você quer continuar de lá. O formato está em [docs/reading-channel.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/reading-channel.md).
 - Se a biblioteca do Drive foi apagada ou esvaziada em outro lugar, a sincronização pausa em vez de enviar tudo de novo, até você escolher **Recriar no Drive com esta biblioteca**.
 - **Desconectar sem apagar** esquece o login do Google só neste servidor. Nunca revoga o acesso do Foliore, o que desconectaria o app também.
 - O ZIP do release já inclui o login do Google do Foliore. Uma cópia feita a partir do código-fonte precisa de um cliente OAuth próprio do tipo *App para computador* no Google Cloud (API do Drive ativada, escopo `drive.appdata`), configurado no `config.php` como `'google_client_id'` e `'google_client_secret'`. Essa cópia vê a própria pasta no Drive, não a do app.
@@ -136,7 +147,7 @@ EPUBs comprados muitas vezes não podem ser compartilhados, e um servidor web é
 
 - Cada arquivo é criptografado com uma chave própria (XChaCha20-Poly1305, 64 KB por vez, então arquivos danificados ou trocados são recusados). As chaves dos arquivos são seladas com a chave da biblioteca (X25519).
 - A chave da biblioteca é trancada duas vezes: com a sua senha (Argon2id) e com a chave de recuperação. O servidor não guarda nenhuma das duas. Enquanto você está conectado, o cookie da sessão abre uma cópia guardada só para aquela sessão; sair, ou a sessão expirar, tranca de novo.
-- Os envios são criptografados parte por parte, conforme chegam. Um livro só é descriptografado na memória ou num arquivo temporário de curta duração enquanto é importado, preparado ou baixado.
+- Os envios são criptografados parte por parte, conforme chegam. Um livro só é descriptografado na memória ou num arquivo temporário de curta duração enquanto é importado, preparado, baixado ou enviado ao seu navegador para leitura.
 - Uma cópia da pasta de dados, um backup ou um link direto para um arquivo mostram só bytes criptografados. Títulos, autores e os outros metadados continuam legíveis no banco, para a biblioteca poder listar e buscar.
 - Não protege contra quem sabe a sua senha, nem contra quem controla o servidor enquanto você o usa.
 
@@ -146,6 +157,7 @@ EPUBs comprados muitas vezes não podem ser compartilhados, e um servidor web é
 - As sessões ficam no banco (só um hash do cookie é guardado), duram 30 dias desde a última visita e usam cookies `HttpOnly`, `SameSite=Strict` e `Secure`. As Configurações mostram quantos navegadores estão conectados e desconectam os outros.
 - Toda alteração exige um pedido JSON com um cabeçalho próprio e um token da sessão, então outros sites não agem em seu nome.
 - As páginas usam uma Content Security Policy rígida: sem scripts embutidos e nada carregado de outros sites.
+- O leitor tira os scripts do próprio livro e mostra cada capítulo num quadro isolado com uma política própria, então um livro não consegue rodar código nem carregar nada da internet. Links para outros sites só abrem depois que você confirma.
 - O login do Google Drive é selado com a chave da biblioteca, como os livros, então só funciona enquanto você está conectado. Chaves guardadas no futuro (OpenAI) são criptografadas com uma chave que fica no `config.php`, fora do banco.
 
 ### Licença

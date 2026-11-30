@@ -41,9 +41,9 @@ export function PasswordField({ id, label, value, onInput, autocomplete, autofoc
     </div>`;
 }
 
-export function ChoiceGroup({ name, label, options, value, onChange }) {
+export function ChoiceGroup({ name, label, options, value, onChange, disabled = false }) {
   return html`
-    <fieldset class="choices">
+    <fieldset class="choices" disabled=${disabled}>
       <legend>${label}</legend>
       <div class="segmented">
         ${options.map(
