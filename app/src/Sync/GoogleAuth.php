@@ -74,7 +74,13 @@ final class GoogleAuth
 
     public function connected(): bool
     {
-        return $this->settings->get(self::REFRESH) !== null;
+        return self::isConnected($this->settings);
+    }
+
+    /** connected(), without a client: for the pages that only need to know. */
+    public static function isConnected(Settings $settings): bool
+    {
+        return $settings->get(self::REFRESH) !== null;
     }
 
     public function account(): ?string

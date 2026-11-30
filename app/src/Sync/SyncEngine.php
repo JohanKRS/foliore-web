@@ -22,11 +22,12 @@ use Foliore\Storage\TempFiles;
 use PDO;
 
 /**
- * Syncs the library with the app's format v4, following
- * PortableLibrarySyncEngine.kt decision by decision: tombstones delete local
- * books, deletions made here delete remote ones, edits made on both sides
- * merge or keep a "(recovered conflict)" copy, and one commit publishes the
- * result.
+ * Syncs the library with the app's format (v4, plus the Trash of v5,
+ * docs/trash.md), following PortableLibrarySyncEngine.kt decision by
+ * decision: tombstones delete local books, deletions made here delete remote
+ * ones, edits made on both sides merge or keep a "(recovered conflict)" copy,
+ * each book's Trash state is decided against the index, and one commit
+ * publishes the result.
  *
  * A web host may stop a request after 30 seconds, so a sync runs in steps:
  * begin() reads the remote library and plans, then each step() downloads,
@@ -43,7 +44,7 @@ final class SyncEngine
     private const EPUB_MIME = 'application/epub+zip';
     private const TRANSFER_ATTEMPTS = 3;
     private const RETRY_PAUSES = [1, 3];
-    private const STATE_VERSION = 1;
+    private const STATE_VERSION = 2;
 
     private array $state;
     /** @var array<string, JsonObject>|null live remote books by id */
@@ -214,8 +215,6 @@ final class SyncEngine
         foreach ($this->books->all() as $book) {
             $local[$book['book']['id']] = $book;
         }
-        $deletions = SyncDeletions::plan((new SyncDeletions($this->pdo))->pending($scope), $local, $remoteBooks);
-        $this->state['settled'] = $deletions['settled'];
 
         // Another device deleted these: the deletion wins even over edits made
         // here that never reached the remote library.
@@ -224,8 +223,13 @@ final class SyncEngine
             if (isset($local[$id])) {
                 $this->log("Remote deletion removes local book $id");
                 $this->deleteLocal($id);
+                unset($local[$id]);
             }
         }
+
+        $local = $this->settleTrash($local, $remoteBooks, $base);
+        $deletions = SyncDeletions::plan((new SyncDeletions($this->pdo))->pending($scope), $local, $remoteBooks);
+        $this->state['settled'] = $deletions['settled'];
 
         foreach ($remoteBooks as $id => $remoteBook) {
             $id = (string) $id;
@@ -246,6 +250,56 @@ final class SyncEngine
                 $this->state['missing'][] = $id;
             }
         }
+    }
+
+    /**
+     * The Trash of format v5 (docs/trash.md): each book's state, decided from
+     * its value at the last sync, here and in the index, before anything is
+     * downloaded (a download keeps it). Then the books 30 days in the Trash are
+     * deleted permanently, so their tombstones go out with this sync.
+     *
+     * @param array<string, array> $local
+     * @param array<string, JsonObject> $remoteBooks
+     * @param array<string, JsonObject> $base
+     * @return array<string, array> the local books left
+     */
+    private function settleTrash(array $local, array $remoteBooks, array $base): array
+    {
+        foreach ($local as $id => $book) {
+            $id = (string) $id;
+            if (!isset($remoteBooks[$id])) {
+                continue;
+            }
+            $current = $book['book']['trashedAt'];
+            $decided = Trash::resolve(isset($base[$id]), Trash::of($base[$id] ?? null), $current, Trash::of($remoteBooks[$id]));
+            if ($decided !== $current && $this->books->setTrashed($id, $decided, $current, true)) {
+                $local[$id]['book']['trashedAt'] = $decided;
+            }
+        }
+        $now = $this->now();
+        $expired = [];
+        foreach ($local as $id => $book) {
+            if (Trash::expired($book['book']['trashedAt'], $now)) {
+                $expired[] = (string) $id;
+            }
+        }
+        foreach ($remoteBooks as $id => $remoteBook) {
+            if (!isset($local[$id]) && Trash::expired(Trash::of($remoteBook), $now)) {
+                $expired[] = (string) $id;
+            }
+        }
+        if ($expired !== []) {
+            // Recorded first, as a deletion made by hand: the deletion stays due if this sync stops.
+            (new SyncDeletions($this->pdo))->record($this->state['scope'], $expired);
+            foreach ($expired as $id) {
+                if (isset($local[$id])) {
+                    $this->log("Deleting book $id, 30 days in the Trash");
+                    $this->deleteLocal($id);
+                    unset($local[$id]);
+                }
+            }
+        }
+        return $local;
     }
 
     /** A commit can reach the remote library before its status update reaches this server. */
@@ -302,6 +356,7 @@ final class SyncEngine
             ]);
             $metadata = array_replace($local['metadata'], ['title' => $local['metadata']['title'] . ' (recovered conflict)']);
             $this->books->insert($copy, $metadata, self::technical($local));
+            $this->books->setTrashed($recoveryId, $book['trashedAt'] ?? null);
             $this->books->replaceChanges($recoveryId, [self::recoveredLine($recoveryId, null)]);
             $this->books->copyOriginals($book['id'], $recoveryId, [Installer::class, 'uuid']);
         });
@@ -473,12 +528,16 @@ final class SyncEngine
                 ? [self::recoveredLine($id, $book['lastSyncedAt'])]
                 : self::lines($entries['changes.jsonl'] ?? '');
 
-            $previous = Database::transaction($this->pdo, function () use ($id, $expectedRevision, $expectedUpdatedAt, $book, $metadata, $state, $changes): array {
+            $previous = Database::transaction($this->pdo, function () use ($id, $expectedRevision, $expectedUpdatedAt, $book, $metadata, $state, $changes, $remote): array {
                 $now = $this->books->get($id);
                 if (($now['book']['revision'] ?? null) !== $expectedRevision || ($now['book']['updatedAt'] ?? null) !== $expectedUpdatedAt) {
                     throw new SyncError('changed', 'Book changed during download; retry sync');
                 }
                 $this->books->store($book, $metadata, $state['technical']);
+                if ($now === null) {
+                    // A book new here arrives in the index's Trash state; one already here keeps the state decided in plan().
+                    $this->books->setTrashed($id, Trash::of($remote));
+                }
                 $this->books->replaceChanges($id, $changes);
                 return $now === null ? [] : [$now['book']['originalFilePath'], $now['book']['preparedFilePath'], $now['book']['coverImagePath'], $now['book']['coverThumbPath']];
             });
@@ -716,7 +775,8 @@ final class SyncEngine
             && $remote->int('revision') === $book['revision'] && $remote->get('updatedAt') === $book['updatedAt']
             && $remote->get('updatedByDeviceId') === $book['updatedByDeviceId'] && $remote->get('originalHashSha256') === $book['originalHashSha256']
             && $remote->get('originalFile') === $layout['epubFile']) {
-            $expected = $remote;
+            // The same version: only the Trash state can differ, and it is this server's.
+            $expected = Manifest::withFields($remote, ['trashedAt' => $book['trashedAt']]);
         } else {
             $bundle = $this->bundleInfo($local);
             $expected = $this->toManifestBook($local, $layout, $bundle);
@@ -725,6 +785,7 @@ final class SyncEngine
             'revision' => $book['revision'],
             'updatedAt' => $book['updatedAt'],
             'syncStatus' => $book['syncStatus'],
+            'trashedAt' => $book['trashedAt'],
             'layout' => $layout,
             'bundle' => $bundle,
             'expected' => Json::encode($expected),
@@ -761,6 +822,7 @@ final class SyncEngine
             'coverHash' => $this->coverHash($book),
             'files' => array_map(static fn (array $f): JsonObject => $f['snapshot'], $this->syncFiles($local, $layout, $bundle)),
             'stateBundleFile' => $layout['stateBundleFile'],
+            'trashedAt' => $book['trashedAt'],
         ]);
     }
 
@@ -949,9 +1011,15 @@ final class SyncEngine
         foreach ($remoteBooks as $book) {
             $autoMerged = $autoMerged || $book->get('autoMerged') === true;
         }
-        $rewrite = $remote === null || $this->state['missing'] !== [] || $removed !== [] || $autoMerged;
+        // An index written by an older version is published again as this one (docs/trash.md).
+        $rewrite = $remote === null || $remote->int('schemaVersion') !== Manifest::SCHEMA
+            || $this->state['missing'] !== [] || $removed !== [] || $autoMerged;
         foreach ($indexed as $id => $entry) {
             if ($entry['syncStatus'] !== 'CONFLICT' && !isset($conflicted[$id]) && isset($remoteBooks[$id]) && $remoteBooks[$id]->objects('files') === []) {
+                $rewrite = true;
+            }
+            // Moved to the Trash or restored here: only the index entry changes.
+            if (isset($remoteBooks[$id]) && Trash::of($remoteBooks[$id]) !== ($entry['trashedAt'] ?? null)) {
                 $rewrite = true;
             }
         }
@@ -969,7 +1037,7 @@ final class SyncEngine
             foreach ($indexed as $id => $entry) {
                 if ($entry['syncStatus'] === 'CONFLICT' || isset($conflicted[$id])) {
                     if (isset($remoteBooks[$id])) {
-                        $books[(string) $id] = $remoteBooks[$id];
+                        $books[(string) $id] = Manifest::withFields($remoteBooks[$id], ['trashedAt' => $entry['trashedAt'] ?? null]);
                     }
                     continue;
                 }

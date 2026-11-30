@@ -36,9 +36,12 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 - Support, as in the app, in Settings and in **Generate covers**: only the message goes, from the server, to Foliore's support service, and a message that does not arrive can go by e-mail instead.
 - Links to public domain EPUBs in the empty library and at the end of Settings, chosen by language as in the app.
 - An optional Docker image on `php:8.3-apache`, built from the unzipped release with `docker compose up -d`: the code is read-only, `config.php` and the library live in a volume, and `FOLIORE_TRUSTED_PROXIES` takes the visitor's address from a reverse proxy. The `FOLIORE_CONFIG_DIR` variable keeps `config.php` outside the code's folder on any server.
+- A Trash, shared with the app through the sync (library format v5, [docs/trash.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/trash.md)): deleted books stay there for 30 days on every device, with **Undo** right after deleting, **Restore**, **Delete permanently** and **Empty Trash**. A move to the Trash or a restore travels without uploading the book again, and the 30 days end in a sync, so a restore made elsewhere in the meantime counts.
 
 ### Changed
 
 - The installer checks `post_max_size` instead of `upload_max_filesize`, since books now go up in parts.
 - Scripts, styles and translations are requested with a version stamp, so an update reaches browsers even through a host's cache.
 - The book page opens the reader with **Read**; downloading the EPUB moves next to it.
+- Deleting books, from the library or a book's page, moves them to the Trash instead of deleting them at once.
+- The sync writes library format v5. Its first sync upgrades the Drive library, and versions of the app from before the Trash stop syncing with it until they are updated.

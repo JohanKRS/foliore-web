@@ -1212,6 +1212,14 @@ button.ghost:hover {
   --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z'/%3E%3C/svg%3E");
 }
 
+.icon-restore-from-trash {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M19 4h-3.5l-1-1h-5l-1 1H5v2h14zM6 7v12c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6zm8 7v4h-4v-4H8l4-4 4 4h-2z'/%3E%3C/svg%3E");
+}
+
+.icon-delete-forever {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zm2.46-7.12 1.41-1.41L12 12.59l2.12-2.12 1.41 1.41L13.41 14l2.12 2.12-1.41 1.41L12 15.41l-2.12 2.12-1.41-1.41L10.59 14l-2.13-2.12zM15.5 4l-1-1h-5l-1 1H5v2h14V4z'/%3E%3C/svg%3E");
+}
+
 /* Empty library */
 
 .empty {
@@ -1255,6 +1263,90 @@ button.ghost:hover {
   transform: rotate(8deg);
   transform-origin: bottom left;
   background: linear-gradient(90deg, rgba(0, 0, 0, 0.12) 0 12%, transparent 12%), color-mix(in srgb, var(--moss) 45%, var(--surface));
+}
+
+/* Trash */
+
+.trash-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.trash-row {
+  display: grid;
+  grid-template-columns: 3.25rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.85rem 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+}
+
+.trash-cover {
+  width: 3.25rem;
+}
+
+.trash-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.trash-text strong {
+  font-family: var(--serif);
+  font-size: 1.3rem;
+  font-weight: 600;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.trash-text .muted {
+  font-size: 0.9rem;
+}
+
+.trash-text .muted.small {
+  font-size: 0.82rem;
+}
+
+.trash-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.empty .empty-icon {
+  width: 3rem;
+  height: 3rem;
+  margin: 0 auto 1rem;
+  color: var(--muted);
+}
+
+.snackbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.4rem;
+}
+
+.snackbar-body .snackbar-actions .button {
+  margin-top: 0;
+}
+
+@media (max-width: 560px) {
+  .trash-row {
+    grid-template-columns: 2.75rem minmax(0, 1fr);
+  }
+
+  .trash-cover {
+    width: 2.75rem;
+  }
+
+  .trash-actions {
+    grid-column: 2;
+    justify-content: flex-start;
+  }
 }
 
 /* Settings */

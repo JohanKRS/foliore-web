@@ -7,7 +7,7 @@
  *   php tests/interop/web-device.php <data-dir> <remote-dir> <command> [args]
  *
  * Commands: import <epub>, sync, edit <book-id> <json-fields>, delete <book-id>,
- * prepare <book-id>,
+ * prepare <book-id>, trash <book-id> [trashed-at], restore <book-id>, empty-trash,
  * books, index (the merged library index). Output is JSON. The library key is kept in <data-dir>/test-key.
  */
 
@@ -60,6 +60,10 @@ $output = match ($command) {
         return $editor->updateMetadata($argv[4], array_replace($metadata, json_decode($argv[5], true, 8, JSON_THROW_ON_ERROR)))['metadata'];
     })(),
     'delete' => ['deleted' => $editor->delete([$argv[4]])],
+    // An optional timestamp (ISO-8601) backdates the move, to test the 30 days.
+    'trash' => ['trashed' => isset($argv[5]) ? (int) $books->setTrashed($argv[4], $argv[5]) : $editor->trash([$argv[4]])],
+    'restore' => ['restored' => $editor->restore([$argv[4]])],
+    'empty-trash' => ['deleted' => $editor->emptyTrash()],
     'prepare' => $editor->prepare($argv[4], $key)['book'],
     'sync' => (function () use ($pdo, $blobs, $books, $settings, $dataDir, $store, $key, $deviceId): array {
         $log = static function (string $message): void {
@@ -85,6 +89,7 @@ $output = match ($command) {
         'tags' => $b['metadata']['tags'],
         'hasCover' => $b['book']['coverImagePath'] !== null,
         'changes' => $books->changes($b['book']['id']),
+        'trashedAt' => $b['book']['trashedAt'],
     ], $books->all()),
     'index' => (new Journal($store, time()))->read(),
     default => throw new InvalidArgumentException("Unknown command $command"),

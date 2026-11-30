@@ -202,7 +202,7 @@ final class SyncEngineTest extends TestCase
         $marker = $this->commits()[0];
         $record = Journal::RECORD_PREFIX . Journal::commitId($marker) . '.json';
         $text = (string) file_get_contents($this->remote . '/' . $record);
-        $text = substr($text, 0, -1) . ',"schema":2}';
+        $text = substr($text, 0, -1) . ',"schema":3}';
         file_put_contents($this->remote . '/' . $record, $text);
         file_put_contents($this->remote . '/' . $marker, hash('sha256', $text));
         $error = $this->assertThrows(SyncError::class, fn () => $a->sync());

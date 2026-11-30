@@ -18,6 +18,8 @@ use Foliore\Metadata\HttpFailure;
 use Foliore\Storage\BlobError;
 use Foliore\Storage\BlobStore;
 use Foliore\Storage\TempFiles;
+use Foliore\Sync\GoogleAuth;
+use Foliore\Sync\Trash;
 
 /**
  * The library: list, details, edits, covers, downloads and deletion. Files are
@@ -29,15 +31,74 @@ final class LibraryController
     {
     }
 
+    /** The books in the library, without the Trash, and how many are in the Trash. */
     public function list(Request $request): Response
     {
         Guard::session($this->app, $request);
-        $books = (new Books($this->app->pdo()))->all();
+        $this->deleteExpiredTrash();
+        $shelf = new Books($this->app->pdo());
+        $books = $shelf->shelf(true);
         $activity = $this->readingActivity($books);
-        return Response::json(['books' => array_map(
-            static fn (array $item): array => self::summary($item) + ['reading' => $activity[$item['book']['id']] ?? null],
-            $books,
-        )]);
+        return Response::json([
+            'books' => array_map(
+                static fn (array $item): array => self::summary($item) + ['reading' => $activity[$item['book']['id']] ?? null],
+                $books,
+            ),
+            'trash' => $shelf->trashCount(),
+        ]);
+    }
+
+    /** The books in the Trash, most recently moved first (docs/trash.md). */
+    public function trash(Request $request): Response
+    {
+        Guard::session($this->app, $request);
+        $this->deleteExpiredTrash();
+        $books = (new Books($this->app->pdo()))->shelf(false);
+        usort($books, static fn (array $a, array $b): int => Trash::compare((string) $b['book']['trashedAt'], (string) $a['book']['trashedAt']));
+        return Response::json([
+            'books' => array_map(static fn (array $item): array => self::summary($item) + [
+                'deleteAt' => self::deleteAt($item['book']['trashedAt']),
+            ], $books),
+            'syncing' => $this->syncing(),
+        ]);
+    }
+
+    public function moveToTrash(Request $request): Response
+    {
+        Guard::session($this->app, $request);
+        return Response::json(['trashed' => $this->editor()->trash($this->bookIds($request->json()['ids'] ?? null))]);
+    }
+
+    public function restore(Request $request): Response
+    {
+        Guard::session($this->app, $request);
+        return Response::json(['restored' => $this->editor()->restore($this->bookIds($request->json()['ids'] ?? null))]);
+    }
+
+    public function emptyTrash(Request $request): Response
+    {
+        Guard::session($this->app, $request);
+        return Response::json(['deleted' => $this->editor()->emptyTrash()]);
+    }
+
+    /** When a book in the Trash is deleted by itself, in epoch milliseconds; null for a time that is not one. */
+    private static function deleteAt(?string $trashedAt): ?int
+    {
+        $millis = $trashedAt === null ? null : Trash::millis($trashedAt);
+        return $millis === null ? null : $millis + Trash::RETENTION_SECONDS * 1000;
+    }
+
+    /** Whether this library syncs with Drive: then the sync empties the Trash, after hearing from the other devices. */
+    private function syncing(): bool
+    {
+        return GoogleAuth::isConnected($this->app->settings());
+    }
+
+    private function deleteExpiredTrash(): void
+    {
+        if (!$this->syncing()) {
+            $this->editor()->deleteExpiredTrash();
+        }
     }
 
     public function show(Request $request): Response
@@ -259,6 +320,7 @@ final class LibraryController
             'updatedAt' => $book['updatedAt'],
             'revision' => $book['revision'],
             'cover' => $book['coverThumbPath'],
+            'trashedAt' => $book['trashedAt'],
         ];
     }
 

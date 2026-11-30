@@ -12,7 +12,7 @@ import { AiSection } from './ai.js';
 import { AboutSection } from './about.js';
 import { PublicDomainLinks } from './public-domain.js';
 
-export function SettingsView({ sync, banner, bookCount = 0, onSignedOut, onLanguage }) {
+export function SettingsView({ sync, banner, bookCount = 0, trashCount = 0, onSignedOut, onLanguage }) {
   const [settings, setSettings] = useState(null);
   const [error, setError] = useState(null);
   // Kindle and AI settings brought by another installation, and a tick after each change made here.
@@ -61,6 +61,8 @@ export function SettingsView({ sync, banner, bookCount = 0, onSignedOut, onLangu
     <${Ornament} className="section-ornament" />
     <${DriveCard} sync=${sync} settingsStamp=${settingsStamp} onSynced=${setSynced} />
     <${Ornament} className="section-ornament" />
+    <${TrashSection} count=${trashCount} />
+    <${Ornament} className="section-ornament" />
     <${ChangePassword} onChanged=${reload} />
     <${Ornament} className="section-ornament" />
     <${RecoveryKeyCard} />
@@ -71,6 +73,20 @@ export function SettingsView({ sync, banner, bookCount = 0, onSignedOut, onLangu
     ${bookCount > 0 && html`
       <${Ornament} className="section-ornament" />
       <${PublicDomainLinks} />`}`);
+}
+
+/** Where the Trash is when the library has nothing in it to show the header's button. */
+function TrashSection({ count }) {
+  return html`
+    <section class="settings-section" id="trash-settings">
+      <h2 class="section-title">${t('nav.trash')}</h2>
+      <p class="muted">${t('trash.settingsBody')}</p>
+      <div class="actions">
+        <a class="button" href="#/trash">
+          <span class="icon icon-delete" aria-hidden="true"></span>${count > 0 ? t('trash.openCount', { count }) : t('trash.open')}
+        </a>
+      </div>
+    </section>`;
 }
 
 function Appearance({ settings, onChange, onLanguage }) {

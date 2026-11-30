@@ -21,6 +21,12 @@ final class Journal
     public const DELETION_MARKER = 'library.deleted.json';
     public const RETENTION_MILLIS = 30 * 24 * 60 * 60 * 1000;
     public const MAX_TRANSACTION_SECONDS = 3600;
+    /**
+     * The record format this client writes. 2 came with the Trash (index
+     * version 5, docs/trash.md): v4 clients stop at it instead of dropping
+     * trashedAt from the books they publish again.
+     */
+    public const SCHEMA = 2;
 
     /** @var list<Commit> */
     private array $observed = [];
@@ -126,7 +132,7 @@ final class Journal
         }
         // The first commit records the full library; later ones the causal changes.
         $payload = $this->observed === [] ? $manifest : $manifest->with(['books' => $changed]);
-        $commit = new Commit(self::uuid4(), array_map(static fn (Commit $c): string => $c->id, $this->observed), $payload, 1, $this->epoch);
+        $commit = new Commit(self::uuid4(), array_map(static fn (Commit $c): string => $c->id, $this->observed), $payload, self::SCHEMA, $this->epoch);
         $encoded = $commit->encode();
         $recordPath = self::RECORD_PREFIX . $commit->id . '.json';
         $this->store->writeText($recordPath, $encoded);
@@ -194,10 +200,10 @@ final class Journal
                     $commit = Commit::decode($text);
                     if ($commit === null) {
                         $damaged[$index] = 'invalid record';
-                    } elseif ($commit->schema > 1) {
-                        // A newer format must stop this version instead of being read as v4.
+                    } elseif ($commit->schema > self::SCHEMA) {
+                        // A newer format must stop this version instead of being read as this one.
                         throw new SyncError('unsupported', 'Unsupported library version');
-                    } elseif ($commit->id !== $named[$index] || $commit->schema !== 1) {
+                    } elseif ($commit->id !== $named[$index] || $commit->schema < 1) {
                         $damaged[$index] = 'invalid commit';
                     } else {
                         $commits[] = $commit;
@@ -425,17 +431,21 @@ final class Journal
                     continue 2;
                 }
             }
-            $merged = self::mergeIndependentMetadata($live);
+            // The Trash is a state, not an edit (docs/trash.md): in the Trash if any
+            // version is, with the latest time; the content merges without it.
+            $trashedAt = Trash::latest(array_map(static fn (JsonObject $v): mixed => $v->get('trashedAt'), $live));
+            $versions = Json::distinct(array_map(static fn (JsonObject $v): JsonObject => $v->without('trashedAt'), $live));
+            $merged = self::mergeIndependentMetadata($versions);
             if ($merged !== null) {
-                $add($merged);
+                $add(Trash::withState($merged, $trashedAt));
                 continue;
             }
-            $primary = $live[0];
-            $add($primary);
-            foreach (array_slice($live, 1) as $version) {
+            $primary = $versions[0];
+            $add(Trash::withState($primary, $trashedAt));
+            foreach (array_slice($versions, 1) as $version) {
                 $recoveryId = self::nameUuid($bookId . Json::encode($version));
                 if (!isset($explicit[$recoveryId])) {
-                    $add($version->with(['bookId' => $recoveryId, 'conflictOriginId' => $bookId]));
+                    $add(Trash::withState($version->with(['bookId' => $recoveryId, 'conflictOriginId' => $bookId]), $trashedAt));
                 }
             }
         }

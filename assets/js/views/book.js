@@ -181,7 +181,7 @@ function LeaveDialog({ saving, onSave, onDiscard, onClose }) {
  * reader) and the headline, what the book is about, its metadata in place,
  * and the sync. Read, Export and Save sit in the bottom bar.
  */
-export function BookView({ id, onChanged, sync, banner }) {
+export function BookView({ id, onChanged, onTrash, sync, banner }) {
   const [book, setBook] = useState(null);
   const [draft, setDraft] = useState(null);
   const [error, setError] = useState(null);
@@ -319,6 +319,21 @@ export function BookView({ id, onChanged, sync, banner }) {
     if (leave('#/library')) event.preventDefault();
   };
 
+  /** Deleting moves the book to the Trash (unsaved changes are dropped); the library's snackbar offers Undo. */
+  const moveToTrash = () => run('trash', async () => {
+    await onTrash([id]);
+    setDraft(draftFrom(book));
+    location.hash = '#/library';
+  });
+
+  const restore = () => run('restore', async () => {
+    await api('books/restore', { ids: [id] });
+    const result = await api('books/get', undefined, { id });
+    setBook(result.book);
+    setDraft(draftFrom(result.book));
+    await onChanged();
+  });
+
   if (error || !book) {
     return html`
       <${BackChrome} title=${t('edit.title')} />
@@ -328,6 +343,24 @@ export function BookView({ id, onChanged, sync, banner }) {
               ${error.code === 'book_not_found' ? t('book.notFound') : errorText(error)}
             <//>`
           : html`<p class="muted">${t('status.loading')}</p>`}
+      </section>
+      <${BottomBar} active="library" sync=${sync} />`;
+  }
+
+  if (book.trashedAt) {
+    return html`
+      <${BackChrome} title=${t('edit.title')} />
+      <section class="page-body">
+        ${actionError && html`<${Notice} tone="danger">${errorText(actionError)}<//>`}
+        <${Notice} tone="info" title=${book.title}>
+          <p>${t('trash.bookInTrash')}</p>
+          <div class="actions">
+            <button type="button" class="button primary" disabled=${busy !== null} onClick=${restore}>
+              <span class="icon icon-restore-from-trash" aria-hidden="true"></span>${t('trash.restore')}
+            </button>
+            <a class="button" href="#/trash">${t('trash.open')}</a>
+          </div>
+        <//>
       </section>
       <${BottomBar} active="library" sync=${sync} />`;
   }
@@ -481,7 +514,7 @@ export function BookView({ id, onChanged, sync, banner }) {
         <p class="book-footer">
           <button type="button" class="footer-link" onClick=${() => setDialog('originals')}>${t('book.originals')}</button>
           <button type="button" class="footer-link" onClick=${() => setDialog('technical')}>${t('book.technical')}</button>
-          <button type="button" class="footer-link danger" onClick=${() => setDialog('delete')}>${t('book.deleteFromLibrary')}</button>
+          <button type="button" class="footer-link danger" disabled=${working} onClick=${moveToTrash}>${t('book.moveToTrash')}</button>
         </p>
       </div>
     </div>
@@ -503,15 +536,6 @@ export function BookView({ id, onChanged, sync, banner }) {
     ${dialog === 'originals' && html`
       <${OriginalsDialog} book=${book} onClose=${() => setDialog(null)} onChanged=${(next) => (next ? updated(next) : onChanged())} />`}
     ${dialog === 'technical' && html`<${TechnicalDialog} book=${book} onClose=${() => setDialog(null)} />`}
-    ${dialog === 'delete' && html`
-      <${ConfirmDialog} title=${t('book.deleteTitle')} body=${t('book.deleteBody')} confirmLabel=${t('action.delete')}
-        onClose=${() => setDialog(null)}
-        onConfirm=${async () => {
-          await api('books/delete', { ids: [id] });
-          setDraft(draftFrom(book));
-          await onChanged();
-          location.hash = '#/library';
-        }} />`}
     ${leaving && html`
       <${LeaveDialog} saving=${busy === 'save'} onClose=${() => setLeaving(null)}
         onDiscard=${() => { const href = leaving; setLeaving(null); setDraft(draftFrom(book)); location.hash = href; }}
