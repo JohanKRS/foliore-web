@@ -14,13 +14,14 @@ final class ServerTest extends TestCase
     /** @var resource|null */
     private $process = null;
     private string $base = '';
+    private string $root = '';
 
     public function setUp(): void
     {
         if (!function_exists('proc_open')) {
             throw new \RuntimeException('proc_open is disabled; cannot run the server test');
         }
-        $root = $this->temporaryDir();
+        $root = $this->root = $this->temporaryDir();
         $source = dirname(__DIR__);
         foreach (['app', 'assets', 'tools', 'data'] as $dir) {
             self::copyTree("$source/$dir", "$root/$dir");
@@ -60,6 +61,27 @@ final class ServerTest extends TestCase
         [$status, $headers] = $this->fetch('GET', '/assets/js/main.js');
         $this->assertSame(200, $status);
         $this->assertTrue(str_starts_with($headers['content-type'] ?? '', 'text/javascript'));
+    }
+
+    public function testEveryModuleCarriesTheAssetStamp(): void
+    {
+        [, $headers, $body] = $this->fetch('GET', '/');
+        $this->assertSame(1, preg_match('/data-assets="([0-9a-f]{12})"/', $body, $stamp), 'the page names its asset stamp');
+        $this->assertSame(1, preg_match('/<script type="importmap" nonce="([A-Za-z0-9_-]+)">(.*?)<\/script>/s', $body, $map), 'the page has an import map');
+        $this->assertTrue(str_contains($headers['content-security-policy'] ?? '', "script-src 'self' 'nonce-{$map[1]}'"), 'only the import map runs inline');
+        $imports = json_decode($map[2], true)['imports'];
+        $this->assertSame("./assets/js/api.js?v={$stamp[1]}", $imports['./assets/js/api.js']);
+        $this->assertSame("./assets/vendor/preact/preact.module.js?v={$stamp[1]}", $imports['./assets/vendor/preact/preact.module.js']);
+        $this->assertTrue(str_contains($body, "assets/js/main.js?v={$stamp[1]}"));
+        $this->assertTrue(str_contains($body, "assets/css/app.css?v={$stamp[1]}"));
+
+        // An updated asset changes the stamp; a second page gets a new nonce.
+        [, $again, $second] = $this->fetch('GET', '/');
+        $this->assertFalse(($again['content-security-policy'] ?? '') === ($headers['content-security-policy'] ?? ''), 'a fresh nonce per page');
+        $this->assertTrue(str_contains($second, "data-assets=\"{$stamp[1]}\""), 'the stamp is stable while nothing changes');
+        touch($this->serverRoot() . '/assets/js/api.js', time() + 5);
+        [, , $third] = $this->fetch('GET', '/');
+        $this->assertFalse(str_contains($third, "data-assets=\"{$stamp[1]}\""), 'a changed asset gives a new stamp');
     }
 
     public function testPrivateFilesAreNeverServed(): void
@@ -122,6 +144,11 @@ final class ServerTest extends TestCase
             $parsed[strtolower(trim($name))] = trim($value);
         }
         return [$status, $parsed, $body];
+    }
+
+    private function serverRoot(): string
+    {
+        return $this->root;
     }
 
     private static function freePort(): int

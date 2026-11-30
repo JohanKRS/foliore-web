@@ -13,6 +13,12 @@ final class Headers
         . "font-src 'self'; connect-src 'self'; media-src 'self' blob:; frame-src 'self' blob:; worker-src 'self' blob:; "
         . "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
+    /** The policy with one inline script allowed by its nonce (the page's import map). */
+    public static function csp(?string $nonce = null): string
+    {
+        return $nonce === null ? self::CSP : str_replace("script-src 'self'", "script-src 'self' 'nonce-$nonce'", self::CSP);
+    }
+
     public static function apply(Response $response): Response
     {
         $response->headers += [

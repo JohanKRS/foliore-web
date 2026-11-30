@@ -189,7 +189,7 @@ final class ApiTest extends TestCase
         [$app] = $this->installed();
         $page = $app->handle(new Request('GET', [], ['REQUEST_METHOD' => 'GET', 'SCRIPT_NAME' => '/index.php'], []));
         $this->assertSame(200, $page->status);
-        $this->assertTrue(str_contains($page->body, '<html lang="pt-BR" data-theme="dark">'));
+        $this->assertSame(1, preg_match('/<html lang="pt-BR" data-theme="dark" data-assets="[0-9a-f]{12}">/', $page->body));
         $this->assertTrue(str_contains($page->body, 'assets/js/main.js?v='));
         $this->assertFalse(str_contains($page->body, '<script>'), 'no inline scripts');
     }

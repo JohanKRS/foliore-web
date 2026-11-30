@@ -2,7 +2,9 @@
 /**
  * @var string $language
  * @var string $theme
- * @var string $version
+ * @var string $stamp changes with every update of the assets
+ * @var string $importMap JSON
+ * @var string $nonce
  */
 if (!defined('FOLIORE_ROOT')) {
     http_response_code(404);
@@ -10,9 +12,9 @@ if (!defined('FOLIORE_ROOT')) {
 }
 use Foliore\Shell;
 
-$v = rawurlencode($version);
+$v = rawurlencode($stamp);
 ?><!doctype html>
-<html lang="<?= Shell::e($language) ?>" data-theme="<?= Shell::e($theme) ?>">
+<html lang="<?= Shell::e($language) ?>" data-theme="<?= Shell::e($theme) ?>" data-assets="<?= Shell::e($stamp) ?>">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -24,6 +26,7 @@ $v = rawurlencode($version);
 <title>Foliore</title>
 <link rel="icon" href="assets/img/icon.svg?v=<?= $v ?>" type="image/svg+xml">
 <link rel="stylesheet" href="assets/css/app.css?v=<?= $v ?>">
+<script type="importmap" nonce="<?= Shell::e($nonce) ?>"><?= $importMap ?></script>
 <script type="module" src="assets/js/main.js?v=<?= $v ?>"></script>
 </head>
 <body>

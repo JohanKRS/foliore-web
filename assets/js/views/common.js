@@ -1,10 +1,10 @@
-import { html, useEffect, useId, useRef, useState } from '../lib.js';
+import { assetUrl, html, useEffect, useId, useRef, useState } from '../lib.js';
 import { LANGUAGES, errorText, t } from '../i18n.js';
 
 export function Wordmark({ tag = 'h1' }) {
   return tag === 'h1'
-    ? html`<h1 class="wordmark"><img src="assets/img/icon.svg" alt="" width="40" height="40" />Foliore</h1>`
-    : html`<span class="wordmark small"><img src="assets/img/icon.svg" alt="" width="28" height="28" />Foliore</span>`;
+    ? html`<h1 class="wordmark"><img src=${assetUrl('assets/img/icon.svg')} alt="" width="40" height="40" />Foliore</h1>`
+    : html`<span class="wordmark small"><img src=${assetUrl('assets/img/icon.svg')} alt="" width="28" height="28" />Foliore</span>`;
 }
 
 export function Notice({ tone = 'info', title, children }) {
