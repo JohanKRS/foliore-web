@@ -35,6 +35,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 - About, as in the app: the metadata sources, the bundled libraries with their full licenses, typography and icons, the integrations, the terms of use and a privacy notice written for the web version.
 - Support, as in the app, in Settings and in **Generate covers**: only the message goes, from the server, to Foliore's support service, and a message that does not arrive can go by e-mail instead.
 - Links to public domain EPUBs in the empty library and at the end of Settings, chosen by language as in the app.
+- An optional Docker image on `php:8.3-apache`, built from the unzipped release with `docker compose up -d`: the code is read-only, `config.php` and the library live in a volume, and `FOLIORE_TRUSTED_PROXIES` takes the visitor's address from a reverse proxy. The `FOLIORE_CONFIG_DIR` variable keeps `config.php` outside the code's folder on any server.
 
 ### Changed
 

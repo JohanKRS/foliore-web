@@ -39,6 +39,22 @@ respond @foliorePrivate 403
 
 Upload the new files over the old ones, keeping `config.php` and the data folder. The database is updated on the next visit, after a backup copy in `data/backups/`.
 
+## Docker (optional)
+
+The release ZIP also builds a Docker image, on the official `php:8.3-apache` image with every extension Foliore Web uses. From the unzipped folder:
+
+```sh
+cd foliore-web
+docker compose up -d        # then open http://localhost:8080
+```
+
+- The code stays read-only in the image. `config.php` and the library live in the `foliore-web` volume, mounted at `/var/lib/foliore`; the installer offers `/var/lib/foliore/data` as the data folder.
+- To update, put the new release's files in the folder and run `docker compose up -d --build`. The volume is kept.
+- Forgot the password: `docker compose exec foliore-web rm /var/lib/foliore/config.php`, then follow [Forgot the password](#forgot-the-password).
+- Put it behind a reverse proxy that serves HTTPS before reaching it from the internet. Set `FOLIORE_TRUSTED_PROXIES` to the proxy's addresses (for example `172.16.0.0/12` on a Docker network) so wrong passwords are slowed down per visitor; it is commented out in `compose.yaml`.
+- An image built from a clone of the repository has no Google sign-in; see [Sync with the Foliore app](#sync-with-the-foliore-app).
+- Outside Docker, the `FOLIORE_CONFIG_DIR` environment variable does the same: it moves `config.php`, and the default data folder, out of the code's folder.
+
 ## Forgot the password
 
 Delete `config.php` on the server and open the address again. Choose the same data folder and type the **recovery key** shown when you installed: the library is kept, its books open with the new password, and every browser is signed out. Without the recovery key the books cannot be opened again, so keep it somewhere safe. Settings can make a new one (the old one then stops working).
@@ -120,6 +136,7 @@ php -S 127.0.0.1:8000 tools/dev-router.php   # then open http://127.0.0.1:8000
 php tests/run.php                            # PHP tests, including a real HTTP server
 node tools/check-assets.mjs                  # scripts parse, translations match en.json
 tools/build-release.sh                       # dist/foliore-web-<version>.zip
+tools/docker-smoke.sh                        # builds the Docker image and tries it
 ```
 
 There is no build step: the browser loads the ES modules in `assets/js` directly. Interface text lives in `assets/i18n/<language>.json`, one file per language the Android app supports.
@@ -159,6 +176,22 @@ O instalador não termina se o navegador conseguir abrir um arquivo de teste den
 ### Atualização
 
 Envie os arquivos novos por cima dos antigos, mantendo o `config.php` e a pasta de dados. O banco é atualizado na visita seguinte, depois de uma cópia de segurança em `data/backups/`.
+
+### Docker (opcional)
+
+O ZIP do release também monta uma imagem Docker, sobre a imagem oficial `php:8.3-apache`, com todas as extensões que o Foliore Web usa. Na pasta descompactada:
+
+```sh
+cd foliore-web
+docker compose up -d        # depois abra http://localhost:8080
+```
+
+- O código fica somente leitura na imagem. O `config.php` e a biblioteca ficam no volume `foliore-web`, montado em `/var/lib/foliore`; o instalador sugere `/var/lib/foliore/data` como pasta de dados.
+- Para atualizar, coloque os arquivos do release novo na pasta e rode `docker compose up -d --build`. O volume é mantido.
+- Esqueceu a senha: `docker compose exec foliore-web rm /var/lib/foliore/config.php` e siga [Esqueci a senha](#esqueci-a-senha).
+- Antes de abrir para a internet, coloque um proxy reverso com HTTPS na frente. Defina `FOLIORE_TRUSTED_PROXIES` com os endereços do proxy (por exemplo `172.16.0.0/12` numa rede Docker) para que senhas erradas sejam freadas por visitante; a linha está comentada no `compose.yaml`.
+- Uma imagem montada a partir de um clone do repositório não tem o login do Google; veja [Sincronizar com o app Foliore](#sincronizar-com-o-app-foliore).
+- Fora do Docker, a variável de ambiente `FOLIORE_CONFIG_DIR` faz o mesmo: tira o `config.php`, e a pasta de dados padrão, da pasta do código.
 
 ### Esqueci a senha
 

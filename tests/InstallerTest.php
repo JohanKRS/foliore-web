@@ -103,6 +103,34 @@ final class InstallerTest extends TestCase
         $this->assertTrue(is_file("$outside/foliore.sqlite"));
     }
 
+    public function testConfigFolderFromTheEnvironment(): void
+    {
+        // The Docker image keeps config.php and the library in its volume, apart from the code.
+        $root = $this->temporarySite();
+        $volume = $this->temporaryDir();
+        putenv(Config::DIRECTORY_VARIABLE . '=' . $volume . '/');
+        try {
+            $this->assertSame($volume, Config::directory($root));
+            $this->assertSame("$volume/data", Config::defaultDataDir($root));
+            $installer = new Installer($root);
+            $this->assertFalse($installer->isInstalled());
+            $installer->finish(['password' => 'a long password', 'dataDir' => '']);
+            $this->assertTrue(is_file("$volume/config.php"));
+            $this->assertFalse(is_file("$root/config.php"), 'nothing is written next to the code');
+            $this->assertFalse(file_exists("$volume/.install.lock"));
+            $this->assertTrue($installer->isInstalled());
+            $config = Config::load($root);
+            $this->assertTrue($config->installed());
+            $this->assertSame("$volume/data", $config->dataDir());
+            $this->assertTrue(is_file("$volume/data/foliore.sqlite"));
+        } finally {
+            putenv(Config::DIRECTORY_VARIABLE);
+        }
+        $this->assertSame($root, Config::directory($root));
+        $this->assertSame('data', Config::defaultDataDir($root));
+        $this->assertFalse(Config::load($root)->installed());
+    }
+
     public function testReinstallKeepsLibraryAndResetsPassword(): void
     {
         $root = $this->temporarySite();

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Foliore\Install;
 
+use Foliore\Config;
+
 use Foliore\Paths;
 
 /**
@@ -48,12 +50,12 @@ final class DataFolder
 
         TXT;
 
-    /** Resolves what the person typed (blank = "data" next to index.php). */
+    /** Resolves what the person typed (blank = the default: "data" next to index.php, or in the config folder). */
     public static function resolve(string $root, string $requested): string
     {
         $requested = trim($requested);
         if ($requested === '') {
-            $requested = 'data';
+            $requested = Config::defaultDataDir($root);
         }
         $path = Paths::isAbsolute($requested) ? $requested : $root . '/' . $requested;
         return Paths::normalize($path);

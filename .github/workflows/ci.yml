@@ -71,4 +71,23 @@ jobs:
           grep -q 'foliore-web/third-party/libmobi/INTEGRATION.txt' dist/listing.txt
           grep -q 'foliore-web/assets/legal/privacy-en.txt' dist/listing.txt
           grep -q 'foliore-web/LICENSE' dist/listing.txt
+          grep -q 'foliore-web/Dockerfile' dist/listing.txt
+          grep -q 'foliore-web/docker/entrypoint.sh' dist/listing.txt
           ! grep -Eq 'tests/|tools/|config\.php|google-client\.php|\.sqlite' dist/listing.txt
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+      - name: Build the ZIP and unzip it
+        run: |
+          tools/build-release.sh
+          mkdir dist/unzipped
+          unzip -q dist/foliore-web-*.zip -d dist/unzipped
+      - name: Build the image from the release folder and try it
+        run: tools/docker-smoke.sh dist/unzipped/foliore-web

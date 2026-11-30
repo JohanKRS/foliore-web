@@ -1,0 +1,11 @@
+# Only what the image serves: no history, tests, local data or settings.
+.git
+.github
+dist
+tests
+tools
+data
+config.php
+.install.lock
+*.sqlite*
+**/.DS_Store

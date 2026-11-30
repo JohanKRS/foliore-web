@@ -12,6 +12,8 @@ namespace Foliore;
 final class Config
 {
     public const FILE = 'config.php';
+    /** Names another folder for config.php; the Docker image points it at its volume. */
+    public const DIRECTORY_VARIABLE = 'FOLIORE_CONFIG_DIR';
 
     /** @param array<string, mixed>|null $values */
     private function __construct(
@@ -20,9 +22,27 @@ final class Config
     ) {
     }
 
+    /** The folder that holds config.php: next to index.php, unless FOLIORE_CONFIG_DIR names another. */
+    public static function directory(string $root): string
+    {
+        $dir = getenv(self::DIRECTORY_VARIABLE);
+        return is_string($dir) && trim($dir) !== '' ? Paths::normalize(trim($dir)) : $root;
+    }
+
+    public static function path(string $root): string
+    {
+        return self::directory($root) . '/' . self::FILE;
+    }
+
+    /** What the installer offers for the data folder: "data" next to index.php, or inside the config folder. */
+    public static function defaultDataDir(string $root): string
+    {
+        return self::directory($root) === $root ? 'data' : self::directory($root) . '/data';
+    }
+
     public static function load(string $root): self
     {
-        $file = $root . '/' . self::FILE;
+        $file = self::path($root);
         if (!is_file($file)) {
             return new self($root, null);
         }
