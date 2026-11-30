@@ -1138,6 +1138,7 @@ input[type='search'] {
 .tile-cover {
   position: relative;
   display: block;
+  transition: transform 0.2s ease;
 }
 
 .cover {
@@ -1148,13 +1149,35 @@ input[type='search'] {
   border-radius: 6px 10px 10px 6px;
   background: var(--surface-variant);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 6px 18px rgba(36, 35, 31, 0.14);
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  transition: box-shadow 0.2s ease;
 }
 
 a.tile:hover .cover,
 button.tile:hover .cover {
-  transform: translateY(-3px);
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.14), 0 12px 26px rgba(36, 35, 31, 0.2);
+}
+
+a.tile:hover .tile-cover,
+button.tile:hover .tile-cover {
+  transform: translateY(-3px);
+}
+
+/* How far the book was read here, along the cover's foot as in the app. */
+.tile-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 0 0 10px 6px;
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+}
+
+.tile-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--brass);
 }
 
 .cover.placeholder {

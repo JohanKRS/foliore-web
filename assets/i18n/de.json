@@ -34,6 +34,7 @@
 
   "book.about": "Über dieses Buch",
   "book.back": "Bibliothek",
+  "book.continueReading": "Weiter",
   "book.coverOf": "Cover von {title}",
   "book.coverRecovered": "Das eigene Cover des EPUB ist zurück.",
   "book.coverUpdated": "Cover aktualisiert.",
@@ -157,6 +158,7 @@
   "install.steps": "Installationsschritte",
   "install.welcome": "Deine Bücherbibliothek im Browser, auf deinem eigenen Server. Drei Schritte, und sie ist bereit.",
 
+  "library.bookProgress": "{percent}% gelesen",
   "library.clearFilters": "Alle anzeigen",
   "library.dropBody": "EPUB-Dateien oder Ordner mit EPUB-Dateien darin.",
   "library.dropTitle": "Zum Importieren ablegen",
@@ -341,6 +343,7 @@
   "sort.authorAsc": "Autor A–Z",
   "sort.authorDesc": "Autor Z–A",
   "sort.importedNewest": "Zuletzt hinzugefügt",
+  "sort.recentlyRead": "Zuletzt gelesen",
   "sort.series": "Reihe",
   "sort.titleAsc": "Titel A–Z",
   "sort.titleDesc": "Titel Z–A",

@@ -12,6 +12,7 @@ use Foliore\Http\Request;
 use Foliore\Http\Response;
 use Foliore\Library\Books;
 use Foliore\Library\Editor;
+use Foliore\Library\Reading;
 use Foliore\Storage\BlobError;
 use Foliore\Storage\BlobStore;
 use Foliore\Storage\TempFiles;
@@ -30,7 +31,11 @@ final class LibraryController
     {
         Guard::session($this->app, $request);
         $books = (new Books($this->app->pdo()))->all();
-        return Response::json(['books' => array_map([self::class, 'summary'], $books)]);
+        $activity = $this->readingActivity($books);
+        return Response::json(['books' => array_map(
+            static fn (array $item): array => self::summary($item) + ['reading' => $activity[$item['book']['id']] ?? null],
+            $books,
+        )]);
     }
 
     public function show(Request $request): Response
@@ -41,7 +46,25 @@ final class LibraryController
         if ($book === null) {
             throw new HttpError(404, 'book_not_found');
         }
-        return Response::json(['book' => self::detail($book, $books)]);
+        $activity = $this->readingActivity([$book]);
+        return Response::json(['book' => self::detail($book, $books) + ['reading' => $activity[$book['book']['id']] ?? null]]);
+    }
+
+    /**
+     * Progress read here and when each book was last read, for the grid and
+     * "Recently read".
+     *
+     * @param list<array{book: array<string, mixed>}> $books
+     * @return array<string, array{fraction: ?float, lastReadAt: int}>
+     */
+    private function readingActivity(array $books): array
+    {
+        $hashes = [];
+        foreach ($books as $item) {
+            $hashes[(string) $item['book']['id']] = (string) $item['book']['originalHashSha256'];
+        }
+        $deviceId = (string) $this->app->settings()->get('device_id', 'web');
+        return (new Reading($this->app->pdo(), $deviceId, fn (): int => $this->app->nowMillis()))->activity($hashes);
     }
 
     public function update(Request $request): Response

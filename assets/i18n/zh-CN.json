@@ -34,6 +34,7 @@
 
   "book.about": "关于本书",
   "book.back": "书库",
+  "book.continueReading": "继续阅读",
   "book.coverOf": "《{title}》的封面",
   "book.coverRecovered": "已恢复 EPUB 自带的封面。",
   "book.coverUpdated": "封面已更新。",
@@ -157,6 +158,7 @@
   "install.steps": "安装步骤",
   "install.welcome": "在你自己的服务器上，用浏览器管理你的书库。三步即可完成。",
 
+  "library.bookProgress": "已读 {percent}%",
   "library.clearFilters": "显示全部",
   "library.dropBody": "EPUB 文件，或包含 EPUB 文件的文件夹。",
   "library.dropTitle": "松开即可导入",
@@ -341,6 +343,7 @@
   "sort.authorAsc": "作者 A–Z",
   "sort.authorDesc": "作者 Z–A",
   "sort.importedNewest": "最近导入",
+  "sort.recentlyRead": "最近阅读",
   "sort.series": "系列",
   "sort.titleAsc": "书名 A–Z",
   "sort.titleDesc": "书名 Z–A",

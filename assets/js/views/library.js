@@ -9,7 +9,7 @@ import { BatchEditDialog } from './edit.js';
 const STORE = 'foliore.library';
 const FILTERS = ['all', 'needsReview', 'prepared', 'synced', 'conflicts', 'errors'];
 const SERIES = ['all', 'with', 'without'];
-const SORTS = ['importedNewest', 'titleAsc', 'titleDesc', 'authorAsc', 'authorDesc', 'yearDesc', 'yearAsc', 'series'];
+const SORTS = ['importedNewest', 'recentlyRead', 'titleAsc', 'titleDesc', 'authorAsc', 'authorDesc', 'yearDesc', 'yearAsc', 'series'];
 const COLUMNS = ['auto', '2', '3', '4', '5', '6'];
 const DEFAULTS = { filter: 'all', series: 'all', sort: 'importedNewest', columns: 'auto', showTitle: true, showAuthor: true, showSeries: true };
 
@@ -81,8 +81,12 @@ function sortBooks(books, sort) {
   const collator = new Intl.Collator(language(), { sensitivity: 'base', numeric: true });
   const byTitle = (a, b) => collator.compare(a.title || '', b.title || '');
   const missingLast = (a, b) => (a === null) - (b === null);
+  const newest = (a, b) => (b.importedAt || '').localeCompare(a.importedAt || '') || byTitle(a, b);
+  const readAt = (book) => book.reading?.lastReadAt ?? null;
   const compare = {
-    importedNewest: (a, b) => (b.importedAt || '').localeCompare(a.importedAt || '') || byTitle(a, b),
+    importedNewest: newest,
+    // Books never opened keep the newest-first order below the ones being read.
+    recentlyRead: (a, b) => missingLast(readAt(a), readAt(b)) || (readAt(b) ?? 0) - (readAt(a) ?? 0) || newest(a, b),
     titleAsc: byTitle,
     titleDesc: (a, b) => byTitle(b, a),
     authorAsc: (a, b) => missingLast(authorKey(a), authorKey(b)) || collator.compare(authorKey(a) || '', authorKey(b) || '') || byTitle(a, b),
@@ -121,8 +125,12 @@ export function Cover({ title, authors, src, toneKey, alt = '', large = false })
     </span>`;
 }
 
+/** The share of the book read here, as a whole percent; 0 hides the bar, as in the app. */
+const readPercent = (book) => (typeof book.reading?.fraction === 'number' ? Math.min(100, Math.max(0, Math.floor(book.reading.fraction * 100))) : 0);
+
 function BookTile({ book, options, batch, selected, onToggle }) {
   const badge = gridBadge(book);
+  const percent = readPercent(book);
   const series = options.showSeries ? seriesLabel(book) : null;
   const showText = options.showTitle || options.showAuthor || series;
   const inner = html`
@@ -130,6 +138,9 @@ function BookTile({ book, options, batch, selected, onToggle }) {
       <${Cover} title=${book.title} authors=${book.authors} src=${coverUrl(book.id, book.cover)} toneKey=${book.id}
         alt=${options.showTitle ? '' : t('book.coverOf', { title: book.title })} />
       ${badge && html`<span class=${`badge ${badge.tone}`}>${badge.label}</span>`}
+      ${percent > 0 && html`
+        <span class="tile-progress" aria-hidden="true"><span style=${{ width: `${percent}%` }}></span></span>
+        <span class="visually-hidden">${t('library.bookProgress', { percent })}</span>`}
       ${batch && html`<span class="tile-check" aria-hidden="true"></span>`}
     </span>
     ${showText && html`
