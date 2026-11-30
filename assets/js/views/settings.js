@@ -12,6 +12,9 @@ import { KindleSection } from './kindle.js';
 export function SettingsView({ sync, banner, onSignedOut, onLanguage }) {
   const [settings, setSettings] = useState(null);
   const [error, setError] = useState(null);
+  // Kindle settings brought by another installation, and a tick after each Kindle change made here.
+  const [syncedKindle, setSyncedKindle] = useState(null);
+  const [settingsStamp, setSettingsStamp] = useState(0);
 
   async function reload() {
     try {
@@ -49,9 +52,9 @@ export function SettingsView({ sync, banner, onSignedOut, onLanguage }) {
   return page(html`
     <${Appearance} settings=${settings} onChange=${setSettings} onLanguage=${onLanguage} />
     <${Ornament} className="section-ornament" />
-    <${KindleSection} />
+    <${KindleSection} synced=${syncedKindle} onSaved=${() => setSettingsStamp((stamp) => stamp + 1)} />
     <${Ornament} className="section-ornament" />
-    <${DriveCard} sync=${sync} />
+    <${DriveCard} sync=${sync} settingsStamp=${settingsStamp} onKindle=${setSyncedKindle} />
     <${Ornament} className="section-ornament" />
     <${ChangePassword} onChanged=${reload} />
     <${Ornament} className="section-ornament" />

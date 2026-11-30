@@ -4,11 +4,12 @@ import { errorText, t } from '../i18n.js';
 import { formatBytes, formatDateTime } from '../format.js';
 import { progressText, progressValue } from '../sync.js';
 import { ConfirmDialog, Notice, Progress } from './common.js';
+import { SettingsSyncBlock } from './settings-sync.js';
 
 const REDIRECT_ADDRESS = 'http://127.0.0.1:8765';
 
-/** The Google Drive section of the settings page. */
-export function DriveCard({ sync }) {
+/** The Google Drive section of the settings page, with the settings that travel once it is connected. */
+export function DriveCard({ sync, settingsStamp, onKindle }) {
   const [disconnecting, setDisconnecting] = useState(false);
   const { status, progress, failure } = sync;
 
@@ -77,6 +78,7 @@ export function DriveCard({ sync }) {
           ${t('sync.disconnect')}
         </button>
       </div>
+      <${SettingsSyncBlock} sync=${sync} stamp=${settingsStamp} onKindle=${onKindle} />
       ${disconnecting && html`
         <${ConfirmDialog} title=${t('sync.disconnectTitle')} body=${t('sync.disconnectBody')} confirmLabel=${t('sync.disconnect')}
           danger=${false} onClose=${() => setDisconnecting(false)}
