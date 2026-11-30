@@ -6,8 +6,9 @@ import {
 } from './common.js';
 import { RecoveryKeyPanel } from './recovery.js';
 import { DriveCard } from './drive.js';
+import { BottomBar, Ornament, TopChrome, takeSyncFocus } from './chrome.js';
 
-export function SettingsView({ sync, onSignedOut, onLanguage }) {
+export function SettingsView({ sync, banner, onSignedOut, onLanguage }) {
   const [settings, setSettings] = useState(null);
   const [error, setError] = useState(null);
 
@@ -25,19 +26,35 @@ export function SettingsView({ sync, onSignedOut, onLanguage }) {
     reload();
   }, []);
 
-  if (error) return html`<section class="page"><${Notice} tone="danger">${errorText(error)}<//></section>`;
-  if (!settings) return html`<section class="page"><p class="muted">${t('status.loading')}</p></section>`;
+  useEffect(() => {
+    // Sync in the bottom bar opens this page at the Google Drive section when it needs a look.
+    if (settings && takeSyncFocus()) document.getElementById('sync-settings')?.scrollIntoView({ block: 'start' });
+  }, [Boolean(settings)]);
 
-  return html`
-    <section class="page settings">
-      <h1 class="page-title">${t('nav.settings')}</h1>
-      <${Appearance} settings=${settings} onChange=${setSettings} onLanguage=${onLanguage} />
-      <${DriveCard} sync=${sync} />
-      <${ChangePassword} onChanged=${reload} />
-      <${RecoveryKeyCard} />
-      <${SessionsCard} settings=${settings} onChanged=${reload} onSignedOut=${onSignedOut} />
-      <${About} settings=${settings} />
-    </section>`;
+  const page = (body) => html`
+    <${TopChrome} title=${t('nav.settings')} />
+    <section class="page-body settings">
+      ${banner}
+      ${body}
+    </section>
+    <${BottomBar} active="settings" sync=${sync} />`;
+
+  if (error) return page(html`<${Notice} tone="danger">${errorText(error)}<//>`);
+  if (!settings) return page(html`<p class="muted">${t('status.loading')}</p>`);
+
+  // The app's settings: a short title over each part, with the ornament between them.
+  return page(html`
+    <${Appearance} settings=${settings} onChange=${setSettings} onLanguage=${onLanguage} />
+    <${Ornament} className="section-ornament" />
+    <${DriveCard} sync=${sync} />
+    <${Ornament} className="section-ornament" />
+    <${ChangePassword} onChanged=${reload} />
+    <${Ornament} className="section-ornament" />
+    <${RecoveryKeyCard} />
+    <${Ornament} className="section-ornament" />
+    <${SessionsCard} settings=${settings} onChanged=${reload} onSignedOut=${onSignedOut} />
+    <${Ornament} className="section-ornament" />
+    <${About} settings=${settings} />`);
 }
 
 function Appearance({ settings, onChange, onLanguage }) {
@@ -56,8 +73,8 @@ function Appearance({ settings, onChange, onLanguage }) {
   }
 
   return html`
-    <section class="card section">
-      <h2>${t('settings.appearance')}</h2>
+    <section class="settings-section">
+      <h2 class="section-title">${t('settings.appearance')}</h2>
       <${ChoiceGroup} name="theme" label=${t('settings.theme')} options=${themeOptions()} value=${settings.theme}
         onChange=${(theme) => save({ theme })} />
       <${LanguageSelect} id="language" value=${language()} onChange=${(code) => save({ language: code })} />
@@ -96,8 +113,8 @@ function ChangePassword({ onChanged }) {
   }
 
   return html`
-    <form class="card section" onSubmit=${submit}>
-      <h2>${t('settings.password')}</h2>
+    <form class="settings-section" onSubmit=${submit}>
+      <h2 class="section-title">${t('settings.password')}</h2>
       <${PasswordField} id="current-password" label=${t('field.currentPassword')} value=${current} onInput=${setCurrent}
         autocomplete="current-password" />
       <${PasswordField} id="next-password" label=${t('field.newPassword')} value=${next} onInput=${setNext}
@@ -144,14 +161,14 @@ function RecoveryKeyCard() {
 
   if (created) {
     return html`
-      <section class="card section">
+      <section class="settings-section">
         <${RecoveryKeyPanel} recoveryKey=${created} onDone=${() => setCreated(null)} doneLabel=${t('action.done')} />
       </section>`;
   }
 
   return html`
-    <form class="card section" onSubmit=${submit}>
-      <h2>${t('recovery.settingsTitle')}</h2>
+    <form class="settings-section" onSubmit=${submit}>
+      <h2 class="section-title">${t('recovery.settingsTitle')}</h2>
       <p>${t('recovery.settingsBody')}</p>
       <${PasswordField} id="recovery-password" label=${t('field.password')} value=${password} onInput=${setPassword}
         autocomplete="current-password" />
@@ -189,8 +206,8 @@ function SessionsCard({ settings, onChanged, onSignedOut }) {
   }
 
   return html`
-    <section class="card section">
-      <h2>${t('settings.sessions')}</h2>
+    <section class="settings-section">
+      <h2 class="section-title">${t('settings.sessions')}</h2>
       <p>${t('settings.sessionCount', { count: settings.sessions })}</p>
       ${message && html`<${Notice} tone="success">${message}<//>`}
       ${error && html`<${Notice} tone="danger">${errorText(error)}<//>`}
@@ -203,8 +220,8 @@ function SessionsCard({ settings, onChanged, onSignedOut }) {
 
 function About({ settings }) {
   return html`
-    <section class="card section about">
-      <h2>${t('settings.about')}</h2>
+    <section class="settings-section about">
+      <h2 class="section-title">${t('settings.about')}</h2>
       <dl>
         <dt>${t('settings.version')}</dt><dd>Foliore Web ${settings.version}</dd>
         <dt>${t('settings.server')}</dt><dd>PHP ${settings.phpVersion}</dd>

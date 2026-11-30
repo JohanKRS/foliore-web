@@ -4,6 +4,7 @@ import { errorText, language, t } from '../i18n.js';
 import { authorsLabel, coverUrl, placeholderTone, seriesLabel } from '../format.js';
 import { ConfirmDialog, Dialog, Notice } from './common.js';
 import { BatchEditDialog } from './edit.js';
+import { BottomBar, ChromeButton, TopChrome } from './chrome.js';
 
 // The library's display options are kept in this browser, like the app keeps them on the phone.
 const STORE = 'foliore.library';
@@ -171,7 +172,7 @@ function Choices({ name, legend, values, labelKey, value, onChange, columns = 2 
     </fieldset>`;
 }
 
-function OrganizeDialog({ options, onChange, onClose }) {
+function OrganizeDialog({ options, onChange, onSelect, onClose }) {
   const set = (name) => (value) => onChange({ ...options, [name]: value });
   return html`
     <${Dialog} title=${t('organize.title')} onClose=${onClose} className="organize">
@@ -193,6 +194,12 @@ function OrganizeDialog({ options, onChange, onClose }) {
             </label>`)}
         </div>
       </fieldset>
+      <fieldset class="option-group">
+        <legend>${t('library.selectBooks')}</legend>
+        <button type="button" class="button wide" onClick=${onSelect}>
+          <span class="icon icon-select" aria-hidden="true"></span>${t('library.selectBooks')}
+        </button>
+      </fieldset>
       <div class="actions end">
         <button type="button" class="button" onClick=${() => onChange({ ...DEFAULTS })}>${t('organize.reset')}</button>
         <button type="button" class="button primary" onClick=${onClose}>${t('action.done')}</button>
@@ -202,7 +209,7 @@ function OrganizeDialog({ options, onChange, onClose }) {
 
 function EmptyLibrary({ onPick, syncOffer }) {
   return html`
-    <div class="empty card">
+    <div class="empty">
       <div class="empty-art" aria-hidden="true"><span></span><span></span><span></span></div>
       <h2>${t('library.emptyTitle')}</h2>
       <p>${t('library.emptyBody')}</p>
@@ -214,9 +221,10 @@ function EmptyLibrary({ onPick, syncOffer }) {
     </div>`;
 }
 
-export function LibraryView({ books, error, onReload, onImport, syncOffer }) {
+export function LibraryView({ books, error, onReload, onImport, syncOffer, sync, banner }) {
   const [options, setOptions] = useState(loadOptions);
   const [query, setQuery] = useState(rememberedQuery);
+  const [searching, setSearching] = useState(rememberedQuery !== '');
   const [organizing, setOrganizing] = useState(false);
   const [batch, setBatch] = useState(false);
   const [selected, setSelected] = useState(() => new Set());
@@ -255,7 +263,8 @@ export function LibraryView({ books, error, onReload, onImport, syncOffer }) {
       if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
       if (event.target.closest('input, textarea, select, [contenteditable], dialog')) return;
       event.preventDefault();
-      searchInput.current?.focus();
+      setSearching(true);
+      requestAnimationFrame(() => searchInput.current?.focus());
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
@@ -271,6 +280,16 @@ export function LibraryView({ books, error, onReload, onImport, syncOffer }) {
   function changeOptions(next) {
     setOptions(next);
     saveOptions(next);
+  }
+
+  function toggleSearch() {
+    if (searching) {
+      setSearching(false);
+      setQuery('');
+    } else {
+      setSearching(true);
+      requestAnimationFrame(() => searchInput.current?.focus());
+    }
   }
 
   function pickFiles() {
@@ -315,29 +334,40 @@ export function LibraryView({ books, error, onReload, onImport, syncOffer }) {
 
   const filtered = options.filter !== 'all' || options.series !== 'all';
 
+  const hasBooks = Boolean(books && books.length > 0);
+  const headerActions = batch
+    ? html`<${ChromeButton} icon="close" label=${t('library.cancelBatch')} onClick=${endBatch} />`
+    : html`
+      ${hasBooks && html`<${ChromeButton} icon="tune" label=${t('organize.title')} onClick=${() => setOrganizing(true)} />`}
+      ${hasBooks && html`<${ChromeButton} icon="search" label=${t('library.searchLabel')} pressed=${searching} onClick=${toggleSearch} />`}
+      <${ChromeButton} icon="add" label=${t('library.import')} onClick=${pickFiles} />`;
+
   return html`
-    <section class="page library">
+    <${TopChrome} title="Foliore" actions=${headerActions}>
+      ${hasBooks && searching && html`
+        <div class="chrome-search">
+          <input ref=${searchInput} type="search" value=${query} placeholder=${t('library.searchPlaceholder')}
+            aria-label=${t('library.searchLabel')} onInput=${(event) => setQuery(event.currentTarget.value)}
+            onKeyDown=${(event) => { if (event.key === 'Escape') toggleSearch(); }} />
+          <button type="button" class="icon-button" aria-label=${t('library.clearSearch')} title=${t('library.clearSearch')}
+            onClick=${toggleSearch}>
+            <span class="icon icon-close" aria-hidden="true"></span>
+          </button>
+        </div>`}
+      ${batch && html`
+        <div class="batch-bar" role="toolbar" aria-label=${t('library.selectBooks')}>
+          <strong>${t('batch.selected', { count: selected.size })}</strong>
+          <div class="batch-actions">
+            <button type="button" class="button small" onClick=${selectVisible}>${t('batch.selectVisible')}</button>
+            <button type="button" class="button small" disabled=${!selected.size} onClick=${() => setDialog('edit')}>${t('batch.edit')}</button>
+            <button type="button" class="button small danger" disabled=${!selected.size} onClick=${() => setDialog('delete')}>${t('action.delete')}</button>
+          </div>
+        </div>`}
+    <//>
+    <section class="page-body library">
       <input ref=${fileInput} type="file" multiple accept=".epub,application/epub+zip" class="visually-hidden"
         tabindex="-1" aria-hidden="true" onChange=${filesChosen} />
-      <div class="library-head">
-        <h1 class="page-title">
-          ${t('nav.library')}
-          ${books && books.length > 0 && html`<span class="count">${new Intl.NumberFormat(language()).format(books.length)}</span>`}
-        </h1>
-        ${books && books.length > 0 && html`
-          <div class="library-actions">
-            <button type="button" class="button" onClick=${() => setOrganizing(true)}>
-              <span class="icon icon-tune" aria-hidden="true"></span>${t('organize.button')}
-            </button>
-            <button type="button" class="button" aria-pressed=${batch} onClick=${() => (batch ? endBatch() : setBatch(true))}>
-              <span class="icon icon-select" aria-hidden="true"></span>${t('library.select')}
-            </button>
-            <button type="button" class="button primary" onClick=${pickFiles}>
-              <span class="icon icon-upload" aria-hidden="true"></span>${t('library.import')}
-            </button>
-          </div>`}
-      </div>
-
+      ${banner}
       ${notice && html`<${Notice} tone="success">${notice}<//>`}
       ${error && html`
         <${Notice} tone="danger">
@@ -347,12 +377,7 @@ export function LibraryView({ books, error, onReload, onImport, syncOffer }) {
       ${!books && !error && html`<p class="muted">${t('status.loading')}</p>`}
       ${books && books.length === 0 && html`<${EmptyLibrary} onPick=${pickFiles} syncOffer=${syncOffer} />`}
 
-      ${books && books.length > 0 && html`
-        <div class="search">
-          <span class="icon icon-search" aria-hidden="true"></span>
-          <input ref=${searchInput} type="search" value=${query} placeholder=${t('library.searchPlaceholder')}
-            aria-label=${t('library.searchLabel')} onInput=${(event) => setQuery(event.currentTarget.value)} />
-        </div>
+      ${hasBooks && html`
         ${filtered && html`
           <p class="filters-line">
             ${t('library.filteredBy', {
@@ -363,18 +388,8 @@ export function LibraryView({ books, error, onReload, onImport, syncOffer }) {
               ${t('library.clearFilters')}
             </button>
           </p>`}
-        ${batch && html`
-          <div class="batch-bar card" role="toolbar" aria-label=${t('library.select')}>
-            <strong>${t('batch.selected', { count: selected.size })}</strong>
-            <div class="batch-actions">
-              <button type="button" class="button small" onClick=${selectVisible}>${t('batch.selectVisible')}</button>
-              <button type="button" class="button small" disabled=${!selected.size} onClick=${() => setDialog('edit')}>${t('batch.edit')}</button>
-              <button type="button" class="button small danger" disabled=${!selected.size} onClick=${() => setDialog('delete')}>${t('action.delete')}</button>
-              <button type="button" class="button small" onClick=${endBatch}>${t('action.cancel')}</button>
-            </div>
-          </div>`}
         ${visible.length === 0
-          ? html`<div class="no-results card">
+          ? html`<div class="no-results">
               <p>${t('library.noResults')}</p>
               <button type="button" class="button" onClick=${() => { setQuery(''); changeOptions({ ...options, filter: 'all', series: 'all' }); }}>
                 ${t('library.showAll')}
@@ -388,12 +403,15 @@ export function LibraryView({ books, error, onReload, onImport, syncOffer }) {
                   selected=${selected.has(book.id)} onToggle=${() => toggle(book.id)} />`)}
             </ul>`}`}
 
-      ${organizing && html`<${OrganizeDialog} options=${options} onChange=${changeOptions} onClose=${() => setOrganizing(false)} />`}
+      ${organizing && html`
+        <${OrganizeDialog} options=${options} onChange=${changeOptions} onClose=${() => setOrganizing(false)}
+          onSelect=${() => { setOrganizing(false); setBatch(true); }} />`}
       ${dialog === 'edit' && html`
         <${BatchEditDialog} ids=${selectedIds} onClose=${() => setDialog(null)}
           onDone=${async (count) => { setDialog(null); endBatch(); await onReload(); setNotice(t('batch.done', { count })); }} />`}
       ${dialog === 'delete' && html`
         <${ConfirmDialog} title=${t('batch.deleteTitle', { count: selectedIds.length })} body=${t('batch.deleteBody', { count: selectedIds.length })}
           confirmLabel=${t('action.delete')} onConfirm=${deleteSelected} onClose=${() => setDialog(null)} />`}
-    </section>`;
+    </section>
+    <${BottomBar} active="library" sync=${sync} />`;
 }

@@ -1,12 +1,11 @@
-import { html, useEffect, useRef, useState } from '../lib.js';
+import { html, useEffect, useId, useRef, useState } from '../lib.js';
 import { api, apiBinary, apiUrl } from '../api.js';
 import { errorText, t } from '../i18n.js';
-import { languageName } from '../languages.js';
-import {
-  authorsLabel, coverUrl, formatBytes, formatDate, formatDateTime, formatPublished, seriesLabel,
-} from '../format.js';
-import { ConfirmDialog, Notice } from './common.js';
-import { MetadataForm } from './edit.js';
+import { coverUrl, formatBytes, formatDate, formatDateTime, seriesLabel } from '../format.js';
+import { ConfirmDialog, Dialog, Notice } from './common.js';
+import { BackChrome, BottomBar, Ornament } from './chrome.js';
+import { LanguageList, draftFrom, fieldOf, metadataFrom } from './edit.js';
+import { MetadataLookupDialog, applyLookup } from './lookup.js';
 import { Cover } from './library.js';
 
 // Covers go up as JPEG no larger than the server keeps (1400 × 2100), so a
@@ -48,49 +47,84 @@ function download(url, fileName) {
   link.remove();
 }
 
-function Detail({ label, value, className = '' }) {
-  if (value === null || value === undefined || value === '' || (Array.isArray(value) && !value.length)) return null;
-  return html`<div class=${`detail ${className}`}><dt>${label}</dt><dd>${value}</dd></div>`;
+/** The app's bookStatusLabel: the sync state while it says something, else the book's own. */
+function statusOf(book) {
+  if (book.syncStatus === 'CONFLICT' || book.syncStatus === 'SYNC_ERROR') return { label: t(`syncStatus.${book.syncStatus}`), tone: 'danger' };
+  if (book.status === 'ERROR' || book.status === 'NEEDS_REVIEW') return { label: t(`bookStatus.${book.status}`), tone: 'danger' };
+  if (book.syncStatus === 'SYNCED') return { label: t('syncStatus.SYNCED'), tone: 'moss' };
+  if (book.syncStatus === 'PENDING_UPLOAD' || book.syncStatus === 'PENDING_DOWNLOAD') return { label: t(`syncStatus.${book.syncStatus}`), tone: 'brass' };
+  return { label: t(`bookStatus.${book.status}`), tone: 'brass' };
 }
 
-function Technical({ book }) {
+export function StatusPill({ book }) {
+  const status = statusOf(book);
+  return html`<span class=${`status-pill ${status.tone}`}>${status.label}</span>`;
+}
+
+/** TabletMetadataField: the field's icon and name on the left, the box on the right. */
+function MetaRow({ id, icon, label, error, children }) {
+  return html`
+    <div class=${`meta-row ${error ? 'invalid' : ''}`}>
+      <span class=${`icon icon-${icon}`} aria-hidden="true"></span>
+      <label for=${id}>${label}</label>
+      <div class="meta-input">
+        ${children}
+        ${error && html`<p class="hint error-text">${error}</p>`}
+      </div>
+    </div>`;
+}
+
+/** TabletInfoRow: a line of the Sync section. */
+function InfoRow({ icon, label, value, tone }) {
+  return html`
+    <div class="info-row">
+      <span class=${`icon icon-${icon}`} aria-hidden="true"></span>
+      <span class="info-label">${label}</span>
+      <span class=${`info-value ${tone || ''}`}>${value}</span>
+    </div>`;
+}
+
+function TechnicalDialog({ book, onClose }) {
   const technical = book.technical || {};
   const warnings = technical.warnings || [];
   const errors = technical.errors || [];
+  const rows = [
+    [t('book.epubVersion'), technical.epubVersion],
+    [t('book.opfPath'), technical.opfPath, 'mono'],
+    [t('book.navPath'), technical.navPath, 'mono'],
+    [t('book.ncxPath'), technical.ncxPath, 'mono'],
+    [t('book.manifestItems'), technical.manifestItemCount],
+    [t('book.spineItems'), technical.spineItemCount],
+    [t('book.identifiers'), Object.entries(book.identifiers || {}).map(([scheme, value]) => `${scheme}: ${value}`).join('\n'), 'pre'],
+    [t('book.source'), book.source],
+    [t('book.lastPrepared'), formatDateTime(book.lastPreparedAt)],
+    [t('book.lastExported'), formatDateTime(book.lastExportedAt)],
+  ].filter(([, value]) => value !== null && value !== undefined && value !== '');
   return html`
-    <details class="card section technical">
-      <summary><h2>${t('book.technical')}</h2></summary>
+    <${Dialog} title=${t('book.technical')} onClose=${onClose}>
       <dl class="details">
-        <${Detail} label=${t('book.epubVersion')} value=${technical.epubVersion} />
-        <${Detail} label=${t('book.opfPath')} value=${technical.opfPath} className="mono" />
-        <${Detail} label=${t('book.navPath')} value=${technical.navPath} className="mono" />
-        <${Detail} label=${t('book.ncxPath')} value=${technical.ncxPath} className="mono" />
-        <${Detail} label=${t('book.manifestItems')} value=${technical.manifestItemCount} />
-        <${Detail} label=${t('book.spineItems')} value=${technical.spineItemCount} />
-        <${Detail} label=${t('book.identifiers')}
-          value=${Object.entries(book.identifiers || {}).map(([scheme, value]) => `${scheme}: ${value}`).join('\n')} className="pre" />
-        <${Detail} label=${t('book.source')} value=${book.source} />
+        ${rows.map(([label, value, className]) => html`<div class=${`detail ${className || ''}`}><dt>${label}</dt><dd>${value}</dd></div>`)}
       </dl>
       ${errors.length > 0 && html`<${Notice} tone="danger" title=${t('book.errors')}><ul>${errors.map((item) => html`<li>${item}</li>`)}</ul><//>`}
       ${warnings.length > 0 && html`<${Notice} tone="warning" title=${t('book.warnings')}><ul>${warnings.map((item) => html`<li>${item}</li>`)}</ul><//>`}
-    </details>`;
+    <//>`;
 }
 
-function Originals({ book, onChanged }) {
+function OriginalsDialog({ book, onChanged, onClose }) {
   const [deleting, setDeleting] = useState(null);
-  if (!book.originals || !book.originals.length) return null;
+  const originals = book.originals || [];
   return html`
-    <section class="card section originals">
-      <h2>${t('book.originals')}</h2>
+    <${Dialog} title=${t('book.originals')} onClose=${onClose}>
       <p class="muted">${t('book.originalsBody')}</p>
+      ${originals.length === 0 && html`<p class="muted">${t('book.noOriginals')}</p>`}
       <ul class="file-list">
-        ${book.originals.map((original) => html`
+        ${originals.map((original) => html`
           <li key=${original.id}>
             <span class="file-name" title=${original.name}>${original.name}</span>
             <span class="muted small">${original.format} · ${formatBytes(original.size)}</span>
             <span class="file-actions">
               <a class="button small" href=${apiUrl('books/original', { id: book.id, original: original.id })} download=${original.name}>
-                ${t('book.originalSave')}
+                <span class="icon icon-download" aria-hidden="true"></span>${t('book.originalSave')}
               </a>
               <button type="button" class="button small danger" onClick=${() => setDeleting(original)}>${t('action.delete')}</button>
             </span>
@@ -104,27 +138,90 @@ function Originals({ book, onChanged }) {
             setDeleting(null);
             onChanged(result.book);
           }} />`}
-    </section>`;
+    <//>`;
 }
 
-export function BookView({ id, onChanged }) {
+/** DescriptionEditorDialog: the description is long, so it is edited on its own. */
+function DescriptionDialog({ value, onApply, onClose }) {
+  const [text, setText] = useState(value);
+  const id = useId();
+  return html`
+    <${Dialog} title=${t('book.editDescription')} onClose=${onClose} className="wide">
+      <div class="field">
+        <label for=${id} class="visually-hidden">${t('edit.field.description')}</label>
+        <textarea id=${id} rows="14" value=${text} autofocus onInput=${(event) => setText(event.currentTarget.value)}></textarea>
+      </div>
+      <div class="actions end">
+        <button type="button" class="button" onClick=${onClose}>${t('action.cancel')}</button>
+        <button type="button" class="button primary" onClick=${() => { onApply(text); onClose(); }}>${t('action.apply')}</button>
+      </div>
+    <//>`;
+}
+
+/** The unsaved-changes question the app asks before leaving a book. */
+function LeaveDialog({ saving, onSave, onDiscard, onClose }) {
+  return html`
+    <${Dialog} title=${t('book.unsavedTitle')} onClose=${saving ? () => {} : onClose} className="small">
+      <p>${t('book.unsavedBody')}</p>
+      <div class="actions end">
+        <button type="button" class="button" disabled=${saving} onClick=${onDiscard}>${t('book.discard')}</button>
+        <button type="button" class="button primary" disabled=${saving} onClick=${onSave} autofocus>
+          ${saving ? t('status.saving') : t('action.save')}
+        </button>
+      </div>
+    <//>`;
+}
+
+/**
+ * A book's page, as the app's "Edit book" screen: the cover (which opens the
+ * reader) and the headline, what the book is about, its metadata in place,
+ * and the sync. Read, Export and Save sit in the bottom bar.
+ */
+export function BookView({ id, onChanged, sync, banner }) {
   const [book, setBook] = useState(null);
+  const [draft, setDraft] = useState(null);
   const [error, setError] = useState(null);
-  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(null);
   const [notice, setNotice] = useState(null);
   const [actionError, setActionError] = useState(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [saveError, setSaveError] = useState(null);
+  const [dialog, setDialog] = useState(null);
+  const [leaving, setLeaving] = useState(null);
   const coverInput = useRef(null);
+  const ids = useId();
+  const fieldId = (name) => `${ids}-${name}`;
+  const formId = `${ids}-form`;
 
   useEffect(() => {
     window.scrollTo(0, 0);
-    api('books/get', undefined, { id }).then((result) => setBook(result.book), setError);
+    api('books/get', undefined, { id }).then((result) => {
+      setBook(result.book);
+      setDraft(draftFrom(result.book));
+    }, setError);
   }, [id]);
 
   useEffect(() => {
     if (book) document.title = `${book.title} · Foliore`;
   }, [book && book.title]);
+
+  const dirty = Boolean(book && draft && JSON.stringify(draft) !== JSON.stringify(draftFrom(book)));
+
+  useEffect(() => {
+    if (!dirty) return undefined;
+    const warn = (event) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+
+  /** Moving to another screen: a book with unsaved changes asks first. */
+  function leave(href) {
+    if (!dirty) return false;
+    setLeaving(href);
+    return true;
+  }
 
   function updated(next, message) {
     setBook(next);
@@ -146,6 +243,30 @@ export function BookView({ id, onChanged }) {
     }
   }
 
+  async function save(event) {
+    if (event) event.preventDefault();
+    if (draft.title.trim() === '') {
+      setSaveError({ code: 'title_required' });
+      return false;
+    }
+    setBusy('save');
+    setSaveError(null);
+    setNotice(null);
+    try {
+      const result = await api('books/update', { id: book.id, metadata: metadataFrom(draft, book) });
+      setBook(result.book);
+      setDraft(draftFrom(result.book));
+      setNotice(t('edit.saved'));
+      onChanged();
+      return true;
+    } catch (failure) {
+      setSaveError(failure);
+      return false;
+    } finally {
+      setBusy(null);
+    }
+  }
+
   const downloadEpub = () => run('download', async () => {
     const result = await api('books/export', { id });
     updated(result.book);
@@ -161,113 +282,192 @@ export function BookView({ id, onChanged }) {
     updated((await api('books/recover-cover', { id })).book, t('book.coverRecovered'));
   });
 
-  if (error) {
-    return html`
-      <section class="page">
-        <a class="back-link" href="#/library">${t('book.back')}</a>
-        <${Notice} tone=${error.code === 'book_not_found' ? 'info' : 'danger'}>
-          ${error.code === 'book_not_found' ? t('book.notFound') : errorText(error)}
-        <//>
-      </section>`;
-  }
-  if (!book) return html`<section class="page"><p class="muted">${t('status.loading')}</p></section>`;
+  const back = (event) => {
+    if (leave('#/library')) event.preventDefault();
+  };
 
-  const series = seriesLabel(book);
-  const statusLabel = t(`bookStatus.${book.status}`);
+  if (error || !book) {
+    return html`
+      <${BackChrome} title=${t('edit.title')} />
+      <section class="page-body">
+        ${error
+          ? html`<${Notice} tone=${error.code === 'book_not_found' ? 'info' : 'danger'}>
+              ${error.code === 'book_not_found' ? t('book.notFound') : errorText(error)}
+            <//>`
+          : html`<p class="muted">${t('status.loading')}</p>`}
+      </section>
+      <${BottomBar} active="library" sync=${sync} />`;
+  }
+
+  const set = (name) => (event) => {
+    const value = event.currentTarget.value;
+    setDraft((current) => ({ ...current, [name]: value }));
+  };
+  const bind = (name) => ({ id: fieldId(name), value: draft[name], onInput: set(name) });
+  const errorField = fieldOf(saveError);
+  const fieldError = (name) => (errorField === name ? errorText(saveError) : null);
+
+  const readHref = `index.php?read=${encodeURIComponent(book.id)}`;
+  const firstAuthor = draft.authors.split(',').map((name) => name.trim()).find(Boolean);
+  const seriesIndex = Number(draft.seriesIndex.trim().replace(',', '.'));
+  const series = seriesLabel({ seriesName: draft.seriesName, seriesIndex: draft.seriesIndex.trim() !== '' && Number.isFinite(seriesIndex) ? seriesIndex : null });
   const coverSrc = coverUrl(book.id, book.coverFull, true) || coverUrl(book.id, book.cover);
+  const working = busy !== null;
+
+  const actions = html`
+    ${dirty
+      ? html`
+        <button type="submit" form=${formId} class="button primary" disabled=${working}>
+          <span class="icon icon-save" aria-hidden="true"></span>${busy === 'save' ? t('status.saving') : t('action.save')}
+        </button>`
+      : html`
+        <a class="button primary" href=${readHref}>
+          <span class="icon icon-read" aria-hidden="true"></span>${t(book.reading?.fraction != null ? 'book.continueReading' : 'reader.read')}
+        </a>`}
+    <button type="button" class="button" disabled=${working} onClick=${downloadEpub}>
+      <span class="icon icon-share" aria-hidden="true"></span>${busy === 'download' ? t('book.preparing') : t('book.export')}
+    </button>`;
 
   return html`
-    <section class="page book-page">
-      <a class="back-link" href="#/library">${t('book.back')}</a>
-      <div class="book-hero">
-        <div class="book-cover">
-          <${Cover} title=${book.title} authors=${book.authors} src=${coverSrc} toneKey=${book.id} large=${true}
-            alt=${t('book.coverOf', { title: book.title })} />
-          <input ref=${coverInput} type="file" accept="image/*" class="visually-hidden" tabindex="-1" aria-hidden="true"
-            onChange=${(event) => { const file = event.currentTarget.files[0]; event.currentTarget.value = ''; if (file) replaceCover(file); }} />
-          <div class="cover-actions">
-            <button type="button" class="button small" disabled=${busy !== null} onClick=${() => coverInput.current?.click()}>
-              ${busy === 'cover' ? t('status.saving') : t('book.replaceCover')}
-            </button>
-            <button type="button" class="button small" disabled=${busy !== null} onClick=${recoverCover} title=${t('book.recoverCoverHint')}>
-              ${busy === 'recover' ? t('status.saving') : t('book.recoverCover')}
-            </button>
-          </div>
-        </div>
-        <div class="book-heading">
-          <h1>${book.title}</h1>
-          ${book.subtitle && html`<p class="subtitle">${book.subtitle}</p>`}
-          <p class="authors">${authorsLabel(book.authors)}</p>
-          ${series && html`<p class="series">${series}</p>`}
-          <p class="chips">
-            <span class=${`chip status-${book.status.toLowerCase()}`}>${statusLabel}</span>
-            ${book.language && html`<span class="chip">${languageName(book.language)}</span>`}
-            ${book.publishedDate && html`<span class="chip">${formatPublished(book.publishedDate)}</span>`}
-          </p>
-          <div class="actions">
-            <a class="button primary" href=${`index.php?read=${encodeURIComponent(book.id)}`}>
-              <span class="icon icon-read" aria-hidden="true"></span>${t(book.reading?.fraction != null ? 'book.continueReading' : 'reader.read')}
-            </a>
-            <button type="button" class="button" disabled=${busy !== null} onClick=${downloadEpub}>
-              <span class="icon icon-download" aria-hidden="true"></span>
-              ${busy === 'download' ? t('book.preparing') : t('book.download')}
-            </button>
-            <button type="button" class="button" disabled=${busy !== null || editing} onClick=${() => setEditing(true)}>
-              <span class="icon icon-edit" aria-hidden="true"></span>${t('action.edit')}
-            </button>
-            <button type="button" class="button danger" disabled=${busy !== null} onClick=${() => setConfirmDelete(true)}>
-              ${t('book.delete')}
-            </button>
-          </div>
-          <p class="hint">${t('book.downloadHint', { name: book.exportFileName })}</p>
-          ${notice && html`<${Notice} tone="success">${notice}<//>`}
-          ${actionError && html`<${Notice} tone="danger">${errorText(actionError)}<//>`}
-          ${book.status === 'NEEDS_REVIEW' && !book.coverFull && html`<${Notice} tone="warning">${t('book.needsCover')}<//>`}
-          ${book.technicalStatus && html`<${Notice} tone="danger" title=${t('book.errors')}>${book.technicalStatus}<//>`}
+    <${BackChrome} title=${t('edit.title')} onBack=${back} />
+    <div class="book-page">
+      <div class="book-side">
+        <a class="book-cover" href=${readHref} aria-label=${t('book.openReader', { title: book.title })}>
+          <${Cover} title=${book.title} authors=${book.authors} src=${coverSrc}
+            toneKey=${book.id} large=${true} alt=${t('book.coverOf', { title: book.title })} />
+        </a>
+        <div class="book-headline">
+          <h2 class="headline-title">${draft.title.trim() || book.title}</h2>
+          <p class="headline-author">${firstAuthor || t('book.unknownAuthor')}</p>
+          ${series && html`
+            <p class="headline-series">
+              <span class="icon icon-bookmark" aria-label=${t('edit.field.series')}></span><span>${series}</span>
+            </p>`}
+          <${StatusPill} book=${book} />
         </div>
       </div>
 
-      ${editing
-        ? html`<${MetadataForm} book=${book} onCancel=${() => setEditing(false)}
-            onCoverChanged=${(next) => updated(next, t('book.coverUpdated'))}
-            onSaved=${(next) => { setEditing(false); updated(next, t('edit.saved')); window.scrollTo(0, 0); }} />`
-        : html`
-          <section class="card section">
-            <h2>${t('book.about')}</h2>
-            ${book.description ? html`<p class="description">${book.description}</p>` : html`<p class="muted">${t('book.noDescription')}</p>`}
-          </section>
-          <section class="card section">
-            <h2>${t('book.details')}</h2>
-            <dl class="details">
-              <${Detail} label=${t('edit.field.authors')} value=${(book.authors || []).join(', ')} />
-              <${Detail} label=${t('edit.field.sortAuthor')} value=${book.sortAuthor} />
-              <${Detail} label=${t('edit.field.series')} value=${series} />
-              <${Detail} label=${t('edit.field.publisher')} value=${book.publisher} />
-              <${Detail} label=${t('edit.field.publishedDate')} value=${formatPublished(book.publishedDate)} />
-              <${Detail} label=${t('edit.field.language')} value=${book.language ? languageName(book.language) : null} />
-              <${Detail} label=${t('edit.field.isbn')} value=${book.isbn} className="mono" />
-              <${Detail} label=${t('edit.field.tags')} value=${(book.tags || []).join(', ')} />
-              <${Detail} label=${t('book.status')} value=${statusLabel} />
-              <${Detail} label=${t('book.syncStatus')} value=${t(`syncStatus.${book.syncStatus}`)} />
-              <${Detail} label=${t('book.revision')} value=${book.revision} />
-              <${Detail} label=${t('book.fileSize')} value=${formatBytes(book.fileSizeBytes)} />
-              <${Detail} label=${t('book.importedAt')} value=${formatDate(book.importedAt)} />
-              <${Detail} label=${t('book.updatedAt')} value=${formatDateTime(book.updatedAt)} />
-              <${Detail} label=${t('book.lastPrepared')} value=${formatDateTime(book.lastPreparedAt)} />
-              <${Detail} label=${t('book.lastExported')} value=${formatDateTime(book.lastExportedAt)} />
-              <${Detail} label=${t('book.lastSynced')} value=${formatDateTime(book.lastSyncedAt)} />
-            </dl>
-          </section>
-          <${Originals} book=${book} onChanged=${(next) => (next ? updated(next) : onChanged())} />
-          <${Technical} book=${book} />`}
+      <div class="book-main">
+        ${banner}
+        ${notice && html`<${Notice} tone="success">${notice}<//>`}
+        ${actionError && html`<${Notice} tone="danger">${errorText(actionError)}<//>`}
+        ${book.status === 'NEEDS_REVIEW' && !book.coverFull && html`<${Notice} tone="warning">${t('book.needsCover')}<//>`}
+        ${book.technicalStatus && html`<${Notice} tone="danger" title=${t('book.errors')}>${book.technicalStatus}<//>`}
 
-      ${confirmDelete && html`
-        <${ConfirmDialog} title=${t('book.deleteTitle')} body=${t('book.deleteBody')} confirmLabel=${t('action.delete')}
-          onClose=${() => setConfirmDelete(false)}
-          onConfirm=${async () => {
-            await api('books/delete', { ids: [id] });
-            await onChanged();
-            location.hash = '#/library';
-          }} />`}
-    </section>`;
+        <section class="book-section about">
+          <${Ornament} />
+          <div class="section-head">
+            <h2 class="section-heading accent">${t('book.about')}</h2>
+            <button type="button" class="chrome-button accent" aria-label=${t('book.editDescription')} title=${t('book.editDescription')}
+              onClick=${() => setDialog('description')}>
+              <span class="icon icon-edit" aria-hidden="true"></span>
+            </button>
+          </div>
+          ${draft.description.trim()
+            ? html`<p class="description">${draft.description}</p>`
+            : html`<p class="description muted">${t('book.noDescription')}</p>`}
+        </section>
+
+        <form id=${formId} class="book-section metadata" onSubmit=${save} novalidate>
+          <div class="section-head">
+            <h2 class="section-heading">${t('book.metadata')}</h2>
+            <button type="button" class="text-action" disabled=${working || draft.title.trim() === ''} onClick=${() => setDialog('lookup')}>
+              <span class="icon icon-auto-awesome" aria-hidden="true"></span>${t('lookup.button')}
+            </button>
+          </div>
+          <${Ornament} />
+          <div class="cover-actions">
+            <input ref=${coverInput} type="file" accept="image/*" class="visually-hidden" tabindex="-1" aria-hidden="true"
+              onChange=${(event) => { const file = event.currentTarget.files[0]; event.currentTarget.value = ''; if (file) replaceCover(file); }} />
+            <button type="button" class="button" disabled=${working} onClick=${() => coverInput.current?.click()}>
+              <span class="icon icon-image" aria-hidden="true"></span>${busy === 'cover' ? t('status.saving') : t('book.replaceCover')}
+            </button>
+            <button type="button" class="button quiet" disabled=${working} onClick=${recoverCover} title=${t('book.recoverCoverHint')}>
+              <span class="icon icon-restore" aria-hidden="true"></span>${busy === 'recover' ? t('status.saving') : t('book.recoverCover')}
+            </button>
+          </div>
+          <div class="meta-rows">
+            <${MetaRow} id=${fieldId('title')} icon="read" label=${t('edit.field.title')} error=${fieldError('title')}>
+              <input ...${bind('title')} required maxlength="1000" />
+            <//>
+            <${MetaRow} id=${fieldId('subtitle')} icon="short-text" label=${t('edit.field.subtitle')} error=${fieldError('subtitle')}>
+              <input ...${bind('subtitle')} maxlength="1000" />
+            <//>
+            <${MetaRow} id=${fieldId('authors')} icon="person" label=${t('edit.field.authors')} error=${fieldError('authors')}>
+              <input ...${bind('authors')} title=${t('edit.authorsHint')} />
+            <//>
+            <${MetaRow} id=${fieldId('sortAuthor')} icon="sort" label=${t('edit.field.sortAuthor')} error=${fieldError('sortAuthor')}>
+              <input ...${bind('sortAuthor')} maxlength="1000" placeholder=${firstAuthor || ''} title=${t('edit.sortAuthorHint')} />
+            <//>
+            <${MetaRow} id=${fieldId('seriesName')} icon="bookmark" label=${t('edit.field.series')} error=${fieldError('seriesName')}>
+              <input ...${bind('seriesName')} maxlength="1000" />
+            <//>
+            <${MetaRow} id=${fieldId('seriesIndex')} icon="numbers" label=${t('edit.field.seriesIndex')} error=${fieldError('seriesIndex')}>
+              <input ...${bind('seriesIndex')} inputmode="decimal" maxlength="16" />
+            <//>
+            <${MetaRow} id=${fieldId('language')} icon="language" label=${t('edit.field.language')} error=${fieldError('language')}>
+              <input ...${bind('language')} list=${fieldId('languages')} autocomplete="off" title=${t('edit.languageHint')} />
+              <${LanguageList} id=${fieldId('languages')} />
+            <//>
+            <${MetaRow} id=${fieldId('publisher')} icon="business" label=${t('edit.field.publisher')} error=${fieldError('publisher')}>
+              <input ...${bind('publisher')} maxlength="1000" />
+            <//>
+            <${MetaRow} id=${fieldId('publishedDate')} icon="calendar" label=${t('edit.field.publishedDate')} error=${fieldError('publishedDate')}>
+              <input ...${bind('publishedDate')} maxlength="64" placeholder="1899-03-01" title=${t('edit.publishedDateHint')} />
+            <//>
+            <${MetaRow} id=${fieldId('tags')} icon="tag" label=${t('edit.field.tags')} error=${fieldError('tags')}>
+              <input ...${bind('tags')} title=${t('edit.tagsHint')} />
+            <//>
+            <${MetaRow} id=${fieldId('isbn')} icon="description" label=${t('edit.field.isbn')} error=${fieldError('isbn')}>
+              <input ...${bind('isbn')} inputmode="numeric" maxlength="64" />
+            <//>
+          </div>
+          ${saveError && !errorField && html`<${Notice} tone="danger">${errorText(saveError)}<//>`}
+        </form>
+
+        <section class="book-section sync-info">
+          <h2 class="section-heading">${t('book.syncSection')}</h2>
+          <${Ornament} />
+          <div class="info-rows">
+            <${InfoRow} icon="cloud-done" label=${t('book.status')} value=${t(`syncStatus.${book.syncStatus}`)} tone="moss" />
+            <${InfoRow} icon="sync" label=${t('book.lastSynced')} value=${formatDateTime(book.lastSyncedAt) || '—'} />
+            <${InfoRow} icon="description" label=${t('book.revision')} value=${`${book.revision} · ${formatDateTime(book.updatedAt)}`} />
+            <${InfoRow} icon="folder" label=${t('book.fileSize')} value=${formatBytes(book.fileSizeBytes)} />
+            <${InfoRow} icon="calendar" label=${t('book.importedAt')} value=${formatDate(book.importedAt)} />
+          </div>
+          <p class="hint">${t('book.downloadHint', { name: book.exportFileName })}</p>
+        </section>
+
+        <p class="book-footer">
+          <button type="button" class="footer-link" onClick=${() => setDialog('originals')}>${t('book.originals')}</button>
+          <button type="button" class="footer-link" onClick=${() => setDialog('technical')}>${t('book.technical')}</button>
+          <button type="button" class="footer-link danger" onClick=${() => setDialog('delete')}>${t('book.deleteFromLibrary')}</button>
+        </p>
+      </div>
+    </div>
+    <${BottomBar} active="library" sync=${sync} actions=${actions} onLeave=${leave} />
+
+    ${dialog === 'lookup' && html`
+      <${MetadataLookupDialog} bookId=${book.id} draft=${metadataFrom(draft, book)} onClose=${() => setDialog(null)}
+        onCoverChanged=${(next) => updated(next, t('book.coverUpdated'))}
+        onApply=${(metadata, chosen) => setDraft((current) => applyLookup(current, metadata, chosen))} />`}
+    ${dialog === 'description' && html`
+      <${DescriptionDialog} value=${draft.description} onClose=${() => setDialog(null)}
+        onApply=${(description) => setDraft((current) => ({ ...current, description }))} />`}
+    ${dialog === 'originals' && html`
+      <${OriginalsDialog} book=${book} onClose=${() => setDialog(null)} onChanged=${(next) => (next ? updated(next) : onChanged())} />`}
+    ${dialog === 'technical' && html`<${TechnicalDialog} book=${book} onClose=${() => setDialog(null)} />`}
+    ${dialog === 'delete' && html`
+      <${ConfirmDialog} title=${t('book.deleteTitle')} body=${t('book.deleteBody')} confirmLabel=${t('action.delete')}
+        onClose=${() => setDialog(null)}
+        onConfirm=${async () => {
+          await api('books/delete', { ids: [id] });
+          setDraft(draftFrom(book));
+          await onChanged();
+          location.hash = '#/library';
+        }} />`}
+    ${leaving && html`
+      <${LeaveDialog} saving=${busy === 'save'} onClose=${() => setLeaving(null)}
+        onDiscard=${() => { const href = leaving; setLeaving(null); setDraft(draftFrom(book)); location.hash = href; }}
+        onSave=${async () => { const href = leaving; if (await save()) { setLeaving(null); location.hash = href; } else setLeaving(null); }} />`}`;
 }

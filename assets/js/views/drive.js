@@ -2,20 +2,20 @@ import { html, useState } from '../lib.js';
 import { api } from '../api.js';
 import { errorText, t } from '../i18n.js';
 import { formatBytes, formatDateTime } from '../format.js';
-import { needsAttention, progressText, progressValue } from '../sync.js';
+import { progressText, progressValue } from '../sync.js';
 import { ConfirmDialog, Notice, Progress } from './common.js';
 
 const REDIRECT_ADDRESS = 'http://127.0.0.1:8765';
 
-/** The Google Drive card of the settings page. */
+/** The Google Drive section of the settings page. */
 export function DriveCard({ sync }) {
   const [disconnecting, setDisconnecting] = useState(false);
   const { status, progress, failure } = sync;
 
   if (!status) {
     return html`
-      <section class="card section drive">
-        <h2>${t('sync.title')}</h2>
+      <section class="settings-section drive" id="sync-settings">
+        <h2 class="section-title">${t('sync.title')}</h2>
         ${sync.statusError
           ? html`<${Notice} tone="danger">${errorText(sync.statusError)}<//>`
           : html`<p class="muted">${t('status.loading')}</p>`}
@@ -24,8 +24,8 @@ export function DriveCard({ sync }) {
 
   if (!status.available) {
     return html`
-      <section class="card section drive">
-        <h2>${t('sync.title')}</h2>
+      <section class="settings-section drive" id="sync-settings">
+        <h2 class="section-title">${t('sync.title')}</h2>
         <p>${t('sync.intro')}</p>
         <${Notice}>${t('sync.notConfigured')}<//>
       </section>`;
@@ -33,8 +33,8 @@ export function DriveCard({ sync }) {
 
   if (!status.connected) {
     return html`
-      <section class="card section drive">
-        <h2>${t('sync.title')}</h2>
+      <section class="settings-section drive" id="sync-settings">
+        <h2 class="section-title">${t('sync.title')}</h2>
         <p>${t('sync.intro')}</p>
         <${ConnectFlow} label=${t('sync.connect')} onConnected=${(next) => { sync.update(next); sync.run(); }} />
       </section>`;
@@ -43,8 +43,8 @@ export function DriveCard({ sync }) {
   const last = status.last;
   const signInAgain = last && last.outcome === 'error' && last.reason === 'authorization';
   return html`
-    <section class="card section drive">
-      <h2>${t('sync.title')}</h2>
+    <section class="settings-section drive" id="sync-settings">
+      <h2 class="section-title">${t('sync.title')}</h2>
       <p>${t('sync.connectedAs', { account: status.account })}</p>
       ${progress
         ? html`
@@ -170,24 +170,4 @@ function ConnectFlow({ label, onConnected }) {
         <button type="button" class="button" disabled=${busy} onClick=${() => { setUrl(null); setError(null); }}>${t('action.cancel')}</button>
       </div>
     </form>`;
-}
-
-/** The sync in the top bar: shown while it runs, or when it needs a look. */
-export function SyncIndicator({ sync }) {
-  const { status, progress, failure } = sync;
-  if (!status || !status.available || !status.connected) return null;
-  if (progress) {
-    return html`
-      <a class="sync-indicator running" href="#/settings" title=${progressText(progress)} aria-label=${t('sync.running')}>
-        <span class="icon icon-sync" aria-hidden="true"></span>
-        <span class="label">${t('sync.running')}</span>
-      </a>`;
-  }
-  const paused = needsAttention(status);
-  if (!paused && !failure && !(status.last && status.last.outcome === 'error')) return null;
-  return html`
-    <a class="sync-indicator attention" href="#/settings" aria-label=${paused ? t('sync.paused') : t('sync.failed')}>
-      <span class="icon icon-sync-problem" aria-hidden="true"></span>
-      <span class="label">${paused ? t('sync.paused') : t('sync.failed')}</span>
-    </a>`;
 }
