@@ -18,6 +18,9 @@ out="dist/$name"
 rm -rf dist
 mkdir -p "$out"
 cp -R index.php .htaccess .user.ini LICENSE README.md CHANGELOG.md app assets "$out/"
+# libmobi's sources travel with the WebAssembly file built from them (LGPL).
+mkdir "$out/third-party"
+cp -R third-party/libmobi "$out/third-party/"
 mkdir "$out/data"
 cp data/.htaccess data/index.html data/web.config "$out/data/"
 find "$out" \( -name '.DS_Store' -o -name '*.sqlite*' -o -name 'config.php' -o -name 'google-client.php' \) -delete

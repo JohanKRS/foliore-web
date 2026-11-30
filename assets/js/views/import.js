@@ -42,7 +42,8 @@ export function UploadPanel({ uploads, onReview }) {
         </div>
         <${Progress} value=${overall} label=${t('upload.progressLabel')} />
         ${current && html`<p class="upload-file" title=${current.name}>
-          ${current.progress >= 1 ? t('upload.processing', { name: current.name }) : current.name}
+          ${current.converting ? t('upload.converting', { name: current.name })
+            : current.progress >= 1 ? t('upload.processing', { name: current.name }) : current.name}
         </p>`}`}
       ${!busy && html`
         <div class="upload-head">

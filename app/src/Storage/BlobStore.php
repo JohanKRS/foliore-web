@@ -170,7 +170,7 @@ final class BlobStore
         $statement = $this->pdo->prepare(
             'SELECT 1 FROM book WHERE original_file_path = :id OR prepared_file_path = :id OR cover_image_path = :id OR cover_thumb_path = :id
              UNION ALL SELECT 1 FROM book_original WHERE blob_id = :id
-             UNION ALL SELECT 1 FROM upload WHERE blob_id = :id LIMIT 1'
+             UNION ALL SELECT 1 FROM upload WHERE blob_id = :id OR source_blob_id = :id LIMIT 1'
         );
         $statement->execute(['id' => $id]);
         return $statement->fetchColumn() !== false;

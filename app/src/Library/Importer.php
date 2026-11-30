@@ -19,6 +19,10 @@ use PDO;
  * file (same SHA-256) is skipped; the same book with other metadata or cover
  * (same content fingerprint) waits for the person to choose; anything else is
  * stored, encrypted, with its metadata, technical details and cover.
+ *
+ * A MOBI or AZW3 book arrives already converted by the browser, with its
+ * source file: like the app, the EPUB must open without errors, and the
+ * source is what the book's original files keep.
  */
 final class Importer
 {
@@ -35,7 +39,7 @@ final class Importer
      * @return array{status: string, bookId?: string, reason?: string, fingerprint?: string, existing?: array, incoming?: array}
      *   status is imported, duplicate, review or failed
      */
-    public function import(string $path, string $displayName, string $publicKey, bool $skipContentCheck = false): array
+    public function import(string $path, string $displayName, string $publicKey, bool $skipContentCheck = false, ?string $sourcePath = null): array
     {
         $size = (int) @filesize($path);
         if ($size <= 0) {
@@ -43,6 +47,17 @@ final class Importer
         }
         if ($size > EpubArchive::EPUB_BYTES) {
             return ['status' => 'failed', 'reason' => 'too_large'];
+        }
+        $sourceFormat = null;
+        if ($sourcePath !== null) {
+            $sourceFormat = self::kindleFormat($displayName);
+            $sourceSize = (int) @filesize($sourcePath);
+            if ($sourceFormat === null || $sourceSize <= 0) {
+                return ['status' => 'failed', 'reason' => 'conversion_failed'];
+            }
+            if ($sourceSize > EpubArchive::EPUB_BYTES) {
+                return ['status' => 'failed', 'reason' => 'too_large'];
+            }
         }
         $sha256 = (string) hash_file('sha256', $path);
         $duplicate = $this->books->findIdByHash($sha256);
@@ -53,11 +68,15 @@ final class Importer
         try {
             $archive = EpubArchive::open($path);
         } catch (EpubError $error) {
-            return ['status' => 'failed', 'reason' => $error->getMessage() === 'too_large' ? 'too_large' : 'cannot_open'];
+            return ['status' => 'failed', 'reason' => $error->getMessage() === 'too_large' ? 'too_large' : ($sourceFormat === null ? 'cannot_open' : 'conversion_failed')];
         }
         try {
             $parsed = (new EpubParser())->parse($archive);
             $technical = $parsed['technical'];
+            // KindleEpubConverter hands over only an EPUB that opens cleanly.
+            if ($sourceFormat !== null && (!$parsed['isReadable'] || $technical['errors'] !== [] || $technical['spineItemCount'] <= 0)) {
+                return ['status' => 'failed', 'reason' => 'conversion_failed'];
+            }
             $fingerprint = $parsed['isReadable']
                 ? ContentFingerprint::calculate($archive, $technical['opfPath'], $parsed['coverPath'], $technical['navPath'], $technical['ncxPath'])
                 : null;
@@ -95,6 +114,12 @@ final class Importer
         try {
             $original = $this->blobs->putFile($path, $publicKey, $this->now);
             $created[] = $original['id'];
+            // The file as it was chosen: the EPUB itself, or the Kindle book it came from.
+            $kept = $original;
+            if ($sourcePath !== null) {
+                $kept = $this->blobs->putFile($sourcePath, $publicKey, $this->now);
+                $created[] = $kept['id'];
+            }
             $coverBlob = $thumbBlob = null;
             if ($cover !== null) {
                 $coverBlob = $this->blobs->putString($cover['cover'], $publicKey, $this->now)['id'];
@@ -106,7 +131,7 @@ final class Importer
             $at = self::timestamp($this->now);
             $metadata = $parsed['metadata'];
             $authors = $incomingAuthors;
-            $result = Database::transaction($this->pdo, function () use ($sha256, $bookId, $at, $original, $coverBlob, $thumbBlob, $technical, $metadata, $authors, $displayName, $fingerprint): array {
+            $result = Database::transaction($this->pdo, function () use ($sha256, $bookId, $at, $original, $kept, $sourceFormat, $coverBlob, $thumbBlob, $technical, $metadata, $authors, $displayName, $fingerprint): array {
                 // Checked again inside the write lock: two uploads of the same file can overlap.
                 $existing = $this->books->findIdByHash($sha256);
                 if ($existing !== null) {
@@ -152,7 +177,8 @@ final class Importer
                     'seriesIndex' => null,
                     'source' => 'EPUB',
                 ], $technical);
-                $this->books->addOriginal($bookId, Installer::uuid() . '.epub', self::originalName($displayName), 'EPUB', $original['id'], $original['size'], $at);
+                $format = $sourceFormat ?? 'EPUB';
+                $this->books->addOriginal($bookId, Installer::uuid() . '.' . strtolower($format), self::originalName($displayName, $format), $format, $kept['id'], $kept['size'], $at);
                 $this->books->addChange($bookId, 'imported', $at);
                 return ['status' => 'imported', 'bookId' => $bookId];
             });
@@ -194,10 +220,17 @@ final class Importer
         return trim($stem) === '' ? $fallback : $stem;
     }
 
-    private static function originalName(string $displayName): string
+    /** MOBI or AZW3 for a Kindle book's name (the app's EbookFormat), null otherwise. */
+    public static function kindleFormat(string $displayName): ?string
+    {
+        $extension = strtoupper(pathinfo($displayName, PATHINFO_EXTENSION));
+        return in_array($extension, ['MOBI', 'AZW3'], true) ? $extension : null;
+    }
+
+    private static function originalName(string $displayName, string $format): string
     {
         $name = mb_substr(basename(str_replace('\\', '/', $displayName)), 0, 240);
-        return trim($name) === '' ? 'original.epub' : $name;
+        return trim($name) === '' ? 'original.' . strtolower($format) : $name;
     }
 
     private static function nonBlank(?string $value): ?string

@@ -386,7 +386,7 @@ export function LibraryView({ books, error, onReload, onImport, syncOffer, sync,
         </div>`}
     <//>
     <section class="page-body library">
-      <input ref=${fileInput} type="file" multiple accept=".epub,application/epub+zip" class="visually-hidden"
+      <input ref=${fileInput} type="file" multiple accept=".epub,.mobi,.azw3,application/epub+zip,application/x-mobipocket-ebook,application/vnd.amazon.ebook" class="visually-hidden"
         tabindex="-1" aria-hidden="true" onChange=${filesChosen} />
       ${banner}
       ${notice && html`<${Notice} tone="success">${notice}<//>`}

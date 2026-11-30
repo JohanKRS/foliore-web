@@ -30,6 +30,7 @@ $types = [
     'json' => 'application/json; charset=utf-8',
     'svg' => 'image/svg+xml',
     'woff2' => 'font/woff2',
+    'wasm' => 'application/wasm',
     'png' => 'image/png',
     'txt' => 'text/plain; charset=utf-8',
 ];

@@ -212,7 +212,12 @@ final class LibraryController
                     $original['blobId'],
                     Guard::libraryKey($this->app, $session),
                     $original['name'],
-                    $original['format'] === 'EPUB' ? 'application/epub+zip' : 'application/octet-stream',
+                    match ($original['format']) {
+                        'EPUB' => 'application/epub+zip',
+                        'MOBI' => 'application/x-mobipocket-ebook',
+                        'AZW3' => 'application/vnd.amazon.ebook',
+                        default => 'application/octet-stream',
+                    },
                 );
             }
         }
