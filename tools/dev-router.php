@@ -37,7 +37,7 @@ $types = [
 $file = $root . $path;
 if ($path !== '/' && $path !== '/index.php' && is_file($file)) {
     $extension = strtolower(pathinfo($file, PATHINFO_EXTENSION));
-    if (!isset($types[$extension]) && $path !== '/LICENSE') {
+    if (!isset($types[$extension]) && basename($path) !== 'LICENSE') {
         http_response_code(404);
         return true;
     }

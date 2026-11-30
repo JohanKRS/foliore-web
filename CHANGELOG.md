@@ -32,6 +32,9 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 - Optional AI with your own OpenAI API key, as in the app: an AI tab in **Search metadata** with a preview of the book's details checked on the web, and **Generate covers** on the book page to draw two new covers in different styles or find published ones. Found covers are downloaded by the server from public addresses only, and a drawn cover that is used becomes the visual reference for the next books of its series, shared with the app. The key is sealed with the library key and travels encrypted with the settings passphrase.
 - MOBI and AZW3 import, as in the app: the browser converts the book to EPUB with libmobi compiled to WebAssembly and the app's markup clean-up, and the server keeps the Kindle file, encrypted, among the book's original files. Books with DRM are refused with their own message.
 - Online metadata: **Search metadata** in the editor searches Open Library, Internet Archive and the BnF from the server, ranks the results like the app, completes the chosen one with its edition, series and cover, and applies only the ticked fields.
+- About, as in the app: the metadata sources, the bundled libraries with their full licenses, typography and icons, the integrations, the terms of use and a privacy notice written for the web version.
+- Support, as in the app, in Settings and in **Generate covers**: only the message goes, from the server, to Foliore's support service, and a message that does not arrive can go by e-mail instead.
+- Links to public domain EPUBs in the empty library and at the end of Settings, chosen by language as in the app.
 
 ### Changed
 

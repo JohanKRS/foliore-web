@@ -7,6 +7,7 @@ import { BatchEditDialog } from './edit.js';
 import { BottomBar, ChromeButton, TopChrome } from './chrome.js';
 import { sendToKindle } from '../kindle.js';
 import { KindleBatchDialog, KindleProgress, KindleResult, kindleFailure } from './kindle.js';
+import { PublicDomainLinks } from './public-domain.js';
 
 // The library's display options are kept in this browser, like the app keeps them on the phone.
 const STORE = 'foliore.library';
@@ -220,6 +221,7 @@ function EmptyLibrary({ onPick, syncOffer }) {
       </div>
       <p class="muted small">${t('library.emptyDrop')}</p>
       ${syncOffer && html`<p class="muted small"><a href="#/settings">${t('library.emptySync')}</a></p>`}
+      <${PublicDomainLinks} empty />
     </div>`;
 }
 

@@ -165,7 +165,8 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
           syncOffer=${Boolean(sync.status && sync.status.available && !sync.status.connected)} />`}
       ${route.page === 'book' && html`<${BookView} key=${route.id} id=${route.id} onChanged=${changed} sync=${sync} banner=${banner} />`}
       ${route.page === 'settings' && html`
-        <${SettingsView} sync=${sync} banner=${banner} onSignedOut=${onSignedOut} onLanguage=${onLanguage} />`}
+        <${SettingsView} sync=${sync} banner=${banner} bookCount=${books ? books.length : 0} onSignedOut=${onSignedOut}
+          onLanguage=${onLanguage} />`}
       <${UploadPanel} uploads=${uploads} onReview=${() => setReviewing(true)} />
       ${reviewing && uploads.reviews.length > 0 && html`
         <${DuplicatesDialog} reviews=${uploads.reviews} onResolve=${uploads.resolve} onClose=${() => setReviewing(false)} />`}

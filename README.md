@@ -98,6 +98,12 @@ Purchased EPUBs often may not be shared, and a web server is easier to reach tha
 - A copied data folder, a backup or a direct link to a file shows only encrypted bytes. Titles, authors and the other metadata stay readable in the database, so the library can list and search them.
 - It does not protect against someone who knows your password, or who controls the server while you use it.
 
+## Support and free books
+
+Settings ends with **About**: the version, the licenses of everything bundled, the metadata sources and integrations, the **Terms of use**, the **Privacy** notice and **Support**. Support sends only the message you write, from your server, to the same Foliore service the app uses (`foliore.johankrs.com`); if it does not arrive, the text stays and can go by e-mail instead. **Generate covers** has the same Support link, as in the app.
+
+As in the app, an empty library and the end of Settings link to public domain EPUBs: Project Gutenberg in your language, plus Wikisource, Elejandría, Ebooks libres et gratuits or Liber Liber for some languages.
+
 ## Security
 
 - The password is hashed with Argon2id (bcrypt where PHP lacks it). After 5 wrong passwords from one address, each new try waits 30 seconds, doubling up to 15 minutes.
@@ -124,7 +130,7 @@ A release is published by pushing a tag `v<version>` that matches `app/src/Versi
 
 ## License
 
-[GNU General Public License version 3](LICENSE). Bundled: [Preact](https://preactjs.com/) (MIT), [htm](https://github.com/developit/htm) (Apache 2.0), Cormorant Garamond (SIL Open Font License) and [libmobi](https://github.com/bfabiszewski/libmobi) (LGPL 3.0 or later, with miniz in the public domain; sources in `third-party/libmobi`, also in the release ZIP).
+[GNU General Public License version 3](LICENSE). Bundled: [Preact](https://preactjs.com/) (MIT), [htm](https://github.com/developit/htm) (Apache 2.0), Cormorant Garamond (SIL Open Font License), Material Icons (Apache 2.0) and [libmobi](https://github.com/bfabiszewski/libmobi) (LGPL 3.0 or later, with miniz in the public domain; sources in `third-party/libmobi`, also in the release ZIP).
 
 ---
 
@@ -213,6 +219,12 @@ EPUBs comprados muitas vezes não podem ser compartilhados, e um servidor web é
 - Uma cópia da pasta de dados, um backup ou um link direto para um arquivo mostram só bytes criptografados. Títulos, autores e os outros metadados continuam legíveis no banco, para a biblioteca poder listar e buscar.
 - Não protege contra quem sabe a sua senha, nem contra quem controla o servidor enquanto você o usa.
 
+### Suporte e livros gratuitos
+
+As Configurações terminam com o **Sobre**: a versão, as licenças de tudo o que vem junto, as fontes de metadados e as integrações, os **Termos de uso**, a **Privacidade** e o **Suporte**. O Suporte envia só a mensagem que você escrever, a partir do seu servidor, ao mesmo serviço do Foliore que o app usa (`foliore.johankrs.com`); se ela não chegar, o texto continua lá e pode ir por e-mail. **Gerar capas** tem o mesmo link de Suporte, como no app.
+
+Como no app, a biblioteca vazia e o fim das Configurações têm links para EPUBs em domínio público: o Project Gutenberg no seu idioma e, em alguns idiomas, Wikisource, Elejandría, Ebooks libres et gratuits ou Liber Liber.
+
 ### Segurança
 
 - A senha é guardada com Argon2id (ou bcrypt, se o PHP não tiver). Depois de 5 senhas erradas vindas do mesmo endereço, cada nova tentativa espera 30 segundos, dobrando até 15 minutos.
@@ -224,4 +236,4 @@ EPUBs comprados muitas vezes não podem ser compartilhados, e um servidor web é
 
 ### Licença
 
-[Licença Pública Geral GNU, versão 3](LICENSE). Inclui: [Preact](https://preactjs.com/) (MIT), [htm](https://github.com/developit/htm) (Apache 2.0), Cormorant Garamond (SIL Open Font License) e [libmobi](https://github.com/bfabiszewski/libmobi) (LGPL 3.0 ou posterior, com o miniz em domínio público; código em `third-party/libmobi`, também no ZIP do release).
+[Licença Pública Geral GNU, versão 3](LICENSE). Inclui: [Preact](https://preactjs.com/) (MIT), [htm](https://github.com/developit/htm) (Apache 2.0), Cormorant Garamond (SIL Open Font License), Material Icons (Apache 2.0) e [libmobi](https://github.com/bfabiszewski/libmobi) (LGPL 3.0 ou posterior, com o miniz em domínio público; código em `third-party/libmobi`, também no ZIP do release).
