@@ -8,6 +8,7 @@ use Foliore\Api\Router;
 use Foliore\Http\HttpError;
 use Foliore\Http\Request;
 use Foliore\Http\Response;
+use Foliore\Metadata\Fetcher;
 use Foliore\Security\Headers;
 use Foliore\Storage\Database;
 use Foliore\Storage\Migrator;
@@ -31,6 +32,8 @@ final class App
     public ?\Closure $googlePost = null;
     /** @var array{id: string, secret: string}|null */
     public ?array $googleClient = null;
+    /** Tests answer catalog addresses here instead of the network (see Metadata\Fetcher). */
+    public ?\Closure $metadataFetch = null;
 
     /** @param (\Closure(): int)|null $clock */
     public function __construct(public readonly string $root, ?\Closure $clock = null)
@@ -81,6 +84,15 @@ final class App
     public function settings(): Settings
     {
         return new Settings($this->pdo());
+    }
+
+    /** The catalog client for online metadata, or a 503 when this PHP cannot reach the network. */
+    public function metadataFetcher(): Fetcher
+    {
+        if ($this->metadataFetch === null && !extension_loaded('curl')) {
+            throw new HttpError(503, 'metadata_needs_curl', 'Online metadata needs PHP\'s curl extension.');
+        }
+        return new Fetcher($this->pdo(), $this->metadataFetch);
     }
 
     public function handle(Request $request): Response

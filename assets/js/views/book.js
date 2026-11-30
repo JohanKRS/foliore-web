@@ -229,6 +229,7 @@ export function BookView({ id, onChanged }) {
 
       ${editing
         ? html`<${MetadataForm} book=${book} onCancel=${() => setEditing(false)}
+            onCoverChanged=${(next) => updated(next, t('book.coverUpdated'))}
             onSaved=${(next) => { setEditing(false); updated(next, t('edit.saved')); window.scrollTo(0, 0); }} />`
         : html`
           <section class="card section">

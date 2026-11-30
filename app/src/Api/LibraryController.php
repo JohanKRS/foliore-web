@@ -13,6 +13,8 @@ use Foliore\Http\Response;
 use Foliore\Library\Books;
 use Foliore\Library\Editor;
 use Foliore\Library\Reading;
+use Foliore\Metadata\Enricher;
+use Foliore\Metadata\HttpFailure;
 use Foliore\Storage\BlobError;
 use Foliore\Storage\BlobStore;
 use Foliore\Storage\TempFiles;
@@ -120,6 +122,28 @@ final class LibraryController
             throw new HttpError(400, 'unreadable_image');
         }
         $book = $this->editor()->replaceCover($this->bookId($request->query['id'] ?? null), $bytes, Guard::libraryKey($this->app, $session));
+        return Response::json(['book' => self::detail($book, new Books($this->app->pdo()))]);
+    }
+
+    /** A cover from a metadata result, fetched again by this server from the catalog. */
+    public function coverFromUrl(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        $data = $request->json();
+        $url = Guard::string($data, 'url', 600);
+        if (!Enricher::coverAddress($url)) {
+            throw new HttpError(400, 'invalid_field', 'url must be a catalog cover.', ['field' => 'url']);
+        }
+        $bookId = $this->bookId($data['id'] ?? null);
+        try {
+            $bytes = $this->app->metadataFetcher()->get($url, 12.0, true);
+        } catch (HttpFailure) {
+            throw new HttpError(502, 'metadata_unavailable');
+        }
+        if (Enricher::coverSize($bytes) === null) {
+            throw new HttpError(422, 'unreadable_image');
+        }
+        $book = $this->editor()->replaceCover($bookId, $bytes, Guard::libraryKey($this->app, $session));
         return Response::json(['book' => self::detail($book, new Books($this->app->pdo()))]);
     }
 
