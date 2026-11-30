@@ -1,5 +1,5 @@
-import { html, useEffect, useState } from '../lib.js';
-import { LANGUAGES, t } from '../i18n.js';
+import { html, useEffect, useId, useRef, useState } from '../lib.js';
+import { LANGUAGES, errorText, t } from '../i18n.js';
 
 export function Wordmark({ tag = 'h1' }) {
   return tag === 'h1'
@@ -108,4 +108,73 @@ export function InsecureNotice({ state }) {
   return state.localNetwork
     ? html`<${Notice} tone="info">${t('security.httpLocal')}<//>`
     : html`<${Notice} tone="warning" title=${t('security.httpTitle')}>${t('security.httpPublic')}<//>`;
+}
+
+/**
+ * A modal dialog, open while it is rendered. Escape, the close button and,
+ * when dismissable, a click outside call onClose.
+ */
+export function Dialog({ title, onClose, children, className = '', dismissable = true }) {
+  const ref = useRef(null);
+  const titleId = useId();
+  useEffect(() => {
+    const dialog = ref.current;
+    const opener = document.activeElement;
+    dialog.showModal();
+    return () => {
+      if (dialog.open) dialog.close();
+      if (opener && opener.isConnected) opener.focus();
+    };
+  }, []);
+  return html`
+    <dialog ref=${ref} class=${`dialog ${className}`} aria-labelledby=${titleId}
+      onCancel=${(event) => { event.preventDefault(); onClose(); }}
+      onClick=${(event) => { if (dismissable && event.target === ref.current) onClose(); }}>
+      <div class="dialog-body">
+        <header class="dialog-header">
+          <h2 id=${titleId}>${title}</h2>
+          <button type="button" class="icon-button" aria-label=${t('action.close')} onClick=${onClose}>
+            <span class="icon icon-close" aria-hidden="true"></span>
+          </button>
+        </header>
+        ${children}
+      </div>
+    </dialog>`;
+}
+
+/** Asks before something that cannot be undone. onConfirm may be async; its error is shown. */
+export function ConfirmDialog({ title, body, confirmLabel, danger = true, onConfirm, onClose }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  async function confirm() {
+    setBusy(true);
+    setError(null);
+    try {
+      await onConfirm();
+    } catch (failure) {
+      setError(failure);
+      setBusy(false);
+    }
+  }
+  return html`
+    <${Dialog} title=${title} onClose=${busy ? () => {} : onClose} className="small">
+      <p>${body}</p>
+      ${error && html`<${Notice} tone="danger">${errorText(error)}<//>`}
+      <div class="actions end">
+        <button type="button" class="button" onClick=${onClose} disabled=${busy}>${t('action.cancel')}</button>
+        <button type="button" class=${`button ${danger ? 'danger-fill' : 'primary'}`} onClick=${confirm} disabled=${busy} autofocus>
+          ${confirmLabel}
+        </button>
+      </div>
+    <//>`;
+}
+
+/** A thin progress bar; without a value it shows that something is under way. */
+export function Progress({ value, label }) {
+  const percent = typeof value === 'number' ? Math.round(Math.min(1, Math.max(0, value)) * 100) : null;
+  return html`
+    <div class=${`progress ${percent === null ? 'indeterminate' : ''}`} role="progressbar" aria-label=${label}
+      aria-valuemin="0" aria-valuemax="100" aria-valuenow=${percent ?? undefined}>
+      <span style=${percent === null ? undefined : { width: `${percent}%` }}></span>
+    </div>`;
 }

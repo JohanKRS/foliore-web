@@ -139,6 +139,11 @@ final class LibraryApiTest extends TestCase
         $this->assertSame('New edition', $review['review']['incoming']['title']);
         $pending = self::body($this->request($app, 'GET', 'uploads', null, $cookies))['reviews'];
         $this->assertSame($review['review']['id'], $pending[0]['id']);
+        $this->assertTrue(str_starts_with((string) $pending[0]['incoming']['cover'], 'data:image/jpeg;base64,'), 'the incoming cover is shown');
+        $this->assertSame([300, 450], array_slice(getimagesizefromstring(base64_decode(substr($pending[0]['incoming']['cover'], 23))), 0, 2));
+        $pdo = Database::open($this->root . '/data/foliore.sqlite');
+        $stored = (string) $pdo->query("SELECT review_json FROM upload WHERE state = 'review'")->fetchColumn();
+        $this->assertFalse(str_contains($stored, substr($pending[0]['incoming']['cover'], 23, 64)), 'the incoming cover is not stored unencrypted');
 
         $this->now += 60;
         $resolved = self::body($this->request($app, 'POST', 'uploads/resolve', ['id' => $review['review']['id'], 'choice' => 'use_imported'], $cookies, $csrf))['result'];
@@ -152,7 +157,6 @@ final class LibraryApiTest extends TestCase
         $kept = self::body($this->request($app, 'POST', 'uploads/resolve', ['id' => $third['review']['id'], 'choice' => 'keep_library'], $cookies, $csrf))['result'];
         $this->assertSame('duplicate', $kept['status']);
         $this->assertSame(1, count(self::body($this->request($app, 'GET', 'books', null, $cookies))['books']));
-        $pdo = Database::open($this->root . '/data/foliore.sqlite');
         $this->assertSame(3, (int) $pdo->query('SELECT COUNT(*) FROM blob')->fetchColumn(), 'only the remaining book, cover and thumbnail');
         $this->assertSame(3, count(glob($this->root . '/data/blobs/*') ?: []));
     }

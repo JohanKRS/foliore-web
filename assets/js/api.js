@@ -3,9 +3,15 @@
 // plus the session's CSRF token once signed in.
 
 let csrfToken = null;
+let signedOut = null;
 
 export function setCsrf(token) {
   csrfToken = token || null;
+}
+
+/** Runs when the server says this browser is no longer signed in. */
+export function onSignedOut(handler) {
+  signedOut = handler;
 }
 
 export class ApiError extends Error {
@@ -17,36 +23,54 @@ export class ApiError extends Error {
   }
 }
 
-export async function api(route, body) {
-  const options = {
-    method: body === undefined ? 'GET' : 'POST',
-    credentials: 'same-origin',
-    cache: 'no-store',
-    headers: { Accept: 'application/json' },
-  };
-  if (body !== undefined) {
-    options.headers['Content-Type'] = 'application/json';
-    options.headers['X-Foliore-Request'] = '1';
-    if (csrfToken) options.headers['X-Foliore-CSRF'] = csrfToken;
-    options.body = JSON.stringify(body);
-  }
+/** The address of an API route, for GET requests, images and downloads. */
+export function apiUrl(route, params = {}) {
+  const query = Object.entries(params)
+    .filter(([, value]) => value !== undefined && value !== null)
+    .map(([name, value]) => `&${encodeURIComponent(name)}=${encodeURIComponent(value)}`)
+    .join('');
+  return `index.php?api=${route}${query}`;
+}
+
+async function send(url, options) {
   let response;
   try {
-    response = await fetch(`index.php?api=${route}`, options);
+    response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', ...options });
   } catch (error) {
+    if (error.name === 'AbortError') throw error;
     throw new ApiError(0, 'network_error', error.message);
   }
   let data;
   try {
     data = await response.json();
   } catch {
-    throw new ApiError(response.status, 'bad_response', `HTTP ${response.status}`);
+    throw new ApiError(response.status, response.status === 413 ? 'payload_too_large' : 'bad_response', `HTTP ${response.status}`);
   }
   if (!response.ok) {
     const error = (data && data.error) || {};
+    if (response.status === 401 && error.code === 'not_signed_in' && signedOut) signedOut();
     throw new ApiError(response.status, error.code || 'server_error', error.message || '', error);
   }
   return data;
+}
+
+function postHeaders(type) {
+  const headers = { Accept: 'application/json', 'Content-Type': type, 'X-Foliore-Request': '1' };
+  if (csrfToken) headers['X-Foliore-CSRF'] = csrfToken;
+  return headers;
+}
+
+/** GET without a body, POST with a JSON one. */
+export async function api(route, body, params = {}) {
+  if (body === undefined) {
+    return send(apiUrl(route, params), { method: 'GET', headers: { Accept: 'application/json' } });
+  }
+  return send(apiUrl(route, params), { method: 'POST', headers: postHeaders('application/json'), body: JSON.stringify(body) });
+}
+
+/** POST a file or part of one as the raw body. */
+export async function apiBinary(route, params, blob, signal) {
+  return send(apiUrl(route, params), { method: 'POST', headers: postHeaders('application/octet-stream'), body: blob, signal });
 }
 
 /**

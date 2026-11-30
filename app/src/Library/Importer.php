@@ -68,24 +68,25 @@ final class Importer
                 $existingId = $this->books->findIdByFingerprint($fingerprint);
                 $existing = $existingId === null ? null : $this->books->get($existingId);
                 if ($existing !== null) {
+                    $cover = self::cover($archive, $parsed['coverPath']);
                     return [
                         'status' => 'review',
                         'fingerprint' => $fingerprint,
                         'existing' => ['id' => $existingId, 'title' => $existing['metadata']['title'], 'authors' => $existing['metadata']['authors']],
-                        'incoming' => ['title' => $incomingTitle, 'authors' => $incomingAuthors],
+                        'incoming' => [
+                            'title' => $incomingTitle,
+                            'authors' => $incomingAuthors,
+                            'publisher' => $parsed['metadata']['publisher'],
+                            'publishedDate' => $parsed['metadata']['publishedDate'],
+                            'language' => $parsed['metadata']['language'],
+                        ],
+                        // Raw JPEG bytes: the caller encrypts them before storing anything.
+                        'incomingThumb' => $cover['thumb'] ?? null,
                     ];
                 }
             }
 
-            $cover = null;
-            if ($parsed['coverPath'] !== null) {
-                try {
-                    $bytes = $archive->readBytes($parsed['coverPath']);
-                    $cover = $bytes === null ? null : CoverImage::render($bytes);
-                } catch (EpubError) {
-                    $cover = null;
-                }
-            }
+            $cover = self::cover($archive, $parsed['coverPath']);
         } finally {
             $archive->close();
         }
@@ -166,6 +167,20 @@ final class Importer
     }
 
     /** The app's timestamp format: kotlinx Instant.toString(), whole seconds. */
+    /** @return array{cover: string, thumb: string, width: int, height: int}|null */
+    private static function cover(EpubArchive $archive, ?string $path): ?array
+    {
+        if ($path === null) {
+            return null;
+        }
+        try {
+            $bytes = $archive->readBytes($path);
+            return $bytes === null ? null : CoverImage::render($bytes);
+        } catch (EpubError) {
+            return null;
+        }
+    }
+
     public static function timestamp(int $time): string
     {
         return gmdate('Y-m-d\TH:i:s\Z', $time);

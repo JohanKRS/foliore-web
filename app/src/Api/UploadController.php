@@ -113,12 +113,18 @@ final class UploadController
                     return Response::json(['result' => ['status' => 'duplicate', 'bookId' => $result['existing']['id'], 'name' => $upload['name']]]);
                 }
             }
-            // Kept, encrypted, until the person chooses which copy stays.
+            // Kept, encrypted, until the person chooses which copy stays. So is the
+            // cover shown while choosing.
+            $thumb = $result['incomingThumb'] ?? null;
+            unset($result['incomingThumb']);
+            if (is_string($thumb)) {
+                $result['incomingThumbSealed'] = base64_encode(sodium_crypto_box_seal($thumb, $key->publicKey));
+            }
             $blobs = new BlobStore($this->app->pdo(), $this->app->config()->dataDir());
             $blob = $blobs->putFile($path, $key->publicKey, $this->app->now());
             $this->app->pdo()->prepare('UPDATE upload SET state = ?, blob_id = ?, review_json = ?, updated_at = ? WHERE id = ?')
                 ->execute(['review', $blob['id'], Books::json($result), $this->app->now(), $upload['id']]);
-            return Response::json(['result' => ['status' => 'review', 'review' => self::reviewView($upload['id'], (string) $upload['name'], $result), 'name' => $upload['name']]]);
+            return Response::json(['result' => ['status' => 'review', 'review' => $this->reviewView($upload['id'], (string) $upload['name'], $result, $key), 'name' => $upload['name']]]);
         } finally {
             @unlink($path);
             $temp->cleanUp();
@@ -128,10 +134,12 @@ final class UploadController
     /** Imports waiting for a duplicate choice, so the choice survives a page reload. */
     public function pending(Request $request): Response
     {
-        Guard::session($this->app, $request);
+        $session = Guard::session($this->app, $request);
+        $reviews = $this->reviews();
+        $key = $reviews === [] ? null : Guard::libraryKey($this->app, $session);
         return Response::json(['reviews' => array_map(
-            static fn (array $upload): array => self::reviewView($upload['id'], $upload['name'], $upload['review']),
-            $this->reviews(),
+            fn (array $upload): array => $this->reviewView($upload['id'], $upload['name'], $upload['review'], $key),
+            $reviews,
         )]);
     }
 
@@ -205,14 +213,33 @@ final class UploadController
         };
     }
 
-    private static function reviewView(string $id, string $name, array $review): array
+    /** Both copies as they are now: the library's may have been edited since the upload. */
+    private function reviewView(string $id, string $name, array $review, ?LibraryKey $key): array
     {
-        return [
-            'id' => $id,
-            'name' => $name,
-            'existing' => $review['existing'] ?? null,
-            'incoming' => $review['incoming'] ?? null,
-        ];
+        $existing = null;
+        $existingId = $review['existing']['id'] ?? null;
+        $book = is_string($existingId) ? (new Books($this->app->pdo()))->get($existingId) : null;
+        if ($book !== null) {
+            $existing = [
+                'id' => $book['book']['id'],
+                'title' => $book['metadata']['title'],
+                'authors' => $book['metadata']['authors'],
+                'publisher' => $book['metadata']['publisher'],
+                'publishedDate' => $book['metadata']['publishedDate'],
+                'language' => $book['metadata']['language'],
+                'cover' => $book['book']['coverThumbPath'],
+            ];
+        }
+        $incoming = ($review['incoming'] ?? []) + ['title' => $name, 'authors' => [], 'publisher' => null, 'publishedDate' => null, 'language' => null];
+        $incoming['cover'] = null;
+        $sealed = $review['incomingThumbSealed'] ?? null;
+        if ($key !== null && is_string($sealed)) {
+            $thumb = sodium_crypto_box_seal_open((string) base64_decode($sealed, true), $key->keypair());
+            if (is_string($thumb)) {
+                $incoming['cover'] = 'data:image/jpeg;base64,' . base64_encode($thumb);
+            }
+        }
+        return ['id' => $id, 'name' => $name, 'existing' => $existing, 'incoming' => $incoming];
     }
 
     /** @param array<string, mixed> $upload */

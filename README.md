@@ -1,16 +1,17 @@
 # Foliore Web
 
-Foliore Web is the self-hosted web version of [Foliore](https://github.com/JohanKRS/foliore), the free and open source EPUB library manager. It runs on almost any PHP host: upload the folder, open the address, follow three steps. The library is kept in SQLite, protected by a password, and (in a coming version) synced with the Foliore Android app through Google Drive.
+Foliore Web is the self-hosted web version of [Foliore](https://github.com/JohanKRS/foliore), the free and open source EPUB library manager. It runs on almost any PHP host: upload the folder, open the address, follow three steps. The library is kept in SQLite, the books are stored encrypted with your password, and (in a coming version) the library syncs with the Foliore Android app through Google Drive.
 
 [Leia em português](#português)
 
-> **Status: early.** This first version covers installation, the password, sign-in sessions, theme and language. Importing books, metadata, covers, the reader and Google Drive sync come in the next versions.
+> **Status: early.** This version covers installation, the password, importing EPUB files from the browser, the library with search, filters and sorting, editing metadata and covers, and downloading the prepared EPUB. Google Drive sync, the reader and online metadata come in the next versions.
 
 ## Requirements
 
 - PHP 8.1 or newer, with `pdo_sqlite`, `sodium`, `zip`, `dom`, `mbstring` and `json` (most hosts have them on).
 - Recommended: `curl` and `openssl` (Google Drive), `gd` (cover thumbnails), `fileinfo`, `intl`.
 - Apache, LiteSpeed, Nginx, Caddy or IIS. No database server, Composer, Node or command line needed.
+- Any upload size limit works: books go up in parts of up to 8 MB (half of `post_max_size` when that is smaller), up to 256 MB per book.
 - HTTPS on any address reachable from the internet.
 
 ## Install
@@ -40,7 +41,17 @@ Upload the new files over the old ones, keeping `config.php` and the data folder
 
 ## Forgot the password
 
-Delete `config.php` on the server and open the address again. Choose the same data folder: the library is kept and the new password replaces the old one. Every browser is signed out.
+Delete `config.php` on the server and open the address again. Choose the same data folder and type the **recovery key** shown when you installed: the library is kept, its books open with the new password, and every browser is signed out. Without the recovery key the books cannot be opened again, so keep it somewhere safe. Settings can make a new one (the old one then stops working).
+
+## Your books are encrypted
+
+Purchased EPUBs often may not be shared, and a web server is easier to reach than a phone. So every book file Foliore Web keeps (the original, the prepared EPUB and the covers) is stored encrypted, and only your password or your recovery key can open them:
+
+- Each file is encrypted with its own key (XChaCha20-Poly1305, 64 KB at a time, so damaged or swapped files are refused). File keys are sealed to the library's key (X25519).
+- The library key is locked twice: with your password (Argon2id) and with the recovery key. The server stores neither. While you are signed in, your session cookie opens a copy kept for that session only; signing out, or the session expiring, locks it again.
+- Uploads are encrypted part by part as they arrive. A book is only decrypted in memory or in a short-lived temporary file while it is imported, prepared or downloaded.
+- A copied data folder, a backup or a direct link to a file shows only encrypted bytes. Titles, authors and the other metadata stay readable in the database, so the library can list and search them.
+- It does not protect against someone who knows your password, or who controls the server while you use it.
 
 ## Security
 
@@ -71,15 +82,16 @@ A release is published by pushing a tag `v<version>` that matches `app/src/Versi
 
 ## Português
 
-O Foliore Web é a versão web, para hospedar você mesmo, do [Foliore](https://github.com/JohanKRS/foliore), o gerenciador de bibliotecas EPUB gratuito e de código aberto. Funciona em quase qualquer hospedagem com PHP: envie a pasta, abra o endereço e siga três etapas. A biblioteca fica num banco SQLite, protegida por senha e (numa próxima versão) sincronizada com o app Foliore para Android pelo Google Drive.
+O Foliore Web é a versão web, para hospedar você mesmo, do [Foliore](https://github.com/JohanKRS/foliore), o gerenciador de bibliotecas EPUB gratuito e de código aberto. Funciona em quase qualquer hospedagem com PHP: envie a pasta, abra o endereço e siga três etapas. A biblioteca fica num banco SQLite, os livros ficam criptografados com a sua senha e (numa próxima versão) a biblioteca sincroniza com o app Foliore para Android pelo Google Drive.
 
-> **Estado: inicial.** Esta primeira versão traz a instalação, a senha, as sessões, o tema e o idioma. Importar livros, metadados, capas, o leitor e o sync com o Google Drive chegam nas próximas versões.
+> **Estado: inicial.** Esta versão traz a instalação, a senha, a importação de EPUBs pelo navegador, a biblioteca com busca, filtros e ordenação, a edição de metadados e capas e o download do EPUB preparado. O sync com o Google Drive, o leitor e os metadados online chegam nas próximas versões.
 
 ### Requisitos
 
 - PHP 8.1 ou mais novo, com `pdo_sqlite`, `sodium`, `zip`, `dom`, `mbstring` e `json` (a maioria das hospedagens já tem).
 - Recomendado: `curl` e `openssl` (Google Drive), `gd` (miniaturas das capas), `fileinfo`, `intl`.
 - Apache, LiteSpeed, Nginx, Caddy ou IIS. Sem servidor de banco de dados, Composer, Node ou linha de comando.
+- Qualquer limite de envio funciona: os livros sobem em partes de até 8 MB (metade do `post_max_size`, se for menor), até 256 MB por livro.
 - HTTPS em qualquer endereço acessível pela internet.
 
 ### Instalação
@@ -96,7 +108,17 @@ Envie os arquivos novos por cima dos antigos, mantendo o `config.php` e a pasta 
 
 ### Esqueci a senha
 
-Apague o `config.php` no servidor e abra o endereço de novo. Escolha a mesma pasta de dados: a biblioteca é mantida e a senha nova substitui a antiga. Todos os navegadores saem da conta.
+Apague o `config.php` no servidor e abra o endereço de novo. Escolha a mesma pasta de dados e digite a **chave de recuperação** mostrada na instalação: a biblioteca é mantida, os livros abrem com a senha nova e todos os navegadores saem da conta. Sem a chave de recuperação, os livros não podem mais ser abertos, então guarde-a em um lugar seguro. Nas Configurações dá para criar uma nova (a anterior deixa de funcionar).
+
+### Seus livros ficam criptografados
+
+EPUBs comprados muitas vezes não podem ser compartilhados, e um servidor web é mais fácil de alcançar que um celular. Por isso todo arquivo de livro que o Foliore Web guarda (o original, o EPUB preparado e as capas) fica criptografado, e só a sua senha ou a sua chave de recuperação conseguem abri-los:
+
+- Cada arquivo é criptografado com uma chave própria (XChaCha20-Poly1305, 64 KB por vez, então arquivos danificados ou trocados são recusados). As chaves dos arquivos são seladas com a chave da biblioteca (X25519).
+- A chave da biblioteca é trancada duas vezes: com a sua senha (Argon2id) e com a chave de recuperação. O servidor não guarda nenhuma das duas. Enquanto você está conectado, o cookie da sessão abre uma cópia guardada só para aquela sessão; sair, ou a sessão expirar, tranca de novo.
+- Os envios são criptografados parte por parte, conforme chegam. Um livro só é descriptografado na memória ou num arquivo temporário de curta duração enquanto é importado, preparado ou baixado.
+- Uma cópia da pasta de dados, um backup ou um link direto para um arquivo mostram só bytes criptografados. Títulos, autores e os outros metadados continuam legíveis no banco, para a biblioteca poder listar e buscar.
+- Não protege contra quem sabe a sua senha, nem contra quem controla o servidor enquanto você o usa.
 
 ### Segurança
 

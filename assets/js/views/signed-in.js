@@ -1,23 +1,88 @@
-import { html, useEffect, useState } from '../lib.js';
-import { DATA_PROBE_TEXT, isPubliclyReadable } from '../api.js';
+import { html, useCallback, useEffect, useRef, useState } from '../lib.js';
+import { DATA_PROBE_TEXT, api, isPubliclyReadable, onSignedOut as whenSignedOut } from '../api.js';
 import { t } from '../i18n.js';
+import { useUploads } from '../uploads.js';
 import { Notice, Wordmark } from './common.js';
+import { BookView } from './book.js';
 import { LibraryView } from './library.js';
 import { SettingsView } from './settings.js';
+import { DuplicatesDialog, UploadPanel } from './import.js';
 
 const PAGES = ['library', 'settings'];
 
-function pageFromHash() {
-  const page = location.hash.replace(/^#\/?/, '');
-  return PAGES.includes(page) ? page : 'library';
+/** #/library, #/settings and #/book/<id>. */
+function routeFromHash() {
+  const path = location.hash.replace(/^#\/?/, '');
+  if (path.startsWith('book/')) return { page: 'book', id: decodeURIComponent(path.slice(5)) };
+  return { page: PAGES.includes(path) ? path : 'library' };
+}
+
+/** Files dropped on the page, folders included (their EPUBs, at any depth). */
+async function droppedFiles(dataTransfer) {
+  const entries = [...(dataTransfer.items || [])]
+    .map((item) => (item.kind === 'file' && item.webkitGetAsEntry ? item.webkitGetAsEntry() : null));
+  if (!entries.length || entries.some((entry) => entry === null)) return [...dataTransfer.files];
+  const files = [];
+  const readAll = (reader) => new Promise((resolve, reject) => {
+    const all = [];
+    const next = () => reader.readEntries((batch) => (batch.length ? (all.push(...batch), next()) : resolve(all)), reject);
+    next();
+  });
+  async function walk(entry, depth) {
+    if (entry.isFile) {
+      const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+      // Inside folders only EPUBs count; a single dropped file is always tried, to say why it failed.
+      if (depth === 0 || /\.epub$/i.test(file.name)) files.push(file);
+    } else if (entry.isDirectory && depth < 8) {
+      for (const child of await readAll(entry.createReader())) await walk(child, depth + 1);
+    }
+  }
+  for (const entry of entries) await walk(entry, 0);
+  return files;
 }
 
 export function SignedInView({ state, onSignedOut, onLanguage }) {
-  const [page, setPage] = useState(pageFromHash());
+  const [route, setRoute] = useState(routeFromHash());
   const [dataExposed, setDataExposed] = useState(false);
+  const [books, setBooks] = useState(null);
+  const [booksError, setBooksError] = useState(null);
+  const [dragging, setDragging] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
+  const reloadTimer = useRef(null);
+  const reloading = useRef(null);
+
+  const loadBooks = useCallback(async () => {
+    try {
+      setBooks((await api('books')).books);
+      setBooksError(null);
+    } catch (failure) {
+      if (failure.code !== 'not_signed_in') setBooksError(failure);
+    }
+  }, []);
+
+  // Books imported close together share one fetch of the list.
+  const reloadBooks = useCallback(() => {
+    if (reloadTimer.current) return reloading.current;
+    reloading.current = new Promise((resolve) => {
+      reloadTimer.current = setTimeout(async () => {
+        await loadBooks();
+        reloadTimer.current = null;
+        resolve();
+      }, 400);
+    });
+    return reloading.current;
+  }, [loadBooks]);
+
+  const uploads = useUploads(reloadBooks);
 
   useEffect(() => {
-    const update = () => setPage(pageFromHash());
+    whenSignedOut(onSignedOut);
+    loadBooks();
+    return () => whenSignedOut(null);
+  }, []);
+
+  useEffect(() => {
+    const update = () => setRoute(routeFromHash());
     window.addEventListener('hashchange', update);
     return () => window.removeEventListener('hashchange', update);
   }, []);
@@ -30,13 +95,51 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
   }, [state.dataProbeUrl]);
 
   useEffect(() => {
-    document.title = `${t(`nav.${page}`)} · Foliore`;
-  }, [page]);
+    if (route.page !== 'book') document.title = `${t(`nav.${route.page}`)} · Foliore`;
+  }, [route.page]);
 
+  useEffect(() => {
+    let depth = 0;
+    const hasFiles = (event) => [...(event.dataTransfer?.types || [])].includes('Files');
+    const enter = (event) => {
+      if (!hasFiles(event)) return;
+      depth += 1;
+      setDragging(true);
+    };
+    const over = (event) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+    };
+    const leave = (event) => {
+      if (!hasFiles(event)) return;
+      depth = Math.max(0, depth - 1);
+      if (depth === 0) setDragging(false);
+    };
+    const drop = async (event) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      depth = 0;
+      setDragging(false);
+      uploads.add(await droppedFiles(event.dataTransfer));
+    };
+    window.addEventListener('dragenter', enter);
+    window.addEventListener('dragover', over);
+    window.addEventListener('dragleave', leave);
+    window.addEventListener('drop', drop);
+    return () => {
+      window.removeEventListener('dragenter', enter);
+      window.removeEventListener('dragover', over);
+      window.removeEventListener('dragleave', leave);
+      window.removeEventListener('drop', drop);
+    };
+  }, [uploads.add]);
+
+  const active = route.page === 'book' ? 'library' : route.page;
   const nav = html`
     <nav class="main-nav" aria-label=${t('nav.label')}>
       ${PAGES.map((name) => html`
-        <a href=${`#/${name}`} class=${page === name ? 'active' : ''} aria-current=${page === name ? 'page' : undefined}>
+        <a href=${`#/${name}`} class=${active === name ? 'active' : ''} aria-current=${route.page === name ? 'page' : undefined}>
           <span class=${`icon icon-${name}`} aria-hidden="true"></span>
           <span>${t(`nav.${name}`)}</span>
         </a>`)}
@@ -48,13 +151,26 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
         <a href="#/library" class="home"><${Wordmark} tag="span" /></a>
         ${nav}
       </header>
-      <main class="content">
+      <main class=${`content ${route.page === 'library' ? 'wide' : ''}`}>
         ${dataExposed && html`
           <${Notice} tone="danger" title=${t('security.dataExposedTitle')}>${t('security.dataExposed')}<//>`}
         ${!state.https && !state.localNetwork && html`
           <${Notice} tone="warning" title=${t('security.httpTitle')}>${t('security.httpPublic')}<//>`}
-        ${page === 'library' && html`<${LibraryView} />`}
-        ${page === 'settings' && html`<${SettingsView} onSignedOut=${onSignedOut} onLanguage=${onLanguage} />`}
+        ${route.page === 'library' && html`
+          <${LibraryView} books=${books} error=${booksError} onReload=${loadBooks} onImport=${uploads.add} />`}
+        ${route.page === 'book' && html`<${BookView} key=${route.id} id=${route.id} onChanged=${loadBooks} />`}
+        ${route.page === 'settings' && html`<${SettingsView} onSignedOut=${onSignedOut} onLanguage=${onLanguage} />`}
       </main>
+      <${UploadPanel} uploads=${uploads} onReview=${() => setReviewing(true)} />
+      ${reviewing && uploads.reviews.length > 0 && html`
+        <${DuplicatesDialog} reviews=${uploads.reviews} onResolve=${uploads.resolve} onClose=${() => setReviewing(false)} />`}
+      ${dragging && html`
+        <div class="drop-overlay" aria-hidden="true">
+          <div class="drop-target">
+            <span class="icon icon-upload"></span>
+            <strong>${t('library.dropTitle')}</strong>
+            <span>${t('library.dropBody')}</span>
+          </div>
+        </div>`}
     </div>`;
 }

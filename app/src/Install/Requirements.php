@@ -40,8 +40,10 @@ final class Requirements
             $items[] = ['id' => 'ext_' . $extension, 'ok' => extension_loaded($extension), 'required' => false, 'value' => $extension];
         }
         // A book is sent in one request, so both limits count.
-        $upload = self::smallestLimit(self::bytes((string) ini_get('upload_max_filesize')), self::bytes((string) ini_get('post_max_size')));
-        $items[] = ['id' => 'upload_size', 'ok' => $upload <= 0 || $upload >= 50 * 1024 * 1024, 'required' => false, 'value' => (string) ini_get('upload_max_filesize')];
+        // Books arrive in parts of up to 8 MB (half of post_max_size when that is smaller),
+        // so upload_max_filesize does not matter; a tiny post_max_size only makes uploads slower.
+        $post = self::bytes((string) ini_get('post_max_size'));
+        $items[] = ['id' => 'upload_size', 'ok' => $post <= 0 || $post >= 2 * 1024 * 1024, 'required' => false, 'value' => $post <= 0 ? '∞' : (string) ini_get('post_max_size')];
         $memory = self::bytes((string) ini_get('memory_limit'));
         $items[] = ['id' => 'memory', 'ok' => $memory <= 0 || $memory >= 128 * 1024 * 1024, 'required' => false, 'value' => $memory <= 0 ? '∞' : (string) ini_get('memory_limit')];
         return $items;
@@ -68,15 +70,6 @@ final class Requirements
         } catch (\Throwable) {
             return null;
         }
-    }
-
-    /** Smallest of two limits, where 0 or less means "no limit". */
-    private static function smallestLimit(int $a, int $b): int
-    {
-        if ($a <= 0) {
-            return $b;
-        }
-        return $b <= 0 ? $a : min($a, $b);
     }
 
     private static function bytes(string $value): int
