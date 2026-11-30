@@ -166,9 +166,8 @@ final class Importer
         }
     }
 
-    /** The app's timestamp format: kotlinx Instant.toString(), whole seconds. */
     /** @return array{cover: string, thumb: string, width: int, height: int}|null */
-    private static function cover(EpubArchive $archive, ?string $path): ?array
+    public static function cover(EpubArchive $archive, ?string $path): ?array
     {
         if ($path === null) {
             return null;
@@ -181,6 +180,7 @@ final class Importer
         }
     }
 
+    /** The app's timestamp format: kotlinx Instant.toString(), whole seconds. */
     public static function timestamp(int $time): string
     {
         return gmdate('Y-m-d\TH:i:s\Z', $time);

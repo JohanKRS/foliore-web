@@ -5,8 +5,9 @@ import {
   ChoiceGroup, LanguageSelect, Notice, PasswordField, formatWait, themeOptions, useCountdown,
 } from './common.js';
 import { RecoveryKeyPanel } from './recovery.js';
+import { DriveCard } from './drive.js';
 
-export function SettingsView({ onSignedOut, onLanguage }) {
+export function SettingsView({ sync, onSignedOut, onLanguage }) {
   const [settings, setSettings] = useState(null);
   const [error, setError] = useState(null);
 
@@ -31,6 +32,7 @@ export function SettingsView({ onSignedOut, onLanguage }) {
     <section class="page settings">
       <h1 class="page-title">${t('nav.settings')}</h1>
       <${Appearance} settings=${settings} onChange=${setSettings} onLanguage=${onLanguage} />
+      <${DriveCard} sync=${sync} />
       <${ChangePassword} onChanged=${reload} />
       <${RecoveryKeyCard} />
       <${SessionsCard} settings=${settings} onChanged=${reload} onSignedOut=${onSignedOut} />

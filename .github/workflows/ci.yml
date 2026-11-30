@@ -56,4 +56,4 @@ jobs:
           unzip -l dist/foliore-web-*.zip > dist/listing.txt
           grep -q 'foliore-web/index.php' dist/listing.txt
           grep -q 'foliore-web/data/.htaccess' dist/listing.txt
-          ! grep -Eq 'tests/|tools/|config\.php|\.sqlite' dist/listing.txt
+          ! grep -Eq 'tests/|tools/|config\.php|google-client\.php|\.sqlite' dist/listing.txt

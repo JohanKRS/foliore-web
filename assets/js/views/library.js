@@ -189,7 +189,7 @@ function OrganizeDialog({ options, onChange, onClose }) {
     <//>`;
 }
 
-function EmptyLibrary({ onPick }) {
+function EmptyLibrary({ onPick, syncOffer }) {
   return html`
     <div class="empty card">
       <div class="empty-art" aria-hidden="true"><span></span><span></span><span></span></div>
@@ -199,10 +199,11 @@ function EmptyLibrary({ onPick }) {
         <button type="button" class="button primary" onClick=${onPick}>${t('library.import')}</button>
       </div>
       <p class="muted small">${t('library.emptyDrop')}</p>
+      ${syncOffer && html`<p class="muted small"><a href="#/settings">${t('library.emptySync')}</a></p>`}
     </div>`;
 }
 
-export function LibraryView({ books, error, onReload, onImport }) {
+export function LibraryView({ books, error, onReload, onImport, syncOffer }) {
   const [options, setOptions] = useState(loadOptions);
   const [query, setQuery] = useState(rememberedQuery);
   const [organizing, setOrganizing] = useState(false);
@@ -333,7 +334,7 @@ export function LibraryView({ books, error, onReload, onImport }) {
           <button type="button" class="button small" onClick=${onReload}>${t('action.retry')}</button>
         <//>`}
       ${!books && !error && html`<p class="muted">${t('status.loading')}</p>`}
-      ${books && books.length === 0 && html`<${EmptyLibrary} onPick=${pickFiles} />`}
+      ${books && books.length === 0 && html`<${EmptyLibrary} onPick=${pickFiles} syncOffer=${syncOffer} />`}
 
       ${books && books.length > 0 && html`
         <div class="search">

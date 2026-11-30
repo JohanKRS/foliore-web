@@ -854,6 +854,89 @@ input[type='search'] {
   --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 17.2V21h3.8l11-11.1-3.7-3.7zM20.7 7a1 1 0 0 0 0-1.4l-2.3-2.3a1 1 0 0 0-1.4 0l-1.8 1.8 3.7 3.7z'/%3E%3C/svg%3E");
 }
 
+/* Sync */
+
+.topbar-end {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.sync-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 0.8rem;
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.sync-indicator:hover {
+  color: var(--ink);
+  background: var(--surface-variant);
+}
+
+.sync-indicator.attention {
+  color: var(--danger);
+}
+
+.sync-indicator.running .icon {
+  animation: sync-spin 1.6s linear infinite;
+}
+
+@keyframes sync-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sync-indicator.running .icon {
+    animation: none;
+  }
+}
+
+.icon-sync {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z'/%3E%3C/svg%3E");
+}
+
+.icon-sync-problem {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 12c0 2.21.91 4.2 2.36 5.64L3 20h6v-6l-2.24 2.24A6 6 0 0 1 5 12a6 6 0 0 1 4-5.65V4.26C5.55 5.15 3 8.27 3 12zm8 5h2v-2h-2v2zM21 4h-6v6l2.24-2.24A6 6 0 0 1 19 12a6 6 0 0 1-4 5.65v2.09c3.45-.89 6-4.01 6-7.74 0-2.21-.91-4.2-2.36-5.64L21 4zm-10 9h2V7h-2v6z'/%3E%3C/svg%3E");
+}
+
+.sync-progress {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+}
+
+.sync-progress p {
+  margin: 0;
+}
+
+.connect-steps ol {
+  display: grid;
+  gap: 1rem;
+  margin: 0.75rem 0 0;
+  padding-left: 1.25rem;
+}
+
+.connect-steps li p {
+  margin: 0 0 0.6rem;
+}
+
+.connect-steps .field {
+  margin-bottom: 0.5rem;
+}
+
+.notice .connect-steps,
+.notice .actions.tight {
+  margin-bottom: 0.25rem;
+}
+
 /* Dialogs */
 
 .dialog {
@@ -1757,6 +1840,18 @@ button.tile:hover .cover {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
     background: var(--bg);
+  }
+
+  .sync-indicator {
+    position: absolute;
+    right: 0.75rem;
+    top: 50%;
+    transform: translateY(-50%);
+    padding: 0.5rem;
+  }
+
+  .sync-indicator .label {
+    display: none;
   }
 
   .main-nav {

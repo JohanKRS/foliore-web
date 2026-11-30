@@ -20,7 +20,18 @@ mkdir -p "$out"
 cp -R index.php .htaccess .user.ini LICENSE README.md CHANGELOG.md app assets "$out/"
 mkdir "$out/data"
 cp data/.htaccess data/index.html data/web.config "$out/data/"
-find "$out" \( -name '.DS_Store' -o -name '*.sqlite*' -o -name 'config.php' \) -delete
+find "$out" \( -name '.DS_Store' -o -name '*.sqlite*' -o -name 'config.php' -o -name 'google-client.php' \) -delete
+
+# The Google sign-in of the official releases. The "desktop app" client's
+# secret is not confidential to Google, but it stays out of the repository:
+# GitHub Actions passes it in from the repository's secrets.
+if [[ -n "${GOOGLE_CLIENT_ID:-}" && -n "${GOOGLE_CLIENT_SECRET:-}" ]]; then
+  php -r 'echo "<?php\n\n// Google sign-in of the Foliore Web releases (written by tools/build-release.sh).\nreturn ", var_export(["client_id" => getenv("GOOGLE_CLIENT_ID"), "client_secret" => getenv("GOOGLE_CLIENT_SECRET")], true), ";\n";' > "$out/app/google-client.php"
+  echo "Included the Google client"
+elif [[ "${REQUIRE_GOOGLE_CLIENT:-}" == "1" ]]; then
+  echo "GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are missing: add them to the repository's Actions secrets" >&2
+  exit 1
+fi
 
 (cd dist && zip -qr9X "$name-$version.zip" "$name")
 (cd dist && sha256sum "$name-$version.zip" > "$name-$version.zip.sha256")
