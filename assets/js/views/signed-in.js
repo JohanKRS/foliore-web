@@ -3,12 +3,11 @@ import { DATA_PROBE_TEXT, api, isPubliclyReadable, onSignedOut as whenSignedOut 
 import { t } from '../i18n.js';
 import { useUploads } from '../uploads.js';
 import { useSync } from '../sync.js';
-import { Notice, Wordmark } from './common.js';
+import { Notice } from './common.js';
 import { BookView } from './book.js';
 import { LibraryView } from './library.js';
 import { SettingsView } from './settings.js';
 import { DuplicatesDialog, UploadPanel } from './import.js';
-import { SyncIndicator } from './drive.js';
 
 const PAGES = ['library', 'settings'];
 
@@ -149,36 +148,23 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
     };
   }, [uploads.add]);
 
-  const active = route.page === 'book' ? 'library' : route.page;
-  const nav = html`
-    <nav class="main-nav" aria-label=${t('nav.label')}>
-      ${PAGES.map((name) => html`
-        <a href=${`#/${name}`} class=${active === name ? 'active' : ''} aria-current=${route.page === name ? 'page' : undefined}>
-          <span class=${`icon icon-${name}`} aria-hidden="true"></span>
-          <span>${t(`nav.${name}`)}</span>
-        </a>`)}
-    </nav>`;
+  // Shown under each screen's title: problems with this server that need a look.
+  const banner = (dataExposed || (!state.https && !state.localNetwork)) && html`
+    <div class="banners">
+      ${dataExposed && html`
+        <${Notice} tone="danger" title=${t('security.dataExposedTitle')}>${t('security.dataExposed')}<//>`}
+      ${!state.https && !state.localNetwork && html`
+        <${Notice} tone="warning" title=${t('security.httpTitle')}>${t('security.httpPublic')}<//>`}
+    </div>`;
 
   return html`
     <div class="layout">
-      <header class="topbar">
-        <a href="#/library" class="home"><${Wordmark} tag="span" /></a>
-        <div class="topbar-end">
-          <${SyncIndicator} sync=${sync} />
-          ${nav}
-        </div>
-      </header>
-      <main class=${`content ${route.page === 'library' ? 'wide' : ''}`}>
-        ${dataExposed && html`
-          <${Notice} tone="danger" title=${t('security.dataExposedTitle')}>${t('security.dataExposed')}<//>`}
-        ${!state.https && !state.localNetwork && html`
-          <${Notice} tone="warning" title=${t('security.httpTitle')}>${t('security.httpPublic')}<//>`}
-        ${route.page === 'library' && html`
-          <${LibraryView} books=${books} error=${booksError} onReload=${changed} onImport=${uploads.add}
-            syncOffer=${Boolean(sync.status && sync.status.available && !sync.status.connected)} />`}
-        ${route.page === 'book' && html`<${BookView} key=${route.id} id=${route.id} onChanged=${changed} />`}
-        ${route.page === 'settings' && html`<${SettingsView} sync=${sync} onSignedOut=${onSignedOut} onLanguage=${onLanguage} />`}
-      </main>
+      ${route.page === 'library' && html`
+        <${LibraryView} books=${books} error=${booksError} onReload=${changed} onImport=${uploads.add} sync=${sync} banner=${banner}
+          syncOffer=${Boolean(sync.status && sync.status.available && !sync.status.connected)} />`}
+      ${route.page === 'book' && html`<${BookView} key=${route.id} id=${route.id} onChanged=${changed} sync=${sync} banner=${banner} />`}
+      ${route.page === 'settings' && html`
+        <${SettingsView} sync=${sync} banner=${banner} onSignedOut=${onSignedOut} onLanguage=${onLanguage} />`}
       <${UploadPanel} uploads=${uploads} onReview=${() => setReviewing(true)} />
       ${reviewing && uploads.reviews.length > 0 && html`
         <${DuplicatesDialog} reviews=${uploads.reviews} onResolve=${uploads.resolve} onClose=${() => setReviewing(false)} />`}
