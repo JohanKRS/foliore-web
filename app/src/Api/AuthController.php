@@ -13,6 +13,8 @@ use Foliore\Install\Installer;
 use Foliore\Security\LoginThrottle;
 use Foliore\Security\Passwords;
 use Foliore\Security\Sessions;
+use Foliore\Security\Vault;
+use Foliore\Security\VaultError;
 use Foliore\Version;
 
 final class AuthController
@@ -75,13 +77,21 @@ final class AuthController
         if (Passwords::needsRehash($hash)) {
             $settings->set('password_hash', Passwords::hash($password));
         }
+        $recoveryKey = null;
+        if (Vault::exists($settings)) {
+            try {
+                $key = Vault::unlockWithPassword($settings, $password);
+            } catch (VaultError $error) {
+                throw new HttpError(500, 'vault_damaged', 'The library key does not open with this password. The database may have been changed.');
+            }
+        } else {
+            // Libraries installed before books were encrypted get their key at the next sign-in.
+            ['key' => $key, 'recoveryKey' => $recoveryKey] = Vault::create($settings, $password);
+        }
         $sessions = new Sessions($pdo);
         $sessions->purgeExpired($now);
         $throttle->purge($now);
-        $session = $sessions->create($request->ip(), $request->userAgent(), $now);
-        $response = Response::json(['csrf' => $session['csrf']]);
-        Guard::setSessionCookie($response, $request, $session['token'], $now);
-        return $response;
+        return Guard::signedIn($this->app, $request, $key, ['recoveryKey' => $recoveryKey]);
     }
 
     public function logout(Request $request): Response

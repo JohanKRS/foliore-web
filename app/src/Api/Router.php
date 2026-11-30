@@ -22,10 +22,13 @@ final class Router
     {
     }
 
+    /** Routes that take a raw file body instead of JSON. */
+    private const BINARY = ['uploads/part', 'books/cover'];
+
     public function dispatch(Request $request, string $route): Response
     {
         if ($request->method === 'POST') {
-            Guard::sameOrigin($request);
+            Guard::sameOrigin($request, in_array($route, self::BINARY, true));
         } elseif ($request->method !== 'GET') {
             throw new HttpError(405, 'method_not_allowed');
         }
@@ -33,6 +36,8 @@ final class Router
         $install = new InstallController($this->app);
         $auth = new AuthController($this->app);
         $settings = new SettingsController($this->app);
+        $library = new LibraryController($this->app);
+        $uploads = new UploadController($this->app);
 
         return match ($request->method . ' ' . $route) {
             'GET state' => $auth->state($request),
@@ -45,6 +50,26 @@ final class Router
             'GET settings' => $settings->show($request),
             'POST settings/preferences' => $settings->preferences($request),
             'POST settings/password' => $settings->password($request),
+            'POST settings/recovery-key' => $settings->recoveryKey($request),
+            'GET books' => $library->list($request),
+            'GET books/get' => $library->show($request),
+            'GET books/cover' => $library->cover($request),
+            'GET books/file' => $library->file($request),
+            'GET books/original' => $library->original($request),
+            'POST books/update' => $library->update($request),
+            'POST books/update-batch' => $library->updateBatch($request),
+            'POST books/delete' => $library->delete($request),
+            'POST books/cover' => $library->uploadCover($request),
+            'POST books/recover-cover' => $library->recoverCover($request),
+            'POST books/prepare' => $library->prepare($request),
+            'POST books/export' => $library->export($request),
+            'POST books/delete-original' => $library->deleteOriginal($request),
+            'GET uploads' => $uploads->pending($request),
+            'POST uploads/start' => $uploads->start($request),
+            'POST uploads/part' => $uploads->part($request),
+            'POST uploads/finish' => $uploads->finish($request),
+            'POST uploads/resolve' => $uploads->resolve($request),
+            'POST uploads/cancel' => $uploads->cancel($request),
             default => throw new HttpError(404, 'not_found', 'Unknown API route.'),
         };
     }

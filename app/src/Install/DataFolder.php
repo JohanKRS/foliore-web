@@ -7,7 +7,7 @@ namespace Foliore\Install;
 use Foliore\Paths;
 
 /**
- * The data folder holds the database, the books and their covers. It is
+ * The data folder holds the database and the encrypted book files. It is
  * blocked for web visitors in three ways: an .htaccess file for Apache, an
  * empty index file, and the installer's own check from the browser, which
  * catches servers that ignore .htaccess (Nginx, AllowOverride None).
@@ -20,7 +20,7 @@ final class DataFolder
     /** Names the installer may find in a folder it is asked to use. Anything else means "someone else's folder". */
     private const KNOWN_ENTRIES = [
         '.htaccess', 'index.html', 'web.config', self::PROBE_FILE, 'foliore.sqlite', 'foliore.sqlite-wal',
-        'foliore.sqlite-shm', 'foliore.sqlite-journal', 'books', 'originals', 'tmp', 'backups', 'cache', 'sync',
+        'foliore.sqlite-shm', 'foliore.sqlite-journal', 'blobs', 'books', 'originals', 'tmp', 'backups', 'cache', 'sync',
     ];
 
     public const HTACCESS = <<<'TXT'
@@ -93,7 +93,7 @@ final class DataFolder
         if (!is_writable($dir)) {
             throw new \RuntimeException('data_dir_not_writable');
         }
-        foreach (['books', 'originals', 'tmp', 'backups'] as $child) {
+        foreach (['blobs', 'tmp', 'backups'] as $child) {
             if (!is_dir("$dir/$child") && !@mkdir("$dir/$child", 0750) && !is_dir("$dir/$child")) {
                 throw new \RuntimeException('data_dir_not_writable');
             }

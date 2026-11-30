@@ -4,6 +4,7 @@ import { errorText, language, t } from '../i18n.js';
 import {
   ChoiceGroup, LanguageSelect, Notice, PasswordField, formatWait, themeOptions, useCountdown,
 } from './common.js';
+import { RecoveryKeyPanel } from './recovery.js';
 
 export function SettingsView({ onSignedOut, onLanguage }) {
   const [settings, setSettings] = useState(null);
@@ -31,6 +32,7 @@ export function SettingsView({ onSignedOut, onLanguage }) {
       <h1 class="page-title">${t('nav.settings')}</h1>
       <${Appearance} settings=${settings} onChange=${setSettings} onLanguage=${onLanguage} />
       <${ChangePassword} onChanged=${reload} />
+      <${RecoveryKeyCard} />
       <${SessionsCard} settings=${settings} onChanged=${reload} onSignedOut=${onSignedOut} />
       <${About} settings=${settings} />
     </section>`;
@@ -111,6 +113,51 @@ function ChangePassword({ onChanged }) {
           disabled=${busy || wait > 0 || current === '' || next.length < 8 || mismatch || confirm === ''}>
           ${t('settings.changePassword')}
         </button>
+      </div>
+    </form>`;
+}
+
+function RecoveryKeyCard() {
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [created, setCreated] = useState(null);
+  const [wait, startWait] = useCountdown();
+
+  async function submit(event) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await api('settings/recovery-key', { password });
+      setPassword('');
+      setCreated(result.recoveryKey);
+    } catch (failure) {
+      setError(failure);
+      if (failure.details && failure.details.retryAfter) startWait(failure.details.retryAfter);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (created) {
+    return html`
+      <section class="card section">
+        <${RecoveryKeyPanel} recoveryKey=${created} onDone=${() => setCreated(null)} doneLabel=${t('action.done')} />
+      </section>`;
+  }
+
+  return html`
+    <form class="card section" onSubmit=${submit}>
+      <h2>${t('recovery.settingsTitle')}</h2>
+      <p>${t('recovery.settingsBody')}</p>
+      <${PasswordField} id="recovery-password" label=${t('field.password')} value=${password} onInput=${setPassword}
+        autocomplete="current-password" />
+      ${error && html`<${Notice} tone="danger">
+        ${errorText(error)}${wait > 0 ? ` ${t('login.waitFor', { time: formatWait(wait) })}` : ''}
+      <//>`}
+      <div class="actions">
+        <button type="submit" class="button" disabled=${busy || wait > 0 || password === ''}>${t('recovery.settingsCreate')}</button>
       </div>
     </form>`;
 }

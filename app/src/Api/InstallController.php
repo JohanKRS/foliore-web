@@ -11,7 +11,6 @@ use Foliore\Http\Response;
 use Foliore\Install\InstallError;
 use Foliore\Install\Installer;
 use Foliore\Install\Requirements;
-use Foliore\Security\Sessions;
 
 /**
  * The installer's three calls. They only answer while config.php does not
@@ -60,23 +59,20 @@ final class InstallController
             'dataDir' => Guard::string($data, 'dataDir', 4096),
             'language' => Guard::string($data, 'language', 16),
             'theme' => Guard::string($data, 'theme', 16),
+            'recoveryKey' => Guard::string($data, 'recoveryKey', 256),
         ];
         if (Guard::string($data, 'passwordConfirm', 4096) !== $input['password']) {
             throw new HttpError(400, 'passwords_do_not_match');
         }
         try {
-            (new Installer($this->app->root))->finish($input);
+            $result = (new Installer($this->app->root))->finish($input);
         } catch (InstallError $error) {
             throw new HttpError(400, $error->getMessage());
         }
         $this->app->reloadConfig();
 
         // The person who just chose the password is signed in right away.
-        $now = $this->app->now();
-        $session = (new Sessions($this->app->pdo()))->create($request->ip(), $request->userAgent(), $now);
-        $response = Response::json(['installed' => true, 'csrf' => $session['csrf']]);
-        Guard::setSessionCookie($response, $request, $session['token'], $now);
-        return $response;
+        return Guard::signedIn($this->app, $request, $result['key'], ['installed' => true, 'recoveryKey' => $result['recoveryKey']]);
     }
 
     private function assertRequirements(): void

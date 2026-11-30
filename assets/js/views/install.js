@@ -4,6 +4,7 @@ import { errorText, language, t } from '../i18n.js';
 import {
   ChoiceGroup, InsecureNotice, LanguageSelect, Notice, PasswordField, Wordmark, themeOptions,
 } from './common.js';
+import { RecoveryKeyPanel } from './recovery.js';
 
 /**
  * First run, in three steps: the server check, the data folder (with a check
@@ -14,6 +15,7 @@ export function InstallView({ state, onInstalled, onLanguage }) {
   const [requirements, setRequirements] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [folder, setFolder] = useState(null);
+  const [recoveryKey, setRecoveryKey] = useState(null);
 
   useEffect(() => {
     api('install/requirements').then(setRequirements, setLoadError);
@@ -38,8 +40,10 @@ export function InstallView({ state, onInstalled, onLanguage }) {
         ${requirements && step === 1 && html`<${RequirementsStep} requirements=${requirements} onNext=${() => setStep(2)} />`}
         ${requirements && step === 2 && html`
           <${FolderStep} folder=${folder} onFolder=${setFolder} onBack=${() => setStep(1)} onNext=${() => setStep(3)} />`}
-        ${requirements && step === 3 && html`
-          <${PasswordStep} folder=${folder} onBack=${() => setStep(2)} onInstalled=${onInstalled} onLanguage=${onLanguage} />`}
+        ${requirements && step === 3 && !recoveryKey && html`
+          <${PasswordStep} folder=${folder} onBack=${() => setStep(2)} onLanguage=${onLanguage}
+            onInstalled=${(key) => (key ? setRecoveryKey(key) : onInstalled())} />`}
+        ${recoveryKey && html`<${RecoveryKeyPanel} recoveryKey=${recoveryKey} onDone=${onInstalled} doneLabel=${t('recovery.openLibrary')} />`}
       </section>
     </main>`;
 }
@@ -123,6 +127,7 @@ function FolderStep({ folder, onFolder, onBack, onNext }) {
 function PasswordStep({ folder, onBack, onInstalled, onLanguage }) {
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [recoveryKey, setRecoveryKey] = useState('');
   const [theme, setTheme] = useState('system');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -145,9 +150,10 @@ function PasswordStep({ folder, onBack, onInstalled, onLanguage }) {
         passwordConfirm: confirm,
         language: language(),
         theme,
+        recoveryKey: folder.needsRecoveryKey ? recoveryKey : '',
       });
       setCsrf(result.csrf);
-      await onInstalled();
+      await onInstalled(result.recoveryKey || null);
     } catch (failure) {
       setError(failure);
       setBusy(false);
@@ -159,6 +165,13 @@ function PasswordStep({ folder, onBack, onInstalled, onLanguage }) {
       <h2>${t('install.step3')}</h2>
       <p>${t('install.passwordIntro')}</p>
       ${folder.existingLibrary && html`<${Notice} tone="info">${t('install.existingLibraryPassword')}<//>`}
+      ${folder.needsRecoveryKey && html`
+        <div class="field">
+          <label for="recovery-key">${t('recovery.fieldLabel')}</label>
+          <input id="recovery-key" class="mono-input" value=${recoveryKey} onInput=${(event) => setRecoveryKey(event.currentTarget.value)}
+            autocomplete="off" spellcheck="false" autocapitalize="characters" required />
+          <p class="hint">${t('recovery.fieldHint')}</p>
+        </div>`}
       <${PasswordField} id="new-password" label=${t('field.password')} value=${password} onInput=${setPassword}
         autocomplete="new-password" autofocus=${true} hint=${t('password.rules')} />
       <${PasswordField} id="confirm-password" label=${t('field.passwordConfirm')} value=${confirm} onInput=${setConfirm}
@@ -168,7 +181,8 @@ function PasswordStep({ folder, onBack, onInstalled, onLanguage }) {
       ${error && html`<${Notice} tone="danger">${errorText(error)}<//>`}
       <div class="actions">
         <button type="button" class="button" onClick=${onBack} disabled=${busy}>${t('action.back')}</button>
-        <button type="submit" class="button primary" disabled=${busy || password.length < 8 || mismatch || confirm === ''}>
+        <button type="submit" class="button primary"
+          disabled=${busy || password.length < 8 || mismatch || confirm === '' || (folder.needsRecoveryKey && recoveryKey.trim() === '')}>
           ${busy ? t('status.installing') : t('install.finish')}
         </button>
       </div>

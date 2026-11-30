@@ -10,6 +10,8 @@ final class Response
     public array $headers = [];
     /** @var list<array{name: string, value: string, options: array<string, mixed>}> */
     public array $cookies = [];
+    /** @var (\Closure(callable(string): void): void)|null writes the body in parts, for large files */
+    public ?\Closure $stream = null;
 
     public function __construct(
         public int $status = 200,
@@ -45,6 +47,39 @@ final class Response
         return new self($status, $html, 'text/html; charset=utf-8');
     }
 
+    /**
+     * A file sent in parts as $write produces them, so a large book is never
+     * held in memory. $download names the file the browser saves.
+     *
+     * @param \Closure(callable(string): void): void $write
+     */
+    public static function stream(\Closure $write, string $contentType, ?string $download = null, ?int $length = null): self
+    {
+        $response = new self(200, '', $contentType);
+        $response->stream = $write;
+        if ($length !== null) {
+            $response->headers['Content-Length'] = (string) $length;
+        }
+        if ($download !== null) {
+            $fallback = preg_replace('/[^A-Za-z0-9 ._()-]+/', '_', $download) ?? 'book.epub';
+            $response->headers['Content-Disposition'] = 'attachment; filename="' . $fallback . '"; filename*=UTF-8\'\'' . rawurlencode($download);
+        }
+        return $response;
+    }
+
+    /** The whole body, running the stream if there is one (for tests). */
+    public function output(): string
+    {
+        if ($this->stream === null) {
+            return $this->body;
+        }
+        $body = '';
+        ($this->stream)(static function (string $part) use (&$body): void {
+            $body .= $part;
+        });
+        return $body;
+    }
+
     /** @param array<string, mixed> $options */
     public function cookie(string $name, string $value, array $options): self
     {
@@ -64,6 +99,17 @@ final class Response
                 setcookie($cookie['name'], $cookie['value'], $cookie['options']);
             }
         }
-        echo $this->body;
+        if ($this->stream === null) {
+            echo $this->body;
+            return;
+        }
+        @set_time_limit(0);
+        while (ob_get_level() > 0) {
+            ob_end_flush();
+        }
+        ($this->stream)(static function (string $part): void {
+            echo $part;
+            flush();
+        });
     }
 }

@@ -9,6 +9,7 @@ use Foliore\Install\DataFolder;
 use Foliore\Install\InstallError;
 use Foliore\Install\Installer;
 use Foliore\Security\Passwords;
+use Foliore\Security\Vault;
 use Foliore\Storage\Database;
 use Foliore\Storage\Migrator;
 use Foliore\Storage\Settings;
@@ -53,7 +54,7 @@ final class InstallerTest extends TestCase
         $this->assertTrue(is_file("$root/data/web.config"));
         $this->assertTrue(is_file("$root/data/index.html"));
         $this->assertSame(DataFolder::PROBE_TEXT . "\n", file_get_contents("$root/data/probe.txt"));
-        foreach (['books', 'originals', 'tmp', 'backups'] as $child) {
+        foreach (['blobs', 'tmp', 'backups'] as $child) {
             $this->assertTrue(is_dir("$root/data/$child"), "$child exists");
         }
         // Preparing again is harmless.
@@ -63,7 +64,9 @@ final class InstallerTest extends TestCase
     public function testFinishWritesConfigLast(): void
     {
         $root = $this->temporarySite();
-        $config = (new Installer($root))->finish(['password' => 'a long password', 'dataDir' => '', 'language' => 'pt-BR', 'theme' => 'dark']);
+        $result = (new Installer($root))->finish(['password' => 'a long password', 'dataDir' => '', 'language' => 'pt-BR', 'theme' => 'dark']);
+        $config = $result['config'];
+        $this->assertTrue(Vault::parseRecoveryKey((string) $result['recoveryKey']) !== null, 'a new library gets a recovery key');
         $this->assertTrue(is_file("$root/config.php"));
         $loaded = Config::load($root);
         $this->assertSame('data', $loaded->get('data_dir'), 'a folder inside the site is stored relative, so the site can move');
@@ -72,6 +75,7 @@ final class InstallerTest extends TestCase
         $this->assertSame($config->get('secret_key'), $loaded->get('secret_key'));
         $settings = new Settings(Database::open($loaded->databasePath()));
         $this->assertTrue(Passwords::verify('a long password', (string) $settings->get('password_hash')));
+        $this->assertSame($result['key']->publicKey, Vault::unlockWithPassword($settings, 'a long password')->publicKey);
         $this->assertSame('pt-BR', $settings->get('language'));
         $this->assertSame('dark', $settings->get('theme'));
         $this->assertTrue(preg_match('/^web-[0-9a-f-]{36}$/', (string) $settings->get('device_id')) === 1);

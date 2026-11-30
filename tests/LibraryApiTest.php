@@ -1,0 +1,330 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Foliore\Tests;
+
+use Foliore\App;
+use Foliore\Security\Sessions;
+use Foliore\Storage\Database;
+
+final class LibraryApiTest extends TestCase
+{
+    private int $now = 1_800_000_000;
+    private string $root = '';
+
+    private function app(): App
+    {
+        return new App($this->root, fn (): int => $this->now);
+    }
+
+    /** @return array{0: App, 1: array<string, string>, 2: array<string, string>, 3: string} app, cookies, csrf header, recovery key */
+    private function installed(): array
+    {
+        $this->root = $this->temporarySite();
+        $app = $this->app();
+        $response = $this->request($app, 'POST', 'install/finish', [
+            'password' => 'correct horse battery',
+            'passwordConfirm' => 'correct horse battery',
+            'dataDir' => '',
+            'language' => 'en',
+            'theme' => 'system',
+        ]);
+        $this->assertSame(200, $response->status, $response->body);
+        $body = self::body($response);
+        $this->assertTrue(is_string($body['recoveryKey']));
+        return [$app, [Sessions::COOKIE => (string) self::cookieValue($response, Sessions::COOKIE)], ['X-Foliore-CSRF' => $body['csrf']], $body['recoveryKey']];
+    }
+
+    /** Uploads a file in parts of $partBytes and returns the import result. */
+    private function upload(App $app, array $cookies, array $csrf, string $path, string $name = 'book.epub', int $partBytes = 4096): array
+    {
+        $bytes = (string) file_get_contents($path);
+        $start = $this->request($app, 'POST', 'uploads/start', ['name' => $name, 'size' => strlen($bytes)], $cookies, $csrf);
+        $this->assertSame(200, $start->status, $start->body);
+        $id = self::body($start)['id'];
+        for ($offset = 0; $offset < strlen($bytes); $offset += $partBytes) {
+            $part = $this->rawRequest($app, 'POST', ['api' => 'uploads/part', 'id' => $id, 'offset' => (string) $offset], substr($bytes, $offset, $partBytes), $cookies, $csrf);
+            $this->assertSame(200, $part->status, $part->body);
+        }
+        $finish = $this->request($app, 'POST', 'uploads/finish', ['id' => $id], $cookies, $csrf);
+        $this->assertSame(200, $finish->status, $finish->body);
+        return self::body($finish)['result'];
+    }
+
+    /** @return list<string> every file under the data folder, read raw */
+    private function dataFiles(): array
+    {
+        $contents = [];
+        $iterator = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($this->root . '/data', \FilesystemIterator::SKIP_DOTS));
+        foreach ($iterator as $file) {
+            if ($file->isFile()) {
+                $contents[] = (string) file_get_contents($file->getPathname());
+            }
+        }
+        return $contents;
+    }
+
+    public function testImportListAndShow(): void
+    {
+        [$app, $cookies, $csrf] = $this->installed();
+        $result = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Memórias Póstumas', 'authors' => ['Machado de Assis'], 'date' => '1881']), 'memorias.epub');
+        $this->assertSame('imported', $result['status']);
+        $bookId = $result['bookId'];
+
+        $books = self::body($this->request($app, 'GET', 'books', null, $cookies))['books'];
+        $this->assertSame(1, count($books));
+        $this->assertSame('Memórias Póstumas', $books[0]['title']);
+        $this->assertSame(['Machado de Assis'], $books[0]['authors']);
+        $this->assertSame('Machado de Assis', $books[0]['sortAuthor']);
+        $this->assertSame('1881', $books[0]['publishedDate']);
+        $this->assertSame('IMPORTED', $books[0]['status']);
+        $this->assertSame('LOCAL_ONLY', $books[0]['syncStatus']);
+        $this->assertSame(1, $books[0]['revision']);
+        $this->assertSame('2027-01-15T08:00:00Z', $books[0]['importedAt']);
+
+        $detail = self::body($this->request($app, 'GET', 'books/get', null, $cookies, [], '203.0.113.7'))['error'] ?? null;
+        $this->assertSame('book_not_found', $detail['code'] ?? null, 'the id is required');
+        $show = $app->handle(new \Foliore\Http\Request('GET', ['api' => 'books/get', 'id' => $bookId], ['REQUEST_METHOD' => 'GET', 'HTTP_HOST' => 'books.example.org', 'SCRIPT_NAME' => '/library/index.php'], $cookies));
+        $book = self::body($show)['book'];
+        $this->assertSame('memorias.epub', $book['originals'][0]['name']);
+        $this->assertSame('OEBPS/content.opf', $book['technical']['opfPath']);
+        $this->assertSame('Machado de Assis - Memórias Póstumas.epub', $book['exportFileName']);
+
+        $changes = Database::open($this->root . '/data/foliore.sqlite')->query('SELECT line FROM book_change')->fetchAll(\PDO::FETCH_COLUMN);
+        $this->assertSame(['{"type":"imported","at":"2027-01-15T08:00:00Z","bookId":"' . $bookId . '"}'], $changes);
+
+        $cover = $this->rawRequest($app, 'GET', ['api' => 'books/cover', 'id' => $bookId, 'v' => (string) $books[0]['cover']], '', $cookies);
+        $this->assertSame(200, $cover->status);
+        $this->assertSame('image/jpeg', $cover->headers['Content-Type']);
+        $this->assertSame([420, 630], array_slice(getimagesizefromstring($cover->body), 0, 2));
+        $this->assertTrue(str_contains($cover->headers['Cache-Control'], 'private'));
+
+        $this->assertSame(401, $this->rawRequest($app, 'GET', ['api' => 'books/cover', 'id' => $bookId], '')->status, 'covers need a session');
+        $this->assertSame(401, $this->request($app, 'GET', 'books')->status);
+    }
+
+    public function testNothingIsStoredUnencrypted(): void
+    {
+        [$app, $cookies, $csrf] = $this->installed();
+        $marker = 'UNIQUE-MARKER-' . bin2hex(random_bytes(8));
+        $path = $this->makeEpub(['text' => $marker]);
+        // Stop halfway: the parts already sent are sealed too.
+        $bytes = (string) file_get_contents($path);
+        $start = self::body($this->request($app, 'POST', 'uploads/start', ['name' => 'half.epub', 'size' => strlen($bytes)], $cookies, $csrf));
+        $this->rawRequest($app, 'POST', ['api' => 'uploads/part', 'id' => $start['id'], 'offset' => '0'], substr($bytes, 0, intdiv(strlen($bytes), 2)), $cookies, $csrf);
+        $this->assertSame('imported', $this->upload($app, $cookies, $csrf, $path)['status']);
+        $coverJpeg = self::jpeg(600, 900, [40, 90, 160]);
+        foreach ($this->dataFiles() as $contents) {
+            $this->assertFalse(str_contains($contents, $marker), 'book text found unencrypted in the data folder');
+            $this->assertFalse(str_contains($contents, 'META-INF/container.xml'), 'EPUB structure found unencrypted');
+            $this->assertFalse(str_contains($contents, substr($coverJpeg, 0, 64)), 'cover found unencrypted');
+        }
+        $this->assertSame([], glob($this->root . '/data/tmp/*.epub') ?: [], 'no temporary book is left');
+    }
+
+    public function testDuplicatesAndReview(): void
+    {
+        [$app, $cookies, $csrf] = $this->installed();
+        $path = $this->makeEpub(['title' => 'Original']);
+        $first = $this->upload($app, $cookies, $csrf, $path);
+        $again = $this->upload($app, $cookies, $csrf, $path, 'copy.epub');
+        $this->assertSame('duplicate', $again['status']);
+        $this->assertSame($first['bookId'], $again['bookId']);
+
+        $edition = $this->makeEpub(['title' => 'New edition', 'cover' => self::jpeg(300, 450, [1, 2, 3])]);
+        $review = $this->upload($app, $cookies, $csrf, $edition, 'edition.epub');
+        $this->assertSame('review', $review['status']);
+        $this->assertSame('Original', $review['review']['existing']['title']);
+        $this->assertSame('New edition', $review['review']['incoming']['title']);
+        $pending = self::body($this->request($app, 'GET', 'uploads', null, $cookies))['reviews'];
+        $this->assertSame($review['review']['id'], $pending[0]['id']);
+        $this->assertTrue(str_starts_with((string) $pending[0]['incoming']['cover'], 'data:image/jpeg;base64,'), 'the incoming cover is shown');
+        $this->assertSame([300, 450], array_slice(getimagesizefromstring(base64_decode(substr($pending[0]['incoming']['cover'], 23))), 0, 2));
+        $pdo = Database::open($this->root . '/data/foliore.sqlite');
+        $stored = (string) $pdo->query("SELECT review_json FROM upload WHERE state = 'review'")->fetchColumn();
+        $this->assertFalse(str_contains($stored, substr($pending[0]['incoming']['cover'], 23, 64)), 'the incoming cover is not stored unencrypted');
+
+        $this->now += 60;
+        $resolved = self::body($this->request($app, 'POST', 'uploads/resolve', ['id' => $review['review']['id'], 'choice' => 'use_imported'], $cookies, $csrf))['result'];
+        $this->assertSame('imported', $resolved['status']);
+        $books = self::body($this->request($app, 'GET', 'books', null, $cookies))['books'];
+        $this->assertSame(['New edition'], array_column($books, 'title'), 'the library copy was replaced');
+        $this->assertSame([], self::body($this->request($app, 'GET', 'uploads', null, $cookies))['reviews']);
+
+        $third = $this->upload($app, $cookies, $csrf, $path, 'back.epub');
+        $this->assertSame('review', $third['status']);
+        $kept = self::body($this->request($app, 'POST', 'uploads/resolve', ['id' => $third['review']['id'], 'choice' => 'keep_library'], $cookies, $csrf))['result'];
+        $this->assertSame('duplicate', $kept['status']);
+        $this->assertSame(1, count(self::body($this->request($app, 'GET', 'books', null, $cookies))['books']));
+        $this->assertSame(3, (int) $pdo->query('SELECT COUNT(*) FROM blob')->fetchColumn(), 'only the remaining book, cover and thumbnail');
+        $this->assertSame(3, count(glob($this->root . '/data/blobs/*') ?: []));
+    }
+
+    public function testUploadChecks(): void
+    {
+        [$app, $cookies, $csrf] = $this->installed();
+        $this->assertSame('not_epub', self::errorCode($this->request($app, 'POST', 'uploads/start', ['name' => 'book.pdf', 'size' => 10], $cookies, $csrf)));
+        $this->assertSame('too_large', self::errorCode($this->request($app, 'POST', 'uploads/start', ['name' => 'big.epub', 'size' => 300 * 1024 * 1024], $cookies, $csrf)));
+        $id = self::body($this->request($app, 'POST', 'uploads/start', ['name' => 'b.epub', 'size' => 10], $cookies, $csrf))['id'];
+        $wrong = $this->rawRequest($app, 'POST', ['api' => 'uploads/part', 'id' => $id, 'offset' => '5'], '12345', $cookies, $csrf);
+        $this->assertSame(409, $wrong->status);
+        $this->assertSame(0, self::body($wrong)['error']['received']);
+        $json = $this->request($app, 'POST', 'uploads/part', ['x' => 1], $cookies, $csrf);
+        $this->assertSame('binary_required', self::errorCode($json));
+        $noCsrf = $this->rawRequest($app, 'POST', ['api' => 'uploads/part', 'id' => $id, 'offset' => '0'], '12345', $cookies);
+        $this->assertSame('bad_csrf_token', self::errorCode($noCsrf));
+        $this->assertSame('upload_incomplete', self::errorCode($this->request($app, 'POST', 'uploads/finish', ['id' => $id], $cookies, $csrf)));
+        $this->rawRequest($app, 'POST', ['api' => 'uploads/part', 'id' => $id, 'offset' => '0'], '0123456789', $cookies, $csrf);
+        $failed = self::body($this->request($app, 'POST', 'uploads/finish', ['id' => $id], $cookies, $csrf))['result'];
+        $this->assertSame(['status' => 'failed', 'reason' => 'cannot_open', 'name' => 'b.epub'], $failed);
+    }
+
+    public function testEditPrepareDownloadAndDelete(): void
+    {
+        [$app, $cookies, $csrf] = $this->installed();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Draft']))['bookId'];
+        $this->now += 10;
+        $edited = $this->request($app, 'POST', 'books/update', ['id' => $bookId, 'metadata' => [
+            'title' => '  Final title ', 'subtitle' => '', 'authors' => ['Ana Maria', ' ', 'Bruno'], 'sortAuthor' => 'Maria, Ana',
+            'language' => 'pt-BR', 'publisher' => 'Casa', 'publishedDate' => 'March 3, 2001', 'description' => 'Sobre.', 'tags' => ['Ficção', ''],
+            'isbn' => '9780306406157', 'seriesName' => 'Saga', 'seriesIndex' => '2,5',
+        ]], $cookies, $csrf);
+        $this->assertSame(200, $edited->status, $edited->body);
+        $book = self::body($edited)['book'];
+        $this->assertSame('Final title', $book['title']);
+        $this->assertSame(null, $book['subtitle']);
+        $this->assertSame(['Ana Maria', 'Bruno'], $book['authors']);
+        $this->assertSame('2001-03-03', $book['publishedDate']);
+        $this->assertSame(['Ficção'], $book['tags']);
+        $this->assertSame(2.5, $book['seriesIndex']);
+        $this->assertSame('EDITED', $book['status']);
+        $this->assertSame('PENDING_UPLOAD', $book['syncStatus']);
+        $this->assertSame('MANUAL', $book['source']);
+        $this->assertSame(2, $book['revision']);
+        $this->assertSame('title_required', self::errorCode($this->request($app, 'POST', 'books/update', ['id' => $bookId, 'metadata' => ['title' => ' ']], $cookies, $csrf)));
+
+        $export = self::body($this->request($app, 'POST', 'books/export', ['id' => $bookId], $cookies, $csrf));
+        $this->assertSame('PREPARED', $export['book']['status']);
+        $this->assertSame(3, $export['book']['revision']);
+        $this->assertSame('Ana Maria - Final title.epub', $export['fileName']);
+        parse_str((string) parse_url($export['download'], PHP_URL_QUERY), $query);
+        $file = $this->rawRequest($app, 'GET', $query, '', $cookies);
+        $this->assertSame(200, $file->status);
+        $this->assertSame('application/epub+zip', $file->headers['Content-Type']);
+        $this->assertTrue(str_contains($file->headers['Content-Disposition'], "filename*=UTF-8''Ana%20Maria%20-%20Final%20title.epub"));
+        $epub = $file->output();
+        $this->assertSame((int) $file->headers['Content-Length'], strlen($epub));
+        $downloaded = $this->temporaryDir() . '/downloaded.epub';
+        file_put_contents($downloaded, $epub);
+        $archive = \Foliore\Epub\EpubArchive::open($downloaded);
+        $parsed = (new \Foliore\Epub\EpubParser())->parse($archive);
+        $archive->close();
+        $this->assertSame('Final title', $parsed['metadata']['title']);
+        $this->assertSame(['Ana Maria', 'Bruno'], $parsed['metadata']['authors']);
+
+        $this->now += 10;
+        $again = self::body($this->request($app, 'POST', 'books/export', ['id' => $bookId], $cookies, $csrf));
+        $this->assertSame(3, $again['book']['revision'], 'a current prepared EPUB is not written again');
+
+        $cover = $this->rawRequest($app, 'POST', ['api' => 'books/cover', 'id' => $bookId], self::jpeg(800, 1200, [200, 0, 0]), $cookies, $csrf);
+        $this->assertSame(200, $cover->status, $cover->body);
+        $this->assertSame('OUTDATED_PREPARED', self::body($cover)['book']['status']);
+        $this->assertTrue(self::body($cover)['book']['cover'] !== $again['book']['cover']);
+        $this->assertSame('unreadable_image', self::errorCode($this->rawRequest($app, 'POST', ['api' => 'books/cover', 'id' => $bookId], 'nope', $cookies, $csrf)));
+
+        $original = $this->rawRequest($app, 'GET', ['api' => 'books/original', 'id' => $bookId, 'original' => $again['book']['originals'][0]['id']], '', $cookies);
+        $this->assertSame(200, $original->status);
+        $this->assertSame('Draft', (function (string $bytes): ?string {
+            $path = $this->temporaryDir() . '/original.epub';
+            file_put_contents($path, $bytes);
+            $archive = \Foliore\Epub\EpubArchive::open($path);
+            return (new \Foliore\Epub\EpubParser())->parse($archive)['metadata']['title'];
+        })($original->output()), 'the original is kept as imported');
+
+        $lines = Database::open($this->root . '/data/foliore.sqlite')->query('SELECT line FROM book_change ORDER BY id')->fetchAll(\PDO::FETCH_COLUMN);
+        $this->assertSame(['imported', 'metadata_updated', 'prepared_epub', 'cover_updated'], array_map(static fn (string $line): string => json_decode($line, true)['type'], $lines));
+
+        $deleted = self::body($this->request($app, 'POST', 'books/delete', ['ids' => [$bookId]], $cookies, $csrf));
+        $this->assertSame(1, $deleted['deleted']);
+        $this->assertSame([], glob($this->root . '/data/blobs/*') ?: [], 'every file of the book is gone');
+        $pdo = Database::open($this->root . '/data/foliore.sqlite');
+        foreach (['book', 'book_metadata', 'epub_technical_info', 'book_original', 'book_change', 'blob'] as $table) {
+            $this->assertSame(0, (int) $pdo->query("SELECT COUNT(*) FROM $table")->fetchColumn(), $table);
+        }
+    }
+
+    public function testBatchEdit(): void
+    {
+        [$app, $cookies, $csrf] = $this->installed();
+        $first = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'One', 'text' => 'one']))['bookId'];
+        $second = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Two', 'text' => 'two']))['bookId'];
+        $this->assertSame('batch_no_changes', self::errorCode($this->request($app, 'POST', 'books/update-batch', ['ids' => [$first], 'patch' => ['publisher' => ' ']], $cookies, $csrf)));
+        $result = self::body($this->request($app, 'POST', 'books/update-batch', ['ids' => [$second, $first], 'patch' => ['seriesName' => 'Saga', 'seriesIndexStart' => 3, 'tags' => ['A', 'B']]], $cookies, $csrf));
+        $this->assertSame(2, $result['updated']);
+        $books = [];
+        foreach (self::body($this->request($app, 'GET', 'books', null, $cookies))['books'] as $book) {
+            $books[$book['id']] = $book;
+        }
+        $this->assertSame(3.0, (float) $books[$second]['seriesIndex']);
+        $this->assertSame(4.0, (float) $books[$first]['seriesIndex']);
+        $this->assertSame(['A', 'B'], $books[$first]['tags']);
+        $this->assertSame(['Ada Lovelace'], $books[$first]['authors'], 'fields left out are kept');
+    }
+
+    public function testPasswordChangeAndReinstallKeepTheBooksReadable(): void
+    {
+        [$app, $cookies, $csrf, $recovery] = $this->installed();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub())['bookId'];
+        $changed = $this->request($app, 'POST', 'settings/password', ['current' => 'correct horse battery', 'new' => 'new secret phrase', 'confirm' => 'new secret phrase'], $cookies, $csrf);
+        $this->assertSame(200, $changed->status, $changed->body);
+        $this->assertSame(200, $this->rawRequest($app, 'GET', ['api' => 'books/cover', 'id' => $bookId], '', $cookies)->status, 'this browser keeps access');
+
+        $login = $this->request($this->app(), 'POST', 'auth/login', ['password' => 'new secret phrase']);
+        $this->assertSame(200, $login->status, $login->body);
+        $this->assertSame(null, self::body($login)['recoveryKey']);
+        $fresh = [Sessions::COOKIE => (string) self::cookieValue($login, Sessions::COOKIE)];
+        $this->assertSame(200, $this->rawRequest($this->app(), 'GET', ['api' => 'books/cover', 'id' => $bookId], '', $fresh)->status);
+
+        // Forgot the password: delete config.php and install again over the same folder.
+        unlink($this->root . '/config.php');
+        $prepare = $this->request($this->app(), 'POST', 'install/prepare', ['dataDir' => 'data']);
+        $this->assertSame(200, $prepare->status, $prepare->body);
+        $prepared = self::body($prepare);
+        $this->assertTrue($prepared['needsRecoveryKey']);
+        $input = ['password' => 'third password', 'passwordConfirm' => 'third password', 'dataDir' => 'data', 'language' => 'en', 'theme' => 'system'];
+        $this->assertSame('recovery_key_required', self::errorCode($this->request($this->app(), 'POST', 'install/finish', $input)));
+        $this->assertSame('wrong_recovery_key', self::errorCode($this->request($this->app(), 'POST', 'install/finish', $input + ['recoveryKey' => 'AAAA-BBBB-CCCC-DDDD-EEEE-FFFF-GGGG-HHHH'])));
+        $this->assertFalse(is_file($this->root . '/config.php'));
+        $installed = $this->request($this->app(), 'POST', 'install/finish', $input + ['recoveryKey' => strtolower($recovery)]);
+        $this->assertSame(200, $installed->status, $installed->body);
+        $this->assertSame(null, self::body($installed)['recoveryKey'], 'the recovery key stays the same');
+        $cookies = [Sessions::COOKIE => (string) self::cookieValue($installed, Sessions::COOKIE)];
+        $this->assertSame(200, $this->rawRequest($this->app(), 'GET', ['api' => 'books/cover', 'id' => $bookId], '', $cookies)->status);
+        $this->assertSame(1, count(self::body($this->request($this->app(), 'GET', 'books', null, $cookies))['books']));
+    }
+
+    public function testNewRecoveryKeyNeedsThePassword(): void
+    {
+        [$app, $cookies, $csrf, $recovery] = $this->installed();
+        $this->assertSame('wrong_current_password', self::errorCode($this->request($app, 'POST', 'settings/recovery-key', ['password' => 'wrong one'], $cookies, $csrf)));
+        $new = self::body($this->request($app, 'POST', 'settings/recovery-key', ['password' => 'correct horse battery'], $cookies, $csrf))['recoveryKey'];
+        $this->assertTrue($new !== $recovery && strlen($new) === 39);
+    }
+
+    public function testOlderSessionsAndLibrariesGetAKeyAtSignIn(): void
+    {
+        [$app, $cookies, $csrf] = $this->installed();
+        $pdo = Database::open($this->root . '/data/foliore.sqlite');
+        // As left by the first version: no library key, a session without one.
+        $pdo->exec("DELETE FROM settings WHERE key LIKE 'vault.%'");
+        $pdo->exec('UPDATE sessions SET vault_key = NULL');
+        $this->assertSame('not_signed_in', self::errorCode($this->request($app, 'POST', 'uploads/finish', ['id' => 'x'], $cookies, $csrf)));
+        $this->assertSame('not_signed_in', self::errorCode($this->request($app, 'GET', 'books', null, $cookies)), 'that session is closed');
+        $login = $this->request($this->app(), 'POST', 'auth/login', ['password' => 'correct horse battery']);
+        $this->assertTrue(is_string(self::body($login)['recoveryKey']), 'the first sign-in after the update shows a recovery key');
+        $fresh = [Sessions::COOKIE => (string) self::cookieValue($login, Sessions::COOKIE)];
+        $csrf = ['X-Foliore-CSRF' => self::body($login)['csrf']];
+        $this->assertSame('imported', $this->upload($this->app(), $fresh, $csrf, $this->makeEpub())['status']);
+    }
+}

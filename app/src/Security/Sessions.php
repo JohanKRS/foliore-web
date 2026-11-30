@@ -32,14 +32,20 @@ final class Sessions
         return ['token' => $token, 'csrf' => $csrf, 'idHash' => $idHash];
     }
 
-    /** @return array{idHash: string, csrf: string}|null */
+    /** Stores the library key sealed for this session (see Vault::sealForSession). */
+    public function setVault(string $idHash, string $sealed): void
+    {
+        $this->pdo->prepare('UPDATE sessions SET vault_key = ? WHERE id_hash = ?')->execute([$sealed, $idHash]);
+    }
+
+    /** @return array{idHash: string, csrf: string, token: string, vault: ?string}|null */
     public function find(?string $token, int $now): ?array
     {
         if ($token === null || preg_match('/^[a-f0-9]{64}$/', $token) !== 1) {
             return null;
         }
         $idHash = hash('sha256', $token);
-        $statement = $this->pdo->prepare('SELECT csrf_token, last_seen_at, expires_at FROM sessions WHERE id_hash = ?');
+        $statement = $this->pdo->prepare('SELECT csrf_token, last_seen_at, expires_at, vault_key FROM sessions WHERE id_hash = ?');
         $statement->execute([$idHash]);
         $row = $statement->fetch();
         if ($row === false || (int) $row['expires_at'] <= $now) {
@@ -50,7 +56,12 @@ final class Sessions
             $this->pdo->prepare('UPDATE sessions SET last_seen_at = ?, expires_at = ? WHERE id_hash = ?')
                 ->execute([$now, $now + self::LIFETIME, $idHash]);
         }
-        return ['idHash' => $idHash, 'csrf' => (string) $row['csrf_token']];
+        return [
+            'idHash' => $idHash,
+            'csrf' => (string) $row['csrf_token'],
+            'token' => $token,
+            'vault' => $row['vault_key'] === null ? null : (string) $row['vault_key'],
+        ];
     }
 
     public function destroy(string $idHash): void

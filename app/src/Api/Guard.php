@@ -8,7 +8,9 @@ use Foliore\App;
 use Foliore\Http\HttpError;
 use Foliore\Http\Request;
 use Foliore\Http\Response;
+use Foliore\Security\LibraryKey;
 use Foliore\Security\Sessions;
+use Foliore\Security\Vault;
 
 /** Checks shared by the API controllers. */
 final class Guard
@@ -16,14 +18,15 @@ final class Guard
     public const REQUEST_HEADER = 'X-Foliore-Request';
     public const CSRF_HEADER = 'X-Foliore-CSRF';
 
-    public static function sameOrigin(Request $request): void
+    /** @param bool $binary accept a raw file body (application/octet-stream) instead of JSON */
+    public static function sameOrigin(Request $request, bool $binary = false): void
     {
         if ($request->header(self::REQUEST_HEADER) !== '1') {
             throw new HttpError(403, 'missing_request_header');
         }
         $type = strtolower(trim(explode(';', (string) $request->header('Content-Type'))[0]));
-        if ($type !== 'application/json') {
-            throw new HttpError(415, 'json_required');
+        if ($type !== ($binary ? 'application/octet-stream' : 'application/json')) {
+            throw new HttpError(415, $binary ? 'binary_required' : 'json_required');
         }
         $origin = $request->header('Origin');
         if ($origin !== null && $origin !== 'null') {
@@ -50,7 +53,7 @@ final class Guard
         }
     }
 
-    /** @return array{idHash: string, csrf: string} */
+    /** @return array{idHash: string, csrf: string, token: string, vault: ?string} */
     public static function session(App $app, Request $request): array
     {
         self::installed($app);
@@ -64,10 +67,42 @@ final class Guard
         return $session;
     }
 
-    /** @return array{idHash: string, csrf: string}|null */
+    /** @return array{idHash: string, csrf: string, token: string, vault: ?string}|null */
     public static function currentSession(App $app, Request $request): ?array
     {
         return (new Sessions($app->pdo()))->find($request->cookies[Sessions::COOKIE] ?? null, $app->now());
+    }
+
+    /**
+     * The library key, unlocked with this session's cookie. A session from
+     * before the books were encrypted has none: it must sign in again.
+     *
+     * @param array{idHash: string, csrf: string, token: string, vault: ?string} $session
+     */
+    public static function libraryKey(App $app, array $session): LibraryKey
+    {
+        $key = Vault::openFromSession($app->settings(), $session['vault'], $session['token']);
+        if ($key === null) {
+            (new Sessions($app->pdo()))->destroy($session['idHash']);
+            throw new HttpError(401, 'not_signed_in');
+        }
+        return $key;
+    }
+
+    /**
+     * Signs this browser in: a JSON response with the session's CSRF token and
+     * its cookie, for a new session that carries the library key.
+     *
+     * @param array<string, mixed> $body
+     */
+    public static function signedIn(App $app, Request $request, LibraryKey $key, array $body): Response
+    {
+        $sessions = new Sessions($app->pdo());
+        $session = $sessions->create($request->ip(), $request->userAgent(), $app->now());
+        $sessions->setVault($session['idHash'], Vault::sealForSession($key, $session['token']));
+        $response = Response::json($body + ['csrf' => $session['csrf']]);
+        self::setSessionCookie($response, $request, $session['token'], $app->now());
+        return $response;
     }
 
     /** @return array<string, mixed> */

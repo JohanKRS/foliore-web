@@ -1,18 +1,387 @@
-import { html } from '../lib.js';
-import { t } from '../i18n.js';
+import { html, useEffect, useLayoutEffect, useMemo, useRef, useState } from '../lib.js';
+import { api } from '../api.js';
+import { errorText, language, t } from '../i18n.js';
+import { authorsLabel, coverUrl, placeholderTone, seriesLabel } from '../format.js';
+import { ConfirmDialog, Dialog, Notice } from './common.js';
+import { BatchEditDialog } from './edit.js';
 
-/** The library. In this first version it is always empty: importing comes next. */
-export function LibraryView() {
+// The library's display options are kept in this browser, like the app keeps them on the phone.
+const STORE = 'foliore.library';
+const FILTERS = ['all', 'needsReview', 'prepared', 'synced', 'conflicts', 'errors'];
+const SERIES = ['all', 'with', 'without'];
+const SORTS = ['importedNewest', 'titleAsc', 'titleDesc', 'authorAsc', 'authorDesc', 'yearDesc', 'yearAsc', 'series'];
+const COLUMNS = ['auto', '2', '3', '4', '5', '6'];
+const DEFAULTS = { filter: 'all', series: 'all', sort: 'importedNewest', columns: 'auto', showTitle: true, showAuthor: true, showSeries: true };
+
+function loadOptions() {
+  let saved = {};
+  try {
+    saved = JSON.parse(localStorage.getItem(STORE) || '{}') || {};
+  } catch {
+    saved = {};
+  }
+  const pick = (name, allowed) => (allowed.includes(saved[name]) ? saved[name] : DEFAULTS[name]);
+  const flag = (name) => (typeof saved[name] === 'boolean' ? saved[name] : DEFAULTS[name]);
+  return {
+    filter: pick('filter', FILTERS),
+    series: pick('series', SERIES),
+    sort: pick('sort', SORTS),
+    columns: pick('columns', COLUMNS),
+    showTitle: flag('showTitle'),
+    showAuthor: flag('showAuthor'),
+    showSeries: flag('showSeries'),
+  };
+}
+
+function saveOptions(options) {
+  try {
+    localStorage.setItem(STORE, JSON.stringify(options));
+  } catch {
+    // Private windows may refuse; the options then last until the page closes.
+  }
+}
+
+// Kept while the person opens a book and comes back.
+let rememberedQuery = '';
+let rememberedScroll = 0;
+
+const fold = (text) => String(text || '').normalize('NFD').replace(/\p{M}+/gu, '').toLocaleLowerCase();
+const hasSeries = (book) => Boolean(book.seriesName && book.seriesName.trim());
+const year = (book) => {
+  const match = /\d{4}/.exec(book.publishedDate || '');
+  return match ? Number(match[0]) : null;
+};
+const authorKey = (book) => (book.sortAuthor || '').trim() || (book.authors || []).find((author) => author.trim()) || null;
+
+function matchesFilter(book, filter) {
+  switch (filter) {
+    case 'needsReview': return book.status === 'NEEDS_REVIEW';
+    case 'prepared': return book.status === 'PREPARED';
+    case 'synced': return book.syncStatus === 'SYNCED';
+    case 'conflicts': return book.syncStatus === 'CONFLICT';
+    case 'errors': return book.status === 'ERROR';
+    default: return true;
+  }
+}
+
+function matchesSeries(book, series) {
+  if (series === 'with') return hasSeries(book);
+  if (series === 'without') return !hasSeries(book);
+  return true;
+}
+
+function matchesQuery(book, words) {
+  if (!words.length) return true;
+  const text = fold([book.title, book.subtitle, ...(book.authors || []), book.seriesName, book.isbn, ...(book.tags || [])].join('\n'));
+  return words.every((word) => text.includes(word));
+}
+
+/** The app's orders; ties fall back to the title. Books without the sorted value go last. */
+function sortBooks(books, sort) {
+  const collator = new Intl.Collator(language(), { sensitivity: 'base', numeric: true });
+  const byTitle = (a, b) => collator.compare(a.title || '', b.title || '');
+  const missingLast = (a, b) => (a === null) - (b === null);
+  const compare = {
+    importedNewest: (a, b) => (b.importedAt || '').localeCompare(a.importedAt || '') || byTitle(a, b),
+    titleAsc: byTitle,
+    titleDesc: (a, b) => byTitle(b, a),
+    authorAsc: (a, b) => missingLast(authorKey(a), authorKey(b)) || collator.compare(authorKey(a) || '', authorKey(b) || '') || byTitle(a, b),
+    authorDesc: (a, b) => missingLast(authorKey(a), authorKey(b)) || collator.compare(authorKey(b) || '', authorKey(a) || '') || byTitle(a, b),
+    yearDesc: (a, b) => missingLast(year(a), year(b)) || (year(b) ?? 0) - (year(a) ?? 0) || byTitle(a, b),
+    yearAsc: (a, b) => missingLast(year(a), year(b)) || (year(a) ?? 0) - (year(b) ?? 0) || byTitle(a, b),
+    series: (a, b) => (!hasSeries(a)) - (!hasSeries(b))
+      || collator.compare(a.seriesName || '', b.seriesName || '')
+      || (a.seriesIndex ?? Number.MAX_VALUE) - (b.seriesIndex ?? Number.MAX_VALUE)
+      || byTitle(a, b),
+  }[sort] || byTitle;
+  return [...books].sort(compare);
+}
+
+/** The few states worth a badge on the cover; the rest are on the book's page. */
+function gridBadge(book) {
+  if (book.status === 'ERROR') return { tone: 'danger', label: t('bookStatus.ERROR') };
+  if (book.syncStatus === 'CONFLICT') return { tone: 'danger', label: t('syncStatus.CONFLICT') };
+  if (book.syncStatus === 'SYNC_ERROR') return { tone: 'danger', label: t('syncStatus.SYNC_ERROR') };
+  if (book.status === 'NEEDS_REVIEW') return { tone: 'warning', label: t('bookStatus.NEEDS_REVIEW') };
+  return null;
+}
+
+/** A cover, or a coloured stand-in with the title when the book has none (or it fails to load). */
+export function Cover({ title, authors, src, toneKey, alt = '', large = false }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [src]);
+  if (src && !failed) {
+    return html`<img class="cover" src=${src} alt=${alt} loading=${large ? 'eager' : 'lazy'} decoding="async"
+      onError=${() => setFailed(true)} />`;
+  }
   return html`
-    <section class="page">
-      <h1 class="page-title">${t('nav.library')}</h1>
-      <div class="empty card">
-        <div class="empty-art" aria-hidden="true">
-          <span></span><span></span><span></span>
-        </div>
-        <h2>${t('library.emptyTitle')}</h2>
-        <p>${t('library.emptyBody')}</p>
-        <p class="muted small">${t('library.comingSoon')}</p>
+    <span class=${`cover placeholder tone-${placeholderTone(toneKey || title)}`} role=${alt ? 'img' : undefined} aria-label=${alt || undefined}>
+      <span class="placeholder-title">${title}</span>
+      ${authors && authors.length > 0 && html`<span class="placeholder-author">${authors[0]}</span>`}
+    </span>`;
+}
+
+function BookTile({ book, options, batch, selected, onToggle }) {
+  const badge = gridBadge(book);
+  const series = options.showSeries ? seriesLabel(book) : null;
+  const showText = options.showTitle || options.showAuthor || series;
+  const inner = html`
+    <span class="tile-cover">
+      <${Cover} title=${book.title} authors=${book.authors} src=${coverUrl(book.id, book.cover)} toneKey=${book.id}
+        alt=${options.showTitle ? '' : t('book.coverOf', { title: book.title })} />
+      ${badge && html`<span class=${`badge ${badge.tone}`}>${badge.label}</span>`}
+      ${batch && html`<span class="tile-check" aria-hidden="true"></span>`}
+    </span>
+    ${showText && html`
+      <span class="tile-text">
+        ${options.showTitle && html`<span class="tile-title">${book.title}</span>`}
+        ${options.showAuthor && html`<span class="tile-author">${authorsLabel(book.authors)}</span>`}
+        ${series && html`<span class="tile-series">${series}</span>`}
+      </span>`}`;
+  return html`
+    <li class="tile-item">
+      ${batch
+        ? html`<button type="button" class=${`tile ${selected ? 'selected' : ''}`} aria-pressed=${selected} onClick=${onToggle}>${inner}</button>`
+        : html`<a class="tile" href=${`#/book/${encodeURIComponent(book.id)}`}>${inner}</a>`}
+    </li>`;
+}
+
+function Choices({ name, legend, values, labelKey, value, onChange, columns = 2 }) {
+  return html`
+    <fieldset class="option-group">
+      <legend>${legend}</legend>
+      <div class=${`option-chips columns-${columns}`}>
+        ${values.map((option) => html`
+          <label class=${option === value ? 'selected' : ''}>
+            <input type="radio" name=${name} checked=${option === value} onChange=${() => onChange(option)} />
+            <span>${labelKey(option)}</span>
+          </label>`)}
       </div>
+    </fieldset>`;
+}
+
+function OrganizeDialog({ options, onChange, onClose }) {
+  const set = (name) => (value) => onChange({ ...options, [name]: value });
+  return html`
+    <${Dialog} title=${t('organize.title')} onClose=${onClose} className="organize">
+      <${Choices} name="filter" legend=${t('organize.status')} values=${FILTERS} value=${options.filter}
+        labelKey=${(value) => t(`filter.${value}`)} onChange=${set('filter')} />
+      <${Choices} name="series" legend=${t('organize.series')} values=${SERIES} value=${options.series} columns=${3}
+        labelKey=${(value) => t(`seriesFilter.${value}`)} onChange=${set('series')} />
+      <${Choices} name="sort" legend=${t('organize.sort')} values=${SORTS} value=${options.sort}
+        labelKey=${(value) => t(`sort.${value}`)} onChange=${set('sort')} />
+      <${Choices} name="columns" legend=${t('organize.grid')} values=${COLUMNS} value=${options.columns} columns=${6}
+        labelKey=${(value) => (value === 'auto' ? t('organize.gridAuto') : value)} onChange=${set('columns')} />
+      <fieldset class="option-group">
+        <legend>${t('organize.display')}</legend>
+        <div class="option-chips columns-3">
+          ${['showTitle', 'showAuthor', 'showSeries'].map((name) => html`
+            <label class=${options[name] ? 'selected' : ''}>
+              <input type="checkbox" checked=${options[name]} onChange=${(event) => onChange({ ...options, [name]: event.currentTarget.checked })} />
+              <span>${t(`organize.${name}`)}</span>
+            </label>`)}
+        </div>
+      </fieldset>
+      <div class="actions end">
+        <button type="button" class="button" onClick=${() => onChange({ ...DEFAULTS })}>${t('organize.reset')}</button>
+        <button type="button" class="button primary" onClick=${onClose}>${t('action.done')}</button>
+      </div>
+    <//>`;
+}
+
+function EmptyLibrary({ onPick }) {
+  return html`
+    <div class="empty card">
+      <div class="empty-art" aria-hidden="true"><span></span><span></span><span></span></div>
+      <h2>${t('library.emptyTitle')}</h2>
+      <p>${t('library.emptyBody')}</p>
+      <div class="actions center">
+        <button type="button" class="button primary" onClick=${onPick}>${t('library.import')}</button>
+      </div>
+      <p class="muted small">${t('library.emptyDrop')}</p>
+    </div>`;
+}
+
+export function LibraryView({ books, error, onReload, onImport }) {
+  const [options, setOptions] = useState(loadOptions);
+  const [query, setQuery] = useState(rememberedQuery);
+  const [organizing, setOrganizing] = useState(false);
+  const [batch, setBatch] = useState(false);
+  const [selected, setSelected] = useState(() => new Set());
+  const [dialog, setDialog] = useState(null);
+  const [notice, setNotice] = useState(null);
+  const fileInput = useRef(null);
+  const searchInput = useRef(null);
+
+  const words = useMemo(() => fold(query).split(/\s+/).filter(Boolean), [query]);
+  const visible = useMemo(() => {
+    if (!books) return [];
+    const filtered = books.filter((book) => matchesFilter(book, options.filter) && matchesSeries(book, options.series) && matchesQuery(book, words));
+    return sortBooks(filtered, options.sort);
+  }, [books, options.filter, options.series, options.sort, words]);
+
+  useLayoutEffect(() => {
+    if (books && rememberedScroll) window.scrollTo(0, rememberedScroll);
+    return () => {
+      rememberedScroll = window.scrollY;
+    };
+  }, []);
+
+  useEffect(() => {
+    rememberedQuery = query;
+  }, [query]);
+
+  useEffect(() => {
+    if (!notice) return undefined;
+    const timer = setTimeout(() => setNotice(null), 6000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
+  useEffect(() => {
+    // "/" jumps to the search box, as on many sites.
+    const key = (event) => {
+      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.target.closest('input, textarea, select, [contenteditable], dialog')) return;
+      event.preventDefault();
+      searchInput.current?.focus();
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, []);
+
+  useEffect(() => {
+    // Books removed elsewhere leave the selection.
+    if (!books) return;
+    const ids = new Set(books.map((book) => book.id));
+    setSelected((current) => new Set([...current].filter((id) => ids.has(id))));
+  }, [books]);
+
+  function changeOptions(next) {
+    setOptions(next);
+    saveOptions(next);
+  }
+
+  function pickFiles() {
+    fileInput.current?.click();
+  }
+
+  function filesChosen(event) {
+    onImport(event.currentTarget.files);
+    event.currentTarget.value = '';
+  }
+
+  function toggle(id) {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function selectVisible() {
+    const allSelected = visible.length > 0 && visible.every((book) => selected.has(book.id));
+    setSelected(allSelected ? new Set() : new Set(visible.map((book) => book.id)));
+  }
+
+  function endBatch() {
+    setBatch(false);
+    setSelected(new Set());
+  }
+
+  // In the order shown, so a batch series number follows the grid.
+  const selectedIds = visible.filter((book) => selected.has(book.id)).map((book) => book.id)
+    .concat([...selected].filter((id) => !visible.some((book) => book.id === id)));
+
+  async function deleteSelected() {
+    const result = await api('books/delete', { ids: selectedIds });
+    setDialog(null);
+    endBatch();
+    await onReload();
+    setNotice(t('batch.deleted', { count: result.deleted }));
+  }
+
+  const filtered = options.filter !== 'all' || options.series !== 'all';
+
+  return html`
+    <section class="page library">
+      <input ref=${fileInput} type="file" multiple accept=".epub,application/epub+zip" class="visually-hidden"
+        tabindex="-1" aria-hidden="true" onChange=${filesChosen} />
+      <div class="library-head">
+        <h1 class="page-title">
+          ${t('nav.library')}
+          ${books && books.length > 0 && html`<span class="count">${new Intl.NumberFormat(language()).format(books.length)}</span>`}
+        </h1>
+        ${books && books.length > 0 && html`
+          <div class="library-actions">
+            <button type="button" class="button" onClick=${() => setOrganizing(true)}>
+              <span class="icon icon-tune" aria-hidden="true"></span>${t('organize.button')}
+            </button>
+            <button type="button" class="button" aria-pressed=${batch} onClick=${() => (batch ? endBatch() : setBatch(true))}>
+              <span class="icon icon-select" aria-hidden="true"></span>${t('library.select')}
+            </button>
+            <button type="button" class="button primary" onClick=${pickFiles}>
+              <span class="icon icon-upload" aria-hidden="true"></span>${t('library.import')}
+            </button>
+          </div>`}
+      </div>
+
+      ${notice && html`<${Notice} tone="success">${notice}<//>`}
+      ${error && html`
+        <${Notice} tone="danger">
+          <p>${errorText(error)}</p>
+          <button type="button" class="button small" onClick=${onReload}>${t('action.retry')}</button>
+        <//>`}
+      ${!books && !error && html`<p class="muted">${t('status.loading')}</p>`}
+      ${books && books.length === 0 && html`<${EmptyLibrary} onPick=${pickFiles} />`}
+
+      ${books && books.length > 0 && html`
+        <div class="search">
+          <span class="icon icon-search" aria-hidden="true"></span>
+          <input ref=${searchInput} type="search" value=${query} placeholder=${t('library.searchPlaceholder')}
+            aria-label=${t('library.searchLabel')} onInput=${(event) => setQuery(event.currentTarget.value)} />
+        </div>
+        ${filtered && html`
+          <p class="filters-line">
+            ${t('library.filteredBy', {
+              filters: [options.filter !== 'all' ? t(`filter.${options.filter}`) : null, options.series !== 'all' ? t(`seriesFilter.${options.series}`) : null]
+                .filter(Boolean).join(' · '),
+            })}
+            <button type="button" class="link-button" onClick=${() => changeOptions({ ...options, filter: 'all', series: 'all' })}>
+              ${t('library.clearFilters')}
+            </button>
+          </p>`}
+        ${batch && html`
+          <div class="batch-bar card" role="toolbar" aria-label=${t('library.select')}>
+            <strong>${t('batch.selected', { count: selected.size })}</strong>
+            <div class="batch-actions">
+              <button type="button" class="button small" onClick=${selectVisible}>${t('batch.selectVisible')}</button>
+              <button type="button" class="button small" disabled=${!selected.size} onClick=${() => setDialog('edit')}>${t('batch.edit')}</button>
+              <button type="button" class="button small danger" disabled=${!selected.size} onClick=${() => setDialog('delete')}>${t('action.delete')}</button>
+              <button type="button" class="button small" onClick=${endBatch}>${t('action.cancel')}</button>
+            </div>
+          </div>`}
+        ${visible.length === 0
+          ? html`<div class="no-results card">
+              <p>${t('library.noResults')}</p>
+              <button type="button" class="button" onClick=${() => { setQuery(''); changeOptions({ ...options, filter: 'all', series: 'all' }); }}>
+                ${t('library.showAll')}
+              </button>
+            </div>`
+          : html`
+            <ul class=${`book-grid ${options.columns === 'auto' ? 'auto' : 'fixed'}`}
+              style=${options.columns === 'auto' ? undefined : { '--columns': options.columns }}>
+              ${visible.map((book) => html`
+                <${BookTile} key=${book.id} book=${book} options=${options} batch=${batch}
+                  selected=${selected.has(book.id)} onToggle=${() => toggle(book.id)} />`)}
+            </ul>`}`}
+
+      ${organizing && html`<${OrganizeDialog} options=${options} onChange=${changeOptions} onClose=${() => setOrganizing(false)} />`}
+      ${dialog === 'edit' && html`
+        <${BatchEditDialog} ids=${selectedIds} onClose=${() => setDialog(null)}
+          onDone=${async (count) => { setDialog(null); endBatch(); await onReload(); setNotice(t('batch.done', { count })); }} />`}
+      ${dialog === 'delete' && html`
+        <${ConfirmDialog} title=${t('batch.deleteTitle', { count: selectedIds.length })} body=${t('batch.deleteBody', { count: selectedIds.length })}
+          confirmLabel=${t('action.delete')} onConfirm=${deleteSelected} onClose=${() => setDialog(null)} />`}
     </section>`;
 }
