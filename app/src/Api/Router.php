@@ -41,6 +41,7 @@ final class Router
         $sync = new SyncController($this->app);
         $reading = new ReadingController($this->app);
         $metadata = new MetadataController($this->app);
+        $kindle = new KindleController($this->app);
 
         return match ($request->method . ' ' . $route) {
             'GET state' => $auth->state($request),
@@ -84,6 +85,13 @@ final class Router
             'POST reading/leave' => $reading->leave($request),
             'POST reading/bookmark' => $reading->addBookmark($request),
             'POST reading/bookmark-delete' => $reading->deleteBookmark($request),
+            'GET kindle' => $kindle->status($request),
+            'POST kindle/email' => $kindle->saveEmail($request),
+            'POST kindle/email-clear' => $kindle->clearEmail($request),
+            'POST kindle/smtp' => $kindle->saveSmtp($request),
+            'POST kindle/smtp-clear' => $kindle->clearSmtp($request),
+            'POST kindle/prepare' => $kindle->prepare($request),
+            'POST kindle/send' => $kindle->send($request),
             'GET sync' => $sync->status($request),
             'POST sync/google/start' => $sync->googleStart($request),
             'POST sync/google/finish' => $sync->googleFinish($request),

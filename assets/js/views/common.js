@@ -15,7 +15,7 @@ export function Notice({ tone = 'info', title, children }) {
     </div>`;
 }
 
-export function PasswordField({ id, label, value, onInput, autocomplete, autofocus, hint }) {
+export function PasswordField({ id, label, value, onInput, autocomplete, autofocus, hint, required = true, maxLength = 256 }) {
   const [visible, setVisible] = useState(false);
   return html`
     <div class="field">
@@ -30,8 +30,8 @@ export function PasswordField({ id, label, value, onInput, autocomplete, autofoc
           autofocus=${autofocus}
           spellcheck="false"
           autocapitalize="off"
-          maxlength="256"
-          required
+          maxlength=${maxLength}
+          required=${required}
         />
         <button type="button" class="ghost" aria-pressed=${visible} onClick=${() => setVisible(!visible)}>
           ${visible ? t('action.hide') : t('action.show')}
@@ -176,5 +176,20 @@ export function Progress({ value, label }) {
     <div class=${`progress ${percent === null ? 'indeterminate' : ''}`} role="progressbar" aria-label=${label}
       aria-valuemin="0" aria-valuemax="100" aria-valuenow=${percent ?? undefined}>
       <span style=${percent === null ? undefined : { width: `${percent}%` }}></span>
+    </div>`;
+}
+
+/**
+ * A short message floating over the bottom bar, like the app's snackbar, for
+ * what a button in the bottom bar started. onClose adds a close button.
+ */
+export function Snackbar({ tone = 'info', onClose, children }) {
+  return html`
+    <div class=${`snackbar ${tone}`} role=${tone === 'danger' ? 'alert' : 'status'} aria-live="polite">
+      <div class="snackbar-body">${children}</div>
+      ${onClose && html`
+        <button type="button" class="icon-button" aria-label=${t('action.close')} onClick=${onClose}>
+          <span class="icon icon-close" aria-hidden="true"></span>
+        </button>`}
     </div>`;
 }

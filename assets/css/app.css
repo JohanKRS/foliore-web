@@ -446,6 +446,72 @@ button.ghost:hover {
   border-color: color-mix(in srgb, var(--moss) 40%, transparent);
 }
 
+/* Snackbar: a short message over the bottom bar, like the app's. */
+.snackbar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--bottom-bar) + 62px + env(safe-area-inset-bottom));
+  z-index: 30;
+  width: min(560px, 100% - 32px);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 8px 12px 16px;
+  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 8px 24px rgba(36, 35, 31, 0.16);
+  font-size: 14px;
+}
+
+.snackbar-body {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 0;
+}
+
+.snackbar-body p {
+  margin: 0;
+}
+
+.snackbar-body p + p,
+.snackbar-body .button {
+  margin-top: 6px;
+}
+
+.snackbar .small {
+  color: var(--muted);
+}
+
+.snackbar.success {
+  border-color: color-mix(in srgb, var(--moss) 45%, transparent);
+}
+
+.snackbar.warning {
+  border-color: color-mix(in srgb, var(--brass) 55%, transparent);
+}
+
+.snackbar.danger {
+  border-color: color-mix(in srgb, var(--danger) 50%, transparent);
+}
+
+.snackbar .icon-button {
+  flex: none;
+  margin: -6px 0;
+}
+
+.server-reply {
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 840px) {
+  .snackbar {
+    bottom: calc(var(--bottom-bar) + 16px + env(safe-area-inset-bottom));
+  }
+}
+
 /* Installer */
 
 .install-header {
@@ -772,6 +838,69 @@ button.ghost:hover {
   scroll-margin-top: 80px;
 }
 
+/* Kindle: the address, then the SMTP sender, each with its state over the fields. */
+.kindle-group {
+  margin-top: 20px;
+}
+
+.group-title {
+  margin: 0 0 4px;
+  font-family: var(--serif);
+  font-size: 20px;
+  font-weight: 500;
+}
+
+.kindle-state {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.kindle-state.ready {
+  color: var(--moss);
+}
+
+.field-row.smtp-server {
+  grid-template-columns: minmax(0, 1fr) 6.5rem;
+}
+
+.kindle-approval {
+  margin: 16px 0 0;
+}
+
+.kindle-approval a {
+  color: var(--primary);
+}
+
+.kindle-items {
+  list-style: none;
+  margin: 12px 0 16px;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.kindle-items li {
+  display: grid;
+  gap: 2px;
+}
+
+.kindle-item-state {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.kindle-item-state.sent {
+  color: var(--moss);
+}
+
+.kindle-item-state.failed,
+.kindle-item-state.too_large,
+.kindle-item-state.preparation_failed {
+  color: var(--danger);
+}
+
 .settings-section > .actions:last-child {
   margin-bottom: 0;
 }
@@ -989,6 +1118,10 @@ button.ghost:hover {
 
 .icon-share {
   --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92zM18 4c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zM6 13c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm12 7.02c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1z'/%3E%3C/svg%3E");
+}
+
+.icon-mail {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M22 6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6zm-2 0-8 5-8-5h16zm0 12H4V8l8 5 8-5v10z'/%3E%3C/svg%3E");
 }
 
 .icon-image {

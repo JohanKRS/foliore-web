@@ -5,6 +5,8 @@ import { authorsLabel, coverUrl, placeholderTone, seriesLabel } from '../format.
 import { ConfirmDialog, Dialog, Notice } from './common.js';
 import { BatchEditDialog } from './edit.js';
 import { BottomBar, ChromeButton, TopChrome } from './chrome.js';
+import { sendToKindle } from '../kindle.js';
+import { KindleBatchDialog, KindleProgress, KindleResult, kindleFailure } from './kindle.js';
 
 // The library's display options are kept in this browser, like the app keeps them on the phone.
 const STORE = 'foliore.library';
@@ -230,6 +232,7 @@ export function LibraryView({ books, error, onReload, onImport, syncOffer, sync,
   const [selected, setSelected] = useState(() => new Set());
   const [dialog, setDialog] = useState(null);
   const [notice, setNotice] = useState(null);
+  const [kindle, setKindle] = useState(null);
   const fileInput = useRef(null);
   const searchInput = useRef(null);
 
@@ -315,6 +318,21 @@ export function LibraryView({ books, error, onReload, onImport, syncOffer, sync,
     setSelected(allSelected ? new Set() : new Set(visible.map((book) => book.id)));
   }
 
+  /** Sends the selection to Kindle; what was not sent stays selected, as in the app. */
+  async function sendSelected() {
+    const ids = [...selected];
+    setKindle({ progress: { preparing: true, done: 0, total: ids.length } });
+    let report;
+    try {
+      report = await sendToKindle(ids, (progress) => setKindle({ progress }));
+    } catch (failure) {
+      report = kindleFailure(ids, failure);
+    }
+    setSelected(new Set(report.retryable));
+    setKindle({ report, ids });
+    onReload();
+  }
+
   function endBatch() {
     setBatch(false);
     setSelected(new Set());
@@ -359,7 +377,10 @@ export function LibraryView({ books, error, onReload, onImport, syncOffer, sync,
           <strong>${t('batch.selected', { count: selected.size })}</strong>
           <div class="batch-actions">
             <button type="button" class="button small" onClick=${selectVisible}>${t('batch.selectVisible')}</button>
-            <button type="button" class="button small" disabled=${!selected.size} onClick=${() => setDialog('edit')}>${t('batch.edit')}</button>
+            <button type="button" class="button small" disabled=${!selected.size || Boolean(kindle && kindle.progress)} onClick=${() => setDialog('edit')}>${t('batch.edit')}</button>
+            <button type="button" class="button small" disabled=${!selected.size || Boolean(kindle && kindle.progress)} onClick=${sendSelected}>
+              <span class="icon icon-mail" aria-hidden="true"></span>${t('kindle.button')}
+            </button>
             <button type="button" class="button small danger" disabled=${!selected.size} onClick=${() => setDialog('delete')}>${t('action.delete')}</button>
           </div>
         </div>`}
@@ -406,6 +427,11 @@ export function LibraryView({ books, error, onReload, onImport, syncOffer, sync,
       ${organizing && html`
         <${OrganizeDialog} options=${options} onChange=${changeOptions} onClose=${() => setOrganizing(false)}
           onSelect=${() => { setOrganizing(false); setBatch(true); }} />`}
+      ${kindle && kindle.progress && html`<${KindleProgress} progress=${kindle.progress} />`}
+      ${kindle && kindle.report && (kindle.report.items.length === 1 || !kindle.report.emailCount && kindle.report.failure && kindle.report.failure.error
+        ? html`<${KindleResult} report=${kindle.report} onClose=${() => setKindle(null)} />`
+        : html`<${KindleBatchDialog} report=${kindle.report} onClose=${() => setKindle(null)}
+            titles=${new Map((books || []).map((book) => [book.id, book.title]))} />`)}
       ${dialog === 'edit' && html`
         <${BatchEditDialog} ids=${selectedIds} onClose=${() => setDialog(null)}
           onDone=${async (count) => { setDialog(null); endBatch(); await onReload(); setNotice(t('batch.done', { count })); }} />`}

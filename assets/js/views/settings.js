@@ -6,7 +6,8 @@ import {
 } from './common.js';
 import { RecoveryKeyPanel } from './recovery.js';
 import { DriveCard } from './drive.js';
-import { BottomBar, Ornament, TopChrome, takeSyncFocus } from './chrome.js';
+import { BottomBar, Ornament, TopChrome, takeSettingsFocus } from './chrome.js';
+import { KindleSection } from './kindle.js';
 
 export function SettingsView({ sync, banner, onSignedOut, onLanguage }) {
   const [settings, setSettings] = useState(null);
@@ -27,8 +28,10 @@ export function SettingsView({ sync, banner, onSignedOut, onLanguage }) {
   }, []);
 
   useEffect(() => {
-    // Sync in the bottom bar opens this page at the Google Drive section when it needs a look.
-    if (settings && takeSyncFocus()) document.getElementById('sync-settings')?.scrollIntoView({ block: 'start' });
+    // Sync in the bottom bar opens this page at the Google Drive section when it needs a look,
+    // and Kindle at its own section when it is not set up yet.
+    const focus = settings && takeSettingsFocus();
+    if (focus) requestAnimationFrame(() => document.getElementById(focus)?.scrollIntoView({ block: 'start' }));
   }, [Boolean(settings)]);
 
   const page = (body) => html`
@@ -45,6 +48,8 @@ export function SettingsView({ sync, banner, onSignedOut, onLanguage }) {
   // The app's settings: a short title over each part, with the ornament between them.
   return page(html`
     <${Appearance} settings=${settings} onChange=${setSettings} onLanguage=${onLanguage} />
+    <${Ornament} className="section-ornament" />
+    <${KindleSection} />
     <${Ornament} className="section-ornament" />
     <${DriveCard} sync=${sync} />
     <${Ornament} className="section-ornament" />

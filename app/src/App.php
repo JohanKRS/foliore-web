@@ -34,6 +34,8 @@ final class App
     public ?array $googleClient = null;
     /** Tests answer catalog addresses here instead of the network (see Metadata\Fetcher). */
     public ?\Closure $metadataFetch = null;
+    /** Tests send Kindle e-mail to a local SMTP server that trusts their own certificate. */
+    public ?\Foliore\Kindle\SmtpClient $smtpClient = null;
 
     /** @param (\Closure(): int)|null $clock */
     public function __construct(public readonly string $root, ?\Closure $clock = null)
