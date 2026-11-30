@@ -186,6 +186,17 @@ final class DriveSyncTest extends TestCase
         }
     }
 
+    public function testGoogleClientComesFromConfigOrTheReleaseFile(): void
+    {
+        $root = $this->temporaryDir();
+        mkdir($root . '/app');
+        $this->assertSame(null, GoogleAuth::client(\Foliore\Config::fromArray($root, [])));
+        file_put_contents($root . GoogleAuth::CLIENT_FILE, "<?php\nreturn ['client_id' => 'release.apps.googleusercontent.com', 'client_secret' => 'release-secret'];\n");
+        $this->assertSame(['id' => 'release.apps.googleusercontent.com', 'secret' => 'release-secret'], GoogleAuth::client(\Foliore\Config::fromArray($root, [])));
+        $own = \Foliore\Config::fromArray($root, ['google_client_id' => 'own.apps.googleusercontent.com', 'google_client_secret' => 'own-secret']);
+        $this->assertSame(['id' => 'own.apps.googleusercontent.com', 'secret' => 'own-secret'], GoogleAuth::client($own));
+    }
+
     private static function freePort(): int
     {
         $socket = stream_socket_server('tcp://127.0.0.1:0');

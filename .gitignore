@@ -2,6 +2,9 @@
 /config.php
 /.install.lock
 
+# The Google sign-in of the releases, added to the ZIP by tools/build-release.sh
+/app/google-client.php
+
 # The library itself; only the protection files are part of the release
 /data/*
 !/data/.htaccess

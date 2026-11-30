@@ -22,6 +22,11 @@ jobs:
       - name: Run tests
         run: php tests/run.php
       - name: Build the ZIP
+        env:
+          # The Google sign-in goes only into the ZIP, never into the repository.
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          REQUIRE_GOOGLE_CLIENT: '1'
         run: tools/build-release.sh "${GITHUB_REF_NAME#v}"
       - name: Publish the release
         env:

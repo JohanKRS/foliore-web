@@ -18,6 +18,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 - The library: covers in a grid, search by title, author or series, status and series filters, the app's sort orders, 2 to 6 columns or automatic, and a choice of title, author and series under each cover. Several books can be selected to edit together (including numbering a series) or to delete.
 - The book page: cover, description, details, technical information about the EPUB and the original files.
 - Editing metadata (a language typed by name is saved as its standard code), replacing the cover or going back to the EPUB's own, and downloading an EPUB prepared like the app does, with the metadata and cover shown in the library.
+- Sync with the Foliore Android app through Google Drive, in the app's library format: books, edits, covers and deletions go both ways, the app's reading positions are kept, and deleting a book on either side deletes it on the other. Edits made on both sides are merged field by field, or both versions are kept, as in the app.
+- Google sign-in from Settings with Foliore's own Google client, included in the release ZIP. The sign-in is sealed with the library key and is never revoked on disconnect, so the app stays signed in.
+- The sync runs while the library is open: on opening it, shortly after changes, when the tab comes back into view and on request, a few seconds per request so it fits any host's time limit. A sign of it shows in the top bar.
+- If the Drive library was deleted or emptied elsewhere, the sync pauses until you choose to recreate it from this library, as in the app.
 
 ### Changed
 

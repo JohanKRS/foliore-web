@@ -2,11 +2,13 @@ import { html, useCallback, useEffect, useRef, useState } from '../lib.js';
 import { DATA_PROBE_TEXT, api, isPubliclyReadable, onSignedOut as whenSignedOut } from '../api.js';
 import { t } from '../i18n.js';
 import { useUploads } from '../uploads.js';
+import { useSync } from '../sync.js';
 import { Notice, Wordmark } from './common.js';
 import { BookView } from './book.js';
 import { LibraryView } from './library.js';
 import { SettingsView } from './settings.js';
 import { DuplicatesDialog, UploadPanel } from './import.js';
+import { SyncIndicator } from './drive.js';
 
 const PAGES = ['library', 'settings'];
 
@@ -73,7 +75,19 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
     return reloading.current;
   }, [loadBooks]);
 
-  const uploads = useUploads(reloadBooks);
+  const sync = useSync(loadBooks);
+
+  // A change made here: show it, and sync it a little later.
+  const changed = useCallback(() => {
+    sync.changed();
+    return reloadBooks();
+  }, [reloadBooks]);
+
+  const uploads = useUploads(changed);
+
+  useEffect(() => {
+    sync.hold(uploads.busy);
+  }, [uploads.busy]);
 
   useEffect(() => {
     whenSignedOut(onSignedOut);
@@ -149,7 +163,10 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
     <div class="layout">
       <header class="topbar">
         <a href="#/library" class="home"><${Wordmark} tag="span" /></a>
-        ${nav}
+        <div class="topbar-end">
+          <${SyncIndicator} sync=${sync} />
+          ${nav}
+        </div>
       </header>
       <main class=${`content ${route.page === 'library' ? 'wide' : ''}`}>
         ${dataExposed && html`
@@ -157,9 +174,10 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
         ${!state.https && !state.localNetwork && html`
           <${Notice} tone="warning" title=${t('security.httpTitle')}>${t('security.httpPublic')}<//>`}
         ${route.page === 'library' && html`
-          <${LibraryView} books=${books} error=${booksError} onReload=${loadBooks} onImport=${uploads.add} />`}
-        ${route.page === 'book' && html`<${BookView} key=${route.id} id=${route.id} onChanged=${loadBooks} />`}
-        ${route.page === 'settings' && html`<${SettingsView} onSignedOut=${onSignedOut} onLanguage=${onLanguage} />`}
+          <${LibraryView} books=${books} error=${booksError} onReload=${changed} onImport=${uploads.add}
+            syncOffer=${Boolean(sync.status && sync.status.available && !sync.status.connected)} />`}
+        ${route.page === 'book' && html`<${BookView} key=${route.id} id=${route.id} onChanged=${changed} />`}
+        ${route.page === 'settings' && html`<${SettingsView} sync=${sync} onSignedOut=${onSignedOut} onLanguage=${onLanguage} />`}
       </main>
       <${UploadPanel} uploads=${uploads} onReview=${() => setReviewing(true)} />
       ${reviewing && uploads.reviews.length > 0 && html`
