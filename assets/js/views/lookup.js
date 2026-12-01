@@ -2,7 +2,7 @@ import { html, useEffect, useId, useRef, useState } from '../lib.js';
 import { api, apiUrl } from '../api.js';
 import { errorText, t } from '../i18n.js';
 import { languageName } from '../languages.js';
-import { authorsLabel, formatSeriesIndex } from '../format.js';
+import { authorsLabel, displayDescription, formatSeriesIndex } from '../format.js';
 import { Dialog, Notice, Progress } from './common.js';
 import { AiMetadataPanel, SourceSwitch } from './ai.js';
 
@@ -47,6 +47,7 @@ function fieldValue(field, metadata) {
     case 'language': return languageName(metadata.language);
     case 'tags': return metadata.tags.join(', ');
     case 'identifiers': return Object.entries(metadata.identifiers).map(([key, value]) => `${key}: ${value}`).join('\n');
+    case 'description': return displayDescription(metadata.description);
     default: return metadata[field] || '';
   }
 }

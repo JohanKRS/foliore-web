@@ -4,7 +4,7 @@
 // bottom the bar with Library, Sync and Settings, the sync's progress line and,
 // on a book's page, its actions.
 
-import { html } from '../lib.js';
+import { assetUrl, html } from '../lib.js';
 import { t } from '../i18n.js';
 import { needsAttention, progressText, progressValue } from '../sync.js';
 
@@ -13,11 +13,15 @@ export function Ornament({ className = '' }) {
   return html`<div class=${`ornament ${className}`} aria-hidden="true"><span></span></div>`;
 }
 
-/** FolioreTopLevelHeader: the title, the actions on the right, and what opens under them. */
-export function TopChrome({ title, actions, children }) {
+/**
+ * FolioreTopLevelHeader: the title, the actions on the right, and what opens
+ * under them. The library's title, Foliore, comes with the app's own icon.
+ */
+export function TopChrome({ title, actions, children, brand = false }) {
   return html`
     <header class="top-chrome">
       <div class="top-chrome-row">
+        ${brand && html`<img class="chrome-icon" src=${assetUrl('assets/img/icon-96.png')} alt="" width="34" height="34" />`}
         <h1 class="chrome-title">${title}</h1>
         ${actions && html`<div class="chrome-actions">${actions}</div>`}
       </div>

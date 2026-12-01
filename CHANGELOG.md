@@ -15,7 +15,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 - Tests on PHP 8.1 to 8.4, and a release ZIP built by GitHub Actions.
 - Importing EPUB files from the browser, with a button or by dragging files or whole folders onto the page. Books go up in parts that fit any host's upload limit and resume after a lost connection. The same file twice is skipped; the same book content with other metadata or cover opens a review where you choose which copy stays, as in the app.
 - Encrypted storage: originals, prepared EPUBs and covers are encrypted with keys that only the password or the recovery key can open. The recovery key is shown once at installation, and Settings can make a new one.
-- The library: covers in a grid, search by title, author or series, status and series filters, the app's sort orders, 2 to 6 columns or automatic, and a choice of title, author and series under each cover. Several books can be selected to edit together (including numbering a series) or to delete.
+- The library: covers in a grid, search by title, author or series, status and series filters, the app's sort orders, a cover size on computers (the number of books per row follows the window) or 1 to 4 books per row on phones (2 by default), and a choice of title, author and series under each cover. Several books can be selected to edit together (including numbering a series) or to delete.
 - The book page: cover, description, details, technical information about the EPUB and the original files.
 - Editing metadata (a language typed by name is saved as its standard code), replacing the cover or going back to the EPUB's own, and downloading an EPUB prepared like the app does, with the metadata and cover shown in the library.
 - Sync with the Foliore Android app through Google Drive, in the app's library format: books, edits, covers and deletions go both ways, the app's reading positions are kept, and deleting a book on either side deletes it on the other. Edits made on both sides are merged field by field, or both versions are kept, as in the app.
@@ -46,3 +46,8 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 - Deleting books, from the library or a book's page, moves them to the Trash instead of deleting them at once.
 - Each release has two ZIPs. `foliore-web-<version>.zip` holds only what runs on the server, to upload as it is. `foliore-web-docker-<version>.zip` adds the Docker setup, the README, the changelog and libmobi's sources.
 - The sync writes library format v5. Its first sync upgrades the Drive library, and versions of the app from before the Trash stop syncing with it until they are updated.
+- The library's covers are whole and in their own proportions, as in the app: each row stands on one line under its tallest cover, and the titles start together under it.
+- The move between the library and a book is the app's: the page slides in from the side while it fades, the bottom bar stays, and the book's actions rise into it on a phone or fade in beside Library, Sync and Settings on a larger screen.
+- The empty library is laid out like the app's: the title in the system serif, the app's chips for **Import books**, **Set up sync** and **Set up Kindle**, then the public domain links.
+- **About this book** shows a description that came as HTML as formatted text, as the app does, instead of its tags.
+- The app's own icon (the Day launcher icon) beside the library's title, on the sign-in pages and as the site's icon.

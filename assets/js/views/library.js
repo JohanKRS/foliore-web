@@ -4,33 +4,46 @@ import { errorText, language, t } from '../i18n.js';
 import { authorsLabel, coverUrl, placeholderTone, seriesLabel } from '../format.js';
 import { Dialog, Notice } from './common.js';
 import { BatchEditDialog } from './edit.js';
-import { BottomBar, ChromeButton, TopChrome } from './chrome.js';
+import { BottomBar, ChromeButton, TopChrome, openSettingsAt, openSyncSettings } from './chrome.js';
 import { sendToKindle } from '../kindle.js';
 import { KindleBatchDialog, KindleProgress, KindleResult, kindleFailure } from './kindle.js';
 import { PublicDomainLinks } from './public-domain.js';
+import { pageReady } from '../transition.js';
 
 // The library's display options are kept in this browser, like the app keeps them on the phone.
 const STORE = 'foliore.library';
 const FILTERS = ['all', 'needsReview', 'prepared', 'synced', 'conflicts', 'errors'];
 const SERIES = ['all', 'with', 'without'];
 const SORTS = ['importedNewest', 'recentlyRead', 'titleAsc', 'titleDesc', 'authorAsc', 'authorDesc', 'yearDesc', 'yearAsc', 'series'];
-const COLUMNS = ['auto', '2', '3', '4', '5', '6'];
-const DEFAULTS = { filter: 'all', series: 'all', sort: 'importedNewest', columns: 'auto', showTitle: true, showAuthor: true, showSeries: true };
+// How big the grid is. A phone (a screen whose short side is under 600 px,
+// held either way) has a fixed width, so it picks books per row: Auto (columns
+// of at least 150 px, as in the app) or 1 to 4, with 2 by default. A computer's
+// window can be any width, so it picks a cover size instead, as library apps
+// usually do on desktops, and the number of books per row follows the window:
+// on a full HD screen about 13, 10, 8 or 6. Each kind of screen keeps its own choice.
+const PHONE = Math.min(window.screen.width, window.screen.height) < 600;
+const COLUMNS = PHONE ? ['auto', '1', '2', '3', '4'] : ['small', 'medium', 'large', 'xlarge'];
+const COLUMNS_KEY = PHONE ? 'columnsPhone' : 'coverSize';
+const COVER_WIDTHS = { small: 110, medium: 150, large: 200, xlarge: 260 };
+const DEFAULTS = { filter: 'all', series: 'all', sort: 'importedNewest', columns: PHONE ? '2' : 'medium', showTitle: true, showAuthor: true, showSeries: true };
+
+function savedOptions() {
+  try {
+    return JSON.parse(localStorage.getItem(STORE) || '{}') || {};
+  } catch {
+    return {};
+  }
+}
 
 function loadOptions() {
-  let saved = {};
-  try {
-    saved = JSON.parse(localStorage.getItem(STORE) || '{}') || {};
-  } catch {
-    saved = {};
-  }
+  const saved = savedOptions();
   const pick = (name, allowed) => (allowed.includes(saved[name]) ? saved[name] : DEFAULTS[name]);
   const flag = (name) => (typeof saved[name] === 'boolean' ? saved[name] : DEFAULTS[name]);
   return {
     filter: pick('filter', FILTERS),
     series: pick('series', SERIES),
     sort: pick('sort', SORTS),
-    columns: pick('columns', COLUMNS),
+    columns: COLUMNS.includes(saved[COLUMNS_KEY]) ? saved[COLUMNS_KEY] : DEFAULTS.columns,
     showTitle: flag('showTitle'),
     showAuthor: flag('showAuthor'),
     showSeries: flag('showSeries'),
@@ -38,8 +51,10 @@ function loadOptions() {
 }
 
 function saveOptions(options) {
+  const { columns, ...rest } = options;
+  const saved = savedOptions();
   try {
-    localStorage.setItem(STORE, JSON.stringify(options));
+    localStorage.setItem(STORE, JSON.stringify({ ...rest, columns: saved.columns, columnsPhone: saved.columnsPhone, [COLUMNS_KEY]: columns }));
   } catch {
     // Private windows may refuse; the options then last until the page closes.
   }
@@ -141,18 +156,17 @@ function BookTile({ book, options, batch, selected, onToggle }) {
     <span class="tile-cover">
       <${Cover} title=${book.title} authors=${book.authors} src=${coverUrl(book.id, book.cover)} toneKey=${book.id}
         alt=${options.showTitle ? '' : t('book.coverOf', { title: book.title })} />
-      ${badge && html`<span class=${`badge ${badge.tone}`}>${badge.label}</span>`}
+      ${badge && !batch && html`<span class=${`badge ${badge.tone}`}>${badge.label}</span>`}
       ${percent > 0 && html`
         <span class="tile-progress" aria-hidden="true"><span style=${{ width: `${percent}%` }}></span></span>
         <span class="visually-hidden">${t('library.bookProgress', { percent })}</span>`}
       ${batch && html`<span class="tile-check" aria-hidden="true"></span>`}
     </span>
-    ${showText && html`
-      <span class="tile-text">
-        ${options.showTitle && html`<span class="tile-title">${book.title}</span>`}
-        ${options.showAuthor && html`<span class="tile-author">${authorsLabel(book.authors)}</span>`}
-        ${series && html`<span class="tile-series">${series}</span>`}
-      </span>`}`;
+    <span class=${`tile-text ${showText ? '' : 'bare'}`}>
+      ${options.showTitle && html`<span class="tile-title">${book.title}</span>`}
+      ${options.showAuthor && html`<span class="tile-author">${authorsLabel(book.authors)}</span>`}
+      ${series && html`<span class="tile-series">${series}</span>`}
+    </span>`;
   return html`
     <li class="tile-item">
       ${batch
@@ -175,6 +189,17 @@ function Choices({ name, legend, values, labelKey, value, onChange, columns = 2 
     </fieldset>`;
 }
 
+const columnsLabel = (value) => {
+  if (value === 'auto') return t('organize.gridAuto');
+  return PHONE ? value : t(`organize.size.${value}`);
+};
+
+/** The grid's columns: a fixed count, or as many as fit at the chosen cover width. */
+function gridLayout(columns) {
+  if (PHONE && columns !== 'auto') return { className: 'fixed', style: { '--columns': columns } };
+  return { className: 'auto', style: { '--cover-min': `${COVER_WIDTHS[columns] || 150}px` } };
+}
+
 function OrganizeDialog({ options, onChange, onSelect, onClose }) {
   const set = (name) => (value) => onChange({ ...options, [name]: value });
   return html`
@@ -185,8 +210,8 @@ function OrganizeDialog({ options, onChange, onSelect, onClose }) {
         labelKey=${(value) => t(`seriesFilter.${value}`)} onChange=${set('series')} />
       <${Choices} name="sort" legend=${t('organize.sort')} values=${SORTS} value=${options.sort}
         labelKey=${(value) => t(`sort.${value}`)} onChange=${set('sort')} />
-      <${Choices} name="columns" legend=${t('organize.grid')} values=${COLUMNS} value=${options.columns} columns=${6}
-        labelKey=${(value) => (value === 'auto' ? t('organize.gridAuto') : value)} onChange=${set('columns')} />
+      <${Choices} name="columns" legend=${t(PHONE ? 'organize.grid' : 'organize.coverSize')} values=${COLUMNS} value=${options.columns}
+        columns=${COLUMNS.length} labelKey=${columnsLabel} onChange=${set('columns')} />
       <fieldset class="option-group">
         <legend>${t('organize.display')}</legend>
         <div class="option-chips columns-3">
@@ -210,22 +235,32 @@ function OrganizeDialog({ options, onChange, onSelect, onClose }) {
     <//>`;
 }
 
-function EmptyLibrary({ onPick, syncOffer }) {
+/**
+ * The app's EmptyLibrary (ui/library/LibraryScreen.kt): the title in the
+ * system serif, what to do, three assist chips (import, sync, Kindle) and the
+ * public domain links, aligned to the start and centred in the page's height.
+ */
+function EmptyLibrary({ onPick }) {
   return html`
-    <div class="empty">
-      <div class="empty-art" aria-hidden="true"><span></span><span></span><span></span></div>
-      <h2>${t('library.emptyTitle')}</h2>
-      <p>${t('library.emptyBody')}</p>
-      <div class="actions center">
-        <button type="button" class="button primary" onClick=${onPick}>${t('library.import')}</button>
+    <div class="empty-library">
+      <h2 class="empty-title">${t('library.emptyTitle')}</h2>
+      <p class="empty-body">${t('library.emptyBody')} ${t('library.emptyDrop')}</p>
+      <div class="assist-chips">
+        <button type="button" class="assist-chip" onClick=${onPick}>
+          <span class="icon icon-add" aria-hidden="true"></span>${t('library.import')}
+        </button>
+        <button type="button" class="assist-chip" onClick=${openSyncSettings}>
+          <span class="icon icon-sync" aria-hidden="true"></span>${t('library.emptySyncSetup')}
+        </button>
+        <button type="button" class="assist-chip" onClick=${() => openSettingsAt('kindle-settings')}>
+          <span class="icon icon-mail" aria-hidden="true"></span>${t('library.emptyKindleSetup')}
+        </button>
       </div>
-      <p class="muted small">${t('library.emptyDrop')}</p>
-      ${syncOffer && html`<p class="muted small"><a href="#/settings">${t('library.emptySync')}</a></p>`}
       <${PublicDomainLinks} empty />
     </div>`;
 }
 
-export function LibraryView({ books, error, onReload, onImport, onTrash, trashCount = 0, syncOffer, sync, banner }) {
+export function LibraryView({ books, error, onReload, onImport, onTrash, trashCount = 0, sync, banner }) {
   const [options, setOptions] = useState(loadOptions);
   const [query, setQuery] = useState(rememberedQuery);
   const [searching, setSearching] = useState(rememberedQuery !== '');
@@ -251,6 +286,11 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, trashCo
       rememberedScroll = window.scrollY;
     };
   }, []);
+
+  // The slide back from a book shows the shelf as it was (see transition.js).
+  useLayoutEffect(() => {
+    if (books || error) pageReady();
+  }, [Boolean(books || error)]);
 
   useEffect(() => {
     rememberedQuery = query;
@@ -367,7 +407,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, trashCo
       <${ChromeButton} icon="add" label=${t('library.import')} onClick=${pickFiles} />`;
 
   return html`
-    <${TopChrome} title="Foliore" actions=${headerActions}>
+    <${TopChrome} title="Foliore" brand actions=${headerActions}>
       ${hasBooks && searching && html`
         <div class="chrome-search">
           <input ref=${searchInput} type="search" value=${query} placeholder=${t('library.searchPlaceholder')}
@@ -402,7 +442,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, trashCo
           <button type="button" class="button small" onClick=${onReload}>${t('action.retry')}</button>
         <//>`}
       ${!books && !error && html`<p class="muted">${t('status.loading')}</p>`}
-      ${books && books.length === 0 && html`<${EmptyLibrary} onPick=${pickFiles} syncOffer=${syncOffer} />`}
+      ${books && books.length === 0 && html`<${EmptyLibrary} onPick=${pickFiles} />`}
 
       ${hasBooks && html`
         ${filtered && html`
@@ -423,8 +463,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, trashCo
               </button>
             </div>`
           : html`
-            <ul class=${`book-grid ${options.columns === 'auto' ? 'auto' : 'fixed'}`}
-              style=${options.columns === 'auto' ? undefined : { '--columns': options.columns }}>
+            <ul class=${`book-grid ${gridLayout(options.columns).className}`} style=${gridLayout(options.columns).style}>
               ${visible.map((book) => html`
                 <${BookTile} key=${book.id} book=${book} options=${options} batch=${batch}
                   selected=${selected.has(book.id)} onToggle=${() => toggle(book.id)} />`)}

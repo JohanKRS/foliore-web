@@ -26,7 +26,7 @@ DirectoryIndex index.php
 # Ask the browser to check for a newer copy of scripts and styles, so an
 # update shows up without clearing the cache.
 <IfModule mod_headers.c>
-    <FilesMatch "\.(js|css|json|svg|woff2|wasm)$">
+    <FilesMatch "\.(js|css|json|svg|png|woff2|wasm)$">
         Header set Cache-Control "no-cache"
         Header set X-Content-Type-Options "nosniff"
     </FilesMatch>

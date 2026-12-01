@@ -7,7 +7,7 @@ import { html, useEffect, useRef, useState } from '../lib.js';
 import { api } from '../api.js';
 import { errorText, t } from '../i18n.js';
 import { languageName } from '../languages.js';
-import { formatSeriesIndex } from '../format.js';
+import { displayDescription, formatSeriesIndex } from '../format.js';
 import { Notice, PasswordField, Progress } from './common.js';
 
 let known = null;
@@ -182,7 +182,7 @@ const PREVIEW_ROWS = [
   ['publishedDate', (p) => p.publishedDate],
   ['tags', (p) => p.tags.join(', ')],
   ['isbn', (p) => p.isbn],
-  ['description', (p) => p.description],
+  ['description', (p) => displayDescription(p.description)],
 ];
 
 /** MetadataPreviewContent: every field as the preview would set it. */

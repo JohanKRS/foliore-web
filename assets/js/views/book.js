@@ -1,7 +1,8 @@
-import { html, useEffect, useId, useRef, useState } from '../lib.js';
+import { html, useEffect, useId, useLayoutEffect, useRef, useState } from '../lib.js';
+import { pageReady } from '../transition.js';
 import { api, apiBinary, apiUrl } from '../api.js';
 import { errorText, t } from '../i18n.js';
-import { coverUrl, formatBytes, formatDate, formatDateTime, seriesLabel } from '../format.js';
+import { coverUrl, displayDescription, formatBytes, formatDate, formatDateTime, seriesLabel } from '../format.js';
 import { ConfirmDialog, Dialog, Notice } from './common.js';
 import { BackChrome, BottomBar, Ornament } from './chrome.js';
 import { LanguageList, draftFrom, fieldOf, metadataFrom } from './edit.js';
@@ -147,7 +148,8 @@ function OriginalsDialog({ book, onChanged, onClose }) {
 
 /** DescriptionEditorDialog: the description is long, so it is edited on its own. */
 function DescriptionDialog({ value, onApply, onClose }) {
-  const [text, setText] = useState(value);
+  // Edited as the text it shows, as in the app.
+  const [text, setText] = useState(() => displayDescription(value));
   const id = useId();
   return html`
     <${Dialog} title=${t('book.editDescription')} onClose=${onClose} className="wide">
@@ -199,13 +201,21 @@ export function BookView({ id, onChanged, onTrash, sync, banner }) {
   const fieldId = (name) => `${ids}-${name}`;
   const formId = `${ids}-form`;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     window.scrollTo(0, 0);
+  }, [id]);
+
+  useEffect(() => {
     api('books/get', undefined, { id }).then((result) => {
       setBook(result.book);
       setDraft(draftFrom(result.book));
     }, setError);
   }, [id]);
+
+  // The slide from the library waits for the book (see transition.js).
+  useLayoutEffect(() => {
+    if (book || error) pageReady();
+  }, [Boolean(book || error)]);
 
   useEffect(() => {
     if (book) document.title = `${book.title} · Foliore`;
@@ -379,6 +389,7 @@ export function BookView({ id, onChanged, onTrash, sync, banner }) {
   const series = seriesLabel({ seriesName: draft.seriesName, seriesIndex: draft.seriesIndex.trim() !== '' && Number.isFinite(seriesIndex) ? seriesIndex : null });
   const coverSrc = coverUrl(book.id, book.coverFull, true) || coverUrl(book.id, book.cover);
   const working = busy !== null;
+  const description = displayDescription(draft.description);
 
   const actions = html`
     ${dirty
@@ -432,8 +443,8 @@ export function BookView({ id, onChanged, onTrash, sync, banner }) {
               <span class="icon icon-edit" aria-hidden="true"></span>
             </button>
           </div>
-          ${draft.description.trim()
-            ? html`<p class="description">${draft.description}</p>`
+          ${description
+            ? html`<p class="description">${description}</p>`
             : html`<p class="description muted">${t('book.noDescription')}</p>`}
         </section>
 
