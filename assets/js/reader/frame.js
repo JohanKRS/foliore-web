@@ -1,14 +1,16 @@
-// The reading frame, after ReaderWebController.kt in the app: one chapter at
-// a time in a sandboxed frame, laid out by the app's own reader script
+// The reading frame, after ReaderWebController.kt in the app: a chapter in a
+// sandboxed frame, laid out by the app's own reader script
 // (assets/reader/runtime.js), so pages, positions and bookmarks match the
-// app's. The script talks back through window.FolioreBridge.
+// app's. When scrolling, the chapters around it join the same document as the
+// reader nears them (need/attach), so the book reads as one scroll. The script
+// talks back through window.FolioreBridge.
 
 const WHEEL_PAUSE_MS = 350;
 
 export class ReaderFrame {
   /**
    * @param {HTMLElement} host where the frame goes
-   * @param {object} events onPosition(locator, page, pages, user), onChapter(direction), onToggleChrome(),
+   * @param {object} events onPosition(locator, page, pages, user, token), onChapter(direction), onToggleChrome(),
    *   onLink(href), onImage(src, alt), onEscape(), onError(error)
    */
   constructor(host, publication, scriptUrls, events, { title = '', imageOpenLabel = '' } = {}) {
@@ -20,6 +22,11 @@ export class ReaderFrame {
     this.navigation = null;
     this.settings = null;
     this.highlightQuery = '';
+    // The chapter the frame loaded, and every chapter its document holds now.
+    this.document = null;
+    this.chapters = new Set();
+    // The last place the script was sent to, with its fragment, to load it when that chapter is not in the document.
+    this.target = null;
     this.loaded = false;
     this.disposed = false;
     this.lastWheel = 0;
@@ -40,7 +47,8 @@ export class ReaderFrame {
 
   async navigate(navigation, settings, search = '') {
     const changed = this.navigation?.token !== navigation.token;
-    const sameDocument = this.navigation?.section === navigation.section && this.navigation?.locator.href === navigation.locator.href;
+    // A chapter already in the document, scrolled into or held by it, needs no new page.
+    const sameDocument = navigation.locator.href === this.document || this.chapters.has(navigation.locator.href);
     this.navigation = navigation;
     this.settings = settings;
     this.highlightQuery = search;
@@ -49,7 +57,17 @@ export class ReaderFrame {
       this.configure();
       return;
     }
+    await this.load(navigation);
+  }
+
+  async load(value) {
+    // The chapter of the place itself: a place followed through the scroll can be in another section than the last navigation.
+    const index = this.publication.sections.findIndex((item) => item.href === value.locator.href);
+    const navigation = index >= 0 ? { ...value, section: index } : value;
+    this.navigation = navigation;
     this.loaded = false;
+    this.document = navigation.locator.href;
+    this.chapters = new Set([navigation.locator.href]);
     try {
       const url = await this.publication.chapterUrl(navigation.section, this.scriptUrls);
       if (this.disposed || this.navigation.token !== navigation.token) return;
@@ -118,6 +136,7 @@ export class ReaderFrame {
     const settings = { ...this.settings, rtl: this.publication.rtl, imageOpenLabel: this.imageOpenLabel };
     win.FolioreReader.configure(settings, navigation.locator, navigation.fragment || '', Boolean(navigation.user));
     win.FolioreReader.highlight(this.highlightQuery);
+    this.target = navigation;
     this.navigation = { ...navigation, fragment: null, user: false };
   }
 
@@ -130,14 +149,25 @@ export class ReaderFrame {
       return;
     }
     const number = (input, fallback = 0) => (Number.isFinite(Number(input)) ? Number(input) : fallback);
+    const sections = this.publication.sections;
+    const section = (href) => (typeof href === 'string' && href && sections.some((item) => item.href === href) ? href : null);
     switch (data.event) {
-      case 'position':
+      case 'position': {
+        const href = section(data.href) || this.document || this.navigation.locator.href;
+        this.chapters = new Set(Array.isArray(data.chapters) ? data.chapters.slice(0, 64).map(section).filter(Boolean) : [href]);
         this.events.onPosition({
-          href: this.navigation.locator.href,
+          href,
           progression: Math.min(1, Math.max(0, number(data.progression))),
           textOffset: Math.max(0, Math.floor(number(data.textOffset))),
           quote: String(data.quote ?? '').slice(0, 200),
-        }, Math.max(1, Math.floor(number(data.page, 1))), Math.max(1, Math.floor(number(data.pages, 1))), Boolean(data.user));
+        }, Math.max(1, Math.floor(number(data.page, 1))), Math.max(1, Math.floor(number(data.pages, 1))), Boolean(data.user), this.navigation.token);
+        break;
+      }
+      case 'need':
+        this.need(Math.max(-1, Math.min(1, Math.trunc(number(data.direction)))), String(data.href ?? ''));
+        break;
+      case 'missing':
+        if (this.target) this.load(this.target);
         break;
       case 'chapter':
         this.events.onChapter(Math.max(-1, Math.min(1, Math.trunc(number(data.direction)))));
@@ -149,13 +179,29 @@ export class ReaderFrame {
         this.events.onLink(String(data.href ?? '').slice(0, 4096));
         break;
       case 'image': {
-        const image = this.frame.contentDocument.querySelectorAll('img,svg image')[number(data.index, -1)];
+        const doc = this.frame.contentDocument;
+        const block = [...doc.querySelectorAll('.foliore-chapter')].find((element) => element.dataset.href === data.chapter) || doc;
+        const image = block.querySelectorAll('img,svg image')[number(data.index, -1)];
         const src = image && (image.currentSrc || image.getAttribute('src') || image.getAttribute('href') || image.getAttribute('xlink:href'));
         if (src) this.events.onImage(src, image.getAttribute('alt') || '');
         break;
       }
       default:
     }
+  }
+
+  /** The chapter before or after from, for FolioreReader.attach; null ends the scroll there. */
+  async need(direction, from) {
+    const index = this.publication.sections.findIndex((item) => item.href === from);
+    if (index < 0 || !direction) return;
+    const requested = this.document;
+    const next = this.publication.sections[index + direction];
+    let fragment = null;
+    if (next && !next.fixed) {
+      // A chapter that cannot be read leaves an empty place, and the scroll goes on past it.
+      fragment = await this.publication.chapterFragment(index + direction).catch(() => ({ href: next.href, html: '' }));
+    }
+    if (this.document === requested) this.window?.FolioreReader.attach(direction, from, fragment);
   }
 
   wheel(event) {

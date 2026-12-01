@@ -160,7 +160,7 @@ export function ReaderView({ id }) {
   useEffect(() => {
     if (!publication || !host.current) return undefined;
     const controller = new ReaderFrame(host.current, publication, SCRIPTS(), {
-      onPosition: (value, page, pages, user) => position(value, page, pages, user),
+      onPosition: (value, page, pages, user, token) => position(value, page, pages, user, token),
       onChapter: (direction) => chapter(direction),
       onToggleChrome: () => setChrome((value) => !value),
       onLink: (href) => openLink(href),
@@ -221,17 +221,23 @@ export function ReaderView({ id }) {
     return () => window.removeEventListener('keydown', keys);
   }, [dialog]);
 
-  function position(value, page, pages, user) {
+  /** A place the frame measured; token is the navigation it was showing, so a report from before the latest one is dropped. */
+  function position(value, page, pages, user, token) {
     const current = latest.current.nav;
     const sections = latest.current.publication?.sections;
-    if (!current || !sections || value.href !== current.locator.href) return;
+    if (!current || !sections || (token !== undefined && token !== current.token)) return;
+    // Scrolling joins the chapters into one document: the one being read becomes the current section.
+    const section = value.href === current.locator.href ? current.section : sections.findIndex((item) => item.href === value.href);
+    if (section < 0) return;
     setLocator(value);
     setPageInfo({ page, pages });
     // Every measured place counts for the library's progress, as in the app; only the person's moves are positions.
-    pending.current.fraction = Math.min(1, Math.max(0, (current.section + value.progression) / sections.length));
+    pending.current.fraction = Math.min(1, Math.max(0, (section + value.progression) / sections.length));
+    if (user || section !== current.section) {
+      latest.current.nav = { ...current, section, locator: value, fragment: null, user: false };
+      setNav((state) => (state && state.token === current.token ? { ...state, section, locator: value, fragment: null, user: false } : state));
+    }
     if (user) {
-      latest.current.nav = { ...current, locator: value, fragment: null, user: false };
-      setNav((state) => (state && state.token === current.token ? { ...state, locator: value, fragment: null, user: false } : state));
       setOffer(null);
       pending.current.locator = value;
     }
