@@ -59,21 +59,28 @@ jobs:
         with:
           php-version: '8.3'
           coverage: none
-      - name: Build the ZIP
+      - name: Build the ZIPs
         run: tools/build-release.sh
-      - name: Check its contents
+      - name: Check their contents
         run: |
-          unzip -l dist/foliore-web-*.zip > dist/listing.txt
-          grep -q 'foliore-web/index.php' dist/listing.txt
-          grep -q 'foliore-web/data/.htaccess' dist/listing.txt
-          grep -q 'foliore-web/assets/vendor/libmobi/mobi.wasm' dist/listing.txt
-          grep -q 'foliore-web/third-party/libmobi/foliore/mobi_wasm.c' dist/listing.txt
-          grep -q 'foliore-web/third-party/libmobi/INTEGRATION.txt' dist/listing.txt
-          grep -q 'foliore-web/assets/legal/privacy-en.txt' dist/listing.txt
-          grep -q 'foliore-web/LICENSE' dist/listing.txt
-          grep -q 'foliore-web/Dockerfile' dist/listing.txt
-          grep -q 'foliore-web/docker/entrypoint.sh' dist/listing.txt
-          ! grep -Eq 'tests/|tools/|config\.php|google-client\.php|\.sqlite' dist/listing.txt
+          version=$(php -r 'require "app/src/Version.php"; echo Foliore\Version::VERSION;')
+          unzip -Z1 "dist/foliore-web-$version.zip" > dist/server.txt
+          unzip -Z1 "dist/foliore-web-docker-$version.zip" > dist/docker.txt
+          for listing in dist/server.txt dist/docker.txt; do
+            for file in index.php .htaccess .user.ini LICENSE data/.htaccess assets/vendor/libmobi/mobi.wasm \
+                third-party/libmobi/INTEGRATION.txt assets/legal/privacy-en.txt app/bootstrap.php; do
+              grep -qx "foliore-web/$file" "$listing" || { echo "$listing lacks $file"; exit 1; }
+            done
+            if grep -E 'tests/|tools/|config\.php|google-client\.php|\.sqlite' "$listing"; then echo "$listing has files it must not"; exit 1; fi
+          done
+          # The server ZIP has only what runs on the server.
+          if grep -E 'Dockerfile|compose\.yaml|docker/|README|CHANGELOG|libmobi/src/|libmobi/foliore/' dist/server.txt; then exit 1; fi
+          for file in Dockerfile compose.yaml docker/entrypoint.sh README.md CHANGELOG.md third-party/libmobi/foliore/mobi_wasm.c; do
+            grep -qx "foliore-web/$file" dist/docker.txt || { echo "docker ZIP lacks $file"; exit 1; }
+          done
+          # Apart from those, both ZIPs hold the same files.
+          diff <(grep -Ev 'Dockerfile|compose\.yaml|\.dockerignore|/docker/|README\.md|CHANGELOG\.md|third-party/libmobi/' dist/docker.txt | sort) \
+               <(grep -Ev 'third-party/libmobi/' dist/server.txt | sort)
 
   docker:
     name: Docker image
@@ -84,10 +91,10 @@ jobs:
         with:
           php-version: '8.3'
           coverage: none
-      - name: Build the ZIP and unzip it
+      - name: Build the Docker ZIP and unzip it
         run: |
           tools/build-release.sh
           mkdir dist/unzipped
-          unzip -q dist/foliore-web-*.zip -d dist/unzipped
-      - name: Build the image from the release folder and try it
+          unzip -q dist/foliore-web-docker-*.zip -d dist/unzipped
+      - name: Build the image from the Docker ZIP and try it
         run: tools/docker-smoke.sh dist/unzipped/foliore-web

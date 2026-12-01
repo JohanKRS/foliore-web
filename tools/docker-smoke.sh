@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the Docker image and checks it end to end: installs through the API,
 # imports a small EPUB, then starts a new container on the same volume and
-# finds the library again. CI runs it on the unzipped release folder; it
+# finds the library again. CI runs it on the unzipped Docker ZIP; it
 # needs docker, curl and python3.
 #
 #   tools/docker-smoke.sh [folder to build, by default this repository]

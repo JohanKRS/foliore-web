@@ -1,7 +1,7 @@
 name: Release
 
 # Push a tag like v0.1.0 (matching app/src/Version.php and a CHANGELOG.md
-# section) to publish the ZIP on GitHub Releases.
+# section) to publish the server ZIP and the Docker ZIP on GitHub Releases.
 on:
   push:
     tags: ['v*']
@@ -21,9 +21,9 @@ jobs:
           coverage: none
       - name: Run tests
         run: php tests/run.php
-      - name: Build the ZIP
+      - name: Build the ZIPs
         env:
-          # The Google sign-in goes only into the ZIP, never into the repository.
+          # The Google sign-in goes only into the ZIPs, never into the repository.
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           REQUIRE_GOOGLE_CLIENT: '1'
@@ -35,5 +35,6 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           gh release create "$GITHUB_REF_NAME" \
             "dist/foliore-web-$version.zip" "dist/foliore-web-$version.zip.sha256" \
+            "dist/foliore-web-docker-$version.zip" "dist/foliore-web-docker-$version.zip.sha256" \
             --title "Foliore Web $version" \
             --notes-file dist/notes.md
