@@ -4,6 +4,20 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-01
+
+### Added
+
+- Accounts for several people ([docs/accounts.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/accounts.md)). Each account has its own library, Google Drive, Kindle, AI, language and theme, and its books are locked with its own password and recovery key, so not even administrators can open someone else's books.
+- **Settings → Accounts**, for administrators: create an account with a temporary password, rename it, make it an administrator or a user, reset a forgotten password and delete an account with its library. There is always at least one administrator.
+- At the first sign-in with a temporary password, the person chooses their own and gets their recovery key. After a reset, they type their recovery key to keep their books, or start over with an empty library on the server; nothing is deleted from Google Drive.
+- The installer asks for the administrator's user name.
+
+### Changed
+
+- Updating turns the password of an installation from 0.1.0 into the administrator **admin**, with the same password and library; signed-in browsers stay signed in. While there is only one account, signing in still takes just the password.
+- Sessions, signing out other browsers and the browser count in Settings are per account.
+
 ### Removed
 
 - Support, from Settings and from **Generate covers**, and the server route that sent its messages. Help and problem reports go through the repository's [issues](https://github.com/JohanKRS/foliore-web/issues); the Terms of use say so, and the Privacy notice no longer has a Support section.

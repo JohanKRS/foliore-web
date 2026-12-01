@@ -23,7 +23,8 @@ final class Shell
         $language = 'en';
         $theme = 'system';
         if ($this->app->config()->installed()) {
-            $settings = $this->app->settings();
+            // The signed-in account's own choices; the sign-in page uses the first account's.
+            $settings = Api\Guard::currentSession($this->app, $request) !== null ? $this->app->settings() : $this->app->instanceSettings();
             $language = (string) $settings->get('language', 'en');
             $theme = (string) $settings->get('theme', 'system');
         } else {

@@ -113,7 +113,7 @@ final class UploadController
         if ((int) $upload['received'] !== (int) $upload['size']) {
             throw new HttpError(409, 'upload_incomplete', 'Some parts are missing.', ['received' => (int) $upload['received']]);
         }
-        $temp = new TempFiles($this->app->config()->dataDir());
+        $temp = new TempFiles($this->app->libraryDir());
         $temp->purgeStale();
         $path = $temp->create('.epub');
         $source = $upload['converted_size'] === null ? null : $temp->create('.source');
@@ -139,7 +139,7 @@ final class UploadController
             if (is_string($thumb)) {
                 $result['incomingThumbSealed'] = base64_encode(sodium_crypto_box_seal($thumb, $key->publicKey));
             }
-            $blobs = new BlobStore($this->app->pdo(), $this->app->config()->dataDir());
+            $blobs = new BlobStore($this->app->pdo(), $this->app->libraryDir());
             $blob = $blobs->putFile($path, $key->publicKey, $this->app->now());
             $sourceBlob = $source === null ? null : $blobs->putFile($source, $key->publicKey, $this->app->now())['id'];
             $this->app->pdo()->prepare('UPDATE upload SET state = ?, blob_id = ?, source_blob_id = ?, review_json = ?, updated_at = ? WHERE id = ?')
@@ -177,14 +177,14 @@ final class UploadController
         }
         $upload = $this->upload($data['id'] ?? null, 'review');
         $review = json_decode((string) $upload['review_json'], true) ?: [];
-        $blobs = new BlobStore($this->app->pdo(), $this->app->config()->dataDir());
+        $blobs = new BlobStore($this->app->pdo(), $this->app->libraryDir());
         if ($choice === 'keep_library') {
             $this->deleteUpload($upload['id']);
             $blobs->deleteUnused([$upload['blob_id'], $upload['source_blob_id']]);
             return Response::json(['result' => ['status' => 'duplicate', 'bookId' => $review['existing']['id'] ?? null, 'name' => $upload['name']]]);
         }
         $key = Guard::libraryKey($this->app, $session);
-        $temp = new TempFiles($this->app->config()->dataDir());
+        $temp = new TempFiles($this->app->libraryDir());
         $path = $temp->create('.epub');
         $source = $upload['source_blob_id'] === null ? null : $temp->create('.source');
         try {
@@ -215,7 +215,7 @@ final class UploadController
         $upload = is_string($id) ? $this->find($id) : null;
         if ($upload !== null) {
             $this->deleteUpload($upload['id']);
-            (new BlobStore($this->app->pdo(), $this->app->config()->dataDir()))->deleteUnused([$upload['blob_id'], $upload['source_blob_id']]);
+            (new BlobStore($this->app->pdo(), $this->app->libraryDir()))->deleteUnused([$upload['blob_id'], $upload['source_blob_id']]);
         }
         return Response::json(['cancelled' => $upload !== null]);
     }
@@ -375,12 +375,12 @@ final class UploadController
             $blobs[] = $row['blob_id'];
             $blobs[] = $row['source_blob_id'];
         }
-        (new BlobStore($this->app->pdo(), $this->app->config()->dataDir()))->deleteUnused($blobs);
+        (new BlobStore($this->app->pdo(), $this->app->libraryDir()))->deleteUnused($blobs);
     }
 
     private function partsDir(string $id): string
     {
-        return $this->app->config()->dataDir() . '/tmp/uploads/' . $id;
+        return $this->app->libraryDir() . '/tmp/uploads/' . $id;
     }
 
     private function importer(): Importer
@@ -388,7 +388,7 @@ final class UploadController
         $pdo = $this->app->pdo();
         return new Importer(
             $pdo,
-            new BlobStore($pdo, $this->app->config()->dataDir()),
+            new BlobStore($pdo, $this->app->libraryDir()),
             new Books($pdo),
             (string) $this->app->settings()->get('device_id', 'web'),
             $this->app->now(),
@@ -400,9 +400,9 @@ final class UploadController
         $pdo = $this->app->pdo();
         return new Editor(
             $pdo,
-            new BlobStore($pdo, $this->app->config()->dataDir()),
+            new BlobStore($pdo, $this->app->libraryDir()),
             new Books($pdo),
-            new TempFiles($this->app->config()->dataDir()),
+            new TempFiles($this->app->libraryDir()),
             (string) $this->app->settings()->get('device_id', 'web'),
             $this->app->now(),
         );

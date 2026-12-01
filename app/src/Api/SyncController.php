@@ -144,7 +144,7 @@ final class SyncController
     private function service(LibraryKey $key): SyncService
     {
         $pdo = $this->app->pdo();
-        $dataDir = $this->app->config()->dataDir();
+        $dataDir = $this->app->libraryDir();
         return new SyncService(
             $pdo,
             $this->app->settings(),

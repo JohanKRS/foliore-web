@@ -8,7 +8,8 @@ import { RecoveryKeyPanel } from './recovery.js';
 
 /**
  * First run, in three steps: the server check, the data folder (with a check
- * from this browser that it is really hidden), then the password.
+ * from this browser that it is really hidden), then the first account, an
+ * administrator.
  */
 export function InstallView({ state, onInstalled, onLanguage }) {
   const [step, setStep] = useState(1);
@@ -126,6 +127,7 @@ function FolderStep({ folder, suggested, onFolder, onBack, onNext }) {
 }
 
 function PasswordStep({ folder, onBack, onInstalled, onLanguage }) {
+  const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [recoveryKey, setRecoveryKey] = useState('');
@@ -147,6 +149,7 @@ function PasswordStep({ folder, onBack, onInstalled, onLanguage }) {
     try {
       const result = await api('install/finish', {
         dataDir: folder.requested,
+        username,
         password,
         passwordConfirm: confirm,
         language: language(),
@@ -166,6 +169,12 @@ function PasswordStep({ folder, onBack, onInstalled, onLanguage }) {
       <h2>${t('install.step3')}</h2>
       <p>${t('install.passwordIntro')}</p>
       ${folder.existingLibrary && html`<${Notice} tone="info">${t('install.existingLibraryPassword')}<//>`}
+      <div class="field">
+        <label for="install-username">${t('field.username')}</label>
+        <input id="install-username" value=${username} onInput=${(event) => setUsername(event.currentTarget.value)}
+          autocomplete="username" spellcheck="false" autocapitalize="off" maxlength="64" required />
+        <p class="hint">${t('install.usernameHint')}</p>
+      </div>
       ${folder.needsRecoveryKey && html`
         <div class="field">
           <label for="recovery-key">${t('recovery.fieldLabel')}</label>
@@ -174,7 +183,7 @@ function PasswordStep({ folder, onBack, onInstalled, onLanguage }) {
           <p class="hint">${t('recovery.fieldHint')}</p>
         </div>`}
       <${PasswordField} id="new-password" label=${t('field.password')} value=${password} onInput=${setPassword}
-        autocomplete="new-password" autofocus=${true} hint=${t('password.rules')} />
+        autocomplete="new-password" hint=${t('password.rules')} />
       <${PasswordField} id="confirm-password" label=${t('field.passwordConfirm')} value=${confirm} onInput=${setConfirm}
         autocomplete="new-password" hint=${mismatch ? t('error.passwords_do_not_match') : ''} />
       <${LanguageSelect} id="install-language" value=${language()} onChange=${onLanguage} />
@@ -183,7 +192,8 @@ function PasswordStep({ folder, onBack, onInstalled, onLanguage }) {
       <div class="actions">
         <button type="button" class="button" onClick=${onBack} disabled=${busy}>${t('action.back')}</button>
         <button type="submit" class="button primary"
-          disabled=${busy || password.length < 8 || mismatch || confirm === '' || (folder.needsRecoveryKey && recoveryKey.trim() === '')}>
+          disabled=${busy || username.trim() === '' || password.length < 8 || mismatch || confirm === ''
+            || (folder.needsRecoveryKey && recoveryKey.trim() === '')}>
           ${busy ? t('status.installing') : t('install.finish')}
         </button>
       </div>

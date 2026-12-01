@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Foliore\Tests;
 
+use Foliore\Accounts\Accounts;
 use Foliore\Config;
 use Foliore\Install\DataFolder;
 use Foliore\Install\InstallError;
@@ -73,8 +74,14 @@ final class InstallerTest extends TestCase
         $this->assertSame("$root/data", $loaded->dataDir());
         $this->assertSame(32, strlen($loaded->secretKey()));
         $this->assertSame($config->get('secret_key'), $loaded->get('secret_key'));
-        $settings = new Settings(Database::open($loaded->databasePath()));
-        $this->assertTrue(Passwords::verify('a long password', (string) $settings->get('password_hash')));
+        $pdo = Database::open($loaded->databasePath());
+        $settings = new Settings($pdo);
+        $admin = (new Accounts($pdo))->only();
+        $this->assertSame('admin', $admin->username, 'the first account is "admin" unless named');
+        $this->assertTrue($admin->isAdmin() && $admin->ownsMainLibrary());
+        $this->assertSame($admin->id, $result['account']->id);
+        $this->assertTrue(Passwords::verify('a long password', $admin->passwordHash));
+        $this->assertSame(null, $settings->get('password_hash'), 'the password lives with the account only');
         $this->assertSame($result['key']->publicKey, Vault::unlockWithPassword($settings, 'a long password')->publicKey);
         $this->assertSame('pt-BR', $settings->get('language'));
         $this->assertSame('dark', $settings->get('theme'));
@@ -134,7 +141,7 @@ final class InstallerTest extends TestCase
     public function testReinstallKeepsLibraryAndResetsPassword(): void
     {
         $root = $this->temporarySite();
-        (new Installer($root))->finish(['password' => 'first password']);
+        (new Installer($root))->finish(['password' => 'first password', 'username' => 'Johan']);
         $pdo = Database::open("$root/data/foliore.sqlite");
         $settings = new Settings($pdo);
         $deviceId = $settings->get('device_id');
@@ -145,12 +152,15 @@ final class InstallerTest extends TestCase
         unlink("$root/config.php"); // what a person does after forgetting the password
         $prepared = (new Installer($root))->prepare('data');
         $this->assertTrue($prepared['existingLibrary']);
-        (new Installer($root))->finish(['password' => 'second password', 'dataDir' => 'data']);
+        (new Installer($root))->finish(['password' => 'second password', 'dataDir' => 'data', 'username' => 'johan']);
 
         $pdo = Database::open("$root/data/foliore.sqlite");
         $settings = new Settings($pdo);
         $this->assertSame($deviceId, $settings->get('device_id'), 'the sync identity survives');
-        $this->assertTrue(Passwords::verify('second password', (string) $settings->get('password_hash')));
+        $owner = (new Accounts($pdo))->owner();
+        $this->assertSame(1, (new Accounts($pdo))->count(), 'the first account is reset, not duplicated');
+        $this->assertSame('johan', $owner->username);
+        $this->assertTrue(Passwords::verify('second password', $owner->passwordHash));
         $this->assertSame(null, $settings->get('secret.drive_refresh_token'), 'secrets sealed with the old key are dropped');
         $this->assertSame(0, (int) $pdo->query('SELECT COUNT(*) FROM sessions')->fetchColumn());
     }

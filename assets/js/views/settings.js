@@ -11,6 +11,7 @@ import { KindleSection } from './kindle.js';
 import { AiSection } from './ai.js';
 import { AboutSection } from './about.js';
 import { PublicDomainLinks } from './public-domain.js';
+import { AccountsSection, roleLabel } from './accounts.js';
 
 export function SettingsView({ sync, banner, bookCount = 0, trashCount = 0, onSignedOut, onLanguage }) {
   const [settings, setSettings] = useState(null);
@@ -68,6 +69,9 @@ export function SettingsView({ sync, banner, bookCount = 0, trashCount = 0, onSi
     <${RecoveryKeyCard} />
     <${Ornament} className="section-ornament" />
     <${SessionsCard} settings=${settings} onChanged=${reload} onSignedOut=${onSignedOut} />
+    ${settings.account.role === 'admin' && html`
+      <${Ornament} className="section-ornament" />
+      <${AccountsSection} onSignedOut=${onSignedOut} />`}
     <${Ornament} className="section-ornament" />
     <${AboutSection} settings=${settings} />
     ${bookCount > 0 && html`
@@ -240,6 +244,7 @@ function SessionsCard({ settings, onChanged, onSignedOut }) {
   return html`
     <section class="settings-section">
       <h2 class="section-title">${t('settings.sessions')}</h2>
+      <p>${t('settings.signedInAs', { name: settings.account.username, role: roleLabel(settings.account.role) })}</p>
       <p>${t('settings.sessionCount', { count: settings.sessions })}</p>
       ${message && html`<${Notice} tone="success">${message}<//>`}
       ${error && html`<${Notice} tone="danger">${errorText(error)}<//>`}

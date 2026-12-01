@@ -4,7 +4,7 @@ Foliore Web is the self-hosted web version of [Foliore](https://github.com/Johan
 
 [Leia em português](#português)
 
-> **Status: early.** This version covers installation, the password, importing EPUB, MOBI and AZW3 files from the browser, the library with search, filters and sorting, editing metadata and covers, looking up metadata in open catalogs, downloading the prepared EPUB, sending books to a Kindle by e-mail, reading in the browser, syncing books, reading positions and settings with the Foliore app through Google Drive, and the optional AI features with your own OpenAI API key. Signing in with ChatGPT comes in a next version.
+> **Status: early.** This version covers installation, accounts for several people, importing EPUB, MOBI and AZW3 files from the browser, the library with search, filters and sorting, editing metadata and covers, looking up metadata in open catalogs, downloading the prepared EPUB, sending books to a Kindle by e-mail, reading in the browser, syncing books, reading positions and settings with the Foliore app through Google Drive, and the optional AI features with your own OpenAI API key. Signing in with ChatGPT comes in a next version.
 
 ## Requirements
 
@@ -55,9 +55,17 @@ docker compose up -d        # then open http://localhost:8080
 - An image built from a clone of the repository has no Google sign-in; see [Sync with the Foliore app](#sync-with-the-foliore-app).
 - Outside Docker, the `FOLIORE_CONFIG_DIR` environment variable does the same: it moves `config.php`, and the default data folder, out of the code's folder.
 
+## Accounts
+
+The installer makes the first account, an administrator. In **Settings → Accounts**, an administrator can add accounts for other people, each with its own library, Google Drive, Kindle and AI settings. A new account starts with a temporary password; at the first sign-in the person chooses their own, which locks their books and gives them their own recovery key, so not even administrators can open someone else's books. Administrators can also rename accounts, make them administrators or users, reset a forgotten password and delete an account with its library. While there is only one account, signing in takes just the password. The details are in [docs/accounts.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/accounts.md).
+
+Updating from 0.1.0 turns its password into the administrator **admin**, with the same password, library and signed-in browsers.
+
 ## Forgot the password
 
-Delete `config.php` on the server and open the address again. Choose the same data folder and type the **recovery key** shown when you installed: the library is kept, its books open with the new password, and every browser is signed out. Without the recovery key the books cannot be opened again, so keep it somewhere safe. Settings can make a new one (the old one then stops working).
+If there are other accounts, ask an administrator to reset it in **Settings → Accounts**. At the next sign-in you choose a new password and type your **recovery key** to keep your books, or start over with an empty library on this server (the books in Google Drive come back when you sync).
+
+For the first account, when no other administrator can help: delete `config.php` on the server and open the address again. Choose the same data folder and type the **recovery key** shown when you installed: the library is kept, its books open with the new password, and every browser is signed out. Without the recovery key the books cannot be opened again, so keep it somewhere safe. Settings can make a new one (the old one then stops working).
 
 ## MOBI and AZW3
 
@@ -117,6 +125,7 @@ Purchased EPUBs often may not be shared, and a web server is easier to reach tha
 - The library key is locked twice: with your password (Argon2id) and with the recovery key. The server stores neither. While you are signed in, your session cookie opens a copy kept for that session only; signing out, or the session expiring, locks it again.
 - Uploads are encrypted part by part as they arrive. A book is only decrypted in memory or in a short-lived temporary file while it is imported, prepared, downloaded or sent to your browser to read.
 - A copied data folder, a backup or a direct link to a file shows only encrypted bytes. Titles, authors and the other metadata stay readable in the database, so the library can list and search them.
+- Each account has its own library key, locked with its own password and recovery key, so administrators cannot open other accounts' books.
 - It does not protect against someone who knows your password, or who controls the server while you use it.
 
 ## Help and free books
@@ -160,7 +169,7 @@ A release is published by merging into `main` a new version in `app/src/Version.
 
 O Foliore Web é a versão web, para hospedar você mesmo, do [Foliore](https://github.com/JohanKRS/foliore), o gerenciador de bibliotecas EPUB gratuito e de código aberto. Funciona em quase qualquer hospedagem com PHP: envie a pasta, abra o endereço e siga três etapas. A biblioteca fica num banco SQLite, os livros ficam criptografados com a sua senha e a biblioteca sincroniza com o app Foliore para Android pelo Google Drive.
 
-> **Estado: inicial.** Esta versão traz a instalação, a senha, a importação de EPUB, MOBI e AZW3 pelo navegador, a biblioteca com busca, filtros e ordenação, a edição de metadados e capas, a busca de metadados em catálogos abertos, o download do EPUB preparado, o envio de livros para o Kindle por e-mail, a leitura no navegador, a sincronização de livros, posições de leitura e ajustes com o app Foliore pelo Google Drive, e as funções opcionais de IA com a sua própria chave de API da OpenAI. O login com o ChatGPT chega numa próxima versão.
+> **Estado: inicial.** Esta versão traz a instalação, contas para várias pessoas, a importação de EPUB, MOBI e AZW3 pelo navegador, a biblioteca com busca, filtros e ordenação, a edição de metadados e capas, a busca de metadados em catálogos abertos, o download do EPUB preparado, o envio de livros para o Kindle por e-mail, a leitura no navegador, a sincronização de livros, posições de leitura e ajustes com o app Foliore pelo Google Drive, e as funções opcionais de IA com a sua própria chave de API da OpenAI. O login com o ChatGPT chega numa próxima versão.
 
 ### Requisitos
 
@@ -198,9 +207,17 @@ docker compose up -d        # depois abra http://localhost:8080
 - Uma imagem montada a partir de um clone do repositório não tem o login do Google; veja [Sincronizar com o app Foliore](#sincronizar-com-o-app-foliore).
 - Fora do Docker, a variável de ambiente `FOLIORE_CONFIG_DIR` faz o mesmo: tira o `config.php`, e a pasta de dados padrão, da pasta do código.
 
+### Contas
+
+O instalador cria a primeira conta, de administrador. Em **Configurações → Contas**, um administrador pode criar contas para outras pessoas, cada uma com a própria biblioteca, Google Drive, Kindle e IA. Uma conta nova começa com uma senha provisória; no primeiro acesso a pessoa escolhe a própria senha, que tranca os livros dela e gera a chave de recuperação dela, então nem os administradores conseguem abrir os livros dos outros. Os administradores também podem renomear contas, tornar administrador ou usuário, redefinir uma senha esquecida e excluir uma conta com a biblioteca dela. Enquanto houver uma conta só, para entrar basta a senha. Os detalhes estão em [docs/accounts.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/accounts.md).
+
+Ao atualizar da 0.1.0, a senha dela vira o administrador **admin**, com a mesma senha, a mesma biblioteca e os mesmos navegadores conectados.
+
 ### Esqueci a senha
 
-Apague o `config.php` no servidor e abra o endereço de novo. Escolha a mesma pasta de dados e digite a **chave de recuperação** mostrada na instalação: a biblioteca é mantida, os livros abrem com a senha nova e todos os navegadores saem da conta. Sem a chave de recuperação, os livros não podem mais ser abertos, então guarde-a em um lugar seguro. Nas Configurações dá para criar uma nova (a anterior deixa de funcionar).
+Se houver outras contas, peça a um administrador para redefinir em **Configurações → Contas**. No próximo acesso você escolhe uma senha nova e digita a sua **chave de recuperação** para manter os livros, ou recomeça com a biblioteca vazia neste servidor (os livros do Google Drive voltam ao sincronizar).
+
+Para a primeira conta, quando nenhum outro administrador puder ajudar: apague o `config.php` no servidor e abra o endereço de novo. Escolha a mesma pasta de dados e digite a **chave de recuperação** mostrada na instalação: a biblioteca é mantida, os livros abrem com a senha nova e todos os navegadores saem da conta. Sem a chave de recuperação, os livros não podem mais ser abertos, então guarde-a em um lugar seguro. Nas Configurações dá para criar uma nova (a anterior deixa de funcionar).
 
 ### MOBI e AZW3
 
@@ -260,6 +277,7 @@ EPUBs comprados muitas vezes não podem ser compartilhados, e um servidor web é
 - A chave da biblioteca é trancada duas vezes: com a sua senha (Argon2id) e com a chave de recuperação. O servidor não guarda nenhuma das duas. Enquanto você está conectado, o cookie da sessão abre uma cópia guardada só para aquela sessão; sair, ou a sessão expirar, tranca de novo.
 - Os envios são criptografados parte por parte, conforme chegam. Um livro só é descriptografado na memória ou num arquivo temporário de curta duração enquanto é importado, preparado, baixado ou enviado ao seu navegador para leitura.
 - Uma cópia da pasta de dados, um backup ou um link direto para um arquivo mostram só bytes criptografados. Títulos, autores e os outros metadados continuam legíveis no banco, para a biblioteca poder listar e buscar.
+- Cada conta tem a própria chave de biblioteca, trancada com a senha e a chave de recuperação dela, então os administradores não abrem os livros das outras contas.
 - Não protege contra quem sabe a sua senha, nem contra quem controla o servidor enquanto você o usa.
 
 ### Suporte e livros gratuitos

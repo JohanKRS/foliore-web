@@ -44,6 +44,7 @@ final class Router
         $kindle = new KindleController($this->app);
         $settingsSync = new SettingsSyncController($this->app);
         $ai = new AiController($this->app);
+        $users = new UsersController($this->app);
 
         return match ($request->method . ' ' . $route) {
             'GET state' => $auth->state($request),
@@ -57,6 +58,12 @@ final class Router
             'POST settings/preferences' => $settings->preferences($request),
             'POST settings/password' => $settings->password($request),
             'POST settings/recovery-key' => $settings->recoveryKey($request),
+            'GET users' => $users->list($request),
+            'POST users/create' => $users->create($request),
+            'POST users/reset-password' => $users->resetPassword($request),
+            'POST users/role' => $users->setRole($request),
+            'POST users/rename' => $users->rename($request),
+            'POST users/delete' => $users->delete($request),
             'GET books' => $library->list($request),
             'GET books/get' => $library->show($request),
             'GET books/cover' => $library->cover($request),

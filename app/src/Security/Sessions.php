@@ -22,13 +22,13 @@ final class Sessions
     }
 
     /** @return array{token: string, csrf: string, idHash: string} */
-    public function create(string $ip, string $userAgent, int $now): array
+    public function create(string $userId, string $ip, string $userAgent, int $now): array
     {
         $token = bin2hex(random_bytes(32));
         $csrf = bin2hex(random_bytes(32));
         $idHash = hash('sha256', $token);
-        $this->pdo->prepare('INSERT INTO sessions (id_hash, csrf_token, created_at, last_seen_at, expires_at, user_agent, ip) VALUES (?, ?, ?, ?, ?, ?, ?)')
-            ->execute([$idHash, $csrf, $now, $now, $now + self::LIFETIME, $userAgent, $ip]);
+        $this->pdo->prepare('INSERT INTO sessions (id_hash, user_id, csrf_token, created_at, last_seen_at, expires_at, user_agent, ip) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+            ->execute([$idHash, $userId, $csrf, $now, $now, $now + self::LIFETIME, $userAgent, $ip]);
         return ['token' => $token, 'csrf' => $csrf, 'idHash' => $idHash];
     }
 
@@ -38,17 +38,17 @@ final class Sessions
         $this->pdo->prepare('UPDATE sessions SET vault_key = ? WHERE id_hash = ?')->execute([$sealed, $idHash]);
     }
 
-    /** @return array{idHash: string, csrf: string, token: string, vault: ?string}|null */
+    /** @return array{idHash: string, userId: string, csrf: string, token: string, vault: ?string}|null */
     public function find(?string $token, int $now): ?array
     {
         if ($token === null || preg_match('/^[a-f0-9]{64}$/', $token) !== 1) {
             return null;
         }
         $idHash = hash('sha256', $token);
-        $statement = $this->pdo->prepare('SELECT csrf_token, last_seen_at, expires_at, vault_key FROM sessions WHERE id_hash = ?');
+        $statement = $this->pdo->prepare('SELECT user_id, csrf_token, last_seen_at, expires_at, vault_key FROM sessions WHERE id_hash = ?');
         $statement->execute([$idHash]);
         $row = $statement->fetch();
-        if ($row === false || (int) $row['expires_at'] <= $now) {
+        if ($row === false || (int) $row['expires_at'] <= $now || $row['user_id'] === null) {
             return null;
         }
         if ($now - (int) $row['last_seen_at'] >= self::TOUCH_INTERVAL) {
@@ -58,6 +58,7 @@ final class Sessions
         }
         return [
             'idHash' => $idHash,
+            'userId' => (string) $row['user_id'],
             'csrf' => (string) $row['csrf_token'],
             'token' => $token,
             'vault' => $row['vault_key'] === null ? null : (string) $row['vault_key'],
@@ -69,17 +70,26 @@ final class Sessions
         $this->pdo->prepare('DELETE FROM sessions WHERE id_hash = ?')->execute([$idHash]);
     }
 
-    public function destroyOthers(string $keepIdHash): int
+    /** Signs out the account's other browsers. */
+    public function destroyOthers(string $keepIdHash, string $userId): int
     {
-        $statement = $this->pdo->prepare('DELETE FROM sessions WHERE id_hash <> ?');
-        $statement->execute([$keepIdHash]);
+        $statement = $this->pdo->prepare('DELETE FROM sessions WHERE user_id = ? AND id_hash <> ?');
+        $statement->execute([$userId, $keepIdHash]);
         return $statement->rowCount();
     }
 
-    public function count(int $now): int
+    /** Signs out every browser of the account. */
+    public function destroyForUser(string $userId): int
     {
-        $statement = $this->pdo->prepare('SELECT COUNT(*) FROM sessions WHERE expires_at > ?');
-        $statement->execute([$now]);
+        $statement = $this->pdo->prepare('DELETE FROM sessions WHERE user_id = ?');
+        $statement->execute([$userId]);
+        return $statement->rowCount();
+    }
+
+    public function count(string $userId, int $now): int
+    {
+        $statement = $this->pdo->prepare('SELECT COUNT(*) FROM sessions WHERE user_id = ? AND expires_at > ?');
+        $statement->execute([$userId, $now]);
         return (int) $statement->fetchColumn();
     }
 

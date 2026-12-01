@@ -936,6 +936,65 @@ button.ghost:hover {
   margin-bottom: 0;
 }
 
+/* Settings › Accounts: one row per account, then the form for a new one. */
+.account-list {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0;
+}
+
+.account-row {
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+
+.account-row:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.account-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  overflow-wrap: anywhere;
+}
+
+.account-tag {
+  padding: 1px 6px;
+  border: 0.75px solid color-mix(in srgb, var(--primary) 48%, transparent);
+  border-radius: 3px;
+  color: var(--primary);
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 500;
+  text-transform: uppercase;
+}
+
+.account-tag.you {
+  --primary: var(--moss);
+}
+
+.account-state {
+  margin: 4px 0 10px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.account-row .actions.tight {
+  margin: 0;
+}
+
+.account-new {
+  margin-top: 24px;
+}
+
+.account-new .hint {
+  margin-top: 0;
+}
+
 /* The bottom bar: the sync line, a book's actions, then Library, Sync and Settings. */
 .bottom-bar {
   position: fixed;

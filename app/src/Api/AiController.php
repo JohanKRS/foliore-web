@@ -262,6 +262,6 @@ final class AiController
 
     private function candidates(): Candidates
     {
-        return new Candidates($this->app->config()->dataDir());
+        return new Candidates($this->app->libraryDir());
     }
 }

@@ -146,8 +146,8 @@ final class KindleController
         @set_time_limit(300);
 
         $books = new Books($this->app->pdo());
-        $blobs = new BlobStore($this->app->pdo(), $this->app->config()->dataDir());
-        $temp = new TempFiles($this->app->config()->dataDir());
+        $blobs = new BlobStore($this->app->pdo(), $this->app->libraryDir());
+        $temp = new TempFiles($this->app->libraryDir());
         $editor = $this->editor();
         $attachments = [];
         $names = [];
@@ -211,7 +211,7 @@ final class KindleController
     private function preparedSize(array $book): ?int
     {
         $prepared = $book['book']['preparedFilePath'] ?? null;
-        $info = is_string($prepared) ? (new BlobStore($this->app->pdo(), $this->app->config()->dataDir()))->info($prepared) : null;
+        $info = is_string($prepared) ? (new BlobStore($this->app->pdo(), $this->app->libraryDir()))->info($prepared) : null;
         return $info === null ? null : $info['size'];
     }
 
@@ -220,9 +220,9 @@ final class KindleController
         $pdo = $this->app->pdo();
         return new Editor(
             $pdo,
-            new BlobStore($pdo, $this->app->config()->dataDir()),
+            new BlobStore($pdo, $this->app->libraryDir()),
             new Books($pdo),
-            new TempFiles($this->app->config()->dataDir()),
+            new TempFiles($this->app->libraryDir()),
             (string) $this->app->settings()->get('device_id', 'web'),
             $this->app->now(),
         );

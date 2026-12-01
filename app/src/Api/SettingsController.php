@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Foliore\Api;
 
+use Foliore\Accounts\Account;
+use Foliore\Accounts\Accounts;
 use Foliore\App;
 use Foliore\Http\HttpError;
 use Foliore\Http\Request;
@@ -25,16 +27,18 @@ final class SettingsController
 
     public function show(Request $request): Response
     {
-        Guard::session($this->app, $request);
+        $session = Guard::session($this->app, $request);
+        $account = $session['account'];
         $settings = $this->app->settings();
         $config = $this->app->config();
         return Response::json([
+            'account' => ['id' => $account->id, 'username' => $account->username, 'role' => $account->role],
             'language' => $settings->get('language', 'en'),
             'theme' => $settings->get('theme', 'system'),
             'languages' => Installer::LANGUAGES,
             'themes' => Installer::THEMES,
             'deviceId' => $settings->get('device_id'),
-            'sessions' => (new Sessions($this->app->pdo()))->count($this->app->now()),
+            'sessions' => (new Sessions($this->app->instancePdo()))->count($account->id, $this->app->now()),
             'version' => Version::VERSION,
             'installedAt' => $config->get('installed_at'),
             'dataInsideWebFolder' => DataFolder::isUnderWebRoot($this->app->root, $config->dataDir()),
@@ -75,14 +79,15 @@ final class SettingsController
         $current = Guard::string($data, 'current', 4096);
         $new = Guard::string($data, 'new', 4096);
         $now = $this->app->now();
-        $pdo = $this->app->pdo();
-        $throttle = new LoginThrottle($pdo);
+        $main = $this->app->instancePdo();
+        $throttle = new LoginThrottle($main);
         $wait = $throttle->retryAfter($request->ip(), $now);
         if ($wait > 0) {
             throw new HttpError(429, 'too_many_attempts', 'Too many wrong passwords. Wait and try again.', ['retryAfter' => $wait]);
         }
+        $account = $session['account'];
         $settings = $this->app->settings();
-        if (!Passwords::verify($current, (string) $settings->get('password_hash', ''))) {
+        if (!Passwords::verify($current, $account->passwordHash)) {
             $throttle->record($request->ip(), false, $now);
             throw new HttpError(400, 'wrong_current_password');
         }
@@ -94,11 +99,16 @@ final class SettingsController
             throw new HttpError(400, $problem);
         }
         $key = Guard::libraryKey($this->app, $session);
-        $signedOut = Database::transaction($pdo, static function () use ($settings, $key, $new, $pdo, $session): int {
+        $change = static function () use ($main, $settings, $key, $account, $new, $session): int {
             Vault::setPassword($settings, $key, $new);
-            $settings->set('password_hash', Passwords::hash($new));
-            return (new Sessions($pdo))->destroyOthers($session['idHash']);
-        });
+            (new Accounts($main))->setPassword($account->id, Passwords::hash($new), Account::PASSWORD_SET);
+            return (new Sessions($main))->destroyOthers($session['idHash'], $account->id);
+        };
+        // The library may be in a database of its own: both change together or neither does.
+        $library = $this->app->pdo();
+        $signedOut = $library === $main
+            ? Database::transaction($main, $change)
+            : Database::transaction($library, static fn (): int => Database::transaction($main, $change));
         return Response::json(['changed' => true, 'signedOutOthers' => $signedOut]);
     }
 
@@ -109,13 +119,13 @@ final class SettingsController
         $data = $request->json();
         $password = Guard::string($data, 'password', 4096);
         $now = $this->app->now();
-        $throttle = new LoginThrottle($this->app->pdo());
+        $throttle = new LoginThrottle($this->app->instancePdo());
         $wait = $throttle->retryAfter($request->ip(), $now);
         if ($wait > 0) {
             throw new HttpError(429, 'too_many_attempts', 'Too many wrong passwords. Wait and try again.', ['retryAfter' => $wait]);
         }
         $settings = $this->app->settings();
-        if (!Passwords::verify($password, (string) $settings->get('password_hash', ''))) {
+        if (!Passwords::verify($password, $session['account']->passwordHash)) {
             $throttle->record($request->ip(), false, $now);
             throw new HttpError(400, 'wrong_current_password');
         }
