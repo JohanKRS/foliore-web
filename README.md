@@ -16,7 +16,7 @@ Foliore Web is the self-hosted web version of [Foliore](https://github.com/Johan
 
 ## Install
 
-1. Download `foliore-web-<version>.zip` from [Releases](https://github.com/JohanKRS/foliore-web/releases) and unzip it.
+1. Download `foliore-web-<version>.zip` from [Releases](https://github.com/JohanKRS/foliore-web/releases) and unzip it. It holds only what runs on the server: no Composer, build step or other files to remove.
 2. Upload the `foliore-web` folder to your host (rename it if you like), for example to `public_html/books`.
 3. Open its address, such as `https://example.com/books/`. The installer checks the server, prepares the data folder and asks for a password.
 
@@ -41,7 +41,7 @@ Upload the new files over the old ones, keeping `config.php` and the data folder
 
 ## Docker (optional)
 
-The release ZIP also builds a Docker image, on the official `php:8.3-apache` image with every extension Foliore Web uses. From the unzipped folder:
+Each release also has `foliore-web-docker-<version>.zip`: the same files plus the Docker setup, this README, the changelog and libmobi's sources. It builds an image on the official `php:8.3-apache` image with every extension Foliore Web uses. From its unzipped folder:
 
 ```sh
 cd foliore-web
@@ -107,7 +107,7 @@ In **Settings → Google Drive**, choose **Connect Google Drive** and sign in to
 - If the Drive library was deleted or emptied elsewhere, the sync pauses instead of uploading everything again, until you choose **Recreate in Drive from this library**.
 - This version writes the library format v5, which added the Trash. Its first sync upgrades the Drive library, and versions of the app from before the Trash then stop syncing with it until they are updated.
 - **Disconnect without deleting** forgets the Google sign-in on this server only. It never revokes Foliore's access, which would sign out the app too.
-- The release ZIP includes Foliore's Google sign-in. A copy built from the source code needs its own OAuth client of the *Desktop app* type in Google Cloud (Drive API on, scope `drive.appdata`), set in `config.php` as `'google_client_id'` and `'google_client_secret'`. It then sees its own Drive folder, not the app's.
+- The release ZIPs include Foliore's Google sign-in. A copy built from the source code needs its own OAuth client of the *Desktop app* type in Google Cloud (Drive API on, scope `drive.appdata`), set in `config.php` as `'google_client_id'` and `'google_client_secret'`. It then sees its own Drive folder, not the app's.
 
 ## Your books are encrypted
 
@@ -140,7 +140,7 @@ As in the app, an empty library and the end of Settings link to public domain EP
 php -S 127.0.0.1:8000 tools/dev-router.php   # then open http://127.0.0.1:8000
 php tests/run.php                            # PHP tests, including a real HTTP server
 node tools/check-assets.mjs                  # scripts parse, translations match en.json
-tools/build-release.sh                       # dist/foliore-web-<version>.zip
+tools/build-release.sh                       # dist/foliore-web-<version>.zip and foliore-web-docker-<version>.zip
 tools/docker-smoke.sh                        # builds the Docker image and tries it
 ```
 
@@ -148,11 +148,11 @@ There is no build step: the browser loads the ES modules in `assets/js` directly
 
 The one compiled file is `assets/vendor/libmobi/mobi.wasm`, the MOBI and AZW3 converter. It is built from the unchanged libmobi sources in `third-party/libmobi` by `third-party/libmobi/foliore/build.sh` (clang and wasi-libc on Ubuntu 24.04), and CI checks that the committed file matches them.
 
-A release is published by pushing a tag `v<version>` that matches `app/src/Version.php` and a section in `CHANGELOG.md`. The release workflow writes Foliore's Google sign-in into the ZIP (`app/google-client.php`) from the `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` Actions secrets; it is never committed.
+A release is published by pushing a tag `v<version>` that matches `app/src/Version.php` and a section in `CHANGELOG.md`. The release workflow publishes both ZIPs and writes Foliore's Google sign-in into them (`app/google-client.php`) from the `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` Actions secrets; it is never committed.
 
 ## License
 
-[GNU General Public License version 3](LICENSE). Bundled: [Preact](https://preactjs.com/) (MIT), [htm](https://github.com/developit/htm) (Apache 2.0), Cormorant Garamond (SIL Open Font License), Material Icons (Apache 2.0) and [libmobi](https://github.com/bfabiszewski/libmobi) (LGPL 3.0 or later, with miniz in the public domain; sources in `third-party/libmobi`, also in the release ZIP).
+[GNU General Public License version 3](LICENSE). Bundled: [Preact](https://preactjs.com/) (MIT), [htm](https://github.com/developit/htm) (Apache 2.0), Cormorant Garamond (SIL Open Font License), Material Icons (Apache 2.0) and [libmobi](https://github.com/bfabiszewski/libmobi) (LGPL 3.0 or later, with miniz in the public domain; sources in `third-party/libmobi`, also in the Docker ZIP of each release).
 
 ---
 
@@ -172,7 +172,7 @@ O Foliore Web é a versão web, para hospedar você mesmo, do [Foliore](https://
 
 ### Instalação
 
-1. Baixe o `foliore-web-<versão>.zip` em [Releases](https://github.com/JohanKRS/foliore-web/releases) e descompacte.
+1. Baixe o `foliore-web-<versão>.zip` em [Releases](https://github.com/JohanKRS/foliore-web/releases) e descompacte. Ele tem só o que roda no servidor: sem Composer, etapa de build ou arquivos para apagar.
 2. Envie a pasta `foliore-web` para a hospedagem (pode renomear), por exemplo para `public_html/livros`.
 3. Abra o endereço, como `https://exemplo.com/livros/`. O instalador verifica o servidor, prepara a pasta de dados e pede uma senha.
 
@@ -184,7 +184,7 @@ Envie os arquivos novos por cima dos antigos, mantendo o `config.php` e a pasta 
 
 ### Docker (opcional)
 
-O ZIP do release também monta uma imagem Docker, sobre a imagem oficial `php:8.3-apache`, com todas as extensões que o Foliore Web usa. Na pasta descompactada:
+Cada release também traz o `foliore-web-docker-<versão>.zip`: os mesmos arquivos mais a configuração do Docker, este README, o changelog e o código do libmobi. Ele monta uma imagem sobre a imagem oficial `php:8.3-apache`, com todas as extensões que o Foliore Web usa. Na pasta descompactada:
 
 ```sh
 cd foliore-web
@@ -250,7 +250,7 @@ Em **Configurações → Google Drive**, escolha **Conectar Google Drive** e ent
 - Se a biblioteca do Drive foi apagada ou esvaziada em outro lugar, a sincronização pausa em vez de enviar tudo de novo, até você escolher **Recriar no Drive com esta biblioteca**.
 - Esta versão grava o formato v5 da biblioteca, que trouxe a Lixeira. A primeira sincronização atualiza a biblioteca do Drive, e versões do app de antes da Lixeira deixam de sincronizar com ela até serem atualizadas.
 - **Desconectar sem apagar** esquece o login do Google só neste servidor. Nunca revoga o acesso do Foliore, o que desconectaria o app também.
-- O ZIP do release já inclui o login do Google do Foliore. Uma cópia feita a partir do código-fonte precisa de um cliente OAuth próprio do tipo *App para computador* no Google Cloud (API do Drive ativada, escopo `drive.appdata`), configurado no `config.php` como `'google_client_id'` e `'google_client_secret'`. Essa cópia vê a própria pasta no Drive, não a do app.
+- Os ZIPs do release já incluem o login do Google do Foliore. Uma cópia feita a partir do código-fonte precisa de um cliente OAuth próprio do tipo *App para computador* no Google Cloud (API do Drive ativada, escopo `drive.appdata`), configurado no `config.php` como `'google_client_id'` e `'google_client_secret'`. Essa cópia vê a própria pasta no Drive, não a do app.
 
 ### Seus livros ficam criptografados
 
@@ -279,4 +279,4 @@ Como no app, a biblioteca vazia e o fim das Configurações têm links para EPUB
 
 ### Licença
 
-[Licença Pública Geral GNU, versão 3](LICENSE). Inclui: [Preact](https://preactjs.com/) (MIT), [htm](https://github.com/developit/htm) (Apache 2.0), Cormorant Garamond (SIL Open Font License), Material Icons (Apache 2.0) e [libmobi](https://github.com/bfabiszewski/libmobi) (LGPL 3.0 ou posterior, com o miniz em domínio público; código em `third-party/libmobi`, também no ZIP do release).
+[Licença Pública Geral GNU, versão 3](LICENSE). Inclui: [Preact](https://preactjs.com/) (MIT), [htm](https://github.com/developit/htm) (Apache 2.0), Cormorant Garamond (SIL Open Font License), Material Icons (Apache 2.0) e [libmobi](https://github.com/bfabiszewski/libmobi) (LGPL 3.0 ou posterior, com o miniz em domínio público; código em `third-party/libmobi`, também no ZIP Docker de cada release).

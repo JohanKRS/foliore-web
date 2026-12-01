@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
-# Builds dist/foliore-web-<version>.zip, the folder people upload to their
-# server, plus its SHA-256 and the release notes taken from CHANGELOG.md.
+# Builds the two ZIPs of a release, with their SHA-256 and the release notes
+# taken from CHANGELOG.md:
+#
+#   dist/foliore-web-<version>.zip         only what runs on the server: the
+#                                          folder people upload
+#   dist/foliore-web-docker-<version>.zip  the same plus the Docker files, the
+#                                          README, the changelog and libmobi's
+#                                          sources (LGPL)
 #
 #   tools/build-release.sh            # uses the version in app/src/Version.php
 #   tools/build-release.sh 0.1.0      # also checks that it matches
@@ -14,17 +20,17 @@ if [[ $# -gt 0 && "$1" != "$version" ]]; then
 fi
 
 name=foliore-web
-out="dist/$name"
 rm -rf dist
-mkdir -p "$out"
-cp -R index.php .htaccess .user.ini LICENSE README.md CHANGELOG.md app assets "$out/"
-# Docker: the unzipped folder builds an image that includes the Google sign-in below.
-cp -R Dockerfile compose.yaml .dockerignore docker "$out/"
-# libmobi's sources travel with the WebAssembly file built from them (LGPL).
-mkdir "$out/third-party"
-cp -R third-party/libmobi "$out/third-party/"
+mkdir -p dist/server/$name dist/docker
+
+# The server folder: the code, its licenses and the files that protect it.
+out="dist/server/$name"
+cp -R index.php .htaccess .user.ini LICENSE app assets "$out/"
 mkdir "$out/data"
 cp data/.htaccess data/index.html data/web.config "$out/data/"
+# About shows libmobi's notice, which says where its sources are.
+mkdir -p "$out/third-party/libmobi"
+cp third-party/libmobi/INTEGRATION.txt "$out/third-party/libmobi/"
 find "$out" \( -name '.DS_Store' -o -name '*.sqlite*' -o -name 'config.php' -o -name 'google-client.php' \) -delete
 
 # The Google sign-in of the official releases. The "desktop app" client's
@@ -38,8 +44,18 @@ elif [[ "${REQUIRE_GOOGLE_CLIENT:-}" == "1" ]]; then
   exit 1
 fi
 
-(cd dist && zip -qr9X "$name-$version.zip" "$name")
+# The Docker folder: the server folder plus what builds the image (which then
+# includes the Google sign-in above), the docs and the LGPL sources.
+cp -R "$out" dist/docker/
+cp -R README.md CHANGELOG.md Dockerfile compose.yaml .dockerignore docker "dist/docker/$name/"
+rm -rf "dist/docker/$name/third-party/libmobi"
+cp -R third-party/libmobi "dist/docker/$name/third-party/"
+find "dist/docker/$name" -name '.DS_Store' -delete
+
+(cd dist/server && zip -qr9X "../$name-$version.zip" "$name")
+(cd dist/docker && zip -qr9X "../$name-docker-$version.zip" "$name")
 (cd dist && sha256sum "$name-$version.zip" > "$name-$version.zip.sha256")
+(cd dist && sha256sum "$name-docker-$version.zip" > "$name-docker-$version.zip.sha256")
 
 # Release notes: the CHANGELOG section for this version. A tagged release
 # must have one; a test build falls back to the Unreleased section.
@@ -59,4 +75,4 @@ if [[ ! -s dist/notes.md ]]; then
   notes Unreleased > dist/notes.md
 fi
 
-echo "Built dist/$name-$version.zip"
+echo "Built dist/$name-$version.zip and dist/$name-docker-$version.zip"

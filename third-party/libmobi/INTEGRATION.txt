@@ -23,7 +23,9 @@ adapter and replace that file with your own build:
    assets/vendor/libmobi/mobi.wasm.
 3. Upload that file over the one on your server.
 
-The complete corresponding source is this directory, which is part of the
-Foliore Web repository and of every release ZIP. Keep it and these licenses
-when redistributing modified LGPL components, and identify your changes as
-the licenses require.
+The complete corresponding source is this directory. It is in the Foliore
+Web repository at the same version (https://github.com/JohanKRS/foliore-web)
+and in the foliore-web-docker ZIP published next to every release's server
+ZIP, which carries only this notice. Keep it and these licenses when
+redistributing modified LGPL components, and identify your changes as the
+licenses require.

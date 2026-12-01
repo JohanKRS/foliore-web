@@ -44,4 +44,5 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 - Scripts, styles and translations are requested with a version stamp, so an update reaches browsers even through a host's cache.
 - The book page opens the reader with **Read**; downloading the EPUB moves next to it.
 - Deleting books, from the library or a book's page, moves them to the Trash instead of deleting them at once.
+- Each release has two ZIPs. `foliore-web-<version>.zip` holds only what runs on the server, to upload as it is. `foliore-web-docker-<version>.zip` adds the Docker setup, the README, the changelog and libmobi's sources.
 - The sync writes library format v5. Its first sync upgrades the Drive library, and versions of the app from before the Trash stop syncing with it until they are updated.
