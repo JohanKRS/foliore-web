@@ -387,6 +387,7 @@
   "lookup.resolving": "Loading details…",
   "lookup.sourcesHint": "Foliore looks up the title, authors and ISBN in Open Library, Internet Archive and the BnF catalog. The ticked fields go into the form; save to keep them.",
 
+  "nav.account": "{name}'s account",
   "nav.label": "Main",
   "nav.library": "Library",
   "nav.settings": "Settings",
@@ -613,6 +614,7 @@
   "sync.failed": "Sync failed",
   "sync.finish": "Finish connecting",
   "sync.intro": "Sync this library with the Foliore app on your phone or tablet. Foliore uses its hidden area in your Google Drive, separate from your regular files.",
+  "sync.lastAt": "Synced {time}",
   "sync.lastFailed": "The sync on {time} did not finish",
   "sync.lastSynced": "Last sync on {time}. {uploaded} sent • {downloaded} received • {conflicted} conflicts",
   "sync.never": "Not synced yet.",

@@ -54,7 +54,7 @@ export function SettingsView({ sync, banner, bookCount = 0, trashCount = 0, onSi
   }, [Boolean(settings)]);
 
   const page = (body) => html`
-    <${TopChrome} title=${t('nav.settings')} />
+    <${TopChrome} title=${t('nav.settings')} page="settings" />
     <section class=${`page-body settings ${settings ? 'with-nav' : ''}`}>
       ${banner}
       ${body}

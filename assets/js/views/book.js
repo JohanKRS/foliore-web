@@ -409,7 +409,7 @@ export function BookView({ id, onChanged, onTrash, sync, banner }) {
     </button>`;
 
   return html`
-    <${BackChrome} title=${t('edit.title')} onBack=${back} />
+    <${BackChrome} title=${t('edit.title')} onBack=${back} actions=${actions} onLeave=${leave} />
     <div class="book-page">
       <div class="book-side">
         <a class="book-cover" href=${readHref} aria-label=${t('book.openReader', { title: book.title })}>
