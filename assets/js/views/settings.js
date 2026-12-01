@@ -1,5 +1,5 @@
-import { html, useEffect, useState, applyTheme } from '../lib.js';
-import { api } from '../api.js';
+import { html, useContext, useEffect, useRef, useState, applyTheme } from '../lib.js';
+import { api, apiBinary } from '../api.js';
 import { errorText, language, t } from '../i18n.js';
 import {
   ChoiceGroup, LanguageSelect, Notice, PasswordField, formatWait, themeOptions, darkBackgroundOptions, useCountdown,
@@ -8,15 +8,17 @@ import { formatBytes } from '../format.js';
 import { forgetBooks, keepsBooks, keptBooks, setKeepsBooks } from '../offline.js';
 import { useInstall } from '../pwa.js';
 import { RecoveryKeyPanel } from './recovery.js';
-import { BottomBar, Ornament, TopChrome, signOutHere, takeSettingsFocus } from './chrome.js';
+import { BottomBar, ChromeContext, Ornament, TopChrome, signOutHere, takeSettingsFocus } from './chrome.js';
+import { Avatar, photoForUpload } from './avatar.js';
 import { KindleSection } from './kindle.js';
 import { AiSection } from './ai.js';
 import { AboutSection } from './about.js';
 import { PublicDomainLinks } from './public-domain.js';
 import { AccountsSection, roleLabel } from './accounts.js';
+import { SharesSection } from './share.js';
 
 // The section shown on a computer, kept while the page stays open.
-let lastSection = 'appearance';
+let lastSection = 'profile';
 
 export function SettingsView({ banner, bookCount = 0, trashCount = 0, onSignedOut, onLanguage }) {
   const [settings, setSettings] = useState(null);
@@ -65,10 +67,12 @@ export function SettingsView({ banner, bookCount = 0, trashCount = 0, onSignedOu
   // The app's settings: a short title over each part, with the ornament between them. On a
   // phone they follow one another; on a computer a list on the left shows one group at a time.
   const groups = [
+    { id: 'profile', icon: 'person', label: t('profile.title'), parts: [html`<${ProfileSection} />`] },
     { id: 'appearance', icon: 'palette', label: t('settings.appearance'),
       parts: [html`<${Appearance} settings=${settings} onChange=${setSettings} onLanguage=${onLanguage} />`] },
     { id: 'kindle', icon: 'mail', label: t('kindle.title'),
       parts: [html`<${KindleSection} />`] },
+    { id: 'sharing', icon: 'share', label: t('shares.title'), parts: [html`<${SharesSection} />`] },
     { id: 'ai', icon: 'auto-awesome', label: t('ai.title'), parts: [html`<${AiSection} />`] },
     { id: 'app', icon: 'install', label: t('pwa.title'),
       parts: [html`<${InstallSection} />`, html`<${OfflineSection} account=${settings.account} />`] },
@@ -111,6 +115,57 @@ export function SettingsView({ banner, bookCount = 0, trashCount = 0, onSignedOu
           </div>`)}
       </div>
     </div>`);
+}
+
+/** Who is signed in, and the photo the account shows in its menu. */
+function ProfileSection() {
+  const chrome = useContext(ChromeContext);
+  const account = chrome.account;
+  const input = useRef(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  async function run(work) {
+    setBusy(true);
+    setError(null);
+    try {
+      chrome.onAccount({ avatar: (await work()).avatar });
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function chosen(event) {
+    const file = event.currentTarget.files[0];
+    event.currentTarget.value = '';
+    if (file) run(async () => apiBinary('profile/avatar', {}, await photoForUpload(file)));
+  }
+
+  return html`
+    <section class="settings-section" id="profile-settings">
+      <h2 class="section-title">${t('profile.title')}</h2>
+      <div class="profile-card">
+        <${Avatar} account=${account} size="huge" />
+        <div class="account-who">
+          <strong translate="no">${account.username}</strong>
+          <span>${roleLabel(account.role)}</span>
+        </div>
+      </div>
+      ${error && html`<${Notice} tone="danger">${errorText(error)}<//>`}
+      <div class="actions">
+        <button type="button" class="button" disabled=${busy} onClick=${() => input.current.click()}>
+          <span class="icon icon-image" aria-hidden="true"></span>${t(account.avatar ? 'profile.changePhoto' : 'profile.choosePhoto')}
+        </button>
+        ${account.avatar && html`
+          <button type="button" class="button" disabled=${busy} onClick=${() => run(() => api('profile/avatar-clear', {}))}>
+            ${t('profile.removePhoto')}
+          </button>`}
+      </div>
+      <input ref=${input} type="file" accept="image/*" class="visually-hidden" tabindex="-1" aria-hidden="true" onChange=${chosen} />
+      <p class="hint">${t('profile.photoHint')}</p>
+    </section>`;
 }
 
 /** Foliore as an app on this device: installed, the browser's offer, or how to install it. */

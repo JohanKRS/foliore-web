@@ -18,6 +18,14 @@ The main database, `data/foliore.sqlite`, holds the accounts (`users`), the sign
 
 A request binds the signed-in account's library (`App::bindAccount`), and every library route works on that library only, so one account's books, reading positions and settings never mix with another's.
 
+## Photo
+
+In **Settings → Profile** each person can choose a photo for their account. It is shown in place of the initial in the account's menu and in the bar at the bottom, and to administrators in **Settings → Accounts**.
+
+The browser shrinks the picture before sending it, and the server draws it again as a square JPEG, 256 pixels wide, which also drops whatever else the file carried, such as where a photo was taken. It is kept in the main database, next to the account (the `user_avatars` table), and is **not encrypted**: it is not part of the library. Removing the photo, or deleting the account, deletes it.
+
+`POST index.php?api=profile/avatar` takes the picture as the request's body and answers the photo's address; `POST index.php?api=profile/avatar-clear` removes it. `GET index.php?api=profile/avatar&id=<account>&v=<version>` serves it to signed-in accounts: one's own, or any account's for an administrator.
+
 ## Passwords and encryption
 
 Each library has its own key, locked with its account's password and with its own recovery key (see the README, *Your books are encrypted*). Administrators never learn it:

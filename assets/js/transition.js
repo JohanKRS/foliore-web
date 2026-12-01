@@ -1,11 +1,11 @@
 // The app's move between the library and a book (navigation/FolioreNavHost.kt,
 // routeEnterTransition and routeExitTransition): the new screen slides in from
 // the side in 360 ms while it fades in, and the old one slides out the other way
-// while it fades out. The bottom bar stays where it is; on a phone the book's
-// actions rise into it, on a tablet Library and the account move to
-// the left one after the other and the actions fade in. The motion itself is in
-// app.css (::view-transition-*); browsers without view transitions, and people
-// who ask for less motion, change screens at once, as before.
+// while it fades out. The bottom bar stays where it is: Library and the account
+// move apart, the round button in the middle stays (Continue becomes Read) and
+// the book's other actions pop in beside it. The motion itself is in app.css
+// (::view-transition-*); browsers without view transitions, and people who ask
+// for less motion, change screens at once, as before.
 
 let token = 0;
 let waiting = null;

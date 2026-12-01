@@ -1,0 +1,64 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Foliore\Api;
+
+use Foliore\Accounts\Accounts;
+use Foliore\Accounts\Avatar;
+use Foliore\App;
+use Foliore\Http\HttpError;
+use Foliore\Http\Request;
+use Foliore\Http\Response;
+
+/**
+ * What an account shows of itself: its photo. Each account chooses its own;
+ * an administrator sees the others' in Settings > Accounts and cannot change
+ * them.
+ */
+final class ProfileController
+{
+    public function __construct(private readonly App $app)
+    {
+    }
+
+    /** The photo of the signed-in account, or of another account for an administrator. */
+    public function avatar(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        $id = $request->query['id'] ?? $session['account']->id;
+        if (!is_string($id) || $id === '' || strlen($id) > 64) {
+            throw new HttpError(404, 'not_found');
+        }
+        if ($id !== $session['account']->id && !$session['account']->isAdmin()) {
+            throw new HttpError(404, 'not_found');
+        }
+        $image = (new Avatar($this->app->instancePdo()))->image($id);
+        if ($image === null) {
+            throw new HttpError(404, 'not_found');
+        }
+        $response = new Response(200, $image, 'image/jpeg');
+        // The address carries the photo's version, so a changed photo gets a new one.
+        $response->headers['Cache-Control'] = 'private, max-age=31536000, immutable';
+        return $response;
+    }
+
+    public function uploadAvatar(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        $jpeg = Avatar::render($request->binary());
+        if ($jpeg === null) {
+            throw new HttpError(422, 'unreadable_image');
+        }
+        $account = $session['account'];
+        $version = (new Avatar($this->app->instancePdo()))->save($account->id, $jpeg, $this->app->now());
+        return Response::json(['avatar' => Avatar::url($account->id, $version)]);
+    }
+
+    public function clearAvatar(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        (new Avatar($this->app->instancePdo()))->delete($session['account']->id);
+        return Response::json(['avatar' => null]);
+    }
+}

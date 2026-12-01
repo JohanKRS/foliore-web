@@ -4,8 +4,9 @@
 // navigation/FolioreNavHost.kt): the screen's title in Cormorant at the top
 // with its actions on the right and the ornament under it, and at the bottom
 // the bar with Library and the account (whose menu has Settings, the Trash,
-// Install and Sign out) and, on a book's page, its actions. A tablet held
-// upright (840 px and wider) keeps it, with the app's tablet bar.
+// Install and Sign out) at its ends and, between them, the book being read
+// or, on a book's page, its actions. A tablet held upright (840 px and wider)
+// keeps it, with the app's tablet bar.
 //
 // On a computer, or a tablet turned sideways, the navigation is at the top, as
 // desktop apps have it: Foliore and the screen's name on the left; Library, the
@@ -19,8 +20,13 @@ import { t } from '../i18n.js';
 import { forgetAccount, useOnline } from '../offline.js';
 import { useInstall } from '../pwa.js';
 import { roleLabel } from './accounts.js';
+import { Avatar } from './avatar.js';
 
-/** What the signed-in screens share with their frame: the account, the Trash's count, the version and signing out. */
+/**
+ * What the signed-in screens share with their frame: the account, the Trash's
+ * count, the version, signing out and the book being read ({ id, title, cover,
+ * fraction }, or null).
+ */
 export const ChromeContext = createContext(null);
 
 // A computer (a mouse) or a tablet turned sideways; a tablet held upright keeps the app's layout.
@@ -49,18 +55,41 @@ export function Ornament({ className = '' }) {
  * FolioreTopLevelHeader: the title, the actions on the right, and what opens
  * under them. The library's title, Foliore, comes with the app's own icon.
  * page names the screen for the wide header: library, trash, settings or book.
+ *
+ * While books are being chosen, selection takes the header over, as an app's
+ * action mode does: a button to stop, how many are chosen and "select all";
+ * on a computer the selection's actions too (on a phone they are in the
+ * bottom bar). selection: { title, hint, closeLabel, onClose, all, actions },
+ * all and each action being { icon, label, onClick, disabled, pressed, danger }.
  */
-export function TopChrome({ title, actions, children, brand = false, page }) {
+export function TopChrome({ title, actions, children, brand = false, page, selection = null }) {
   const wide = useWide();
   const chrome = useContext(ChromeContext);
-  if (wide && chrome) return html`<${WideChrome} page=${page} title=${title} actions=${actions}>${children}<//>`;
+  // Coming back from a selection, the header's own row fades in instead of popping.
+  const selected = useRef(false);
+  if (selection) selected.current = true;
+  const back = selected.current && !selection ? 'after-selection' : '';
+  if (wide && chrome) {
+    return html`<${WideChrome} page=${page} title=${title} actions=${actions} selection=${selection} back=${back}>${children}<//>`;
+  }
   return html`
-    <header class="top-chrome">
-      <div class="top-chrome-row">
-        ${brand && html`<img class="chrome-icon" src=${assetUrl('assets/img/icon-96.png')} alt="" width="34" height="34" />`}
-        <h1 class="chrome-title">${title}</h1>
-        ${actions && html`<div class="chrome-actions">${actions}</div>`}
-      </div>
+    <header class=${`top-chrome ${selection ? 'selecting' : ''}`}>
+      ${selection
+        ? html`
+          <div class="top-chrome-row selection-row" key="selection">
+            <${ChromeButton} icon="close" label=${selection.closeLabel} onClick=${selection.onClose} />
+            <h1 class="chrome-title selection-title" role="status">${selection.title}</h1>
+            <div class="chrome-actions">
+              <${ChromeButton} icon="select-all" label=${selection.all.label} pressed=${selection.all.pressed}
+                disabled=${selection.all.disabled} onClick=${selection.all.onClick} />
+            </div>
+          </div>`
+        : html`
+          <div class=${`top-chrome-row ${back}`} key="title">
+            ${brand && html`<img class="chrome-icon" src=${assetUrl('assets/img/icon-96.png')} alt="" width="34" height="34" />`}
+            <h1 class="chrome-title">${title}</h1>
+            ${actions && html`<div class="chrome-actions">${actions}</div>`}
+          </div>`}
       ${children}
       <${Ornament} className="chrome-ornament" />
     </header>`;
@@ -93,15 +122,34 @@ export function BackChrome({ title, onBack, actions, onLeave }) {
  * name (Settings, the Trash, a book), then on the right Library, the screen's
  * actions and the account's menu.
  */
-function WideChrome({ page, title, actions, children, onLeave }) {
+function WideChrome({ page, title, actions, children, onLeave, selection = null, back = '' }) {
   const chrome = useContext(ChromeContext);
   const go = (event, href) => {
     if (onLeave && onLeave(href)) event.preventDefault();
   };
   const library = page === 'library';
+  if (selection) {
+    // The selection's own header: stop, how many, and what to do with them.
+    return html`
+      <header class="top-chrome wide selecting">
+        <div class="top-chrome-row selection-row" key="selection">
+          <${ChromeButton} icon="close" label=${selection.closeLabel} onClick=${selection.onClose} />
+          <h1 class="chrome-page-title selection-title" role="status">${selection.title}</h1>
+          ${selection.hint && html`<p class="selection-hint">${selection.hint}</p>`}
+          <span class="chrome-spacer"></span>
+          <div class="selection-actions" role="toolbar" aria-label=${selection.label}>
+            ${[selection.all, ...selection.actions].map((action) => html`
+              <${ChromeTextButton} key=${action.icon} icon=${action.icon} label=${action.label} disabled=${action.disabled}
+                danger=${action.danger} onClick=${action.onClick} />`)}
+          </div>
+        </div>
+        ${children}
+        <${Ornament} className="chrome-ornament" />
+      </header>`;
+  }
   return html`
     <header class="top-chrome wide">
-      <div class="top-chrome-row">
+      <div class=${`top-chrome-row ${back}`} key="title">
         <a class="chrome-brand" href="#/library" aria-label=${library ? undefined : t('nav.library')}
           aria-current=${library ? 'page' : undefined} onClick=${(event) => go(event, '#/library')}>
           <img class="chrome-icon" src=${assetUrl('assets/img/icon-96.png')} alt="" width="32" height="32" />
@@ -198,14 +246,14 @@ function AccountMenu({ chrome, page, onLeave }) {
     <div class="account-menu" ref=${root}>
       <button type="button" class=${`account-button ${page === 'settings' ? 'current' : ''}`} aria-haspopup="menu" aria-expanded=${open}
         title=${t('nav.account', { name })} onClick=${() => setOpen(!open)}>
-        <span class="account-avatar" aria-hidden="true">${name.slice(0, 1).toUpperCase()}</span>
+        <${Avatar} account=${account} />
         <span class="account-name">${name}</span>
         <span class="icon icon-expand-more" aria-hidden="true"></span>
       </button>
       ${open && html`
         <div class="account-popup" role="menu" aria-label=${t('nav.account', { name })}>
           <div class="account-head">
-            <span class="account-avatar large" aria-hidden="true">${name.slice(0, 1).toUpperCase()}</span>
+            <${Avatar} account=${account} size="large" />
             <span class="account-who">
               <strong>${name}</strong>
               <span>${account.role ? roleLabel(account.role) : ''}</span>
@@ -236,11 +284,12 @@ function SteadyLabel({ text }) {
  * The wide header's text action, with no background: a link (href), a submit
  * button for a form (form) or a button (onClick). The hover makes it bold.
  */
-export function ChromeTextButton({ icon, label, href, form, onClick, disabled = false }) {
+export function ChromeTextButton({ icon, label, href, form, onClick, disabled = false, danger = false }) {
   const inside = html`<span class=${`icon icon-${icon}`} aria-hidden="true"></span><${SteadyLabel} text=${label} />`;
   if (href) return html`<a class="chrome-text-button" href=${href}>${inside}</a>`;
   return html`
-    <button type=${form ? 'submit' : 'button'} form=${form} class="chrome-text-button" disabled=${disabled} onClick=${onClick}>${inside}</button>`;
+    <button type=${form ? 'submit' : 'button'} form=${form} class=${`chrome-text-button ${danger ? 'danger' : ''}`}
+      disabled=${disabled} onClick=${onClick}>${inside}</button>`;
 }
 
 /** One of the header's icon buttons (40 px, a 21 px icon), named for screen readers. */
@@ -268,40 +317,103 @@ export function takeSettingsFocus() {
   return focus;
 }
 
+// PROTOTYPE until the middle button's look is chosen: c1 (icon), c2 (cover in a circle), c3 (upright cover).
+const BAR = new URLSearchParams(location.search).get('bar') || 'c2';
+
 /**
- * The bottom bar: Library and the account, and a book's actions on its page.
- * The account's tab opens its menu: Settings, the Trash, Install and Sign out.
- * onLeave, when given, may stop a move to another screen (a book with unsaved
- * changes asks first). On a computer the navigation is in the header, and
- * this is a thin strip with the connection, the version and the Trash.
+ * One action in the bottom bar, in the tabs' own shape: a link (href), a form's
+ * submit button (form) or a button. The main one (primary) stands out as a
+ * medal raised over the bar: its icon, or the book's cover (cover) with how
+ * far it was read (progress, 0 to 1; null for a book not opened yet).
  */
-export function BottomBar({ active, actions, onLeave }) {
+function barAction(action, index) {
+  const className = `nav-item nav-action ${action.primary ? 'primary' : `act-${index + 1}`} ${action.danger ? 'danger' : ''}`;
+  const icon = html`<span class=${`icon icon-${action.icon}`} aria-hidden="true"></span>`;
+  const cover = BAR === 'c1' ? null : action.cover;
+  const progress = typeof action.progress === 'number' ? Math.min(1, Math.max(0, action.progress)) : null;
+  const mark = action.primary
+    ? html`
+      <span class=${`nav-medal ${cover ? 'has-cover' : ''} ${progress === null ? 'unread' : ''}`} style=${{ '--read': progress || 0 }}>
+        ${cover ? html`<img src=${cover} alt="" draggable=${false} />` : icon}
+        ${cover && html`<span class="nav-read" aria-hidden="true"></span>`}
+      </span>`
+    : icon;
+  const inside = html`
+    <span class="nav-icon">${mark}</span>
+    <span class="nav-label">${action.short || action.label}</span>`;
+  const label = action.short || action.title ? action.title || action.label : undefined;
+  if (action.href) return html`<a key=${action.icon} class=${className} href=${action.href} aria-label=${label}>${inside}</a>`;
+  return html`
+    <button key=${action.icon} type=${action.form ? 'submit' : 'button'} form=${action.form} class=${className}
+      aria-label=${label} disabled=${action.disabled} onClick=${action.onClick}>${inside}</button>`;
+}
+
+/**
+ * The bottom bar: Library on one side, the account on the other, and between
+ * them what the screen is for. On a book's page that is the book's actions,
+ * Read in the middle (actions); everywhere else, the book being read, to go
+ * on with it (the frame knows which, see ChromeContext). The account's tab
+ * opens its menu: Settings, the Trash, Install and Sign out. onLeave, when
+ * given, may stop a move to another screen (a book with unsaved changes asks
+ * first). On a computer the navigation is in the header, and this is a thin
+ * strip with the connection, the version and the Trash.
+ *
+ * While books are being chosen, the bar holds what to do with them instead of
+ * the tabs (selection: { label, actions }, see TopChrome). Each action is
+ * { icon, label, short, title, href, form, onClick, disabled, danger, primary, cover, progress }.
+ */
+export function BottomBar({ active, actions = null, selection = null, onLeave }) {
   const wide = useWide();
   const chrome = useContext(ChromeContext);
   const online = useOnline();
   const [menu, setMenu] = useState(null);
+  // Coming back from a selection, the tabs fade in instead of popping.
+  const selected = useRef(false);
+  if (selection) selected.current = true;
   if (wide && chrome) return html`<${FooterStrip} chrome=${chrome} active=${active} online=${online} onLeave=${onLeave} />`;
-  const name = (chrome && chrome.account && chrome.account.username) || '';
-  const library = active === 'library';
+  const account = (chrome && chrome.account) || {};
+  const name = account.username || '';
+  const library = active === 'library' && !actions;
   // Settings and the Trash are the account's own screens.
   const mine = active === 'settings' || active === 'trash';
+  const status = !online && html`
+    <p class="bar-status" role="status"><span class="icon icon-cloud-off" aria-hidden="true"></span>${t('offline.bar')}</p>`;
 
+  if (selection) {
+    return [
+      html`
+      <div class="bottom-bar selecting">
+        ${status}
+        <div class="bar-line"></div>
+        <div class="bottom-nav selection-nav" key="selection" role="toolbar" aria-label=${selection.label}>
+          ${selection.actions.map(barAction)}
+        </div>
+      </div>`,
+      null,
+    ];
+  }
+
+  const reading = chrome && chrome.reading;
+  const middle = actions || (reading ? [{
+    icon: 'read', label: t('book.continueReading'), title: t('book.continueTitle', { title: reading.title }),
+    href: `index.php?read=${encodeURIComponent(reading.id)}`, primary: true, cover: reading.cover, progress: reading.fraction,
+  }] : []);
   return [
     html`
-    <div class=${`bottom-bar ${actions ? 'with-actions' : ''}`}>
-      ${!online && html`<p class="bar-status" role="status"><span class="icon icon-cloud-off" aria-hidden="true"></span>${t('offline.bar')}</p>`}
+    <div class=${`bottom-bar bar-${BAR} ${middle.length ? 'with-actions' : ''}`}>
+      ${status}
       <div class="bar-line"></div>
-      ${actions && html`<div class="action-strip">${actions}</div>`}
-      <nav class="bottom-nav" aria-label=${t('nav.label')}>
-        <a href="#/library" class=${`nav-item ${library ? 'active' : ''}`} aria-current=${library ? 'page' : undefined}
+      <nav class=${`bottom-nav ${selected.current ? 'after-selection' : ''}`} key="tabs" aria-label=${t('nav.label')}>
+        <a href="#/library" class=${`nav-item nav-library ${library ? 'active' : ''}`} aria-current=${library ? 'page' : undefined}
           onClick=${(event) => { if (onLeave && onLeave('#/library')) event.preventDefault(); }}>
-          <span class="nav-icon"><span class="icon icon-library" aria-hidden="true"></span></span>
+          <span class="nav-icon"><span class="icon icon-collection" aria-hidden="true"></span></span>
           <span class="nav-label">${t('nav.library')}</span>
         </a>
+        ${middle.map(barAction)}
         ${chrome && html`
-          <button type="button" class=${`nav-item ${mine ? 'active' : ''}`} aria-haspopup="menu" aria-expanded=${Boolean(menu)}
+          <button type="button" class=${`nav-item nav-account ${mine ? 'active' : ''}`} aria-haspopup="menu" aria-expanded=${Boolean(menu)}
             aria-label=${t('nav.account', { name })} onClick=${(event) => setMenu(event.currentTarget.getBoundingClientRect())}>
-            <span class="nav-icon"><span class="account-avatar small" aria-hidden="true">${name.slice(0, 1).toUpperCase()}</span></span>
+            <span class="nav-icon"><${Avatar} account=${account} size="small" /></span>
             <span class="nav-label" aria-hidden="true">${name}</span>
           </button>`}
       </nav>
@@ -394,7 +506,7 @@ function AccountSheet({ chrome, active, from, onClose, onLeave }) {
       <div class="account-sheet" role="menu" aria-label=${t('nav.account', { name })} ref=${root} style=${style}>
         ${phone && html`<div class="sheet-handle" aria-hidden="true"></div>`}
         <div class="account-head">
-          <span class="account-avatar large" aria-hidden="true">${name.slice(0, 1).toUpperCase()}</span>
+          <${Avatar} account=${account} size="large" />
           <span class="account-who">
             <strong>${name}</strong>
             <span>${account.role ? roleLabel(account.role) : ''}</span>

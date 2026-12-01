@@ -6,6 +6,7 @@ namespace Foliore\Api;
 
 use Foliore\Accounts\Account;
 use Foliore\Accounts\Accounts;
+use Foliore\Accounts\Avatar;
 use Foliore\App;
 use Foliore\Http\HttpError;
 use Foliore\Http\Request;
@@ -63,7 +64,12 @@ final class AuthController
             'darkBackground' => SettingsController::darkBackground($settings),
             'authenticated' => true,
             'csrf' => $session['csrf'],
-            'account' => ['id' => $account->id, 'username' => $account->username, 'role' => $account->role],
+            'account' => [
+                'id' => $account->id,
+                'username' => $account->username,
+                'role' => $account->role,
+                'avatar' => Avatar::url($account->id, (new Avatar($this->app->instancePdo()))->version($account->id)),
+            ],
             // Lets the page check, after every sign-in, that the data folder is still hidden.
             'dataProbeUrl' => DataFolder::probeUrl($this->app->root, $config->dataDir()),
         ]);

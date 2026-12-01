@@ -6,7 +6,7 @@ Foliore Web is now the main Foliore: the Android app is discontinued, and its co
 
 [Leia em português](#português)
 
-> **Status: early.** This version covers installation, accounts for several people, importing EPUB, MOBI and AZW3 files from the browser, the library with search, filters and sorting, editing metadata and covers, looking up metadata in open catalogs, downloading the prepared EPUB, sending books to a Kindle by e-mail, reading in the browser, installing as an app with offline reading, and the optional AI features with your own OpenAI API key. Signing in with ChatGPT comes in a next version.
+> **Status: early.** This version covers installation, accounts for several people, importing EPUB, MOBI and AZW3 files from the browser, the library with search, filters and sorting, editing metadata and covers, looking up metadata in open catalogs, downloading the prepared EPUB, sharing books by the phone's share menu or a link, sending books to a Kindle by e-mail, reading in the browser, installing as an app with offline reading, and the optional AI features with your own OpenAI API key. Signing in with ChatGPT comes in a next version.
 
 ## Requirements
 
@@ -58,7 +58,7 @@ docker compose up -d        # then open http://localhost:8080
 
 ## Accounts
 
-The installer makes the first account, an administrator. In **Settings → Accounts**, an administrator can add accounts for other people, each with its own library, Kindle and AI settings. A new account starts with a temporary password; at the first sign-in the person chooses their own, which locks their books and gives them their own recovery key, so not even administrators can open someone else's books. Administrators can also rename accounts, make them administrators or users, reset a forgotten password and delete an account with its library. Signing in takes the user name and the password; after updating from 0.1.0, the user name is **admin**. The details are in [docs/accounts.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/accounts.md).
+The installer makes the first account, an administrator. In **Settings → Accounts**, an administrator can add accounts for other people, each with its own library, Kindle and AI settings. A new account starts with a temporary password; at the first sign-in the person chooses their own, which locks their books and gives them their own recovery key, so not even administrators can open someone else's books. Administrators can also rename accounts, make them administrators or users, reset a forgotten password and delete an account with its library. In **Settings → Profile**, each person can choose a photo for their account, shown in the menu and in the bar at the bottom in place of their initial. Signing in takes the user name and the password; after updating from 0.1.0, the user name is **admin**. The details are in [docs/accounts.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/accounts.md).
 
 Updating from 0.1.0 turns its password into the administrator **admin**, with the same password, library and signed-in browsers.
 
@@ -101,15 +101,25 @@ Foliore Web works fully without AI. With your own OpenAI API key, added in **Set
 
 Port 465 uses TLS from the start; any other port must offer STARTTLS. The server's certificate is always checked, and the password is never sent over an unencrypted connection. The SMTP password is sealed with the library key, like the books. Several books go in as few e-mails as fit under 24 MB, and the first e-mail that fails stops the rest. A send that broke midway is marked as not confirmed and is never repeated on its own: check your sent mail first. Some hosts block outgoing e-mail from PHP; the error then says the SMTP server could not be reached.
 
+## Share a book
+
+**Share** on a book's page, or on books selected in the library, sends them to someone else:
+
+- On an Android phone or tablet, the system's share menu opens with a **link**, to send by WhatsApp, e-mail or a message. Whoever opens it sees the book's cover, title and author and downloads the EPUB, without an account. Chrome's share menu does not take EPUB files, so the link is how a book gets there.
+- On an iPhone, iPad or Mac, in Safari, the **EPUB itself** goes to the share menu (up to 10 books and 150 MB at a time); more than that goes as a link.
+- On a computer, the link is shown to copy.
+
+A link works for 7 days and holds up to 50 books. **Settings → Sharing** lists your links and ends any of them at once. For a link the server keeps a copy of the book as it was then, encrypted with a key that only the link carries, so the data folder alone opens nothing; anyone who has the link can download the book, so send it only to people it is meant for. The format is in [docs/sharing.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/sharing.md). **Export**, on the book's page, still downloads the EPUB to your own device.
+
 ## On a tablet or a computer
 
 On a computer, or a tablet turned sideways, 840 pixels wide or more, the header holds the navigation: Foliore and the page's name on the left; **Library**, the page's own buttons and your account on the right. The account's menu opens **Settings**, installs the app (when the browser offers it) and signs out. A thin strip at the bottom shows the version and the **Trash**, with the number of books in it, and says when there is no connection.
 
-A tablet held upright keeps the app's tablet layout: the bar at the bottom holds **Library** and your account, with a book's actions beside them on its page, and the book's page shows the cover on the left and its details on the right. On a phone, the bar at the bottom holds the same. Your account, with your initial and name, opens **Settings**, the **Trash** (with the number of books in it), installs the app (when the browser offers it) and signs out.
+A tablet held upright keeps the app's tablet layout: the bar at the bottom holds **Library** at one end and your account at the other, and the book's page shows the cover on the left and its details on the right. On a phone, the bar at the bottom holds the same. Between the two, a round button with the cover of the book you are reading goes on with it (**Continue**), and its ring shows how far you are. On a book's page the middle holds the book's actions: **Kindle**, **Read** (or **Save**, while there are changes) and **Share**; **Export** is with the file's details. Your account, with your photo or initial and your name, opens **Settings**, the **Trash** (with the number of books in it), installs the app (when the browser offers it) and signs out.
 
 ## Select several books
 
-In the library, point at a cover and click the round marker that appears on it, or Ctrl-click (⌘-click) a book, to start selecting; on a phone, hold a finger on a book. Then click or tap books to add or remove them, Shift-click to select every book between two, press Ctrl+A (⌘A) for all the books shown, and Esc to stop. **Select books** in the library's options does the same. The selected books can be edited together (authors, tags, series and more), sent to the Kindle or moved to the Trash.
+In the library, point at a cover and click the round marker that appears on it, or Ctrl-click (⌘-click) a book, to start selecting; on a phone, hold a finger on a book. Then click or tap books to add or remove them, Shift-click to select every book between two, press Ctrl+A (⌘A) for all the books shown, and Esc to stop. **Select books** in the library's options does the same. While you select, the header counts the books and has **Select all shown**; what to do with them is in the bar at the bottom on a phone or tablet, and in the header on a computer: edit them together (authors, tags, series and more), send them to the Kindle, share them or move them to the Trash.
 
 ## Trash
 
@@ -140,6 +150,7 @@ Purchased EPUBs often may not be shared, and a web server is easier to reach tha
 - Uploads are encrypted part by part as they arrive. A book is only decrypted in memory or in a short-lived temporary file while it is imported, prepared, downloaded or sent to your browser to read.
 - A copied data folder, a backup or a direct link to a file shows only encrypted bytes. Titles, authors and the other metadata stay readable in the database, so the library can list and search them.
 - Each account has its own library key, locked with its own password and recovery key, so administrators cannot open other accounts' books.
+- A share link is the one way a book leaves this: you make it, it works for 7 days, and its copy is encrypted with a key only the link carries (see *Share a book*). An account's photo is not a book and is not encrypted.
 - It does not protect against someone who knows your password, or who controls the server while you use it.
 
 ## Help and free books
@@ -186,7 +197,7 @@ O Foliore Web é a versão web, para hospedar você mesmo, do [Foliore](https://
 
 O Foliore Web agora é o Foliore principal: o app para Android foi descontinuado, e o código dele continua aberto. Veja [O app Foliore](#o-app-foliore).
 
-> **Estado: inicial.** Esta versão traz a instalação, contas para várias pessoas, a importação de EPUB, MOBI e AZW3 pelo navegador, a biblioteca com busca, filtros e ordenação, a edição de metadados e capas, a busca de metadados em catálogos abertos, o download do EPUB preparado, o envio de livros para o Kindle por e-mail, a leitura no navegador, a instalação como app com leitura sem conexão, e as funções opcionais de IA com a sua própria chave de API da OpenAI. O login com o ChatGPT chega numa próxima versão.
+> **Estado: inicial.** Esta versão traz a instalação, contas para várias pessoas, a importação de EPUB, MOBI e AZW3 pelo navegador, a biblioteca com busca, filtros e ordenação, a edição de metadados e capas, a busca de metadados em catálogos abertos, o download do EPUB preparado, o compartilhamento de livros pelo menu do celular ou por link, o envio de livros para o Kindle por e-mail, a leitura no navegador, a instalação como app com leitura sem conexão, e as funções opcionais de IA com a sua própria chave de API da OpenAI. O login com o ChatGPT chega numa próxima versão.
 
 ### Requisitos
 
@@ -225,7 +236,7 @@ docker compose up -d        # depois abra http://localhost:8080
 
 ### Contas
 
-O instalador cria a primeira conta, de administrador. Em **Configurações → Contas**, um administrador pode criar contas para outras pessoas, cada uma com a própria biblioteca, Kindle e IA. Uma conta nova começa com uma senha provisória; no primeiro acesso a pessoa escolhe a própria senha, que tranca os livros dela e gera a chave de recuperação dela, então nem os administradores conseguem abrir os livros dos outros. Os administradores também podem renomear contas, tornar administrador ou usuário, redefinir uma senha esquecida e excluir uma conta com a biblioteca dela. Para entrar, digite o usuário e a senha; depois de atualizar da 0.1.0, o usuário é **admin**. Os detalhes estão em [docs/accounts.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/accounts.md).
+O instalador cria a primeira conta, de administrador. Em **Configurações → Contas**, um administrador pode criar contas para outras pessoas, cada uma com a própria biblioteca, Kindle e IA. Uma conta nova começa com uma senha provisória; no primeiro acesso a pessoa escolhe a própria senha, que tranca os livros dela e gera a chave de recuperação dela, então nem os administradores conseguem abrir os livros dos outros. Os administradores também podem renomear contas, tornar administrador ou usuário, redefinir uma senha esquecida e excluir uma conta com a biblioteca dela. Em **Configurações → Perfil**, cada pessoa pode escolher uma foto para a conta, que aparece no menu e na barra de baixo no lugar da inicial. Para entrar, digite o usuário e a senha; depois de atualizar da 0.1.0, o usuário é **admin**. Os detalhes estão em [docs/accounts.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/accounts.md).
 
 Ao atualizar da 0.1.0, a senha dela vira o administrador **admin**, com a mesma senha, a mesma biblioteca e os mesmos navegadores conectados.
 
@@ -268,15 +279,25 @@ O Foliore Web funciona por completo sem IA. Com a sua própria chave de API da O
 
 A porta 465 usa TLS desde o início; qualquer outra porta precisa oferecer STARTTLS. O certificado do servidor é sempre conferido, e a senha nunca vai por uma conexão sem criptografia. A senha do SMTP fica selada com a chave da biblioteca, como os livros. Vários livros vão no menor número de e-mails que caibam em 24 MB, e o primeiro e-mail que falhar interrompe o resto. Um envio que caiu no meio fica marcado como sem confirmação e nunca é repetido sozinho: confira os enviados antes. Algumas hospedagens bloqueiam o envio de e-mail pelo PHP; nesse caso o erro diz que não foi possível conectar ao servidor SMTP.
 
+### Compartilhar um livro
+
+**Compartilhar**, na página do livro ou com livros selecionados na biblioteca, manda os livros para outra pessoa:
+
+- No celular ou tablet Android, abre o menu de compartilhar do sistema com um **link**, para mandar por WhatsApp, e-mail ou mensagem. Quem abrir vê a capa, o título e o autor do livro e baixa o EPUB, sem precisar de conta. O menu de compartilhar do Chrome não aceita arquivos EPUB, por isso o livro vai por link.
+- No iPhone, no iPad ou no Mac, pelo Safari, vai o **próprio EPUB** para o menu de compartilhar (até 10 livros e 150 MB por vez); acima disso, vai um link.
+- No computador, o link aparece para copiar.
+
+Um link funciona por 7 dias e leva até 50 livros. **Configurações → Compartilhamento** lista os seus links e encerra qualquer um na hora. Para cada link o servidor guarda uma cópia do livro como estava naquele momento, criptografada com uma chave que só o link carrega, então a pasta de dados sozinha não abre nada; quem tiver o link consegue baixar o livro, então mande só para quem deve receber. O formato está em [docs/sharing.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/sharing.md). **Exportar**, na página do livro, continua baixando o EPUB para o seu próprio aparelho.
+
 ### No tablet e no computador
 
 No computador, ou no tablet deitado, com 840 pixels de largura ou mais, o cabeçalho reúne a navegação: o Foliore e o nome da página à esquerda; a **Biblioteca**, os botões da própria página e a sua conta à direita. O menu da conta abre as **Configurações**, instala o app (quando o navegador oferece) e sai da conta. Uma faixa fina embaixo mostra a versão e a **Lixeira**, com o número de livros nela, e avisa quando não há conexão.
 
-O tablet em pé mantém o layout de tablet do app: a barra de baixo tem a **Biblioteca** e a sua conta, com as ações do livro ao lado na página dele, e a página do livro mostra a capa à esquerda e os detalhes à direita. No celular, a barra de baixo tem o mesmo. A sua conta, com a sua inicial e o seu nome, abre as **Configurações**, a **Lixeira** (com o número de livros nela), instala o app (quando o navegador oferece) e sai da conta.
+O tablet em pé mantém o layout de tablet do app: a barra de baixo tem a **Biblioteca** numa ponta e a sua conta na outra, e a página do livro mostra a capa à esquerda e os detalhes à direita. No celular, a barra de baixo tem o mesmo. Entre as duas, um botão redondo com a capa do livro que você está lendo retoma a leitura (**Continuar**), e o anel em volta mostra o quanto você já leu. Na página de um livro, o meio tem as ações dele: **Kindle**, **Ler** (ou **Salvar**, enquanto houver mudanças) e **Compartilhar**; **Exportar** fica junto dos dados do arquivo. A sua conta, com a sua foto ou inicial e o seu nome, abre as **Configurações**, a **Lixeira** (com o número de livros nela), instala o app (quando o navegador oferece) e sai da conta.
 
 ### Selecionar vários livros
 
-Na biblioteca, passe o mouse sobre uma capa e clique no círculo que aparece nela, ou use Ctrl+clique (⌘+clique) num livro, para começar a selecionar; no celular, mantenha o dedo sobre um livro. Depois, clique ou toque nos livros para marcar ou desmarcar, use Shift+clique para marcar todos entre dois livros, Ctrl+A (⌘A) para todos os mostrados e Esc para sair. **Selecionar livros**, nas opções da biblioteca, faz o mesmo. Os livros selecionados podem ser editados juntos (autores, tags, série e mais), enviados ao Kindle ou movidos para a Lixeira.
+Na biblioteca, passe o mouse sobre uma capa e clique no círculo que aparece nela, ou use Ctrl+clique (⌘+clique) num livro, para começar a selecionar; no celular, mantenha o dedo sobre um livro. Depois, clique ou toque nos livros para marcar ou desmarcar, use Shift+clique para marcar todos entre dois livros, Ctrl+A (⌘A) para todos os mostrados e Esc para sair. **Selecionar livros**, nas opções da biblioteca, faz o mesmo. Enquanto você seleciona, o cabeçalho conta os livros e tem o **Selecionar os mostrados**; o que fazer com eles fica na barra de baixo no celular e no tablet, e no cabeçalho no computador: editar juntos (autores, tags, série e mais), enviar ao Kindle, compartilhar ou mover para a Lixeira.
 
 ### Lixeira
 
@@ -307,6 +328,7 @@ EPUBs comprados muitas vezes não podem ser compartilhados, e um servidor web é
 - Os envios são criptografados parte por parte, conforme chegam. Um livro só é descriptografado na memória ou num arquivo temporário de curta duração enquanto é importado, preparado, baixado ou enviado ao seu navegador para leitura.
 - Uma cópia da pasta de dados, um backup ou um link direto para um arquivo mostram só bytes criptografados. Títulos, autores e os outros metadados continuam legíveis no banco, para a biblioteca poder listar e buscar.
 - Cada conta tem a própria chave de biblioteca, trancada com a senha e a chave de recuperação dela, então os administradores não abrem os livros das outras contas.
+- Um link de compartilhamento é o único jeito de um livro sair disso: é você quem cria, ele funciona por 7 dias, e a cópia dele é criptografada com uma chave que só o link carrega (veja *Compartilhar um livro*). A foto da conta não é um livro e não é criptografada.
 - Não protege contra quem sabe a sua senha, nem contra quem controla o servidor enquanto você o usa.
 
 ### Suporte e livros gratuitos

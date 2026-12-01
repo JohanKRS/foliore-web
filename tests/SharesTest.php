@@ -1,0 +1,306 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Foliore\Tests;
+
+use Foliore\App;
+use Foliore\Http\Request;
+use Foliore\Http\Response;
+use Foliore\Security\Sessions;
+use Foliore\Sharing\ShareError;
+use Foliore\Sharing\ShareFile;
+use Foliore\Sharing\Shares;
+use Foliore\Storage\Database;
+
+/** Share links: made by a signed-in account, opened by anyone who has the address, for a week. */
+final class SharesTest extends TestCase
+{
+    private int $now = 1_800_000_000;
+    private string $root = '';
+
+    private function app(): App
+    {
+        return new App($this->root, fn (): int => $this->now);
+    }
+
+    /** @return array{0: array<string, string>, 1: array<string, string>} the administrator's cookies and CSRF header */
+    private function installed(): array
+    {
+        $this->root = $this->temporarySite();
+        // The share page writes its text from the same files the browser loads.
+        symlink(dirname(__DIR__) . '/assets', $this->root . '/assets');
+        $response = $this->request($this->app(), 'POST', 'install/finish', [
+            'username' => 'Johan', 'password' => 'admin password', 'passwordConfirm' => 'admin password',
+            'dataDir' => '', 'language' => 'pt-BR', 'theme' => 'system',
+        ]);
+        $this->assertSame(200, $response->status, $response->body);
+        return [[Sessions::COOKIE => (string) self::cookieValue($response, Sessions::COOKIE)], ['X-Foliore-CSRF' => self::body($response)['csrf']]];
+    }
+
+    private function upload(array $cookies, array $csrf, array $epub): string
+    {
+        $bytes = (string) file_get_contents($this->makeEpub($epub));
+        $start = $this->request($this->app(), 'POST', 'uploads/start', ['name' => 'book.epub', 'size' => strlen($bytes)], $cookies, $csrf);
+        $this->assertSame(200, $start->status, $start->body);
+        $id = self::body($start)['id'];
+        $this->assertSame(200, $this->rawRequest($this->app(), 'POST', ['api' => 'uploads/part', 'id' => $id, 'offset' => '0'], $bytes, $cookies, $csrf)->status);
+        $finish = $this->request($this->app(), 'POST', 'uploads/finish', ['id' => $id], $cookies, $csrf);
+        $this->assertSame(200, $finish->status, $finish->body);
+        return self::body($finish)['result']['bookId'];
+    }
+
+    /** A visitor with no session: only the address. @param array<string, string> $query */
+    private function visit(array $query, string $language = 'en-US,en;q=0.8', string $method = 'GET'): Response
+    {
+        return $this->app()->handle(new Request($method, $query, [
+            'REQUEST_METHOD' => $method,
+            'REMOTE_ADDR' => '198.51.100.20',
+            'HTTP_HOST' => 'books.example.org',
+            'SCRIPT_NAME' => '/library/index.php',
+            'HTTPS' => 'on',
+            'HTTP_ACCEPT_LANGUAGE' => $language,
+        ], []));
+    }
+
+    private static function token(string $url): string
+    {
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+        return (string) $query['share'];
+    }
+
+    /** @return list<string> every file under the data folder's shares, read raw */
+    private function shareFiles(): array
+    {
+        return array_map(static fn (string $path): string => (string) file_get_contents($path), glob($this->root . '/data/shares/*/*') ?: []);
+    }
+
+    public function testFileRoundTrip(): void
+    {
+        $dir = $this->temporaryDir();
+        $key = sodium_crypto_secretstream_xchacha20poly1305_keygen();
+        foreach ([0, 1, 65535, 65536, 65537, 200_000] as $length) {
+            $content = $length === 0 ? '' : random_bytes($length);
+            $path = "$dir/$length.book";
+            // Handed over in uneven pieces, as a library file is.
+            $size = ShareFile::write($path, $key, 'place', static function (callable $write) use ($content): void {
+                foreach (str_split($content, 70_001) as $piece) {
+                    $write($piece);
+                }
+            });
+            $this->assertSame($length, $size);
+            $this->assertSame($content, ShareFile::readString($path, $key, 'place'), "$length bytes");
+            $this->assertFalse($length > 100 && str_contains((string) file_get_contents($path), substr($content, 0, 32)), 'the file is encrypted');
+        }
+        $path = "$dir/200000.book";
+        $this->assertThrows(ShareError::class, static fn () => ShareFile::readString($path, sodium_crypto_secretstream_xchacha20poly1305_keygen(), 'place'));
+        $this->assertThrows(ShareError::class, static fn () => ShareFile::readString($path, $key, 'another place'));
+        // A file cut at a part's end has no closing tag: it does not pass for a shorter book.
+        $bytes = (string) file_get_contents($path);
+        file_put_contents("$dir/cut.book", substr($bytes, 0, 9 + 24 + 65536 + 17));
+        $this->assertThrows(ShareError::class, static fn () => ShareFile::readString("$dir/cut.book", $key, 'place'));
+        file_put_contents("$dir/longer.book", $bytes . 'x');
+        $this->assertThrows(ShareError::class, static fn () => ShareFile::readString("$dir/longer.book", $key, 'place'));
+        $this->assertThrows(ShareError::class, static fn () => ShareFile::readString("$dir/missing.book", $key, 'place'));
+    }
+
+    public function testShareOneBook(): void
+    {
+        [$cookies, $csrf] = $this->installed();
+        $bookId = $this->upload($cookies, $csrf, ['title' => 'Dom Casmurro', 'authors' => ['Machado de Assis'], 'text' => 'Capitu e seus olhos de ressaca.']);
+
+        $this->assertSame('not_signed_in', self::errorCode($this->request($this->app(), 'POST', 'shares/create', ['ids' => [$bookId]])));
+        $this->assertSame('bad_csrf_token', self::errorCode($this->request($this->app(), 'POST', 'shares/create', ['ids' => [$bookId]], $cookies)));
+        foreach ([null, [], 'x', [1], [''], array_fill(0, Shares::MAX_BOOKS + 1, $bookId)] as $ids) {
+            $this->assertSame('invalid_field', self::errorCode($this->request($this->app(), 'POST', 'shares/create', ['ids' => $ids], $cookies, $csrf)));
+        }
+        $this->assertSame('book_not_found', self::errorCode($this->request($this->app(), 'POST', 'shares/create', ['ids' => ['nope']], $cookies, $csrf)));
+        $this->assertSame([], glob($this->root . '/data/shares/*') ?: [], 'a refused link leaves nothing behind');
+
+        $made = $this->request($this->app(), 'POST', 'shares/create', ['ids' => [$bookId]], $cookies, $csrf);
+        $this->assertSame(200, $made->status, $made->body);
+        $body = self::body($made);
+        $this->assertTrue(preg_match('/^index\.php\?share=[A-Za-z0-9_-]{22}$/', $body['url']) === 1, $body['url']);
+        $token = self::token($body['url']);
+        $this->assertSame($this->now + 7 * 86400, $body['share']['expiresAt']);
+        $this->assertSame('Dom Casmurro', $body['share']['books'][0]['title']);
+        $this->assertFalse(str_contains($made->body, 'url":"' . $body['share']['id']), 'the id is not the token');
+        $this->assertTrue($body['share']['id'] !== $token && !str_contains(json_encode($body['share']), $token));
+
+        // The owner's list shows the link, never its address: only the link carries the key.
+        $list = self::body($this->request($this->app(), 'GET', 'shares', null, $cookies));
+        $this->assertSame(7, $list['days']);
+        $this->assertSame([$body['share']['id']], array_column($list['shares'], 'id'));
+        $this->assertFalse(str_contains(json_encode($list), $token));
+
+        // Nothing in the data folder says what the token is or holds the book readable.
+        $main = Database::open($this->root . '/data/foliore.sqlite');
+        $this->assertFalse(str_contains(json_encode($main->query('SELECT * FROM share')->fetchAll()), $token));
+        $files = $this->shareFiles();
+        $this->assertSame(2, count($files), 'the book and its cover');
+        foreach ($files as $file) {
+            $this->assertTrue(str_starts_with($file, ShareFile::MAGIC));
+            $this->assertFalse(str_contains($file, 'mimetype') || str_contains($file, 'JFIF') || str_contains($file, $token), 'the copies are encrypted');
+        }
+
+        // The page, for a visitor who is not signed in, in their language.
+        $page = $this->visit(['share' => $token], 'pt-PT,pt;q=0.9,en;q=0.5');
+        $this->assertSame(200, $page->status);
+        $this->assertTrue(str_starts_with($page->headers['Content-Type'], 'text/html'));
+        $this->assertSame('private, no-store', $page->headers['Cache-Control']);
+        $this->assertSame('noindex, nofollow', $page->headers['X-Robots-Tag']);
+        $this->assertSame('no-referrer', $page->headers['Referrer-Policy']);
+        $this->assertTrue(str_contains($page->headers['Content-Security-Policy'], "default-src 'none'"), 'the page runs no script');
+        $this->assertFalse(str_contains($page->body, '<script'));
+        foreach (['<html lang="pt-BR"', 'Dom Casmurro', 'Machado de Assis', 'Baixar EPUB', 'Este link funciona até',
+            'href="index.php?share=' . $token . '&amp;file=0"', 'download="Machado de Assis - Dom Casmurro.epub"',
+            '<meta property="og:title" content="Dom Casmurro">',
+            '<meta property="og:image" content="https://books.example.org/library/index.php?share=' . $token . '&amp;cover=0">'] as $expected) {
+            $this->assertTrue(str_contains($page->body, $expected), "the page has $expected");
+        }
+        $this->assertTrue(str_contains($this->visit(['share' => $token], 'de')->body, 'EPUB herunterladen'));
+        $this->assertTrue(str_contains($this->visit(['share' => $token], '')->body, 'Baixar EPUB'), 'without a language, the installation\'s own');
+        $this->assertTrue(str_contains($this->visit(['share' => $token], 'xx')->body, 'Baixar EPUB'));
+
+        // The book itself: the EPUB as Export gives it, whole.
+        $file = $this->visit(['share' => $token, 'file' => '0']);
+        $this->assertSame(200, $file->status);
+        $this->assertSame('application/epub+zip', $file->headers['Content-Type']);
+        $this->assertTrue(str_contains($file->headers['Content-Disposition'], "filename*=UTF-8''Machado%20de%20Assis%20-%20Dom%20Casmurro.epub"));
+        $epub = $file->output();
+        $this->assertSame((string) strlen($epub), $file->headers['Content-Length']);
+        $this->assertSame($body['share']['books'][0]['size'], strlen($epub));
+        $path = $this->temporaryDir() . '/shared.epub';
+        file_put_contents($path, $epub);
+        $zip = new \ZipArchive();
+        $this->assertTrue($zip->open($path) === true);
+        $this->assertSame('application/epub+zip', $zip->getFromName('mimetype'));
+        $this->assertTrue(str_contains((string) $zip->getFromName('OEBPS/text/chapter.xhtml'), 'olhos de ressaca'));
+        $zip->close();
+        $export = self::body($this->request($this->app(), 'POST', 'books/export', ['id' => $bookId], $cookies, $csrf));
+        parse_str((string) parse_url($export['download'], PHP_URL_QUERY), $query);
+        $this->assertSame(hash('sha256', $this->rawRequest($this->app(), 'GET', $query, '', $cookies)->output()), hash('sha256', $epub));
+
+        $cover = $this->visit(['share' => $token, 'cover' => '0']);
+        $this->assertSame(200, $cover->status);
+        $this->assertSame('image/jpeg', $cover->headers['Content-Type']);
+        $this->assertTrue(getimagesizefromstring($cover->body) !== false);
+
+        // What does not exist looks the same whatever the reason.
+        $wrong = substr($token, 0, 21) . ($token[21] === 'A' ? 'B' : 'A');
+        foreach ([['share' => $wrong], ['share' => 'short'], ['share' => ''], ['share' => $token, 'file' => '1'], ['share' => $token, 'file' => '-1'],
+            ['share' => $token, 'file' => 'x'], ['share' => $token, 'cover' => '7'], ['share' => $wrong, 'file' => '0']] as $query) {
+            $gone = $this->visit($query);
+            $this->assertSame(404, $gone->status, json_encode($query));
+            $this->assertTrue(str_contains($gone->body, 'This link no longer works'));
+            $this->assertFalse(str_contains($gone->body, 'Dom Casmurro'));
+        }
+        $this->assertSame(404, $this->visit(['share' => $token], 'en', 'POST')->status, 'only read');
+
+        // Editing the book afterwards does not change the copy; a week later the link is gone, with its files.
+        $this->request($this->app(), 'POST', 'books/update', ['id' => $bookId, 'metadata' => ['title' => 'Outro título', 'authors' => ['Machado de Assis']]], $cookies, $csrf);
+        $this->assertTrue(str_contains($this->visit(['share' => $token])->body, 'Dom Casmurro'));
+        $this->now += 7 * 86400 - 1;
+        $this->assertSame(200, $this->visit(['share' => $token, 'file' => '0'])->status);
+        $this->now += 1;
+        $this->assertSame(404, $this->visit(['share' => $token])->status);
+        $this->assertSame(404, $this->visit(['share' => $token, 'file' => '0'])->status);
+        $this->assertSame([], self::body($this->request($this->app(), 'GET', 'shares', null, $cookies))['shares']);
+        $this->assertSame(0, (int) $main->query('SELECT COUNT(*) FROM share')->fetchColumn() + (int) $main->query('SELECT COUNT(*) FROM share_item')->fetchColumn());
+        // The folder goes when a later link is made or listed and it is an hour old by the file clock.
+        touch($this->root . '/data/shares/' . $body['share']['id'], time() - 7200);
+        $this->request($this->app(), 'GET', 'shares', null, $cookies);
+        $this->assertSame([], glob($this->root . '/data/shares/*') ?: []);
+    }
+
+    public function testShareSeveralAndEnd(): void
+    {
+        [$cookies, $csrf] = $this->installed();
+        $first = $this->upload($cookies, $csrf, ['title' => 'Iracema', 'authors' => ['José de Alencar'], 'identifier' => 'urn:uuid:11111111-1111-4111-8111-111111111111']);
+        $second = $this->upload($cookies, $csrf, ['title' => 'O Cortiço', 'authors' => [], 'cover' => false, 'text' => 'Outro livro.', 'identifier' => 'urn:uuid:22222222-2222-4222-8222-222222222222']);
+
+        $made = self::body($this->request($this->app(), 'POST', 'shares/create', ['ids' => [$second, $first, $second]], $cookies, $csrf));
+        $this->assertSame(['O Cortiço', 'Iracema'], array_column($made['share']['books'], 'title'), 'in the order asked, each book once');
+        $token = self::token($made['url']);
+
+        $page = $this->visit(['share' => $token]);
+        foreach (['<meta property="og:title" content="2 books">', 'O Cortiço · Iracema', 'Unknown author', 'José de Alencar',
+            'file=0', 'file=1', 'cover=1', 'aria-label="Download Iracema"'] as $expected) {
+            $this->assertTrue(str_contains($page->body, $expected), "the page has $expected");
+        }
+        $this->assertFalse(str_contains($page->body, 'cover=0'), 'a book without a cover shows none');
+        $this->assertSame(404, $this->visit(['share' => $token, 'cover' => '0'])->status);
+        $this->assertTrue(str_contains($this->visit(['share' => $token, 'file' => '0'])->headers['Content-Disposition'], 'O%20Corti%C3%A7o.epub'));
+        $this->assertSame(200, $this->visit(['share' => $token, 'file' => '1'])->status);
+
+        // A second link for the same book is another link, with its own key.
+        $other = self::body($this->request($this->app(), 'POST', 'shares/create', ['ids' => [$first]], $cookies, $csrf));
+        $this->assertTrue($other['url'] !== $made['url']);
+        $this->assertSame([$other['share']['id'], $made['share']['id']], array_column(self::body($this->request($this->app(), 'GET', 'shares', null, $cookies))['shares'], 'id'));
+
+        // Ending one deletes its copies and leaves the other.
+        $this->assertSame('bad_csrf_token', self::errorCode($this->request($this->app(), 'POST', 'shares/delete', ['id' => $made['share']['id']], $cookies)));
+        $this->assertSame('not_found', self::errorCode($this->request($this->app(), 'POST', 'shares/delete', ['id' => 'nope'], $cookies, $csrf)));
+        $this->assertSame(200, $this->request($this->app(), 'POST', 'shares/delete', ['id' => $made['share']['id']], $cookies, $csrf)->status);
+        $this->assertSame(404, $this->visit(['share' => $token])->status);
+        $this->assertSame(404, $this->visit(['share' => $token, 'file' => '0'])->status);
+        $this->assertSame([$this->root . '/data/shares/' . $other['share']['id']], glob($this->root . '/data/shares/*') ?: []);
+        $this->assertSame(200, $this->visit(['share' => self::token($other['url'])])->status);
+
+        // A book in the Trash is not shared.
+        $this->request($this->app(), 'POST', 'books/trash', ['ids' => [$second]], $cookies, $csrf);
+        $this->assertSame('book_in_trash', self::errorCode($this->request($this->app(), 'POST', 'shares/create', ['ids' => [$first, $second]], $cookies, $csrf)));
+        $this->assertSame(1, count(glob($this->root . '/data/shares/*') ?: []));
+    }
+
+    public function testAccountsShareApart(): void
+    {
+        [$admin, $adminCsrf] = $this->installed();
+        $this->assertSame(200, $this->request($this->app(), 'POST', 'users/create', ['username' => 'ana', 'password' => 'temporary pass', 'role' => 'member'], $admin, $adminCsrf)->status);
+        $signIn = $this->request($this->app(), 'POST', 'auth/login', ['username' => 'ana', 'password' => 'temporary pass', 'newPassword' => 'ana own password']);
+        $this->assertSame(200, $signIn->status, $signIn->body);
+        $ana = [Sessions::COOKIE => (string) self::cookieValue($signIn, Sessions::COOKIE)];
+        $anaCsrf = ['X-Foliore-CSRF' => self::body($signIn)['csrf']];
+        $anaId = self::body($this->request($this->app(), 'GET', 'state', null, $ana))['account']['id'];
+
+        $book = $this->upload($ana, $anaCsrf, ['title' => 'Livro da Ana']);
+        $made = self::body($this->request($this->app(), 'POST', 'shares/create', ['ids' => [$book]], $ana, $anaCsrf));
+        $token = self::token($made['url']);
+        $this->assertSame(200, $this->visit(['share' => $token, 'file' => '0'])->status, 'a library of its own shares too');
+
+        // Another account neither sees the link nor ends it, administrator or not.
+        $this->assertSame([], self::body($this->request($this->app(), 'GET', 'shares', null, $admin))['shares']);
+        $this->assertSame('not_found', self::errorCode($this->request($this->app(), 'POST', 'shares/delete', ['id' => $made['share']['id']], $admin, $adminCsrf)));
+        $this->assertSame('book_not_found', self::errorCode($this->request($this->app(), 'POST', 'shares/create', ['ids' => [$book]], $admin, $adminCsrf)));
+        $this->assertSame(200, $this->visit(['share' => $token])->status);
+
+        // Deleting the account ends its links and deletes their copies.
+        $this->assertSame(200, $this->request($this->app(), 'POST', 'users/delete', ['id' => $anaId, 'confirm' => 'ana'], $admin, $adminCsrf)->status);
+        $this->assertSame(404, $this->visit(['share' => $token])->status);
+        $this->assertSame([], glob($this->root . '/data/shares/*') ?: []);
+    }
+
+    public function testTooManyLinks(): void
+    {
+        [$cookies, $csrf] = $this->installed();
+        $book = $this->upload($cookies, $csrf, ['title' => 'Um livro']);
+        $userId = self::body($this->request($this->app(), 'GET', 'state', null, $cookies))['account']['id'];
+        $main = Database::open($this->root . '/data/foliore.sqlite');
+        $insert = $main->prepare('INSERT INTO share (id, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)');
+        for ($index = 0; $index < Shares::MAX_LINKS; $index++) {
+            $insert->execute([bin2hex(random_bytes(16)), $userId, $this->now, $this->now + 60]);
+        }
+        $this->assertSame('too_many_shares', self::errorCode($this->request($this->app(), 'POST', 'shares/create', ['ids' => [$book]], $cookies, $csrf)));
+        $this->now += 60;
+        $this->assertSame(200, $this->request($this->app(), 'POST', 'shares/create', ['ids' => [$book]], $cookies, $csrf)->status, 'expired links do not count');
+    }
+
+    public function testBeforeInstalling(): void
+    {
+        $this->root = $this->temporarySite();
+        symlink(dirname(__DIR__) . '/assets', $this->root . '/assets');
+        $gone = $this->visit(['share' => 'AAAAAAAAAAAAAAAAAAAAAA']);
+        $this->assertSame(404, $gone->status);
+        $this->assertTrue(str_contains($gone->body, 'This link no longer works'));
+    }
+}

@@ -3,6 +3,7 @@ import { api } from '../api.js';
 import { errorText, t } from '../i18n.js';
 import { formatDateTime } from '../format.js';
 import { ChoiceGroup, Dialog, Notice, PasswordField, rememberUsername } from './common.js';
+import { Avatar } from './avatar.js';
 
 const roleOptions = () => [
   { value: 'member', label: t('accounts.roleMember') },
@@ -70,6 +71,7 @@ export function AccountsSection({ onSignedOut }) {
           ${users.map((user) => html`
             <li class="account-row" key=${user.id}>
               <div class="account-name">
+                <${Avatar} account=${user} />
                 <strong translate="no">${user.username}</strong>
                 <span class="account-tag">${roleLabel(user.role)}</span>
                 ${user.you && html`<span class="account-tag you">${t('accounts.you')}</span>`}

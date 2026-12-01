@@ -12,6 +12,7 @@ import { AiCoverDialog } from './ai-covers.js';
 import { Cover } from './library.js';
 import { sendToKindle } from '../kindle.js';
 import { KindleProgress, KindleResult, kindleFailure } from './kindle.js';
+import { ShareFlow } from './share.js';
 
 // Covers go up as JPEG no larger than the server keeps (1400 × 2100), so a
 // photo from a phone fits any host's upload limit.
@@ -178,7 +179,9 @@ function LeaveDialog({ saving, onSave, onDiscard, onClose }) {
 /**
  * A book's page, as the app's "Edit book" screen: the cover (which opens the
  * reader) and the headline, what the book is about, its metadata in place,
- * and the file. Read, Export and Save sit in the bottom bar.
+ * and the file. On a phone or tablet the bottom bar holds Kindle, Read (Save
+ * while there are changes) and Share between Library and the account, and
+ * Export is with the file; on a computer they are all in the header.
  */
 export function BookView({ id, onChanged, onTrash, banner }) {
   const wide = useWide();
@@ -192,6 +195,8 @@ export function BookView({ id, onChanged, onTrash, banner }) {
   const [dialog, setDialog] = useState(null);
   const [leaving, setLeaving] = useState(null);
   const [kindle, setKindle] = useState(null);
+  // The book as it goes to share.js, from the tap on Share until its menu or dialog closes.
+  const [sharing, setSharing] = useState(null);
   const ai = useAiStatus();
   const aiReady = Boolean(ai && ai.hasApiKey);
   const coverInput = useRef(null);
@@ -282,7 +287,7 @@ export function BookView({ id, onChanged, onTrash, banner }) {
     }
   }
 
-  // Export and Kindle take the book as it is on the screen, as in the app: unsaved changes are saved first.
+  // Export, Share and Kindle take the book as it is on the screen, as in the app: unsaved changes are saved first.
   const downloadEpub = async () => {
     if (dirty && !(await save())) return;
     await run('download', async () => {
@@ -291,6 +296,18 @@ export function BookView({ id, onChanged, onTrash, banner }) {
       download(result.download, result.fileName);
     });
   };
+
+  /** The phone's share menu, or a link to copy (see share.js). */
+  async function share() {
+    if (dirty && !(await save())) return;
+    setNotice(null);
+    setActionError(null);
+    setSharing([{
+      id,
+      title: draft.title.trim() || book.title,
+      authors: draft.authors.split(',').map((name) => name.trim()).filter(Boolean),
+    }]);
+  }
 
   async function sendKindle() {
     if (dirty && !(await save())) return;
@@ -352,7 +369,7 @@ export function BookView({ id, onChanged, onTrash, banner }) {
             <//>`
           : html`<p class="muted">${t('status.loading')}</p>`}
       </section>
-      <${BottomBar} active="library" />`;
+      <${BottomBar} active="library" actions=${error ? null : []} />`;
   }
 
   if (book.trashedAt) {
@@ -386,33 +403,29 @@ export function BookView({ id, onChanged, onTrash, banner }) {
   const seriesIndex = Number(draft.seriesIndex.trim().replace(',', '.'));
   const series = seriesLabel({ seriesName: draft.seriesName, seriesIndex: draft.seriesIndex.trim() !== '' && Number.isFinite(seriesIndex) ? seriesIndex : null });
   const coverSrc = coverUrl(book.id, book.coverFull, true) || coverUrl(book.id, book.cover);
-  const working = busy !== null;
+  const working = busy !== null || Boolean(sharing);
   const description = displayDescription(draft.description);
+  const readLabel = t(book.reading?.fraction != null ? 'book.continueReading' : 'reader.read');
+  const saveLabel = busy === 'save' ? t('status.saving') : t('action.save');
+  const exportLabel = busy === 'download' ? t('book.preparing') : t('book.export');
 
-  const actions = html`
-    ${dirty
-      ? html`
-        <button type="submit" form=${formId} class="button primary" disabled=${working}>
-          <span class="icon icon-save" aria-hidden="true"></span>${busy === 'save' ? t('status.saving') : t('action.save')}
-        </button>`
-      : html`
-        <a class="button primary" href=${readHref}>
-          <span class="icon icon-read" aria-hidden="true"></span>${t(book.reading?.fraction != null ? 'book.continueReading' : 'reader.read')}
-        </a>`}
-    <button type="button" class="button" disabled=${working} onClick=${downloadEpub}>
-      <span class="icon icon-share" aria-hidden="true"></span>${busy === 'download' ? t('book.preparing') : t('book.export')}
-    </button>
-    <button type="button" class="button" disabled=${working} onClick=${sendKindle}>
-      <span class="icon icon-mail" aria-hidden="true"></span>${t('kindle.button')}
-    </button>`;
+  // The bottom bar, between Library and the account: Kindle, Read (Save while there are changes) and Share.
+  const barActions = [
+    { icon: 'mail', label: t('kindle.button'), onClick: sendKindle, disabled: working },
+    dirty
+      ? { icon: 'save', label: t('action.save'), form: formId, primary: true, disabled: working }
+      : { icon: 'read', label: readLabel, href: readHref, primary: true, cover: coverUrl(book.id, book.cover), progress: book.reading?.fraction ?? null },
+    { icon: 'share', label: t('share.button'), onClick: share, disabled: working },
+  ];
 
-  // On a computer the same actions sit in the header: Export and Kindle as icons, then Read (or Save).
+  // On a computer the same actions sit in the header: Export, Share and Kindle as icons, then Read (or Save).
   const headerActions = html`
-    <${ChromeButton} icon="share" label=${busy === 'download' ? t('book.preparing') : t('book.export')} disabled=${working} onClick=${downloadEpub} />
+    <${ChromeButton} icon="download" label=${exportLabel} disabled=${working} onClick=${downloadEpub} />
+    <${ChromeButton} icon="share" label=${t('share.button')} disabled=${working} onClick=${share} />
     <${ChromeButton} icon="mail" label=${t('kindle.button')} disabled=${working} onClick=${sendKindle} />
     ${dirty
-      ? html`<${ChromeTextButton} icon="save" label=${busy === 'save' ? t('status.saving') : t('action.save')} form=${formId} disabled=${working} />`
-      : html`<${ChromeTextButton} icon="read" label=${t(book.reading?.fraction != null ? 'book.continueReading' : 'reader.read')} href=${readHref} />`}`;
+      ? html`<${ChromeTextButton} icon="save" label=${saveLabel} form=${formId} disabled=${working} />`
+      : html`<${ChromeTextButton} icon="read" label=${readLabel} href=${readHref} />`}`;
 
   return html`
     <${BackChrome} title=${t('edit.title')} onBack=${back} actions=${wide ? headerActions : null} onLeave=${leave} />
@@ -523,6 +536,12 @@ export function BookView({ id, onChanged, onTrash, banner }) {
             <${InfoRow} icon="folder" label=${t('book.fileSize')} value=${formatBytes(book.fileSizeBytes)} />
             <${InfoRow} icon="calendar" label=${t('book.importedAt')} value=${formatDate(book.importedAt)} />
           </div>
+          ${!wide && html`
+            <div class="actions">
+              <button type="button" class="button" disabled=${working} onClick=${downloadEpub}>
+                <span class="icon icon-download" aria-hidden="true"></span>${exportLabel}
+              </button>
+            </div>`}
           <p class="hint">${t('book.downloadHint', { name: book.exportFileName })}</p>
         </section>
 
@@ -535,7 +554,8 @@ export function BookView({ id, onChanged, onTrash, banner }) {
     </div>
     ${kindle && kindle.progress && html`<${KindleProgress} progress=${kindle.progress} />`}
     ${kindle && kindle.report && html`<${KindleResult} report=${kindle.report} onClose=${() => setKindle(null)} />`}
-    <${BottomBar} active="library" actions=${actions} onLeave=${leave} />
+    ${sharing && html`<${ShareFlow} books=${sharing} onClose=${() => setSharing(null)} />`}
+    <${BottomBar} active="library" actions=${barActions} onLeave=${leave} />
 
     ${dialog === 'lookup' && html`
       <${MetadataLookupDialog} bookId=${book.id} draft=${metadataFrom(draft, book)} aiReady=${aiReady} onClose=${() => setDialog(null)}
