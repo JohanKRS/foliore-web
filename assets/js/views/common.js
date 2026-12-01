@@ -72,6 +72,14 @@ export function themeOptions() {
   ];
 }
 
+/** The dark theme's background: as it is, or a little darker (not black) for screens where it looks light. */
+export function darkBackgroundOptions() {
+  return [
+    { value: 'standard', label: t('theme.darkStandard') },
+    { value: 'darker', label: t('theme.darkDarker') },
+  ];
+}
+
 export function LanguageSelect({ id, value, onChange }) {
   return html`
     <div class="field">

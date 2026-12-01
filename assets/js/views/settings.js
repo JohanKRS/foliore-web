@@ -2,7 +2,7 @@ import { html, useEffect, useState, applyTheme } from '../lib.js';
 import { api } from '../api.js';
 import { errorText, language, t } from '../i18n.js';
 import {
-  ChoiceGroup, LanguageSelect, Notice, PasswordField, formatWait, themeOptions, useCountdown,
+  ChoiceGroup, LanguageSelect, Notice, PasswordField, formatWait, themeOptions, darkBackgroundOptions, useCountdown,
 } from './common.js';
 import { RecoveryKeyPanel } from './recovery.js';
 import { DriveCard } from './drive.js';
@@ -101,7 +101,7 @@ function Appearance({ settings, onChange, onLanguage }) {
     try {
       const saved = await api('settings/preferences', changes);
       onChange({ ...settings, ...saved });
-      if (changes.theme) applyTheme(saved.theme);
+      if (changes.theme || changes.darkBackground) applyTheme(saved.theme, saved.darkBackground);
       if (changes.language) await onLanguage(saved.language);
     } catch (failure) {
       setError(failure);
@@ -113,6 +113,9 @@ function Appearance({ settings, onChange, onLanguage }) {
       <h2 class="section-title">${t('settings.appearance')}</h2>
       <${ChoiceGroup} name="theme" label=${t('settings.theme')} options=${themeOptions()} value=${settings.theme}
         onChange=${(theme) => save({ theme })} />
+      <${ChoiceGroup} name="dark-background" label=${t('settings.darkBackground')} options=${darkBackgroundOptions()}
+        value=${settings.darkBackground || 'standard'} disabled=${settings.theme === 'light'}
+        onChange=${(darkBackground) => save({ darkBackground })} />
       <${LanguageSelect} id="language" value=${language()} onChange=${(code) => save({ language: code })} />
       ${error && html`<${Notice} tone="danger">${errorText(error)}<//>`}
     </section>`;

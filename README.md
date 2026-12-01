@@ -73,7 +73,7 @@ Kindle books in MOBI or AZW3 are imported too, as in the app. They are converted
 
 ## Read in the browser
 
-**Read** on a book's page opens the reader, the same one as the app: pages or scrolling (the whole book as one scroll, with the chapters joined as you reach them), paper, light and dark themes, the book's own formatting or yours (font, size, spacing, margins), the table of contents, search, bookmarks, notes in a box, and fixed-layout books scaled to the window. The keyboard, the mouse wheel and taps on the page edges turn pages. Positions and bookmarks are kept in the app's format, so they move between the browser and the phone. The library shows how far you read each book under its cover and can sort by **Recently read**.
+**Read** on a book's page opens the reader, the same one as the app: pages or scrolling (the whole book as one scroll, with the chapters joined as you reach them), paper, light and dark themes (the dark one a little darker if you choose **Darker** under **Settings → Appearance**), the book's own formatting or yours (font, size, spacing, margins), the table of contents, search, bookmarks, notes in a box, and fixed-layout books scaled to the window. The keyboard, the mouse wheel and taps on the page edges turn pages. Positions and bookmarks are kept in the app's format, so they move between the browser and the phone. The library shows how far you read each book under its cover and can sort by **Recently read**.
 
 ## Online metadata
 

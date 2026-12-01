@@ -103,6 +103,37 @@
   }
 }
 
+/* The darker dark background chosen in Settings: a little darker, not black. */
+:root[data-theme='dark'][data-dark='darker'] {
+  --bg: #0b0c0b;
+  --surface: #141613;
+  --surface-variant: #1c1f1a;
+  --line: #312d27;
+  --danger-bg: #321f1a;
+  --warning-bg: #2d2518;
+  --success-bg: #19241c;
+  --info-bg: #1d1e1a;
+  --on-accent: #0b0c0b;
+  --field-line: #403a31;
+  --chrome: rgba(11, 12, 11, 0.8);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme='system'][data-dark='darker'] {
+    --bg: #0b0c0b;
+    --surface: #141613;
+    --surface-variant: #1c1f1a;
+    --line: #312d27;
+    --danger-bg: #321f1a;
+    --warning-bg: #2d2518;
+    --success-bg: #19241c;
+    --info-bg: #1d1e1a;
+    --on-accent: #0b0c0b;
+    --field-line: #403a31;
+    --chrome: rgba(11, 12, 11, 0.8);
+  }
+}
+
 *,
 *::before,
 *::after {

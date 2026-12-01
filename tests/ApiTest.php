@@ -69,6 +69,7 @@ final class ApiTest extends TestCase
         $this->assertSame($csrf, $state['csrf']);
         $this->assertSame('pt-BR', $state['language']);
         $this->assertSame('dark', $state['theme']);
+        $this->assertSame('standard', $state['darkBackground']);
         $this->assertSame('data/probe.txt', $state['dataProbeUrl']);
 
         $anonymous = self::body($this->request($app, 'GET', 'state'));
@@ -172,12 +173,16 @@ final class ApiTest extends TestCase
         [$app, $cookies, $csrf] = $this->installed();
         $headers = ['X-Foliore-CSRF' => $csrf];
         $saved = self::body($this->request($app, 'POST', 'settings/preferences', ['theme' => 'light', 'language' => 'ja'], $cookies, $headers));
-        $this->assertSame(['language' => 'ja', 'theme' => 'light'], $saved);
+        $this->assertSame(['language' => 'ja', 'theme' => 'light', 'darkBackground' => 'standard'], $saved);
+        $darker = self::body($this->request($app, 'POST', 'settings/preferences', ['darkBackground' => 'darker'], $cookies, $headers));
+        $this->assertSame(['language' => 'ja', 'theme' => 'light', 'darkBackground' => 'darker'], $darker);
+        $this->assertSame('invalid_dark_background', self::errorCode($this->request($app, 'POST', 'settings/preferences', ['darkBackground' => 'black'], $cookies, $headers)));
         $this->assertSame('invalid_theme', self::errorCode($this->request($app, 'POST', 'settings/preferences', ['theme' => 'neon'], $cookies, $headers)));
         $this->assertSame('invalid_language', self::errorCode($this->request($app, 'POST', 'settings/preferences', ['language' => '../../etc'], $cookies, $headers)));
         $this->assertSame('invalid_field', self::errorCode($this->request($app, 'POST', 'settings/preferences', ['theme' => ['dark']], $cookies, $headers)));
         $settings = self::body($this->request($app, 'GET', 'settings', null, $cookies));
         $this->assertSame('ja', $settings['language']);
+        $this->assertSame('darker', $settings['darkBackground']);
         $this->assertSame(1, $settings['sessions']);
         $this->assertTrue($settings['dataInsideWebFolder']);
         $shell = $this->request($app, 'GET', '');
@@ -189,9 +194,21 @@ final class ApiTest extends TestCase
         [$app] = $this->installed();
         $page = $app->handle(new Request('GET', [], ['REQUEST_METHOD' => 'GET', 'SCRIPT_NAME' => '/index.php'], []));
         $this->assertSame(200, $page->status);
-        $this->assertSame(1, preg_match('/<html lang="pt-BR" data-theme="dark" data-assets="[0-9a-f]{12}" data-page="app">/', $page->body));
+        $this->assertSame(1, preg_match('/<html lang="pt-BR" data-theme="dark" data-dark="standard" data-assets="[0-9a-f]{12}" data-page="app">/', $page->body));
         $this->assertTrue(str_contains($page->body, 'assets/js/main.js?v='));
+        $this->assertTrue(str_contains($page->body, '<meta name="theme-color" content="#111411" media="(prefers-color-scheme: dark)">'));
         $this->assertFalse(str_contains($page->body, '<script>'), 'no inline scripts');
+    }
+
+    public function testShellUsesTheDarkerBackground(): void
+    {
+        [$app, $cookies, $csrf] = $this->installed();
+        $this->request($app, 'POST', 'settings/preferences', ['darkBackground' => 'darker'], $cookies, ['X-Foliore-CSRF' => $csrf]);
+        $page = $app->handle(new Request('GET', [], ['REQUEST_METHOD' => 'GET', 'SCRIPT_NAME' => '/index.php'], []));
+        $this->assertSame(1, preg_match('/<html lang="pt-BR" data-theme="dark" data-dark="darker" /', $page->body));
+        $this->assertTrue(str_contains($page->body, '<meta name="theme-color" content="#0B0C0B" media="(prefers-color-scheme: dark)">'));
+        $state = self::body($this->request($app, 'GET', 'state', null, $cookies));
+        $this->assertSame('darker', $state['darkBackground']);
     }
 
     public function testChangePasswordSignsOutOtherBrowsers(): void

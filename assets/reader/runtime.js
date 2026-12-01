@@ -205,7 +205,7 @@
     if (!flowing() && blocks().length > 1) keepOne(blockFor(loc?.href) || blockFor(previous?.href) || primary);
     blocks().forEach(block => chapters.get(block)?.images.forEach(label));
     const width = fixed ? innerWidth : viewport.clientWidth, height = fixed ? innerHeight : viewport.clientHeight;
-    const palette = {paper:['#f7f2e8','#302b24'], light:['#ffffff','#202020'], dark:['#191c1b','#e4e3dd']}[options.theme] || ['#f7f2e8','#302b24'];
+    const palette = {paper:['#f7f2e8','#302b24'], light:['#ffffff','#202020'], dark:[options.darker ? '#0f1110' : '#191c1b','#e4e3dd']}[options.theme] || ['#f7f2e8','#302b24'];
     const m = Math.max(options.margin, (width - 720) / 2), vertical = options.margin;
     pageWidth = width; columnGap = 2 * m;
     const colors = `html,body{background:${palette[0]}!important;color:${palette[1]}!important;}#foliore-viewport{background:${palette[0]}!important;}`;

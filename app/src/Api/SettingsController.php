@@ -17,10 +17,13 @@ use Foliore\Security\Passwords;
 use Foliore\Security\Sessions;
 use Foliore\Security\Vault;
 use Foliore\Storage\Database;
+use Foliore\Storage\Settings;
 use Foliore\Version;
 
 final class SettingsController
 {
+    public const DARK_BACKGROUNDS = ['standard', 'darker'];
+
     public function __construct(private readonly App $app)
     {
     }
@@ -35,6 +38,7 @@ final class SettingsController
             'account' => ['id' => $account->id, 'username' => $account->username, 'role' => $account->role],
             'language' => $settings->get('language', 'en'),
             'theme' => $settings->get('theme', 'system'),
+            'darkBackground' => self::darkBackground($settings),
             'languages' => Installer::LANGUAGES,
             'themes' => Installer::THEMES,
             'deviceId' => $settings->get('device_id'),
@@ -65,10 +69,25 @@ final class SettingsController
             }
             $settings->set('theme', $theme);
         }
+        if (array_key_exists('darkBackground', $data)) {
+            $background = Guard::string($data, 'darkBackground', 16);
+            if (!in_array($background, self::DARK_BACKGROUNDS, true)) {
+                throw new HttpError(400, 'invalid_dark_background');
+            }
+            $settings->set('dark_background', $background);
+        }
         return Response::json([
             'language' => $settings->get('language', 'en'),
             'theme' => $settings->get('theme', 'system'),
+            'darkBackground' => self::darkBackground($settings),
         ]);
+    }
+
+    /** The dark theme's background: the standard one, or a darker one (not black) for screens where it looks light. */
+    public static function darkBackground(Settings $settings): string
+    {
+        $value = (string) $settings->get('dark_background', 'standard');
+        return in_array($value, self::DARK_BACKGROUNDS, true) ? $value : 'standard';
     }
 
     /** Changing the password signs out every other browser. */

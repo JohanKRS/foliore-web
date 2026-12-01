@@ -22,11 +22,13 @@ final class Shell
     {
         $language = 'en';
         $theme = 'system';
+        $darkBackground = 'standard';
         if ($this->app->config()->installed()) {
             // The signed-in account's own choices; the sign-in page uses the first account's.
             $settings = Api\Guard::currentSession($this->app, $request) !== null ? $this->app->settings() : $this->app->instanceSettings();
             $language = (string) $settings->get('language', 'en');
             $theme = (string) $settings->get('theme', 'system');
+            $darkBackground = Api\SettingsController::darkBackground($settings);
         } else {
             $language = Api\AuthController::preferredLanguage($request);
         }
@@ -38,6 +40,7 @@ final class Shell
         $html = self::template(__DIR__ . '/../views/shell.php', [
             'language' => $language,
             'theme' => $theme,
+            'darkBackground' => $darkBackground,
             'stamp' => $stamp,
             'importMap' => json_encode($assets->importMap($stamp), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_THROW_ON_ERROR),
             'nonce' => $nonce,
