@@ -4,6 +4,7 @@ import { t } from '../i18n.js';
 import { useUploads } from '../uploads.js';
 import { ebookFormat } from '../convert.js';
 import { useSync } from '../sync.js';
+import { navigate, routeDirection } from '../transition.js';
 import { Notice, Snackbar } from './common.js';
 import { BookView } from './book.js';
 import { LibraryView } from './library.js';
@@ -121,8 +122,15 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
     return () => whenSignedOut(null);
   }, []);
 
+  // The screen shown, for the hash listener (the library and a book slide into each other).
+  const shown = useRef(route);
+  shown.current = route;
+
   useEffect(() => {
-    const update = () => setRoute(routeFromHash());
+    const update = () => {
+      const next = routeFromHash();
+      navigate(routeDirection(shown.current, next), () => setRoute(next));
+    };
     window.addEventListener('hashchange', update);
     return () => window.removeEventListener('hashchange', update);
   }, []);
@@ -188,8 +196,7 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
     <div class="layout">
       ${route.page === 'library' && html`
         <${LibraryView} books=${books} error=${booksError} onReload=${changed} onImport=${uploads.add} sync=${sync} banner=${banner}
-          trashCount=${trashCount} onTrash=${moveToTrash}
-          syncOffer=${Boolean(sync.status && sync.status.available && !sync.status.connected)} />`}
+          trashCount=${trashCount} onTrash=${moveToTrash} />`}
       ${route.page === 'book' && html`
         <${BookView} key=${route.id} id=${route.id} onChanged=${changed} onTrash=${moveToTrash} sync=${sync} banner=${banner} />`}
       ${route.page === 'trash' && html`<${TrashView} books=${books} onChanged=${changed} sync=${sync} banner=${banner} />`}

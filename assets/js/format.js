@@ -85,3 +85,50 @@ export function placeholderTone(text) {
 export function splitList(value) {
   return value.split(',').map((part) => part.trim()).filter(Boolean);
 }
+
+// Markup as the app detects it (ui/details/EditMetadataScreen.kt, HtmlMarkup).
+const HTML_MARKUP = /<[a-zA-Z/!][^>]*>|&[a-zA-Z#][a-zA-Z0-9]*;/;
+const BLOCKS = new Set(['ADDRESS', 'ARTICLE', 'ASIDE', 'BLOCKQUOTE', 'DD', 'DIV', 'DL', 'DT', 'FIGCAPTION', 'FIGURE', 'FOOTER',
+  'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'HEADER', 'HR', 'LI', 'OL', 'P', 'PRE', 'SECTION', 'TABLE', 'TR', 'UL']);
+
+/**
+ * A description as the app shows it (toDisplayDescription): HTML from a book
+ * or a catalog becomes plain text, with a blank line between paragraphs and a
+ * line break for each <br>, as Android's Html.fromHtml (legacy mode) gives.
+ * The markup is read by an inert parser: nothing in it runs or loads.
+ */
+export function displayDescription(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return '';
+  let plain = text;
+  if (HTML_MARKUP.test(text)) {
+    const body = new DOMParser().parseFromString(text, 'text/html').body;
+    let out = '';
+    const walk = (node) => {
+      for (const child of node.childNodes) {
+        if (child.nodeType === Node.TEXT_NODE) {
+          out += child.data.replace(/[ \t\r\n\f]+/g, ' ');
+        } else if (child.nodeType === Node.ELEMENT_NODE) {
+          const name = child.nodeName;
+          if (name === 'BR') {
+            out += '\n';
+          } else if (name === 'SCRIPT' || name === 'STYLE' || name === 'TEMPLATE') {
+            // Not text.
+          } else if (BLOCKS.has(name)) {
+            out += '\n\n';
+            walk(child);
+            out += '\n\n';
+          } else {
+            walk(child);
+          }
+        }
+      }
+    };
+    walk(body);
+    plain = out;
+  }
+  return plain.replace(/ /g, ' ')
+    .split('\n').map((line) => line.trim()).join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}

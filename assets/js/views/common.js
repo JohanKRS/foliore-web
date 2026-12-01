@@ -1,10 +1,11 @@
 import { assetUrl, html, useEffect, useId, useRef, useState } from '../lib.js';
 import { LANGUAGES, errorText, t } from '../i18n.js';
 
+/** The name with the app's own icon (the "Day" launcher icon, as Settings shows it in the app). */
 export function Wordmark({ tag = 'h1' }) {
   return tag === 'h1'
-    ? html`<h1 class="wordmark"><img src=${assetUrl('assets/img/icon.svg')} alt="" width="40" height="40" />Foliore</h1>`
-    : html`<span class="wordmark small"><img src=${assetUrl('assets/img/icon.svg')} alt="" width="28" height="28" />Foliore</span>`;
+    ? html`<h1 class="wordmark"><img src=${assetUrl('assets/img/icon-96.png')} alt="" width="40" height="40" />Foliore</h1>`
+    : html`<span class="wordmark small"><img src=${assetUrl('assets/img/icon-96.png')} alt="" width="28" height="28" />Foliore</span>`;
 }
 
 export function Notice({ tone = 'info', title, children }) {

@@ -38,6 +38,8 @@
   --shadow: 0 1px 2px rgba(36, 35, 31, 0.06), 0 8px 28px rgba(36, 35, 31, 0.08);
   --radius: 8px;
   --bottom-bar: 64px;
+  --fast-out-slow-in: cubic-bezier(0.4, 0, 0.2, 1);
+  --chip-outline: #cac4d0;
   --serif: 'Cormorant Garamond', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
   --book-serif: 'Noto Serif', 'Droid Serif', Georgia, 'Times New Roman', serif;
   --sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
@@ -67,6 +69,7 @@
   --nav-muted: #d8cfc0;
   --field-line: #4a4339;
   --chrome: rgba(17, 20, 17, 0.8);
+  --chip-outline: #49454f;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 30px rgba(0, 0, 0, 0.35);
   color-scheme: dark;
 }
@@ -94,6 +97,7 @@
     --nav-muted: #d8cfc0;
     --field-line: #4a4339;
     --chrome: rgba(17, 20, 17, 0.8);
+    --chip-outline: #49454f;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 30px rgba(0, 0, 0, 0.35);
     color-scheme: dark;
   }
@@ -194,9 +198,16 @@ a {
   margin: 0;
 }
 
-.wordmark img {
-  border-radius: 10px;
+/* The app's icon; its rounded corners are part of the image. */
+.wordmark img,
+.chrome-icon {
+  flex: none;
+  border-radius: 22%;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+.chrome-icon {
+  margin-right: 10px;
 }
 
 .center-page {
@@ -1114,6 +1125,170 @@ button.ghost:hover {
   }
 }
 
+/*
+ * Library <-> book: the app's route animation (navigation/FolioreNavHost.kt),
+ * run by transition.js as a view transition. The page slides 360 ms with
+ * FastOutSlowIn, fading in over 180 ms and out over 160 ms. The bottom bar
+ * stays: on a phone it grows and the book's actions rise into it (320 ms, fading
+ * in 220 ms); on a larger screen Library, Sync and Settings move aside 54 ms
+ * apart and the actions fade in after 220 ms.
+ */
+.bottom-bar {
+  view-transition-name: fl-bar;
+}
+
+.bottom-nav > :nth-child(1) {
+  view-transition-name: fl-nav-1;
+}
+
+.bottom-nav > :nth-child(2) {
+  view-transition-name: fl-nav-2;
+}
+
+.bottom-nav > :nth-child(3) {
+  view-transition-name: fl-nav-3;
+}
+
+.action-strip {
+  view-transition-name: fl-actions;
+}
+
+@keyframes fl-from-end {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes fl-from-start {
+  from {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes fl-to-start {
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes fl-to-end {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes fl-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes fl-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes fl-rise {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes fl-sink {
+  to {
+    transform: translateY(100%);
+  }
+}
+
+::view-transition {
+  background: var(--bg);
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  mix-blend-mode: normal;
+}
+
+:root[data-navigation='forward']::view-transition-old(root) {
+  animation: fl-to-start 360ms var(--fast-out-slow-in) both, fl-fade-out 160ms var(--fast-out-slow-in) both;
+}
+
+:root[data-navigation='forward']::view-transition-new(root) {
+  animation: fl-from-end 360ms var(--fast-out-slow-in) both, fl-fade-in 180ms var(--fast-out-slow-in) both;
+}
+
+:root[data-navigation='back']::view-transition-old(root) {
+  animation: fl-to-end 360ms var(--fast-out-slow-in) both, fl-fade-out 160ms var(--fast-out-slow-in) both;
+}
+
+:root[data-navigation='back']::view-transition-new(root) {
+  animation: fl-from-start 360ms var(--fast-out-slow-in) both, fl-fade-in 180ms var(--fast-out-slow-in) both;
+}
+
+/* The bar's glass grows or shrinks with it; only the new bar is drawn. */
+::view-transition-group(fl-bar) {
+  animation-duration: 320ms;
+  animation-timing-function: var(--fast-out-slow-in);
+}
+
+::view-transition-old(fl-bar),
+::view-transition-old(fl-nav-1),
+::view-transition-old(fl-nav-2),
+::view-transition-old(fl-nav-3) {
+  display: none;
+}
+
+::view-transition-new(fl-bar),
+::view-transition-new(fl-nav-1),
+::view-transition-new(fl-nav-2),
+::view-transition-new(fl-nav-3) {
+  animation: none;
+  height: 100%;
+  object-fit: none;
+  object-position: top;
+}
+
+::view-transition-group(fl-nav-1),
+::view-transition-group(fl-nav-2),
+::view-transition-group(fl-nav-3) {
+  animation-duration: 360ms;
+  animation-timing-function: var(--fast-out-slow-in);
+  animation-fill-mode: both;
+}
+
+:root[data-navigation='forward']::view-transition-group(fl-nav-2),
+:root[data-navigation='back']::view-transition-group(fl-nav-2) {
+  animation-delay: 54ms;
+}
+
+:root[data-navigation='forward']::view-transition-group(fl-nav-3),
+:root[data-navigation='back']::view-transition-group(fl-nav-1) {
+  animation-delay: 108ms;
+}
+
+::view-transition-group(fl-actions) {
+  overflow: clip;
+}
+
+:root[data-navigation='forward']::view-transition-new(fl-actions) {
+  animation: fl-rise 320ms var(--fast-out-slow-in) both, fl-fade-in 220ms var(--fast-out-slow-in) both;
+}
+
+:root[data-navigation='back']::view-transition-old(fl-actions) {
+  animation: fl-sink 320ms var(--fast-out-slow-in) both, fl-fade-out 220ms var(--fast-out-slow-in) both;
+}
+
+@media (min-width: 840px) {
+  :root[data-navigation='forward']::view-transition-new(fl-actions) {
+    animation: fl-fade-in 220ms var(--fast-out-slow-in) 220ms both;
+  }
+
+  :root[data-navigation='back']::view-transition-old(fl-actions) {
+    animation: fl-fade-out 90ms var(--fast-out-slow-in) both;
+  }
+}
+
 /* Icons (Material Icons, Apache License 2.0), drawn in the text colour */
 
 .icon {
@@ -1220,7 +1395,7 @@ button.ghost:hover {
   --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zm2.46-7.12 1.41-1.41L12 12.59l2.12-2.12 1.41 1.41L13.41 14l2.12 2.12-1.41 1.41L12 15.41l-2.12 2.12-1.41-1.41L10.59 14l-2.13-2.12zM15.5 4l-1-1h-5l-1 1H5v2h14V4z'/%3E%3C/svg%3E");
 }
 
-/* Empty library */
+/* Empty library: the app's EmptyLibrary (ui/library/LibraryScreen.kt) */
 
 .empty {
   text-align: center;
@@ -1233,36 +1408,74 @@ button.ghost:hover {
   margin-right: auto;
 }
 
-.empty-art {
+/* Centred in the height between the two bars, aligned to the start like the app's column. */
+.empty-library {
   display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   justify-content: center;
-  align-items: flex-end;
-  gap: 0.4rem;
-  height: 5rem;
-  margin-bottom: 1.25rem;
+  max-width: 40rem;
+  min-height: calc(100dvh - 60px - 24px - var(--bottom-bar) - 32px - env(safe-area-inset-bottom));
 }
 
-.empty-art span {
-  width: 2.4rem;
-  border-radius: 4px 6px 6px 4px;
-  border: 1px solid var(--line);
-  background: linear-gradient(90deg, rgba(0, 0, 0, 0.08) 0 12%, transparent 12%), var(--surface-variant);
+/* headlineMedium: the system serif, 28/34. */
+.empty-title {
+  margin: 0;
+  font-family: var(--book-serif);
+  font-size: 28px;
+  font-weight: 400;
+  line-height: 34px;
+  letter-spacing: 0;
+  color: var(--ink);
 }
 
-.empty-art span:nth-child(1) {
-  height: 4.2rem;
+/* bodyLarge, 14 dp under the title. */
+.empty-body {
+  margin: 14px 0 0;
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--muted);
 }
 
-.empty-art span:nth-child(2) {
-  height: 5rem;
-  background: linear-gradient(90deg, rgba(0, 0, 0, 0.12) 0 12%, transparent 12%), color-mix(in srgb, var(--brass) 45%, var(--surface));
+/* Each chip keeps Material's 48 dp touch target, so the chips stand 26 dp apart. */
+.assist-chips {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 26px;
+  margin-top: 32px;
 }
 
-.empty-art span:nth-child(3) {
-  height: 3.8rem;
-  transform: rotate(8deg);
-  transform-origin: bottom left;
-  background: linear-gradient(90deg, rgba(0, 0, 0, 0.12) 0 12%, transparent 12%), color-mix(in srgb, var(--moss) 45%, var(--surface));
+/* Material 3's AssistChip: 32 dp tall, 8 dp corners, an outline, the icon in the accent colour. */
+.assist-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 16px 0 8px;
+  border: 1px solid var(--chip-outline);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.assist-chip .icon {
+  width: 18px;
+  height: 18px;
+  color: var(--brass);
+}
+
+.assist-chip:hover {
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.assist-chip:active {
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
 }
 
 /* Trash */
@@ -1475,39 +1688,57 @@ button.ghost:hover {
   height: 1rem;
 }
 
-/* Public domain books: the app's invitation in the empty library and at the end of Settings. */
+/* Public domain books: the app's PublicDomainBookLinks, in the empty library and at the end of Settings. */
 .public-domain-title {
   margin: 0 0 4px;
   font-family: var(--sans);
-  font-size: 1rem;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  letter-spacing: 0.1px;
 }
 
 .public-domain-hint {
   margin: 0 0 8px;
   color: var(--muted);
-  font-size: 0.9rem;
+  font-size: 12px;
+  line-height: 16px;
 }
 
 .public-domain-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 20px;
+  gap: 0 20px;
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
 .public-domain-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
   padding: 8px 0;
+  color: var(--brass);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 18px;
+  text-decoration: none;
+}
+
+.public-domain-links a .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.public-domain-links a:hover {
+  text-decoration: underline;
 }
 
 .public-domain.start {
-  margin-top: 2rem;
-}
-
-.public-domain.start .public-domain-links {
-  justify-content: center;
+  width: 100%;
+  margin-top: 36px;
 }
 
 /* Support: the address, the message and, after a failure, the way out through e-mail. */
@@ -1856,24 +2087,44 @@ input[type='search'] {
   gap: 0.4rem;
 }
 
+/*
+ * The app's grid (ui/library/LibraryScreen.kt): 28 dp around and between the
+ * books, columns at least 150 dp wide. Every cover is whole, in its own
+ * proportions; each row's covers stand on one line, under a slot as tall as
+ * the row's tallest cover, and the titles start together under it. Each book
+ * takes two rows of the grid (the slot and the text) shared through subgrid.
+ */
+.page-body.library {
+  padding-left: 28px;
+  padding-right: 28px;
+}
+
 .book-grid {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 16px;
+  column-gap: 28px;
+  row-gap: 0;
 }
 
 .book-grid.auto {
-  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--cover-min, 150px), 100%), 1fr));
 }
 
 .book-grid.fixed {
   grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
 }
 
+.tile-item,
 .tile {
-  display: block;
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  min-width: 0;
+}
+
+.tile {
   width: 100%;
   padding: 0;
   border: 0;
@@ -1889,16 +2140,22 @@ input[type='search'] {
 .tile-cover {
   position: relative;
   display: block;
+  align-self: end;
 }
 
-/* The grid's covers: 6 px corners, flat on the page, as in the app. */
+/* The covers: whole and in their own proportions (2:3 until the image arrives), 6 px corners. */
 .cover {
   display: block;
   width: 100%;
   aspect-ratio: 2 / 3;
-  object-fit: cover;
   border-radius: 6px;
   background: var(--surface-variant);
+}
+
+img.cover {
+  height: auto;
+  aspect-ratio: auto 2 / 3;
+  object-fit: contain;
 }
 
 a.tile:hover .cover,
@@ -2032,15 +2289,20 @@ button.tile:hover .cover {
 
 .tile-text {
   display: grid;
+  align-content: start;
   gap: 1px;
-  padding: 8px 0 0;
+  padding: 8px 0 28px;
   min-width: 0;
+}
+
+.tile-text.bare {
+  padding-top: 0;
 }
 
 .tile-title {
   font-family: var(--serif);
   font-weight: 600;
-  font-size: 16px;
+  font-size: 15px;
   line-height: 18px;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -2094,8 +2356,12 @@ button.tile:hover .cover {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-.option-chips.columns-6 {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+.option-chips.columns-5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.option-chips.columns-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .option-chips label {
@@ -2998,6 +3264,7 @@ button.tile:hover .cover {
 .ai-preview dd {
   margin: 0;
   overflow-wrap: anywhere;
+  white-space: pre-line;
 }
 
 .ai-preview dd.clamp {
@@ -3669,10 +3936,6 @@ button.tile:hover .cover {
     bottom: -1.25rem;
     margin-bottom: -1.25rem;
     padding-bottom: 1.25rem;
-  }
-
-  .option-chips.columns-6 {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .page-body.settings {
