@@ -133,12 +133,15 @@
   "ai.usingApiKey": "OpenAI APIキーを使用",
 
   "batch.apply": "適用",
+  "batch.clearSelection": "選択を解除",
   "batch.dialogBody": "空欄の項目は選択した本を変更しません。",
   "batch.dialogTitle.one": "{count} 冊を編集",
   "batch.dialogTitle.other": "{count} 冊を編集",
   "batch.done.one": "{count} 冊を更新しました。",
   "batch.done.other": "{count} 冊を更新しました。",
   "batch.edit": "一括編集",
+  "batch.hint": "Shift+クリックで範囲を選択、Ctrl+A（⌘A）で表示中のすべてを選択、Escで終了します。",
+  "batch.hintTouch": "本をタップして選択・解除します。",
   "batch.selectVisible": "表示中をすべて選択",
   "batch.selected.one": "{count} 冊選択中",
   "batch.selected.other": "{count} 冊選択中",
@@ -347,6 +350,7 @@
   "library.noResults": "本が見つかりません。",
   "library.searchLabel": "ライブラリを検索",
   "library.searchPlaceholder": "タイトル、著者、シリーズを検索",
+  "library.selectBook": "選択",
   "library.selectBooks": "本を選択",
   "library.showAll": "すべての本を表示",
 
