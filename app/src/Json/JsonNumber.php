@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Foliore\Sync;
+namespace Foliore\Json;
 
 /** A JSON number kept as written, the way kotlinx keeps a JsonLiteral's content. */
 final class JsonNumber

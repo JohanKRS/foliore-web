@@ -38,11 +38,9 @@ final class Router
         $settings = new SettingsController($this->app);
         $library = new LibraryController($this->app);
         $uploads = new UploadController($this->app);
-        $sync = new SyncController($this->app);
         $reading = new ReadingController($this->app);
         $metadata = new MetadataController($this->app);
         $kindle = new KindleController($this->app);
-        $settingsSync = new SettingsSyncController($this->app);
         $ai = new AiController($this->app);
         $users = new UsersController($this->app);
 
@@ -93,9 +91,7 @@ final class Router
             'POST uploads/resolve' => $uploads->resolve($request),
             'POST uploads/cancel' => $uploads->cancel($request),
             'GET reading' => $reading->show($request),
-            'POST reading/pull' => $reading->pull($request),
             'POST reading/position' => $reading->position($request),
-            'POST reading/leave' => $reading->leave($request),
             'POST reading/bookmark' => $reading->addBookmark($request),
             'POST reading/bookmark-delete' => $reading->deleteBookmark($request),
             'GET kindle' => $kindle->status($request),
@@ -115,16 +111,6 @@ final class Router
             'POST ai/reference' => $ai->reference($request),
             'GET ai/candidate' => $ai->candidate($request),
             'POST ai/use-cover' => $ai->useCover($request),
-            'GET settings-sync' => $settingsSync->status($request),
-            'POST settings-sync/run' => $settingsSync->run($request),
-            'POST settings-sync/passphrase' => $settingsSync->passphrase($request),
-            'POST settings-sync/forget' => $settingsSync->forget($request),
-            'GET sync' => $sync->status($request),
-            'POST sync/google/start' => $sync->googleStart($request),
-            'POST sync/google/finish' => $sync->googleFinish($request),
-            'POST sync/google/disconnect' => $sync->googleDisconnect($request),
-            'POST sync/start' => $sync->start($request),
-            'POST sync/step' => $sync->step($request),
             default => throw new HttpError(404, 'not_found', 'Unknown API route.'),
         };
     }

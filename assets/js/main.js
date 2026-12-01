@@ -2,9 +2,15 @@ import { html, render, useState, applyTheme } from './lib.js';
 import { api, setCsrf } from './api.js';
 import { loadLanguage, t } from './i18n.js';
 import { rememberUsername } from './views/common.js';
+import { followAccount, sendPending } from './offline.js';
+import { registerServiceWorker } from './pwa.js';
 import { InstallView } from './views/install.js';
 import { LoginView } from './views/login.js';
 import { SignedInView } from './views/signed-in.js';
+
+// The account signed in here; places it read offline go to the server when the connection is back.
+let account = null;
+window.addEventListener('online', () => { sendPending(account); });
 
 async function loadState() {
   const state = await api('state');
@@ -12,6 +18,10 @@ async function loadState() {
   applyTheme(state.theme, state.darkBackground);
   // The sign-in page offers it next time, also after an update from before accounts.
   if (state.account) rememberUsername(state.account.username);
+  // What this browser kept offline belongs to the account signed in, and goes with it.
+  await followAccount(state);
+  account = state.authenticated && state.account ? state.account.id : null;
+  sendPending(account);
   await loadLanguage(state.language);
   return state;
 }
@@ -41,7 +51,7 @@ function App({ initial }) {
     return html`<${LoginView} state=${state} onSignedIn=${refresh} />`;
   }
   if (readerBook && ReaderView) {
-    return html`<${ReaderView} id=${readerBook} />`;
+    return html`<${ReaderView} id=${readerBook} account=${state.account} />`;
   }
   return html`<${SignedInView} state=${state} onSignedOut=${refresh} onLanguage=${changeLanguage} />`;
 }
@@ -51,7 +61,7 @@ function BootError({ error }) {
     <main class="center-page">
       <section class="card narrow">
         <h1 class="wordmark">Foliore</h1>
-        <p>${t('boot.error')}</p>
+        <p>${navigator.onLine === false ? t('offline.boot') : t('boot.error')}</p>
         <p class="muted small">${error.message}</p>
         <button class="button" onClick=${() => location.reload()}>${t('action.retry')}</button>
       </section>
@@ -59,6 +69,7 @@ function BootError({ error }) {
 }
 
 async function boot() {
+  registerServiceWorker();
   const root = document.getElementById('app');
   const show = (vnode) => {
     // Preact would keep the placeholder from the HTML next to the app.

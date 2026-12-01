@@ -79,7 +79,7 @@ final class LibraryApiTest extends TestCase
         $this->assertSame('Machado de Assis', $books[0]['sortAuthor']);
         $this->assertSame('1881', $books[0]['publishedDate']);
         $this->assertSame('IMPORTED', $books[0]['status']);
-        $this->assertSame('LOCAL_ONLY', $books[0]['syncStatus']);
+        $this->assertFalse(array_key_exists('syncStatus', $books[0]), 'nothing about a sync');
         $this->assertSame(1, $books[0]['revision']);
         $this->assertSame('2027-01-15T08:00:00Z', $books[0]['importedAt']);
 
@@ -284,7 +284,6 @@ final class LibraryApiTest extends TestCase
         $this->assertSame(['Ficção'], $book['tags']);
         $this->assertSame(2.5, $book['seriesIndex']);
         $this->assertSame('EDITED', $book['status']);
-        $this->assertSame('PENDING_UPLOAD', $book['syncStatus']);
         $this->assertSame('MANUAL', $book['source']);
         $this->assertSame(2, $book['revision']);
         $this->assertSame('title_required', self::errorCode($this->request($app, 'POST', 'books/update', ['id' => $bookId, 'metadata' => ['title' => ' ']], $cookies, $csrf)));
@@ -355,7 +354,6 @@ final class LibraryApiTest extends TestCase
         $this->assertSame([$bookId], array_column($trash['books'], 'id'));
         $this->assertSame(gmdate('Y-m-d\TH:i:s\Z', $this->now), $trash['books'][0]['trashedAt']);
         $this->assertSame(($this->now + 30 * 86400) * 1000, $trash['books'][0]['deleteAt']);
-        $this->assertFalse($trash['syncing']);
         $this->assertSame('book_in_trash', self::errorCode($this->request($app, 'POST', 'books/update', ['id' => $bookId, 'metadata' => ['title' => 'X']], $cookies, $csrf)));
         $this->assertSame('book_in_trash', self::errorCode($this->request($app, 'POST', 'books/prepare', ['id' => $bookId], $cookies, $csrf)));
 
@@ -374,7 +372,7 @@ final class LibraryApiTest extends TestCase
         $this->assertSame([], self::body($this->request($app, 'GET', 'trash', null, $cookies))['books']);
         $this->assertSame([], glob($this->root . '/data/blobs/*') ?: []);
 
-        // Without sync, 30 days in the Trash delete a book when the library is listed.
+        // 30 days in the Trash delete a book when the library is listed.
         $kept = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Kept', 'identifier' => 'urn:x:kept', 'text' => 'Kept']))['bookId'];
         $gone = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Gone', 'identifier' => 'urn:x:gone', 'text' => 'Gone']))['bookId'];
         $this->request($app, 'POST', 'books/trash', ['ids' => [$gone]], $cookies, $csrf);

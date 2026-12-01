@@ -39,18 +39,18 @@ final class KindleController
 
     public function saveEmail(Request $request): Response
     {
-        $session = Guard::session($this->app, $request);
+        Guard::session($this->app, $request);
         if (!$this->kindle()->saveEmail(Guard::string($request->json(), 'email', 320))) {
             throw new HttpError(400, 'invalid_kindle_email');
         }
-        return $this->changed($session, 'kindleEmail');
+        return $this->saved();
     }
 
     public function clearEmail(Request $request): Response
     {
-        $session = Guard::session($this->app, $request);
+        Guard::session($this->app, $request);
         $this->kindle()->clearEmail();
-        return $this->changed($session, 'kindleEmail');
+        return $this->saved();
     }
 
     public function saveSmtp(Request $request): Response
@@ -72,21 +72,19 @@ final class KindleController
         if (!$saved) {
             throw new HttpError(400, 'invalid_smtp');
         }
-        return $this->changed($session, 'smtp');
+        return $this->saved();
     }
 
     public function clearSmtp(Request $request): Response
     {
-        $session = Guard::session($this->app, $request);
+        Guard::session($this->app, $request);
         $this->kindle()->clearSmtp();
-        return $this->changed($session, 'smtp');
+        return $this->saved();
     }
 
-    /** A change here travels to the other installations (docs/settings-sync.md). */
-    private function changed(array $session, string $group): Response
+    private function saved(): Response
     {
-        $outcome = SettingsSyncController::changed($this->app, Guard::libraryKey($this->app, $session), $group);
-        return Response::json(['kindle' => $this->kindle()->status(), 'settingsSync' => $outcome]);
+        return Response::json(['kindle' => $this->kindle()->status()]);
     }
 
     /**

@@ -52,12 +52,9 @@ function download(url, fileName) {
   link.remove();
 }
 
-/** The app's bookStatusLabel: the sync state while it says something, else the book's own. */
+/** The app's bookStatusLabel, without the sync states: the book's own. */
 function statusOf(book) {
-  if (book.syncStatus === 'CONFLICT' || book.syncStatus === 'SYNC_ERROR') return { label: t(`syncStatus.${book.syncStatus}`), tone: 'danger' };
   if (book.status === 'ERROR' || book.status === 'NEEDS_REVIEW') return { label: t(`bookStatus.${book.status}`), tone: 'danger' };
-  if (book.syncStatus === 'SYNCED') return { label: t('syncStatus.SYNCED'), tone: 'moss' };
-  if (book.syncStatus === 'PENDING_UPLOAD' || book.syncStatus === 'PENDING_DOWNLOAD') return { label: t(`syncStatus.${book.syncStatus}`), tone: 'brass' };
   return { label: t(`bookStatus.${book.status}`), tone: 'brass' };
 }
 
@@ -79,7 +76,7 @@ function MetaRow({ id, icon, label, error, children }) {
     </div>`;
 }
 
-/** TabletInfoRow: a line of the Sync section. */
+/** TabletInfoRow: a line of the File section. */
 function InfoRow({ icon, label, value, tone }) {
   return html`
     <div class="info-row">
@@ -181,9 +178,9 @@ function LeaveDialog({ saving, onSave, onDiscard, onClose }) {
 /**
  * A book's page, as the app's "Edit book" screen: the cover (which opens the
  * reader) and the headline, what the book is about, its metadata in place,
- * and the sync. Read, Export and Save sit in the bottom bar.
+ * and the file. Read, Export and Save sit in the bottom bar.
  */
-export function BookView({ id, onChanged, onTrash, sync, banner }) {
+export function BookView({ id, onChanged, onTrash, banner }) {
   const wide = useWide();
   const [book, setBook] = useState(null);
   const [draft, setDraft] = useState(null);
@@ -355,7 +352,7 @@ export function BookView({ id, onChanged, onTrash, sync, banner }) {
             <//>`
           : html`<p class="muted">${t('status.loading')}</p>`}
       </section>
-      <${BottomBar} active="library" sync=${sync} />`;
+      <${BottomBar} active="library" />`;
   }
 
   if (book.trashedAt) {
@@ -373,7 +370,7 @@ export function BookView({ id, onChanged, onTrash, sync, banner }) {
           </div>
         <//>
       </section>
-      <${BottomBar} active="library" sync=${sync} />`;
+      <${BottomBar} active="library" />`;
   }
 
   const set = (name) => (event) => {
@@ -518,12 +515,10 @@ export function BookView({ id, onChanged, onTrash, sync, banner }) {
           ${saveError && !errorField && html`<${Notice} tone="danger">${errorText(saveError)}<//>`}
         </form>
 
-        <section class="book-section sync-info">
-          <h2 class="section-heading">${t('book.syncSection')}</h2>
+        <section class="book-section file-info">
+          <h2 class="section-heading">${t('book.fileSection')}</h2>
           <${Ornament} />
           <div class="info-rows">
-            <${InfoRow} icon="cloud-done" label=${t('book.status')} value=${t(`syncStatus.${book.syncStatus}`)} tone="moss" />
-            <${InfoRow} icon="sync" label=${t('book.lastSynced')} value=${formatDateTime(book.lastSyncedAt) || '—'} />
             <${InfoRow} icon="description" label=${t('book.revision')} value=${`${book.revision} · ${formatDateTime(book.updatedAt)}`} />
             <${InfoRow} icon="folder" label=${t('book.fileSize')} value=${formatBytes(book.fileSizeBytes)} />
             <${InfoRow} icon="calendar" label=${t('book.importedAt')} value=${formatDate(book.importedAt)} />
@@ -540,7 +535,7 @@ export function BookView({ id, onChanged, onTrash, sync, banner }) {
     </div>
     ${kindle && kindle.progress && html`<${KindleProgress} progress=${kindle.progress} />`}
     ${kindle && kindle.report && html`<${KindleResult} report=${kindle.report} onClose=${() => setKindle(null)} />`}
-    <${BottomBar} active="library" sync=${sync} actions=${actions} onLeave=${leave} />
+    <${BottomBar} active="library" actions=${actions} onLeave=${leave} />
 
     ${dialog === 'lookup' && html`
       <${MetadataLookupDialog} bookId=${book.id} draft=${metadataFrom(draft, book)} aiReady=${aiReady} onClose=${() => setDialog(null)}

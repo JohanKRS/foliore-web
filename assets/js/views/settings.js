@@ -4,9 +4,11 @@ import { errorText, language, t } from '../i18n.js';
 import {
   ChoiceGroup, LanguageSelect, Notice, PasswordField, formatWait, themeOptions, darkBackgroundOptions, useCountdown,
 } from './common.js';
+import { formatBytes } from '../format.js';
+import { forgetBooks, keepsBooks, keptBooks, setKeepsBooks } from '../offline.js';
+import { useInstall } from '../pwa.js';
 import { RecoveryKeyPanel } from './recovery.js';
-import { DriveCard } from './drive.js';
-import { BottomBar, Ornament, TopChrome, takeSettingsFocus } from './chrome.js';
+import { BottomBar, Ornament, TopChrome, signOutHere, takeSettingsFocus } from './chrome.js';
 import { KindleSection } from './kindle.js';
 import { AiSection } from './ai.js';
 import { AboutSection } from './about.js';
@@ -16,12 +18,9 @@ import { AccountsSection, roleLabel } from './accounts.js';
 // The section shown on a computer, kept while the page stays open.
 let lastSection = 'appearance';
 
-export function SettingsView({ sync, banner, bookCount = 0, trashCount = 0, onSignedOut, onLanguage }) {
+export function SettingsView({ banner, bookCount = 0, trashCount = 0, onSignedOut, onLanguage }) {
   const [settings, setSettings] = useState(null);
   const [error, setError] = useState(null);
-  // Kindle and AI settings brought by another installation, and a tick after each change made here.
-  const [synced, setSynced] = useState(null);
-  const [settingsStamp, setSettingsStamp] = useState(0);
   const [current, setCurrent] = useState(lastSection);
 
   async function reload() {
@@ -44,8 +43,7 @@ export function SettingsView({ sync, banner, bookCount = 0, trashCount = 0, onSi
   }
 
   useEffect(() => {
-    // Sync in the bottom bar opens this page at the Google Drive section when it needs a look,
-    // and Kindle at its own section when it is not set up yet.
+    // Kindle opens this page at its own section when it is not set up yet.
     const focus = settings && takeSettingsFocus();
     if (!focus) return;
     const group = document.getElementById(focus)?.closest('.settings-group');
@@ -59,23 +57,21 @@ export function SettingsView({ sync, banner, bookCount = 0, trashCount = 0, onSi
       ${banner}
       ${body}
     </section>
-    <${BottomBar} active="settings" sync=${sync} />`;
+    <${BottomBar} active="settings" />`;
 
   if (error) return page(html`<${Notice} tone="danger">${errorText(error)}<//>`);
   if (!settings) return page(html`<p class="muted">${t('status.loading')}</p>`);
 
-  const savedHere = () => setSettingsStamp((stamp) => stamp + 1);
   // The app's settings: a short title over each part, with the ornament between them. On a
   // phone they follow one another; on a computer a list on the left shows one group at a time.
   const groups = [
     { id: 'appearance', icon: 'palette', label: t('settings.appearance'),
       parts: [html`<${Appearance} settings=${settings} onChange=${setSettings} onLanguage=${onLanguage} />`] },
     { id: 'kindle', icon: 'mail', label: t('kindle.title'),
-      parts: [html`<${KindleSection} synced=${synced && synced.kindle} onSaved=${savedHere} />`] },
-    { id: 'ai', icon: 'auto-awesome', label: t('ai.title'),
-      parts: [html`<${AiSection} synced=${synced && synced.ai} onSaved=${savedHere} />`] },
-    { id: 'sync', icon: 'sync', label: t('sync.title'),
-      parts: [html`<${DriveCard} sync=${sync} settingsStamp=${settingsStamp} onSynced=${setSynced} />`] },
+      parts: [html`<${KindleSection} />`] },
+    { id: 'ai', icon: 'auto-awesome', label: t('ai.title'), parts: [html`<${AiSection} />`] },
+    { id: 'app', icon: 'install', label: t('pwa.title'),
+      parts: [html`<${InstallSection} />`, html`<${OfflineSection} account=${settings.account} />`] },
     { id: 'trash', icon: 'delete', label: t('nav.trash'), parts: [html`<${TrashSection} count=${trashCount} />`] },
     { id: 'security', icon: 'lock', label: t('settings.security'),
       parts: [
@@ -115,6 +111,72 @@ export function SettingsView({ sync, banner, bookCount = 0, trashCount = 0, onSi
           </div>`)}
       </div>
     </div>`);
+}
+
+/** Foliore as an app on this device: installed, the browser's offer, or how to install it. */
+function InstallSection() {
+  const install = useInstall();
+  let body;
+  if (install.installed) body = html`<${Notice} tone="success">${t('pwa.installed')}<//>`;
+  else if (install.canPrompt) {
+    body = html`
+      <div class="actions">
+        <button type="button" class="button primary" onClick=${() => install.install()}>
+          <span class="icon icon-install" aria-hidden="true"></span>${t('pwa.install')}
+        </button>
+      </div>`;
+  } else if (!install.secure) body = html`<${Notice} tone="warning">${t('pwa.needsHttps')}<//>`;
+  else body = html`<p class="muted">${t(install.apple ? 'pwa.appleHint' : 'pwa.browserHint')}</p>`;
+  return html`
+    <section class="settings-section" id="app-settings">
+      <h2 class="section-title">${t('pwa.title')}</h2>
+      <p>${t('pwa.intro')}</p>
+      ${body}
+    </section>`;
+}
+
+/** The books this browser keeps for reading without a connection. */
+function OfflineSection({ account }) {
+  const [keep, setKeep] = useState(keepsBooks);
+  const [kept, setKept] = useState(null);
+  const available = typeof caches !== 'undefined' && window.isSecureContext;
+
+  async function load() {
+    setKept(await keptBooks(account.id));
+  }
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  async function change(on) {
+    setKeep(on);
+    await setKeepsBooks(on);
+    await load();
+  }
+
+  async function forget() {
+    await forgetBooks();
+    await load();
+  }
+
+  const size = (kept || []).reduce((total, book) => total + (book.size || 0), 0);
+  return html`
+    <section class="settings-section" id="offline-settings">
+      <h2 class="section-title">${t('offline.title')}</h2>
+      <p>${t('offline.intro')}</p>
+      ${available ? html`
+        <label class="check-row">
+          <input type="checkbox" checked=${keep} onChange=${(event) => change(event.currentTarget.checked)} />
+          <span>${t('offline.keepBooks')}</span>
+        </label>
+        <p class="muted">${kept && kept.length
+          ? t('offline.kept', { count: kept.length, size: formatBytes(size) })
+          : t('offline.none')}</p>
+        <div class="actions">
+          <button type="button" class="button" disabled=${!kept || !kept.length} onClick=${forget}>${t('offline.forget')}</button>
+        </div>` : html`<${Notice} tone="warning">${t('pwa.needsHttps')}<//>`}
+    </section>`;
 }
 
 /** Where the Trash is when the library has nothing in it to show the header's button. */
@@ -273,14 +335,7 @@ function SessionsCard({ settings, onChanged, onSignedOut }) {
     }
   }
 
-  async function signOut() {
-    try {
-      await api('auth/logout', {});
-    } catch {
-      // Signed out already, or the session expired: either way, show the sign-in page.
-    }
-    onSignedOut();
-  }
+  const signOut = () => signOutHere(onSignedOut);
 
   return html`
     <section class="settings-section">

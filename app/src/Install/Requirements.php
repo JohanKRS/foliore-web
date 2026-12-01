@@ -14,7 +14,7 @@ final class Requirements
 
     /** Needed now: without them Foliore Web cannot store or read books. */
     private const REQUIRED_EXTENSIONS = ['pdo_sqlite', 'sodium', 'zip', 'dom', 'mbstring', 'json'];
-    /** Needed for a feature: Drive sync and online lookups (curl, openssl), cover thumbnails (gd). */
+    /** Needed for a feature: online lookups, AI and Kindle (curl, openssl), cover thumbnails (gd). */
     private const RECOMMENDED_EXTENSIONS = ['curl', 'openssl', 'gd', 'fileinfo', 'intl'];
 
     /** @return list<array{id: string, ok: bool, required: bool, value: string}> */

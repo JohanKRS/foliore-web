@@ -2,7 +2,7 @@
 // routeEnterTransition and routeExitTransition): the new screen slides in from
 // the side in 360 ms while it fades in, and the old one slides out the other way
 // while it fades out. The bottom bar stays where it is; on a phone the book's
-// actions rise into it, on a larger screen Library, Sync and Settings move to
+// actions rise into it, on a larger screen Library, Trash and Settings move to
 // the left one after the other and the actions fade in. The motion itself is in
 // app.css (::view-transition-*); browsers without view transitions, and people
 // who ask for less motion, change screens at once, as before.

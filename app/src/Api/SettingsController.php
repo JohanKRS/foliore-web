@@ -41,7 +41,6 @@ final class SettingsController
             'darkBackground' => self::darkBackground($settings),
             'languages' => Installer::LANGUAGES,
             'themes' => Installer::THEMES,
-            'deviceId' => $settings->get('device_id'),
             'sessions' => (new Sessions($this->app->instancePdo()))->count($account->id, $this->app->now()),
             'version' => Version::VERSION,
             'installedAt' => $config->get('installed_at'),

@@ -2,14 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Foliore\Sync;
+namespace Foliore\Json;
 
 /**
- * JSON exactly as the app's kotlinx.serialization tree sees it. The sync
- * journal compares, sorts and hashes book entries by their JSON text
- * (RemoteManifestJournal.kt), so both sides must read the same records the
- * same way: objects keep their key order, numbers keep their literal text
- * ("1.0" is not "1"), and toString() prints what JsonElement.toString()
+ * JSON as the Foliore app's kotlinx.serialization tree sees it, for the
+ * records this library keeps in that shape (reading positions, bookmarks, AI
+ * cover prompts): objects keep their key order, numbers keep their literal
+ * text ("1.0" is not "1"), and toString() prints what JsonElement.toString()
  * prints.
  *
  * Values: JsonObject, list (array), JsonNumber, string, bool, null.

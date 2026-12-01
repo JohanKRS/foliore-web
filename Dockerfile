@@ -2,9 +2,8 @@
 #
 #   docker compose up -d            # then open http://localhost:8080
 #
-# Build it from the unzipped foliore-web-docker ZIP of a release, which
-# includes Foliore's Google sign-in. Built from a clone of the repository, Google Drive needs your own
-# Google client in config.php (see the README).
+# Build it from the unzipped foliore-web-docker ZIP of a release, or from a
+# clone of the repository.
 #
 # The code stays read-only in /var/www/html. config.php and the library live
 # in the /var/lib/foliore volume, so a new image keeps them.

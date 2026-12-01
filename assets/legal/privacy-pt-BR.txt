@@ -3,16 +3,16 @@ Atualizada em 1º de dezembro de 2026.
 O Foliore Web é desenvolvido por JohanKRS. É gratuito e de código aberto, sob a licença GPL-3.0, com o código-fonte em https://github.com/JohanKRS/foliore-web. Ele funciona no servidor em que foi instalado, e quem mantém esse servidor responde por ele e pelos dados guardados ali. O projeto não hospeda nem recebe a sua biblioteca. Contato: foliore@johankrs.com.
 
 Biblioteca no servidor
-Livros, capas, metadados, posições de leitura, marcadores e configurações ficam na pasta de dados deste servidor. Os arquivos dos livros e as capas são criptografados com uma chave que só abre com a sua senha, com uma sessão aberta ou com a chave de recuperação. Título, autores e os demais metadados ficam legíveis no banco de dados, para a busca e a ordenação. O livro é descriptografado só na hora de ler, baixar, enviar ou sincronizar. Arquivos MOBI e AZW3 são convertidos para EPUB no seu navegador, antes do envio ao servidor.
+Livros, capas, metadados, posições de leitura, marcadores e configurações ficam na pasta de dados deste servidor. Os arquivos dos livros e as capas são criptografados com uma chave que só abre com a sua senha, com uma sessão aberta ou com a chave de recuperação. Título, autores e os demais metadados ficam legíveis no banco de dados, para a busca e a ordenação. O livro é descriptografado só na hora de ler, baixar ou enviar. Arquivos MOBI e AZW3 são convertidos para EPUB no seu navegador, antes do envio ao servidor.
 
 Acesso
 A entrada usa a sua senha e um cookie de sessão, sem cookies de terceiros. Para cada navegador conectado ficam guardados as datas de acesso, o navegador e o endereço IP; você vê esses navegadores e pode desconectá-los nas configurações. As tentativas de entrar ficam registradas com o endereço IP por 7 dias, para frear quem tenta adivinhar a senha. As preferências de exibição da biblioteca e do leitor ficam só no seu navegador.
 
-Sincronização opcional
-Ao conectar o Google Drive, você autoriza o armazenamento de livros, capas, metadados, posições de leitura e marcadores na pasta oculta de dados do Foliore, com o escopo drive.appdata. É a mesma pasta usada pelo app, e nela os livros ficam como EPUB comum, no formato que o app lê. Um identificador aleatório desta instalação marca as alterações feitas aqui, e versões anteriores ficam na pasta por pelo menos 30 dias antes de serem limpas. O endereço do Kindle também vai para as suas outras instalações. A senha SMTP e a chave da API da OpenAI só vão depois que você define uma frase-senha: elas são criptografadas com ela antes de sair, e a frase-senha não sai das suas instalações. Os tokens do Google ficam neste servidor, criptografados com a chave da biblioteca. Desconectar o Drive interrompe a sincronização sem apagar o que já está lá.
-
 Leitura
 O leitor abre o livro no seu navegador. Recursos externos e scripts incluídos nos livros não são carregados, e um link externo só abre quando você clica nele.
+
+Neste navegador
+Para abrir sem conexão, o navegador guarda a página e os scripts do Foliore, as últimas listas da biblioteca, as capas e os últimos 20 livros que você abriu, como arquivos EPUB, com o ponto em que você parou. Essas cópias não são criptografadas pelo Foliore: ficam protegidas como os demais dados deste navegador, pelo seu aparelho. Um ponto de leitura alcançado sem conexão espera no navegador e vai para o servidor quando a conexão voltar. Sair da conta, ou entrar com outra conta, apaga tudo isso do navegador; guardar livros também pode ser desligado em Configurações > App.
 
 Busca e inteligência artificial
 Ao buscar metadados ou capas, este servidor envia os termos da busca, como título, autor e ISBN, aos serviços consultados: Open Library, Internet Archive e Biblioteca Nacional da França (BnF). Os recursos de IA são opcionais e usam a sua própria chave da API da OpenAI, guardada neste servidor e criptografada com a chave da biblioteca. Ao pedir preenchimento de detalhes, busca de capas ou geração de capas, o prompt e os metadados usados no pedido são enviados à OpenAI, e as imagens encontradas são baixadas por este servidor diretamente dos sites indicados. O conteúdo completo do livro não é enviado. Os pedidos são cobrados pela OpenAI na conta da chave. As respostas podem estar incorretas e devem ser revisadas antes de aplicar.
@@ -21,7 +21,7 @@ Kindle
 O envio ao Kindle transmite o EPUB preparado, o assunto e os endereços de remetente e destinatário ao servidor SMTP que você configurou, por conexão criptografada. A senha SMTP fica neste servidor, criptografada com a chave da biblioteca. Nada é enviado sem uma ação sua.
 
 Outros dados
-O Foliore Web não tem anúncios nem análise de comportamento e não vende dados pessoais. Os serviços externos e a hospedagem deste servidor recebem os dados técnicos da conexão, como o endereço IP, e aplicam as próprias políticas. Você pode excluir livros, remover a chave da API, desconectar o Drive e desconectar navegadores nas configurações.
+O Foliore Web não tem anúncios nem análise de comportamento e não vende dados pessoais. Os serviços externos e a hospedagem deste servidor recebem os dados técnicos da conexão, como o endereço IP, e aplicam as próprias políticas. Você pode excluir livros, remover a chave da API, apagar os livros guardados em um navegador e desconectar navegadores nas configurações.
 
 Alterações
 Mudanças relevantes nos fluxos de dados serão refletidas neste texto antes de serem publicadas.

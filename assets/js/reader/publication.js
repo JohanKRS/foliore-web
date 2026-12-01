@@ -319,12 +319,13 @@ export class Publication {
 
   /**
    * A blob: address for a chapter, ready for the reading frame: its files
-   * are blob: addresses, its links point at BOOK_ORIGIN, and it loads the
-   * reader's scripts (scriptUrls) last, like the app.
+   * are blob: addresses, its links point at BOOK_ORIGIN, and it runs the
+   * reader's scripts last, like the app. scripts are their addresses, or
+   * { src, text } with the text already read (see buildChapter).
    */
-  async chapterUrl(index, scriptUrls) {
+  async chapterUrl(index, scripts) {
     if (this.chapters.has(index)) return this.chapters.get(index);
-    const pending = this.buildChapter(index, scriptUrls);
+    const pending = this.buildChapter(index, scripts);
     this.chapters.set(index, pending);
     pending.catch(() => this.chapters.delete(index));
     return pending;
@@ -408,17 +409,33 @@ export class Publication {
     return doc;
   }
 
-  async buildChapter(index, scriptUrls) {
+  /**
+   * The chapter's document. The reader's scripts go in with their text and
+   * the page's nonce when the text was read already: a blob: frame's own
+   * requests do not reach the service worker, so without a connection they
+   * would fail. The page's policy, which the frame inherits, allows that
+   * nonce; the chapter's own allows nothing else.
+   */
+  async buildChapter(index, scripts) {
     const doc = await this.prepare(index);
+    const nonce = document.querySelector('script[nonce]')?.nonce || '';
+    const inline = nonce !== '' && scripts.every((script) => typeof script === 'object' && typeof script.text === 'string');
+    const address = (script) => new URL(typeof script === 'string' ? script : script.src, location.href).href;
+    const allowed = inline ? `'nonce-${nonce}'` : scripts.map((script) => address(script).split('?')[0]).join(' ');
     const policy = doc.createElement('meta');
     policy.setAttribute('http-equiv', 'Content-Security-Policy');
     policy.setAttribute('content', `default-src 'none'; img-src blob: data:; style-src blob: 'unsafe-inline'; font-src blob: data:; `
-      + `script-src ${scriptUrls.map((src) => new URL(src, location.href).href.split('?')[0]).join(' ')}; connect-src 'none'; frame-src 'none'; `
+      + `script-src ${allowed}; connect-src 'none'; frame-src 'none'; `
       + `base-uri 'none'; form-action 'none'`);
     doc.head.prepend(policy);
-    for (const src of scriptUrls) {
+    for (const item of scripts) {
       const script = doc.createElement('script');
-      script.src = new URL(src, location.href).href;
+      if (inline) {
+        script.setAttribute('nonce', nonce);
+        script.textContent = item.text;
+      } else {
+        script.src = address(item);
+      }
       doc.body.append(script);
     }
     const html = `<!DOCTYPE html>\n${doc.documentElement.outerHTML}`;

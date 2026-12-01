@@ -75,8 +75,6 @@ final class Libraries
 
     /**
      * Empties a library whose key is lost: its books cannot be opened any more.
-     * Nothing is deleted on Google Drive; the emptied library is a new device
-     * there, which brings the books back at its first sync.
      */
     public function startOver(string $libraryDir, PDO $main): void
     {

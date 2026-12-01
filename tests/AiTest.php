@@ -37,7 +37,7 @@ final class AiTest extends TestCase
         $this->assertSame('invalid_api_key', self::errorCode($call('POST', 'ai/key', ['apiKey' => 'with spaces in it'])));
         $saved = self::body($call('POST', 'ai/key', ['apiKey' => '  sk-proj-secret-0123456789  ']));
         $this->assertSame(['hasApiKey' => true], $saved['ai']);
-        $this->assertSame('off', $saved['settingsSync'], 'without Drive, nothing travels');
+        $this->assertSame(['ai'], array_keys($saved));
         $stored = (string) (new Settings(Database::open($app->config()->databasePath())))->get('ai.openai.apiKey');
         $this->assertFalse(str_contains($stored, 'sk-proj'), 'the key is sealed');
 

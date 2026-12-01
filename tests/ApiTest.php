@@ -196,7 +196,9 @@ final class ApiTest extends TestCase
         $this->assertSame(200, $page->status);
         $this->assertSame(1, preg_match('/<html lang="pt-BR" data-theme="dark" data-dark="standard" data-assets="[0-9a-f]{12}" data-page="app">/', $page->body));
         $this->assertTrue(str_contains($page->body, 'assets/js/main.js?v='));
-        $this->assertTrue(str_contains($page->body, '<meta name="theme-color" content="#111411" media="(prefers-color-scheme: dark)">'));
+        // A dark theme chosen in Settings: one colour for the browser's bar, whatever the system's.
+        $this->assertTrue(str_contains($page->body, '<meta name="theme-color" content="#111411">'));
+        $this->assertTrue(str_contains($page->body, '<link rel="manifest" href="index.php?pwa=manifest">'));
         $this->assertFalse(str_contains($page->body, '<script>'), 'no inline scripts');
     }
 
@@ -206,7 +208,7 @@ final class ApiTest extends TestCase
         $this->request($app, 'POST', 'settings/preferences', ['darkBackground' => 'darker'], $cookies, ['X-Foliore-CSRF' => $csrf]);
         $page = $app->handle(new Request('GET', [], ['REQUEST_METHOD' => 'GET', 'SCRIPT_NAME' => '/index.php'], []));
         $this->assertSame(1, preg_match('/<html lang="pt-BR" data-theme="dark" data-dark="darker" /', $page->body));
-        $this->assertTrue(str_contains($page->body, '<meta name="theme-color" content="#0B0C0B" media="(prefers-color-scheme: dark)">'));
+        $this->assertTrue(str_contains($page->body, '<meta name="theme-color" content="#0B0C0B">'));
         $state = self::body($this->request($app, 'GET', 'state', null, $cookies));
         $this->assertSame('darker', $state['darkBackground']);
     }

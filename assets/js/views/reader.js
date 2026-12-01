@@ -1,12 +1,12 @@
 // The reader (index.php?read=<book>), after ReaderScreen.kt in the app: the
 // book in a frame laid out by the app's reader script, with the same bars,
 // table of contents, search, bookmarks and reading options. Positions and
-// bookmarks are the app's records; with Google Drive connected, the other
-// devices' positions are fetched when the book opens and this one's are sent
-// when the person leaves it.
+// bookmarks are kept on the server; the book itself is also kept in this
+// browser (assets/js/offline.js), so it opens again without a connection.
 
-import { assetUrl, html, useEffect, useRef, useState } from '../lib.js';
+import { assetUrl, html, setThemeColor, useEffect, useRef, useState } from '../lib.js';
 import { ApiError, api, apiKeepalive } from '../api.js';
+import { keepBook, keptBook, placeHere, rememberPlace, sendPending, touchBook, useOnline } from '../offline.js';
 import { errorText, t } from '../i18n.js';
 import { ChoiceGroup, Dialog, Notice } from './common.js';
 import { Publication, parseBookLink } from '../reader/publication.js';
@@ -14,7 +14,6 @@ import { ReaderFrame } from '../reader/frame.js';
 
 const PREFERENCES_KEY = 'foliore.reader.preferences';
 const SAVE_DELAY_MS = 1500;
-const PULL_WAIT_MS = 8000;
 const DEFAULTS = {
   theme: 'paper', font: 'serif', fontSize: 20, lineHeight: 1.6, margin: 24, mode: 'pages',
   publisherStyles: false, justify: false, adaptIllustrations: true,
@@ -23,6 +22,25 @@ const PAPER = { paper: '#f7f2e8', light: '#ffffff', dark: '#191c1b' };
 // The dark page with the darker background chosen in Settings; the same as runtime.js.
 const DARKER_PAPER = '#0f1110';
 const SCRIPTS = () => [assetUrl('assets/reader/image-tones.js'), assetUrl('assets/reader/runtime.js')];
+
+let scriptTexts = null;
+
+/**
+ * The reader's scripts with their text, read once by this page: through its
+ * service worker, so they are there without a connection too (the frame's
+ * own requests would not reach it).
+ */
+function readerScripts() {
+  scriptTexts ??= Promise.all(SCRIPTS().map(async (src) => {
+    const response = await fetch(src, { credentials: 'same-origin' });
+    if (!response.ok) throw new ApiError(response.status, 'file_missing');
+    return { src, text: await response.text() };
+  })).catch((error) => {
+    scriptTexts = null;
+    throw error;
+  });
+  return scriptTexts;
+}
 
 /** ReaderPreferences.normalized(). */
 function normalize(value) {
@@ -65,11 +83,23 @@ function wholeBook({ publication, nav, locator }) {
   if (!sections?.length || !nav) return null;
   return Math.min(1, Math.max(0, (nav.section + (locator?.progression || 0)) / sections.length));
 }
+/** The version of the prepared EPUB, from its address (books/file&v=...). */
+function fileVersion(file) {
+  try {
+    return new URL(file, document.baseURI).searchParams.get('v') || '';
+  } catch {
+    return '';
+  }
+}
+
+const offlineError = (error) => error instanceof ApiError && error.status === 0;
+
 let tokens = 0;
 const navigation = (section, locator, fragment = null, user = false) => ({ section, locator, fragment, user, token: (tokens += 1) });
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-export function ReaderView({ id }) {
+export function ReaderView({ id, account: who }) {
+  const account = who?.id || null;
   const [book, setBook] = useState(null);
   const [publication, setPublication] = useState(null);
   const [failure, setFailure] = useState(null);
@@ -84,21 +114,26 @@ export function ReaderView({ id }) {
   const [image, setImage] = useState(null);
   const [highlight, setHighlight] = useState('');
   const [slider, setSlider] = useState(null);
-  const [offer, setOffer] = useState(null);
+  const [offline, setOffline] = useState(false);
+  const online = useOnline();
   const [attempt, setAttempt] = useState(0);
   const host = useRef(null);
   const frame = useRef(null);
   const latest = useRef({});
   const pending = useRef({ locator: null, fraction: null, timer: null });
+  const scripts = useRef(null);
 
   latest.current = { publication, nav, locator, prefs, highlight };
 
   useEffect(() => {
     document.documentElement.dataset.theme = prefs.theme === 'dark' ? 'dark' : 'light';
+    // The browser's bar takes the page's colour, as the app's status bar does.
+    setThemeColor(prefs.theme === 'dark' && document.documentElement.dataset.dark === 'darker' ? DARKER_PAPER : PAPER[prefs.theme]);
     savePreferences(prefs);
   }, [prefs]);
 
-  // Opens the book: its prepared EPUB, where it was left, and (alongside) the other devices' positions.
+  // Opens the book: its prepared EPUB (the copy kept here when it is the same
+  // version, or the one kept here when there is no connection) and where it was left.
   useEffect(() => {
     let cancelled = false;
     let opened = null;
@@ -109,48 +144,61 @@ export function ReaderView({ id }) {
         return;
       }
       try {
-        const [open, reading] = await Promise.all([api('books/open', { id }), api('reading', undefined, { id })]);
+        // A place read here offline first, so the server's place below is the newest one.
+        await sendPending(account);
+        const reading = api('reading', undefined, { id }).catch(() => null);
+        let details;
+        let bytes;
+        let away = false;
+        try {
+          const open = await api('books/open', { id });
+          details = open.book;
+          const version = fileVersion(open.file);
+          const kept = await keptBook(account, id);
+          if (kept && kept.version === version) {
+            bytes = kept.bytes;
+            touchBook(account, id);
+          } else {
+            const response = await fetch(open.file, { credentials: 'same-origin', cache: 'no-store' });
+            if (!response.ok) throw new ApiError(response.status, 'file_missing');
+            bytes = await response.arrayBuffer();
+            keepBook(account, details, version, bytes.slice(0));
+          }
+        } catch (error) {
+          // Without a connection, the copy kept in this browser.
+          const kept = offlineError(error) ? await keptBook(account, id) : null;
+          if (!kept) throw error;
+          details = kept.book;
+          bytes = kept.bytes;
+          away = true;
+          touchBook(account, id);
+        }
         if (cancelled) return;
-        setBook(open.book);
-        document.title = `${open.book.title} · Foliore`;
-        const response = await fetch(open.file, { credentials: 'same-origin', cache: 'no-store' });
-        if (!response.ok) throw new ApiError(response.status, 'file_missing');
-        const opening = await Publication.open(await response.arrayBuffer());
+        setBook(details);
+        setOffline(away);
+        document.title = `${details.title} · Foliore`;
+        const opening = await Publication.open(bytes);
+        const saved = await reading;
+        scripts.current = await readerScripts().catch(() => SCRIPTS());
         if (cancelled) {
           opening.close();
           return;
         }
         opened = opening;
-        const stored = reading.position?.locator;
+        // The newer of the server's place and the one left in this browser.
+        const here = placeHere(account, id);
+        const server = saved?.position;
+        const stored = here && (!server || here.at > (server.clock || 0)) ? here.locator : server?.locator;
         const section = Math.max(0, opening.sections.findIndex((item) => item.href === stored?.href));
         const start = stored && stored.href === opening.sections[section].href ? stored : startOf(opening.sections[section].href);
         setPublication(opening);
-        setBookmarks(reading.bookmarks);
+        setBookmarks(saved?.bookmarks || []);
         setLocator(start);
         setNav(navigation(section, start));
-        pull(opening, reading.position);
       } catch (error) {
         if (!cancelled) setFailure(error);
       }
     })();
-
-    async function pull(opening, openedWith) {
-      try {
-        const result = await Promise.race([
-          api('reading/pull', { id }),
-          new Promise((resolve) => { setTimeout(() => resolve(null), PULL_WAIT_MS); }),
-        ]);
-        const remote = result?.position;
-        if (cancelled || !remote || remote.own || remote.clock <= (openedWith?.clock || 0)) return;
-        const section = opening.sections.findIndex((item) => item.href === remote.locator.href);
-        const here = latest.current.locator;
-        if (section < 0 || (here && here.href === remote.locator.href && here.textOffset === remote.locator.textOffset)) return;
-        setBookmarks(result.bookmarks);
-        setOffer({ section, locator: remote.locator, deviceName: remote.deviceName });
-      } catch {
-        // Without the other devices the book still opens where it was left here.
-      }
-    }
 
     return () => {
       cancelled = true;
@@ -161,7 +209,7 @@ export function ReaderView({ id }) {
   // The frame, once the book is open.
   useEffect(() => {
     if (!publication || !host.current) return undefined;
-    const controller = new ReaderFrame(host.current, publication, SCRIPTS(), {
+    const controller = new ReaderFrame(host.current, publication, scripts.current || SCRIPTS(), {
       onPosition: (value, page, pages, user, token) => position(value, page, pages, user, token),
       onChapter: (direction) => chapter(direction),
       onToggleChrome: () => setChrome((value) => !value),
@@ -185,7 +233,7 @@ export function ReaderView({ id }) {
     frame.current?.updateSettings(prefs, latest.current.nav?.locator);
   }, [prefs]);
 
-  // Leaving: the last position is saved and this library's reading file sent, even as the page closes.
+  // Leaving: the last position is saved, even as the page closes.
   useEffect(() => {
     const leave = () => {
       frame.current?.flush();
@@ -194,7 +242,10 @@ export function ReaderView({ id }) {
       pending.current.locator = null;
       pending.current.fraction = null;
       const fraction = wholeBook(latest.current);
-      apiKeepalive('reading/leave', { id, ...(last && { locator: last }), ...(fraction !== null && { fraction }) });
+      if (!last && fraction === null) return;
+      const away = navigator.onLine === false;
+      rememberPlace(account, id, { locator: last, fraction }, away);
+      if (!away) apiKeepalive('reading/position', { id, ...(last && { locator: last }), ...(fraction !== null && { fraction }) });
     };
     const visibility = () => { if (document.visibilityState === 'hidden') leave(); };
     window.addEventListener('pagehide', leave);
@@ -203,7 +254,7 @@ export function ReaderView({ id }) {
       window.removeEventListener('pagehide', leave);
       document.removeEventListener('visibilitychange', visibility);
     };
-  }, [id]);
+  }, [id, account]);
 
   // Keys work when the page, not the frame, has the focus.
   useEffect(() => {
@@ -239,17 +290,25 @@ export function ReaderView({ id }) {
       latest.current.nav = { ...current, section, locator: value, fragment: null, user: false };
       setNav((state) => (state && state.token === current.token ? { ...state, section, locator: value, fragment: null, user: false } : state));
     }
-    if (user) {
-      setOffer(null);
-      pending.current.locator = value;
-    }
+    if (user) pending.current.locator = value;
     clearTimeout(pending.current.timer);
     pending.current.timer = setTimeout(() => {
       const { locator: last, fraction } = pending.current;
       pending.current.locator = null;
       pending.current.fraction = null;
       if (!last && fraction === null) return;
-      api('reading/position', { id, ...(last && { locator: last }), ...(fraction !== null && { fraction }) }).catch(() => {
+      if (navigator.onLine === false) {
+        rememberPlace(account, id, { locator: last, fraction }, true);
+        return;
+      }
+      rememberPlace(account, id, { locator: last, fraction }, false);
+      api('reading/position', { id, ...(last && { locator: last }), ...(fraction !== null && { fraction }) }).then(() => setOffline(false), (error) => {
+        if (offlineError(error)) {
+          // The connection went: the place waits in this browser.
+          rememberPlace(account, id, { locator: last, fraction }, true);
+          setOffline(true);
+          return;
+        }
         pending.current.locator ??= last;
         pending.current.fraction ??= fraction;
       });
@@ -295,9 +354,10 @@ export function ReaderView({ id }) {
     return html`
       <main class="center-page">
         <section class="card narrow">
-          <${Notice} tone="danger">${failure === 'unsupported' ? t('reader.unsupported')
+          <${Notice} tone=${offlineError(failure) ? 'warning' : 'danger'}>${failure === 'unsupported' ? t('reader.unsupported')
+            : offlineError(failure) ? t('offline.notKept')
             : failure.code === 'book_not_found' ? t('book.notFound') : t('reader.openFailed')}<//>
-          ${failure !== 'unsupported' && failure.code && failure.code !== 'book_not_found' && html`<p class="muted small">${errorText(failure)}</p>`}
+          ${failure !== 'unsupported' && failure.code && failure.code !== 'book_not_found' && !offlineError(failure) && html`<p class="muted small">${errorText(failure)}</p>`}
           <div class="actions">
             ${failure !== 'unsupported' && html`
               <button type="button" class="button primary" onClick=${() => { setPublication(null); setAttempt((n) => n + 1); }}>${t('action.retry')}</button>`}
@@ -323,6 +383,8 @@ export function ReaderView({ id }) {
           <span class="icon icon-back" aria-hidden="true"></span>
         </a>
         <h1 class="reader-title">${book?.title || t('reader.title')}</h1>
+        ${(offline || !online) && html`
+          <span class="icon icon-cloud-off reader-offline" role="img" aria-label=${t('offline.reading')} title=${t('offline.reading')}></span>`}
         <${BarButton} icon="search" label=${t('reader.search')} disabled=${!ready} onClick=${() => setDialog('search')} />
         <${BarButton} icon="text" label=${t('reader.settings')} onClick=${() => setDialog('settings')} />
         <${BarButton} icon="fullscreen" label=${t('reader.fullscreen')} disabled=${!ready} onClick=${() => { setChrome(false); frame.current?.focus(); }} />
@@ -331,18 +393,6 @@ export function ReaderView({ id }) {
       <div class="reader-page">
         <div class="reader-host" ref=${host}></div>
         ${!ready && html`<div class="reader-loading" role="status"><span class="spinner" aria-hidden="true"></span><span>${t('reader.loading')}</span></div>`}
-        ${offer && html`
-          <div class="reader-offer" role="status">
-            <p>${offer.deviceName ? t('reader.continueOn', { device: offer.deviceName }) : t('reader.continueElsewhere')}
-              <span class="muted"> ${t('reader.continueWhere', {
-                chapter: sections[offer.section]?.title || '',
-                percent: Math.floor(((offer.section + (offer.locator.progression || 0)) / sections.length) * 100),
-              })}</span></p>
-            <div class="actions tight">
-              <button type="button" class="button primary small" onClick=${() => { go(offer.section, offer.locator); setOffer(null); }}>${t('reader.continue')}</button>
-              <button type="button" class="button small" onClick=${() => setOffer(null)}>${t('reader.stay')}</button>
-            </div>
-          </div>`}
         ${!chrome && html`
           <button type="button" class="reader-show" onClick=${() => setChrome(true)} aria-label=${t('reader.showControls')} title=${t('reader.showControls')}>
             <span class="icon icon-fullscreen-exit" aria-hidden="true"></span>
@@ -555,7 +605,7 @@ function SettingsDialog({ value, fixed, onChange, onClose }) {
       <${Range} label=${t('reader.margins')} min="8" max="64" step="1" value=${value.margin} disabled=${fixed} display=${`${value.margin}px`}
         onChange=${(margin) => set({ margin })} />
       <${Toggle} label=${t('reader.justify')} checked=${value.justify} disabled=${!editable} onChange=${(justify) => set({ justify })} />
-      <p class="hint">${t('reader.syncNote')}</p>
+      <p class="hint">${t('reader.settingsNote')}</p>
       <div class="actions">
         <button type="button" class="button" onClick=${() => onChange(DEFAULTS)}>${t('reader.resetSettings')}</button>
       </div>

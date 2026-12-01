@@ -2,13 +2,16 @@
 
 declare(strict_types=1);
 
-namespace Foliore\Sync;
+namespace Foliore\Library;
+
+use Foliore\Json\Json;
+use Foliore\Json\JsonNumber;
+use Foliore\Json\JsonObject;
 
 /**
- * Reading positions and bookmarks carried in the manifest's readingState
- * (ReadingState.kt, ReadingStateSync.kt): merged across commits and devices
- * like the app does, and dropped for deleted books. The reader keeps its own
- * records in Library\Reading.
+ * Reading positions and bookmarks, the Foliore app's records
+ * (ReadingState.kt): a record replaces another only when it is newer, and
+ * records that do not decode are left out. Library\Reading stores them.
  *
  * Records are normalized to what kotlinx would encode with encodeDefaults on.
  */
@@ -22,9 +25,9 @@ final class ReadingState
     {
     }
 
-    public static function read(JsonObject $manifest): self
+    private static function read(JsonObject $container): self
     {
-        $state = $manifest->object('readingState');
+        $state = $container->object('readingState');
         if ($state === null) {
             return new self();
         }
@@ -73,24 +76,6 @@ final class ReadingState
         return max($nowMillis, $max + 1);
     }
 
-    /** @param list<JsonObject> $manifests @param array<string, true> $liveBookIds */
-    public static function mergeAll(array $manifests, array $liveBookIds): self
-    {
-        $state = new self();
-        foreach ($manifests as $manifest) {
-            $state = $state->merge(self::read($manifest));
-        }
-        return $state->forBooks($liveBookIds);
-    }
-
-    /** ReadingStateSync.covers: the later commit already holds everything the earlier one did. @param array<string, true> $liveBookIds */
-    public static function covers(JsonObject $previous, JsonObject $next, array $liveBookIds): bool
-    {
-        $before = self::read($previous)->forBooks($liveBookIds);
-        $after = self::read($next)->forBooks($liveBookIds);
-        return $after->merge($before)->equals((new self())->merge($after));
-    }
-
     public function merge(self $other): self
     {
         $positions = [];
@@ -130,50 +115,6 @@ final class ReadingState
     public function isEmpty(): bool
     {
         return $this->positions === [] && $this->bookmarks === [];
-    }
-
-    public function equals(self $other): bool
-    {
-        return Json::equals($this->positions, $other->positions) && Json::equals($this->bookmarks, $other->bookmarks);
-    }
-
-    /** ReadingStateSync.encode: encodeDefaults on. */
-    public function encode(): JsonObject
-    {
-        return new JsonObject(['positions' => $this->positions, 'bookmarks' => $this->bookmarks]);
-    }
-
-    /** As part of the library index, which the app writes with encodeDefaults off. */
-    public function encodeCompact(): JsonObject
-    {
-        $state = new JsonObject();
-        $compactLocator = static function (JsonObject $record): JsonObject {
-            $locator = $record->object('locator');
-            if ($locator === null) {
-                return $record;
-            }
-            $compact = new JsonObject(['href' => $locator->get('href')]);
-            if ($locator->get('progression') instanceof JsonNumber && $locator->get('progression')->toFloat() !== 0.0) {
-                $compact->set('progression', $locator->get('progression'));
-            }
-            if ((int) $locator->int('textOffset') !== 0) {
-                $compact->set('textOffset', $locator->get('textOffset'));
-            }
-            if ($locator->get('quote') !== '') {
-                $compact->set('quote', $locator->get('quote'));
-            }
-            return $record->with(['locator' => $compact]);
-        };
-        if ($this->positions !== []) {
-            $state->set('positions', array_map($compactLocator, $this->positions));
-        }
-        if ($this->bookmarks !== []) {
-            $state->set('bookmarks', array_map(static function (JsonObject $bookmark) use ($compactLocator): JsonObject {
-                $bookmark = $compactLocator($bookmark);
-                return $bookmark->get('deleted') === true ? $bookmark : $bookmark->without('deleted');
-            }, $this->bookmarks));
-        }
-        return $state;
     }
 
     private static function position(JsonObject $item): ?JsonObject

@@ -2,7 +2,7 @@
 /config.php
 /.install.lock
 
-# The Google sign-in of the releases, added to the ZIP by tools/build-release.sh
+# The Google sign-in of releases before 0.8.0, which synced with Google Drive
 /app/google-client.php
 
 # The library itself; only the protection files are part of the release

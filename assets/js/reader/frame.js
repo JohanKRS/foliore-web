@@ -13,10 +13,10 @@ export class ReaderFrame {
    * @param {object} events onPosition(locator, page, pages, user, token), onChapter(direction), onToggleChrome(),
    *   onLink(href), onImage(src, alt), onEscape(), onError(error)
    */
-  constructor(host, publication, scriptUrls, events, { title = '', imageOpenLabel = '' } = {}) {
+  constructor(host, publication, scripts, events, { title = '', imageOpenLabel = '' } = {}) {
     this.host = host;
     this.publication = publication;
-    this.scriptUrls = scriptUrls;
+    this.scripts = scripts;
     this.events = events;
     this.imageOpenLabel = imageOpenLabel;
     this.navigation = null;
@@ -69,12 +69,12 @@ export class ReaderFrame {
     this.document = navigation.locator.href;
     this.chapters = new Set([navigation.locator.href]);
     try {
-      const url = await this.publication.chapterUrl(navigation.section, this.scriptUrls);
+      const url = await this.publication.chapterUrl(navigation.section, this.scripts);
       if (this.disposed || this.navigation.token !== navigation.token) return;
       this.frame.src = url;
       // The chapters on either side, so turning into them does not wait.
       for (const next of [navigation.section + 1, navigation.section - 1]) {
-        if (next >= 0 && next < this.publication.sections.length) this.publication.chapterUrl(next, this.scriptUrls).catch(() => {});
+        if (next >= 0 && next < this.publication.sections.length) this.publication.chapterUrl(next, this.scripts).catch(() => {});
       }
     } catch (error) {
       if (!this.disposed) this.events.onError(error);

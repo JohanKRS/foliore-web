@@ -5,16 +5,14 @@ declare(strict_types=1);
 namespace Foliore\Ai;
 
 use Foliore\Storage\Settings;
-use Foliore\Sync\Json;
-use Foliore\Sync\JsonNumber;
-use Foliore\Sync\JsonObject;
-use Foliore\Sync\Manifest;
+use Foliore\Json\Json;
+use Foliore\Json\JsonNumber;
+use Foliore\Json\JsonObject;
 
 /**
  * The prompts of AI covers someone chose (AiCoverPromptRepository in the
- * app). They travel in the library index as aiCoverPrompts, so a new cover
- * for the next book of a series follows the look of the previous one, on
- * whichever device it was made.
+ * app), so a new cover for the next book of a series follows the look of the
+ * previous one.
  */
 final class CoverPrompts
 {
@@ -36,13 +34,13 @@ final class CoverPrompts
         } catch (\JsonException) {
             return [];
         }
-        return Manifest::aiCoverPrompts(is_array($records) ? $records : []);
+        return self::latest(is_array($records) ? $records : []);
     }
 
     /** @param list<JsonObject> $records */
-    public function replaceAll(array $records): void
+    private function replaceAll(array $records): void
     {
-        $this->settings->set(self::KEY, Json::encode(Manifest::aiCoverPrompts($records)));
+        $this->settings->set(self::KEY, Json::encode(self::latest($records)));
     }
 
     /**
@@ -109,5 +107,41 @@ final class CoverPrompts
             'style' => is_string($pick->get('style')) ? $pick->get('style') : '',
             'prompt' => $pick->get('prompt'),
         ];
+    }
+
+    /**
+     * The latest record per id, oldest first, at most 250
+     * (AiCoverPromptRepository); records that do not look like one are left out.
+     *
+     * @param list<mixed> $records
+     * @return list<JsonObject>
+     */
+    private static function latest(array $records): array
+    {
+        $latest = [];
+        foreach ($records as $record) {
+            if (!$record instanceof JsonObject || !is_string($record->get('id')) || self::millis($record) === null) {
+                continue;
+            }
+            $id = $record->get('id');
+            if (!isset($latest[$id]) || self::millis($latest[$id]) < self::millis($record)) {
+                $latest[$id] = $record;
+            }
+        }
+        $records = array_values($latest);
+        usort($records, static fn (JsonObject $a, JsonObject $b): int => (self::millis($a) <=> self::millis($b))
+            ?: Json::compareText((string) $a->get('id'), (string) $b->get('id')));
+        return array_slice($records, -250);
+    }
+
+    /** selectedAtEpochMillis, an integer literal as kotlinx requires; null when it is not one. */
+    private static function millis(JsonObject $record): ?int
+    {
+        $value = $record->get('selectedAtEpochMillis');
+        if (!$value instanceof JsonNumber || preg_match('/^-?\d{1,19}$/D', $value->literal) !== 1) {
+            return null;
+        }
+        $number = filter_var($value->literal, FILTER_VALIDATE_INT);
+        return $number === false ? null : $number;
     }
 }

@@ -13,17 +13,14 @@ use Foliore\Http\HttpError;
 use Foliore\Security\LibraryKey;
 use Foliore\Storage\BlobStore;
 use Foliore\Storage\Database;
-use Foliore\Storage\Settings;
 use Foliore\Storage\TempFiles;
-use Foliore\Sync\SyncDeletions;
-use Foliore\Sync\Trash;
 use PDO;
 
 /**
  * Changes to books, with the app's revision and status rules
  * (LibraryRepository.kt, AndroidBookEditor.kt, AndroidPreparedEpubService.kt,
- * AndroidBookDeleter.kt): every edit raises the revision, marks the book for
- * upload, and turns a prepared EPUB into an outdated one.
+ * AndroidBookDeleter.kt): every edit raises the revision and turns a prepared
+ * EPUB into an outdated one.
  */
 final class Editor
 {
@@ -188,7 +185,7 @@ final class Editor
             $book = array_replace($current['book'], [
                 'preparedFilePath' => $prepared['id'],
                 'status' => 'PREPARED',
-                'syncStatus' => 'PENDING_UPLOAD',
+                'syncStatus' => 'LOCAL_ONLY',
                 'revision' => $current['book']['revision'] + 1,
                 'updatedAt' => $at,
                 'lastPreparedAt' => $at,
@@ -229,8 +226,7 @@ final class Editor
     }
 
     /**
-     * Deletes books for good: the synced library deletes them too, on every
-     * device, even ones edited elsewhere (AndroidBookDeleter.kt).
+     * Deletes books for good, with their files (AndroidBookDeleter.kt).
      *
      * @param list<string> $bookIds
      * @return int books deleted
@@ -240,18 +236,12 @@ final class Editor
         $blobs = [];
         $deleted = Database::transaction($this->pdo, function () use ($bookIds, &$blobs): int {
             $count = 0;
-            $removedIds = [];
             foreach (array_unique($bookIds) as $bookId) {
                 $removed = $this->books->delete($bookId);
                 if ($removed !== []) {
                     $blobs = array_merge($blobs, $removed);
-                    $removedIds[] = $bookId;
                     $count++;
                 }
-            }
-            $scope = (new Settings($this->pdo))->get(SyncDeletions::SCOPE_SETTING);
-            if ($scope !== null && $removedIds !== []) {
-                (new SyncDeletions($this->pdo))->record($scope, $removedIds);
             }
             return $count;
         });
@@ -290,11 +280,7 @@ final class Editor
         return $this->delete(array_map(static fn (array $item): string => $item['book']['id'], $this->books->shelf(false)));
     }
 
-    /**
-     * Deletes permanently the books 30 days in the Trash. Only for a library
-     * that does not sync: a synced one does it during the sync, after hearing
-     * from the other devices (docs/trash.md).
-     */
+    /** Deletes permanently the books 30 days in the Trash (docs/trash.md). */
     public function deleteExpiredTrash(): int
     {
         $expired = [];
@@ -346,7 +332,7 @@ final class Editor
     {
         return array_replace($book, [
             'status' => $book['preparedFilePath'] !== null ? 'OUTDATED_PREPARED' : 'EDITED',
-            'syncStatus' => 'PENDING_UPLOAD',
+            'syncStatus' => 'LOCAL_ONLY',
             'revision' => $book['revision'] + 1,
             'updatedAt' => Importer::timestamp($this->now),
             'updatedByDeviceId' => $this->deviceId,

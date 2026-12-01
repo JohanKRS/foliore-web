@@ -53,7 +53,6 @@ export function AboutSection({ settings }) {
       <dl>
         <dt>${t('settings.version')}</dt><dd>Foliore Web ${settings.version}</dd>
         <dt>${t('settings.server')}</dt><dd>PHP ${settings.phpVersion}</dd>
-        <dt>${t('settings.deviceId')}</dt><dd class="mono">${settings.deviceId}</dd>
         <dt>${t('settings.dataFolder')}</dt>
         <dd>${settings.dataInsideWebFolder ? t('settings.dataInside') : t('settings.dataOutside')}</dd>
       </dl>
@@ -138,7 +137,6 @@ function SectionBody({ section, onComponent }) {
       <ul class="about-rows">${row(ICONS)}</ul>`;
   }
   return html`
-    <${Service} name="Google Drive" text=${t('about.drive')} url="https://drive.google.com" terms="https://developers.google.com/terms" />
     <${Service} name="OpenAI" text=${t('about.openai')} url="https://openai.com" terms="https://openai.com/policies/services-agreement/" />
     <${Service} name="Kindle" text=${t('about.kindle')} url="https://www.amazon.com/sendtokindle" terms="https://www.amazon.com/sendtokindleterms" />
     <p class="small muted">${t('about.independent')}</p>`;
