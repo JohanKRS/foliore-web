@@ -10,7 +10,8 @@ use PDO;
 /**
  * The library tables, read and written as the app's Book, BookMetadata and
  * EpubTechnicalInfo (LibraryRepository.kt). Values keep the app's names and
- * enum strings so a synced book maps one to one.
+ * enum strings. The sync columns (syncStatus, lastSyncedAt) stay from the
+ * versions that synced with Google Drive; nothing reads them now.
  *
  * @phpstan-type Book array{id: string, originalFilePath: string, preparedFilePath: ?string, coverImagePath: ?string, coverThumbPath: ?string, originalHashSha256: string, fileSizeBytes: int, importedAt: string, updatedAt: string, lastPreparedAt: ?string, lastExportedAt: ?string, lastSyncedAt: ?string, status: string, syncStatus: string, revision: int, updatedByDeviceId: string, technicalStatus: ?string, contentFingerprint: ?string, trashedAt: ?string}
  * @phpstan-type Metadata array{title: string, subtitle: ?string, authors: list<string>, sortAuthor: ?string, language: ?string, publisher: ?string, publishedDate: ?string, description: ?string, tags: list<string>, isbn: ?string, identifiers: array<string, string>, seriesName: ?string, seriesIndex: ?float, source: string}
@@ -63,20 +64,6 @@ final class Books
         return (int) $this->pdo->query('SELECT COUNT(*) FROM book WHERE trashed_at IS NOT NULL')->fetchColumn();
     }
 
-    /**
-     * Moves a book to the Trash (a timestamp) or back to the library (null).
-     * Only the state changes: not the revision, the sync status or the files.
-     * With $expected, only while the book still has that state.
-     */
-    public function setTrashed(string $id, ?string $trashedAt, ?string $expected = null, bool $checkExpected = false): bool
-    {
-        $statement = $checkExpected
-            ? $this->pdo->prepare('UPDATE book SET trashed_at = ? WHERE id = ? AND trashed_at IS ?')
-            : $this->pdo->prepare('UPDATE book SET trashed_at = ? WHERE id = ?');
-        $statement->execute($checkExpected ? [$trashedAt, $id, $expected] : [$trashedAt, $id]);
-        return $statement->rowCount() > 0;
-    }
-
     /** Moves a book from the library to the Trash. */
     public function moveToTrash(string $id, string $at): bool
     {
@@ -117,20 +104,6 @@ final class Books
         $this->saveTechnical($book['id'], $technical);
     }
 
-    /** Inserts or replaces a book's rows, the way the app stores a downloaded book (insertImportedBook). */
-    public function store(array $book, array $metadata, array $technical): void
-    {
-        $exists = $this->pdo->prepare('SELECT 1 FROM book WHERE id = ?');
-        $exists->execute([$book['id']]);
-        if ($exists->fetchColumn() === false) {
-            $this->insert($book, $metadata, $technical);
-            return;
-        }
-        $this->saveBook($book);
-        $this->saveMetadata($book['id'], $metadata);
-        $this->saveTechnical($book['id'], $technical);
-    }
-
     public function saveTechnical(string $bookId, array $technical): void
     {
         $this->pdo->prepare('INSERT OR REPLACE INTO epub_technical_info (book_id, epub_version, opf_path, nav_path, ncx_path, cover_href, package_identifier,
@@ -140,19 +113,6 @@ final class Books
                 $technical['coverHref'], $technical['packageIdentifier'], $technical['hasNav'] ? 1 : 0, $technical['hasNcx'] ? 1 : 0,
                 $technical['manifestItemCount'], $technical['spineItemCount'], self::json($technical['warnings']), self::json($technical['errors']),
             ]);
-    }
-
-    /** LibraryRepository.markSynced: only when the book is still the version that was synced. */
-    public function markSynced(string $bookId, string $syncedAt, ?int $expectedRevision, ?string $expectedUpdatedAt): void
-    {
-        $this->pdo->prepare('UPDATE book SET sync_status = \'SYNCED\', last_synced_at = ? WHERE id = ?
-            AND (? IS NULL OR revision = ?) AND (? IS NULL OR updated_at = ?)')
-            ->execute([$syncedAt, $bookId, $expectedRevision, $expectedRevision, $expectedUpdatedAt, $expectedUpdatedAt]);
-    }
-
-    public function markConflict(string $bookId): void
-    {
-        $this->pdo->prepare('UPDATE book SET sync_status = \'CONFLICT\' WHERE id = ?')->execute([$bookId]);
     }
 
     public function saveBook(array $book, bool $insert = false): void
@@ -214,7 +174,7 @@ final class Books
         $this->pdo->prepare('DELETE FROM epub_technical_info WHERE book_id = ?')->execute([$id]);
         $this->pdo->prepare('DELETE FROM book_metadata WHERE book_id = ?')->execute([$id]);
         $this->pdo->prepare('DELETE FROM book WHERE id = ?')->execute([$id]);
-        // Its positions and bookmarks go too: the synced index drops the records of deleted books.
+        // Its positions and bookmarks go too.
         $this->pdo->prepare('DELETE FROM reading_record WHERE book_id = ?')->execute([$id]);
         $this->pdo->prepare('DELETE FROM reading_progress WHERE book_id = ?')->execute([$id]);
         return $blobs;
@@ -226,24 +186,6 @@ final class Books
         $line = '{"type":' . self::json($type) . ',"at":' . self::json($at) . ',"bookId":' . self::json($bookId)
             . ($revision === null ? '' : ',"revision":' . $revision) . '}';
         $this->pdo->prepare('INSERT INTO book_change (book_id, line) VALUES (?, ?)')->execute([$bookId, $line]);
-    }
-
-    /** Replaces the book's changes.jsonl with these lines, as they are. @param list<string> $lines */
-    public function replaceChanges(string $bookId, array $lines): void
-    {
-        $this->pdo->prepare('DELETE FROM book_change WHERE book_id = ?')->execute([$bookId]);
-        $insert = $this->pdo->prepare('INSERT INTO book_change (book_id, line) VALUES (?, ?)');
-        foreach ($lines as $line) {
-            $insert->execute([$bookId, $line]);
-        }
-    }
-
-    /** Gives another book the same originals (OriginalFileArchive.copyBook); blobs are shared. */
-    public function copyOriginals(string $fromId, string $toId, callable $newId): void
-    {
-        foreach ($this->originals($fromId) as $original) {
-            $this->addOriginal($toId, $newId() . '.' . strtolower($original['format']), $original['name'], $original['format'], $original['blobId'], $original['size'], $original['createdAt']);
-        }
     }
 
     /** @return list<string> */

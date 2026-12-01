@@ -4,7 +4,9 @@ import { errorText, language, t } from '../i18n.js';
 import { authorsLabel, coverUrl, placeholderTone, seriesLabel } from '../format.js';
 import { Dialog, Notice } from './common.js';
 import { BatchEditDialog } from './edit.js';
-import { BottomBar, ChromeButton, TopChrome, openSettingsAt, openSyncSettings, useWide } from './chrome.js';
+import { BottomBar, ChromeButton, TopChrome, openSettingsAt } from './chrome.js';
+import { useInstall } from '../pwa.js';
+import { useKeptIds, useOnline } from '../offline.js';
 import { sendToKindle } from '../kindle.js';
 import { KindleBatchDialog, KindleProgress, KindleResult, kindleFailure } from './kindle.js';
 import { PublicDomainLinks } from './public-domain.js';
@@ -12,7 +14,7 @@ import { pageReady } from '../transition.js';
 
 // The library's display options are kept in this browser, like the app keeps them on the phone.
 const STORE = 'foliore.library';
-const FILTERS = ['all', 'needsReview', 'prepared', 'synced', 'conflicts', 'errors'];
+const FILTERS = ['all', 'needsReview', 'prepared', 'errors'];
 const SERIES = ['all', 'with', 'without'];
 const SORTS = ['importedNewest', 'recentlyRead', 'titleAsc', 'titleDesc', 'authorAsc', 'authorDesc', 'yearDesc', 'yearAsc', 'series'];
 // How big the grid is. A phone (a screen whose short side is under 600 px,
@@ -80,8 +82,6 @@ function matchesFilter(book, filter) {
   switch (filter) {
     case 'needsReview': return book.status === 'NEEDS_REVIEW';
     case 'prepared': return book.status === 'PREPARED';
-    case 'synced': return book.syncStatus === 'SYNCED';
-    case 'conflicts': return book.syncStatus === 'CONFLICT';
     case 'errors': return book.status === 'ERROR';
     default: return true;
   }
@@ -127,8 +127,6 @@ function sortBooks(books, sort) {
 /** The few states worth a badge on the cover; the rest are on the book's page. */
 function gridBadge(book) {
   if (book.status === 'ERROR') return { tone: 'danger', label: t('bookStatus.ERROR') };
-  if (book.syncStatus === 'CONFLICT') return { tone: 'danger', label: t('syncStatus.CONFLICT') };
-  if (book.syncStatus === 'SYNC_ERROR') return { tone: 'danger', label: t('syncStatus.SYNC_ERROR') };
   if (book.status === 'NEEDS_REVIEW') return { tone: 'warning', label: t('bookStatus.NEEDS_REVIEW') };
   return null;
 }
@@ -157,7 +155,7 @@ const readPercent = (book) => (typeof book.reading?.fraction === 'number' ? Math
  * book with Ctrl, Cmd or Shift, starts selecting. While selecting, the book is a
  * toggle button and the marker shows whether it is chosen.
  */
-function BookTile({ book, options, batch, selected, onPick }) {
+function BookTile({ book, options, batch, selected, away, onPick }) {
   const badge = gridBadge(book);
   const percent = readPercent(book);
   const series = options.showSeries ? seriesLabel(book) : null;
@@ -194,7 +192,8 @@ function BookTile({ book, options, batch, selected, onPick }) {
       ${batch
         ? html`<button type="button" class=${`tile ${selected ? 'selected' : ''}`} aria-pressed=${selected}
             onClick=${(event) => onPick(book.id, event.shiftKey)}>${inner}</button>`
-        : html`<a class="tile" href=${`#/book/${encodeURIComponent(book.id)}`} onClick=${link} onKeyDown=${key}>${inner}</a>`}
+        : html`<a class=${`tile ${away ? 'away' : ''}`} href=${`#/book/${encodeURIComponent(book.id)}`} onClick=${link} onKeyDown=${key}
+            title=${away ? t('offline.notKept') : undefined}>${inner}</a>`}
     </li>`;
 }
 
@@ -260,10 +259,12 @@ function OrganizeDialog({ options, onChange, onSelect, onClose }) {
 
 /**
  * The app's EmptyLibrary (ui/library/LibraryScreen.kt): the title in the
- * system serif, what to do, three assist chips (import, sync, Kindle) and the
- * public domain links, aligned to the start and centred in the page's height.
+ * system serif, what to do, assist chips (import, Kindle and, when the browser
+ * offers it, installing the app) and the public domain links, aligned to the
+ * start and centred in the page's height.
  */
 function EmptyLibrary({ onPick }) {
+  const install = useInstall();
   return html`
     <div class="empty-library">
       <h2 class="empty-title">${t('library.emptyTitle')}</h2>
@@ -272,18 +273,19 @@ function EmptyLibrary({ onPick }) {
         <button type="button" class="assist-chip" onClick=${onPick}>
           <span class="icon icon-add" aria-hidden="true"></span>${t('library.import')}
         </button>
-        <button type="button" class="assist-chip" onClick=${openSyncSettings}>
-          <span class="icon icon-sync" aria-hidden="true"></span>${t('library.emptySyncSetup')}
-        </button>
         <button type="button" class="assist-chip" onClick=${() => openSettingsAt('kindle-settings')}>
           <span class="icon icon-mail" aria-hidden="true"></span>${t('library.emptyKindleSetup')}
         </button>
+        ${install.canPrompt && !install.installed && html`
+          <button type="button" class="assist-chip" onClick=${() => install.install()}>
+            <span class="icon icon-install" aria-hidden="true"></span>${t('pwa.install')}
+          </button>`}
       </div>
       <${PublicDomainLinks} empty />
     </div>`;
 }
 
-export function LibraryView({ books, error, onReload, onImport, onTrash, trashCount = 0, sync, banner }) {
+export function LibraryView({ books, error, onReload, onImport, onTrash, banner }) {
   const [options, setOptions] = useState(loadOptions);
   const [query, setQuery] = useState(rememberedQuery);
   const [searching, setSearching] = useState(rememberedQuery !== '');
@@ -293,10 +295,11 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, trashCo
   const [dialog, setDialog] = useState(null);
   const [notice, setNotice] = useState(null);
   const [kindle, setKindle] = useState(null);
+  // Without a connection, the books not kept in this browser are shown faded: they do not open.
+  const online = useOnline();
+  const kept = useKeptIds(!online);
   const fileInput = useRef(null);
   const searchInput = useRef(null);
-  // On a wide screen the Trash is a tab in the header, so the library needs no button for it.
-  const wide = useWide();
   // The book a Shift-click counts from: the last one chosen or unchosen on its own.
   const anchor = useRef(null);
   // A finger resting on a book (see pressStart), and the book to keep the keyboard on once the grid changes.
@@ -529,7 +532,6 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, trashCo
     : html`
       ${hasBooks && html`<${ChromeButton} icon="tune" label=${t('organize.title')} onClick=${() => setOrganizing(true)} />`}
       ${hasBooks && html`<${ChromeButton} icon="search" label=${t('library.searchLabel')} pressed=${searching} onClick=${toggleSearch} />`}
-      ${trashCount > 0 && !wide && html`<${ChromeButton} icon="delete" label=${t('trash.openCount', { count: trashCount })} onClick=${() => { location.hash = '#/trash'; }} />`}
       <${ChromeButton} icon="add" label=${t('library.import')} onClick=${pickFiles} />`;
 
   return html`
@@ -599,7 +601,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, trashCo
               onMouseDown=${(event) => { if (event.shiftKey && event.target.closest('.tile')) event.preventDefault(); }}>
               ${visible.map((book) => html`
                 <${BookTile} key=${book.id} book=${book} options=${options} batch=${batch}
-                  selected=${selected.has(book.id)} onPick=${pick} />`)}
+                  selected=${selected.has(book.id)} away=${kept !== null && !kept.has(book.id)} onPick=${pick} />`)}
             </ul>`}`}
 
       ${organizing && html`
@@ -614,5 +616,5 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, trashCo
         <${BatchEditDialog} ids=${selectedIds} onClose=${() => setDialog(null)}
           onDone=${async (count) => { setDialog(null); endBatch(); await onReload(); setNotice(t('batch.done', { count })); }} />`}
     </section>
-    <${BottomBar} active="library" sync=${sync} />`;
+    <${BottomBar} active="library" />`;
 }

@@ -9,15 +9,13 @@ use Foliore\Http\HttpError;
 use Foliore\Http\Request;
 use Foliore\Http\Response;
 use Foliore\Library\Books;
+use Foliore\Json\JsonObject;
 use Foliore\Library\Reading;
-use Foliore\Security\LibraryKey;
-use Foliore\Sync\ReadingChannel;
 
 /**
- * The reader's positions and bookmarks, in the app's records. With Google
- * Drive connected, they also travel by the reading channel: the reader asks
- * for the other devices' files when a book opens (reading/pull) and sends
- * this library's when the person leaves it (reading/leave).
+ * The reader's positions and bookmarks, in the Foliore app's records. The
+ * reader saves its position as the person reads and as they leave the book;
+ * a position read without a connection comes later, with the time it was taken.
  */
 final class ReadingController
 {
@@ -33,28 +31,10 @@ final class ReadingController
         return Response::json($this->view($book));
     }
 
-    /** Brings the other devices' positions first; a failed pull only means the book opens with what is here. */
-    public function pull(Request $request): Response
-    {
-        $session = Guard::session($this->app, $request);
-        $book = $this->book($request->json()['id'] ?? null);
-        $channel = $this->channel(Guard::libraryKey($this->app, $session));
-        $outcome = 'off';
-        if ($channel !== null) {
-            try {
-                $channel->pull();
-                $outcome = 'done';
-            } catch (\Throwable $error) {
-                error_log('[Foliore] reading pull: ' . $error->getMessage());
-                $outcome = 'failed';
-            }
-        }
-        return Response::json(['channel' => $outcome] + $this->view($book));
-    }
-
     /**
      * The reader moved through the book (locator), or only measured where it
      * is after laying the chapter out (fraction, for the library's progress).
+     * at: when a position read offline was taken, in epoch milliseconds.
      */
     public function position(Request $request): Response
     {
@@ -63,30 +43,6 @@ final class ReadingController
         $book = $this->book($data['id'] ?? null);
         $saved = $this->save($book, $data);
         return Response::json(['saved' => $saved]);
-    }
-
-    /**
-     * The person left the book or the page: saves the last position and sends
-     * this library's reading file, finishing even if the page is gone.
-     */
-    public function leave(Request $request): Response
-    {
-        $session = Guard::session($this->app, $request);
-        $data = $request->json();
-        $book = $this->book($data['id'] ?? null);
-        $saved = $this->save($book, $data);
-        ignore_user_abort(true);
-        $channel = $this->channel(Guard::libraryKey($this->app, $session));
-        $outcome = 'off';
-        if ($channel !== null) {
-            try {
-                $outcome = $channel->push() ? 'sent' : 'unchanged';
-            } catch (\Throwable $error) {
-                error_log('[Foliore] reading push: ' . $error->getMessage());
-                $outcome = 'failed';
-            }
-        }
-        return Response::json(['saved' => $saved, 'channel' => $outcome]);
     }
 
     public function addBookmark(Request $request): Response
@@ -128,7 +84,11 @@ final class ReadingController
         if ($fraction !== null && (!is_int($fraction) && !is_float($fraction) || $fraction < 0 || $fraction > 1)) {
             throw new HttpError(400, 'invalid_field', 'The reading progress is not valid.', ['field' => 'fraction']);
         }
-        $saved = $locator !== null && $reading->savePosition($book['id'], $book['originalHashSha256'], $locator);
+        $at = $data['at'] ?? null;
+        if ($at !== null && (!is_int($at) || $at <= 0)) {
+            throw new HttpError(400, 'invalid_field', 'The time of the reading position is not valid.', ['field' => 'at']);
+        }
+        $saved = $locator !== null && $reading->savePosition($book['id'], $book['originalHashSha256'], $locator, $at);
         if ($fraction !== null) {
             $reading->saveProgress($book['id'], $book['originalHashSha256'], (float) $fraction);
         }
@@ -138,14 +98,8 @@ final class ReadingController
     /** @param array{id: string, originalHashSha256: string} $book */
     private function view(array $book): array
     {
-        $deviceId = $this->deviceId();
         $position = $this->reading()->position($book['id'], $book['originalHashSha256']);
-        $exported = null;
-        if ($position !== null) {
-            $exported = Reading::export($position);
-            $exported['own'] = $exported['deviceId'] === $deviceId;
-            $exported['deviceName'] = $exported['own'] ? null : (ReadingChannel::deviceNames($this->app->settings())[$exported['deviceId']] ?? null);
-        }
+        $exported = $position === null ? null : Reading::export($position);
         return ['contentHash' => $book['originalHashSha256'], 'position' => $exported, 'bookmarks' => $this->bookmarks($book)];
     }
 
@@ -168,7 +122,7 @@ final class ReadingController
         return ['id' => $book['book']['id'], 'originalHashSha256' => $book['book']['originalHashSha256']];
     }
 
-    private function locator(mixed $value): \Foliore\Sync\JsonObject
+    private function locator(mixed $value): JsonObject
     {
         $locator = Reading::locator($value);
         if ($locator === null) {
@@ -185,33 +139,5 @@ final class ReadingController
     private function deviceId(): string
     {
         return (string) $this->app->settings()->get('device_id', 'web');
-    }
-
-    /** The channel, when Google Drive is connected and this library was synced. */
-    private function channel(LibraryKey $key): ?ReadingChannel
-    {
-        $settings = $this->app->settings();
-        $auth = SyncController::googleAuth($this->app);
-        if (!$auth->available() || !$auth->connected() || $settings->get('sync.libraryId') === null) {
-            return null;
-        }
-        $pdo = $this->app->pdo();
-        $books = new Books($pdo);
-        return new ReadingChannel(
-            $pdo,
-            SyncController::driveClient($this->app, $auth->accessToken($key)),
-            $settings,
-            $this->reading(),
-            $this->deviceId(),
-            'Foliore Web',
-            fn (): int => $this->app->nowMillis(),
-            static function () use ($books): array {
-                $ids = [];
-                foreach ($books->all() as $book) {
-                    $ids[(string) $book['book']['id']] = true;
-                }
-                return $ids;
-            },
-        );
     }
 }

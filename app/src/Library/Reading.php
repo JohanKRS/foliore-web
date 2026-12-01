@@ -6,16 +6,15 @@ namespace Foliore\Library;
 
 use Foliore\Install\Installer;
 use Foliore\Storage\Database;
-use Foliore\Sync\Json;
-use Foliore\Sync\JsonNumber;
-use Foliore\Sync\JsonObject;
-use Foliore\Sync\ReadingState;
+use Foliore\Json\Json;
+use Foliore\Json\JsonNumber;
+use Foliore\Json\JsonObject;
 use PDO;
 
 /**
  * This library's reading positions and bookmarks, as the app's records
- * (ReadingStateRepository.kt). Every write is a merge, record by record, so a
- * page turned here and records brought by the sync never undo each other.
+ * (ReadingStateRepository.kt). Every write is a merge, record by record, so
+ * two browsers reading the same book never undo each other's newer position.
  */
 final class Reading
 {
@@ -74,21 +73,6 @@ final class Reading
         });
     }
 
-    /** Forgets the records of books no longer in the library. @param array<string, true> $liveBookIds */
-    public function retain(array $liveBookIds): void
-    {
-        Database::transaction($this->pdo, function () use ($liveBookIds): void {
-            foreach (['reading_record', 'reading_progress'] as $table) {
-                $delete = $this->pdo->prepare("DELETE FROM $table WHERE book_id = ?");
-                foreach ($this->pdo->query("SELECT DISTINCT book_id FROM $table")->fetchAll(PDO::FETCH_COLUMN) as $bookId) {
-                    if (!isset($liveBookIds[(string) $bookId])) {
-                        $delete->execute([$bookId]);
-                    }
-                }
-            }
-        });
-    }
-
     public function forget(string $bookId): void
     {
         $this->pdo->prepare('DELETE FROM reading_record WHERE book_id = ?')->execute([$bookId]);
@@ -116,11 +100,19 @@ final class Reading
         return $bookmarks;
     }
 
-    /** ReadingStateRepository.savePosition: a new record unless the book is already there. */
-    public function savePosition(string $bookId, string $contentHash, JsonObject $locator): bool
+    /**
+     * ReadingStateRepository.savePosition: a new record unless the book is
+     * already there. $recordedAt, in epoch milliseconds, is when a position
+     * read without a connection was taken: it is dropped when a newer one was
+     * saved since, from this browser or another.
+     */
+    public function savePosition(string $bookId, string $contentHash, JsonObject $locator, ?int $recordedAt = null): bool
     {
         $current = $this->position($bookId, $contentHash);
         if ($current !== null && Json::equals($current->object('locator'), $locator)) {
+            return false;
+        }
+        if ($current !== null && $recordedAt !== null && (int) $current->int('clock') > $recordedAt) {
             return false;
         }
         return $this->merge(ReadingState::of([new JsonObject([
@@ -151,7 +143,7 @@ final class Reading
      * The library's reading activity, as LibraryViewModel.readingActivity:
      * the progress read here (null when this edition was never opened here)
      * and the last time the book was read anywhere, by this progress or the
-     * newest synced position. Books never read are left out.
+     * newest saved position. Books never read are left out.
      *
      * @param array<string, string> $hashes the content hash of each book, by id
      * @return array<string, array{fraction: ?float, lastReadAt: int}>
@@ -203,7 +195,7 @@ final class Reading
         return $id;
     }
 
-    /** ReadingStateRepository.deleteBookmark: a newer copy marked deleted, so other devices drop it too. */
+    /** ReadingStateRepository.deleteBookmark: a newer copy of the record, marked deleted. */
     public function deleteBookmark(string $id): bool
     {
         $stmt = $this->pdo->prepare("SELECT record_json FROM reading_record WHERE kind = 'bookmark' AND id = ?");

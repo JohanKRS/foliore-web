@@ -3,7 +3,6 @@ import { DATA_PROBE_TEXT, api, isPubliclyReadable, onSignedOut as whenSignedOut 
 import { t } from '../i18n.js';
 import { useUploads } from '../uploads.js';
 import { ebookFormat } from '../convert.js';
-import { useSync } from '../sync.js';
 import { navigate, routeDirection } from '../transition.js';
 import { Notice, Snackbar } from './common.js';
 import { ChromeContext } from './chrome.js';
@@ -83,13 +82,8 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
     return reloading.current;
   }, [loadBooks]);
 
-  const sync = useSync(loadBooks);
-
-  // A change made here: show it, and sync it a little later.
-  const changed = useCallback(() => {
-    sync.changed();
-    return reloadBooks();
-  }, [reloadBooks]);
+  // A change made here: show it.
+  const changed = reloadBooks;
 
   const uploads = useUploads(changed);
 
@@ -112,10 +106,6 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
     const timer = setTimeout(() => setTrashed(null), 8000);
     return () => clearTimeout(timer);
   }, [trashed]);
-
-  useEffect(() => {
-    sync.hold(uploads.busy);
-  }, [uploads.busy]);
 
   useEffect(() => {
     whenSignedOut(onSignedOut);
@@ -193,20 +183,20 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
         <${Notice} tone="warning" title=${t('security.httpTitle')}>${t('security.httpPublic')}<//>`}
     </div>`;
 
-  // For the header and the bottom strip of wide screens: the account's menu, the Trash's count and the sync.
-  const chrome = { sync, account: state.account, trashCount, version: state.version, onSignedOut };
+  // For the header and the bottom bar or strip: the account's menu, the Trash's count and the version.
+  const chrome = { account: state.account, trashCount, version: state.version, onSignedOut };
 
   return html`
     <${ChromeContext.Provider} value=${chrome}>
     <div class="layout">
       ${route.page === 'library' && html`
-        <${LibraryView} books=${books} error=${booksError} onReload=${changed} onImport=${uploads.add} sync=${sync} banner=${banner}
+        <${LibraryView} books=${books} error=${booksError} onReload=${changed} onImport=${uploads.add} banner=${banner}
           trashCount=${trashCount} onTrash=${moveToTrash} />`}
       ${route.page === 'book' && html`
-        <${BookView} key=${route.id} id=${route.id} onChanged=${changed} onTrash=${moveToTrash} sync=${sync} banner=${banner} />`}
-      ${route.page === 'trash' && html`<${TrashView} books=${books} onChanged=${changed} sync=${sync} banner=${banner} />`}
+        <${BookView} key=${route.id} id=${route.id} onChanged=${changed} onTrash=${moveToTrash} banner=${banner} />`}
+      ${route.page === 'trash' && html`<${TrashView} books=${books} onChanged=${changed} banner=${banner} />`}
       ${route.page === 'settings' && html`
-        <${SettingsView} sync=${sync} banner=${banner} bookCount=${books ? books.length : 0} trashCount=${trashCount}
+        <${SettingsView} banner=${banner} bookCount=${books ? books.length : 0} trashCount=${trashCount}
           onSignedOut=${onSignedOut} onLanguage=${onLanguage} />`}
       ${trashed && html`
         <${Snackbar} onClose=${() => setTrashed(null)}>

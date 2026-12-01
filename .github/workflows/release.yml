@@ -1,9 +1,9 @@
 name: Release
 
 # A version in app/src/Version.php that has no tag yet is released when it
-# reaches main: the tests run, both ZIPs are built with Foliore's Google
-# sign-in from the Actions secrets, and the GitHub Release is published with
-# the CHANGELOG.md section of that version, tagged on the exact commit built.
+# reaches main: the tests run, both ZIPs are built, and the GitHub Release is
+# published with the CHANGELOG.md section of that version, tagged on the
+# exact commit built.
 # Versions with a suffix (0.2.0-dev) are never released. "Run workflow" in the
 # Actions tab tries again, for example after a failed run.
 on:
@@ -51,11 +51,6 @@ jobs:
         run: php tests/run.php
       - name: Build the ZIPs
         if: steps.version.outputs.release == 'true'
-        env:
-          # The Google sign-in goes only into the ZIPs, never into the repository.
-          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
-          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
-          REQUIRE_GOOGLE_CLIENT: '1'
         run: tools/build-release.sh "${{ steps.version.outputs.version }}"
       - name: Publish the release
         if: steps.version.outputs.release == 'true'

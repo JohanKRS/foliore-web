@@ -9,8 +9,8 @@ use Foliore\Storage\Settings;
 
 /**
  * The Kindle address and the SMTP sender (KindleEmailPreferenceRepository in
- * the app). The SMTP password is sealed with the library's public key, like
- * the Google sign-in, so it only opens while someone is signed in.
+ * the app). The SMTP password is sealed with the library's public key, so it
+ * only opens while someone is signed in.
  */
 final class KindleSettings
 {

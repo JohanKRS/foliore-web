@@ -1,18 +1,20 @@
 # Foliore Web
 
-Foliore Web is the self-hosted web version of [Foliore](https://github.com/JohanKRS/foliore), the free and open source EPUB library manager. It runs on almost any PHP host: upload the folder, open the address, follow three steps. The library is kept in SQLite, the books are stored encrypted with your password, and the library syncs with the Foliore Android app through Google Drive.
+Foliore Web is the self-hosted web version of [Foliore](https://github.com/JohanKRS/foliore), the free and open source EPUB library manager. It runs on almost any PHP host: upload the folder, open the address, follow three steps. The library is kept in SQLite, the books are stored encrypted with your password, and it installs as an app on phones, tablets and computers, where the books you opened can be read without a connection.
+
+Foliore Web is now the main Foliore: the Android app is discontinued, and its code stays open source. See [The Foliore app](#the-foliore-app).
 
 [Leia em português](#português)
 
-> **Status: early.** This version covers installation, accounts for several people, importing EPUB, MOBI and AZW3 files from the browser, the library with search, filters and sorting, editing metadata and covers, looking up metadata in open catalogs, downloading the prepared EPUB, sending books to a Kindle by e-mail, reading in the browser, syncing books, reading positions and settings with the Foliore app through Google Drive, and the optional AI features with your own OpenAI API key. Signing in with ChatGPT comes in a next version.
+> **Status: early.** This version covers installation, accounts for several people, importing EPUB, MOBI and AZW3 files from the browser, the library with search, filters and sorting, editing metadata and covers, looking up metadata in open catalogs, downloading the prepared EPUB, sending books to a Kindle by e-mail, reading in the browser, installing as an app with offline reading, and the optional AI features with your own OpenAI API key. Signing in with ChatGPT comes in a next version.
 
 ## Requirements
 
 - PHP 8.1 or newer, with `pdo_sqlite`, `sodium`, `zip`, `dom`, `mbstring` and `json` (most hosts have them on).
-- Recommended: `curl` and `openssl` (Google Drive, online metadata, Send to Kindle and AI), `gd` (cover thumbnails), `fileinfo`, `intl`.
+- Recommended: `curl` and `openssl` (online metadata, Send to Kindle and AI), `gd` (cover thumbnails), `fileinfo`, `intl`.
 - Apache, LiteSpeed, Nginx, Caddy or IIS. No database server, Composer, Node or command line needed.
 - Any upload size limit works: books go up in parts of up to 8 MB (half of `post_max_size` when that is smaller), up to 256 MB per book.
-- HTTPS on any address reachable from the internet.
+- HTTPS on any address reachable from the internet. Installing the app and reading offline need it too (or `localhost`).
 
 ## Install
 
@@ -52,18 +54,17 @@ docker compose up -d        # then open http://localhost:8080
 - To update, put the new release's files in the folder and run `docker compose up -d --build`. The volume is kept.
 - Forgot the password: `docker compose exec foliore-web rm /var/lib/foliore/config.php`, then follow [Forgot the password](#forgot-the-password).
 - Put it behind a reverse proxy that serves HTTPS before reaching it from the internet. Set `FOLIORE_TRUSTED_PROXIES` to the proxy's addresses (for example `172.16.0.0/12` on a Docker network) so wrong passwords are slowed down per visitor; it is commented out in `compose.yaml`.
-- An image built from a clone of the repository has no Google sign-in; see [Sync with the Foliore app](#sync-with-the-foliore-app).
 - Outside Docker, the `FOLIORE_CONFIG_DIR` environment variable does the same: it moves `config.php`, and the default data folder, out of the code's folder.
 
 ## Accounts
 
-The installer makes the first account, an administrator. In **Settings → Accounts**, an administrator can add accounts for other people, each with its own library, Google Drive, Kindle and AI settings. A new account starts with a temporary password; at the first sign-in the person chooses their own, which locks their books and gives them their own recovery key, so not even administrators can open someone else's books. Administrators can also rename accounts, make them administrators or users, reset a forgotten password and delete an account with its library. Signing in takes the user name and the password; after updating from 0.1.0, the user name is **admin**. The details are in [docs/accounts.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/accounts.md).
+The installer makes the first account, an administrator. In **Settings → Accounts**, an administrator can add accounts for other people, each with its own library, Kindle and AI settings. A new account starts with a temporary password; at the first sign-in the person chooses their own, which locks their books and gives them their own recovery key, so not even administrators can open someone else's books. Administrators can also rename accounts, make them administrators or users, reset a forgotten password and delete an account with its library. Signing in takes the user name and the password; after updating from 0.1.0, the user name is **admin**. The details are in [docs/accounts.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/accounts.md).
 
 Updating from 0.1.0 turns its password into the administrator **admin**, with the same password, library and signed-in browsers.
 
 ## Forgot the password
 
-If there are other accounts, ask an administrator to reset it in **Settings → Accounts**. At the next sign-in you choose a new password and type your **recovery key** to keep your books, or start over with an empty library on this server (the books in Google Drive come back when you sync).
+If there are other accounts, ask an administrator to reset it in **Settings → Accounts**. At the next sign-in you choose a new password and type your **recovery key** to keep your books, or start over with an empty library on this server.
 
 For the first account, when no other administrator can help: delete `config.php` on the server and open the address again. Choose the same data folder and type the **recovery key** shown when you installed: the library is kept, its books open with the new password, and every browser is signed out. Without the recovery key the books cannot be opened again, so keep it somewhere safe. Settings can make a new one (the old one then stops working).
 
@@ -73,7 +74,7 @@ Kindle books in MOBI or AZW3 are imported too, as in the app. They are converted
 
 ## Read in the browser
 
-**Read** on a book's page opens the reader, the same one as the app: pages or scrolling (the whole book as one scroll, with the chapters joined as you reach them), paper, light and dark themes (the dark one a little darker if you choose **Darker** under **Settings → Appearance**), the book's own formatting or yours (font, size, spacing, margins), the table of contents, search, bookmarks, notes in a box, and fixed-layout books scaled to the window. The keyboard, the mouse wheel and taps on the page edges turn pages. Positions and bookmarks are kept in the app's format, so they move between the browser and the phone. The library shows how far you read each book under its cover and can sort by **Recently read**.
+**Read** on a book's page opens the reader, the same one as the app: pages or scrolling (the whole book as one scroll, with the chapters joined as you reach them), paper, light and dark themes (the dark one a little darker if you choose **Darker** under **Settings → Appearance**), the book's own formatting or yours (font, size, spacing, margins), the table of contents, search, bookmarks, notes in a box, and fixed-layout books scaled to the window. The keyboard, the mouse wheel and taps on the page edges turn pages. Positions and bookmarks are kept in the library, so any browser opens the book where you left it. The library shows how far you read each book under its cover and can sort by **Recently read**.
 
 ## Online metadata
 
@@ -88,7 +89,7 @@ Kindle books in MOBI or AZW3 are imported too, as in the app. They are converted
 Foliore Web works fully without AI. With your own OpenAI API key, added in **Settings → Artificial intelligence**, it does what the app does with one:
 
 - **Search metadata** opens on an **AI** tab: a preview of the book's details, filled in and checked on the web from what is in the editor (this can take up to a minute). **Apply preview** puts them into the form, and nothing is kept until you save. The open catalogs stay on their own tab.
-- **Generate covers** on the book page draws two new covers in different styles, or finds covers already published for the book. Found covers are downloaded and checked by the server (only from public `https` addresses), and belong to their rights holders: use them only in your personal library. **Use cover** replaces the book's cover right away. A drawn cover you use becomes the visual reference for the next books of the same series, also in the app.
+- **Generate covers** on the book page draws two new covers in different styles, or finds covers already published for the book. Found covers are downloaded and checked by the server (only from public `https` addresses), and belong to their rights holders: use them only in your personal library. **Use cover** replaces the book's cover right away. A drawn cover you use becomes the visual reference for the next books of the same series.
 - The book's details and the prompt (which you can edit) go to OpenAI with your key, and the usage is billed to your OpenAI account. The key is sealed with the library key on the server, never comes back to the browser, and travels to your other installations only encrypted with the settings passphrase.
 
 ## Send to Kindle
@@ -98,11 +99,13 @@ Foliore Web works fully without AI. With your own OpenAI API key, added in **Set
 - Your `@kindle.com` address (on Amazon, under *Manage your content and devices → Preferences → Personal Document Settings*).
 - An SMTP sender: its e-mail address, the server, the port, the user name and the password. With Gmail that is `smtp.gmail.com`, port 587 and an [app password](https://myaccount.google.com/apppasswords). Add the same e-mail address to Amazon's approved senders.
 
-Port 465 uses TLS from the start; any other port must offer STARTTLS. The server's certificate is always checked, and the password is never sent over an unencrypted connection. The SMTP password is sealed with the library key, like the Google sign-in. Several books go in as few e-mails as fit under 24 MB, and the first e-mail that fails stops the rest. A send that broke midway is marked as not confirmed and is never repeated on its own: check your sent mail first. Some hosts block outgoing e-mail from PHP; the error then says the SMTP server could not be reached.
+Port 465 uses TLS from the start; any other port must offer STARTTLS. The server's certificate is always checked, and the password is never sent over an unencrypted connection. The SMTP password is sealed with the library key, like the books. Several books go in as few e-mails as fit under 24 MB, and the first e-mail that fails stops the rest. A send that broke midway is marked as not confirmed and is never repeated on its own: check your sent mail first. Some hosts block outgoing e-mail from PHP; the error then says the SMTP server could not be reached.
 
-## On a computer
+## On a tablet or a computer
 
-On a screen 840 pixels wide or more, the header holds the navigation: Foliore and the page's name on the left; **Library**, the page's own buttons and your account on the right. The account's menu opens **Settings**, syncs now (or sets up the sync) and signs out. A thin strip at the bottom shows when the library last synced, with **Sync now**, the version and the **Trash**, with the number of books in it. On a phone, the bar at the bottom stays, as in the app.
+On a computer, or a tablet turned sideways, 840 pixels wide or more, the header holds the navigation: Foliore and the page's name on the left; **Library**, the page's own buttons and your account on the right. The account's menu opens **Settings**, installs the app (when the browser offers it) and signs out. A thin strip at the bottom shows the version and the **Trash**, with the number of books in it, and says when there is no connection.
+
+A tablet held upright keeps the app's tablet layout: the bar at the bottom holds **Library**, **Trash** and **Settings**, with a book's actions beside them on its page, and the book's page shows the cover on the left and its details on the right. On a phone, the bar at the bottom holds the same, as in the app.
 
 ## Select several books
 
@@ -110,20 +113,23 @@ In the library, point at a cover and click the round marker that appears on it, 
 
 ## Trash
 
-Deleting books, from the library or from a book's page, moves them to the **Trash**, with **Undo** right after. They stay there for 30 days and are then deleted for good. In the Trash, **Restore** brings a book back, and **Delete permanently** and **Empty Trash** delete at once. With sync, the Trash is shared with the app and your other installations: a book moved to the Trash, restored or deleted for good on one of them is on the others after their next sync. The format is in [docs/trash.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/trash.md).
+Deleting books, from the library or from a book's page, moves them to the **Trash**, with **Undo** right after. They stay there for 30 days and are then deleted for good. In the Trash, **Restore** brings a book back, and **Delete permanently** and **Empty Trash** delete at once. The format is in [docs/trash.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/trash.md).
 
-## Sync with the Foliore app
+## Install as an app
 
-In **Settings → Google Drive**, choose **Connect Google Drive** and sign in to the same Google account as the Foliore app. After you allow access, Google sends you to an address starting with `http://127.0.0.1:8765` that does not load: copy the whole address from the address bar and paste it back into Foliore Web. This roundabout step is the only way Google lets a self-hosted server reach the app's hidden Drive folder.
+Foliore Web is a progressive web app: on a phone, a tablet or a computer the browser installs it with its icon, and it opens in its own window. In Chrome, Edge and other browsers that offer it, use **Install the app** in the empty library, in the account's menu or in **Settings → App**, or the browser's own install button. On an iPhone or iPad, open it in Safari and choose **Share → Add to Home Screen**. Installing needs HTTPS.
 
-- The web and the app share one library in the hidden Foliore area of Drive, in the app's format: books, edits, covers, the Trash and deletions go both ways, and the app's reading positions are kept. A book deleted here is deleted on the phone, and the other way round. Edits made on both sides at once are merged when they touch different fields; otherwise both versions are kept, as in the app.
-- The sync runs while the library is open in a browser: when you open it, shortly after each change, when you come back to the tab, and with **Sync now**. The server cannot sync on its own, because the books are encrypted with your password.
-- Reading positions also take a faster path: leaving a book, or closing or hiding the tab, sends a small file with this library's positions and bookmarks, and opening a book reads the other devices' files. If the phone is further along, the reader asks whether to continue from there. The format is in [docs/reading-channel.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/reading-channel.md).
-- The Kindle address and the SMTP sender travel with the library too, so they are typed once. The SMTP password and the OpenAI API key only travel encrypted with a passphrase you type once on each installation, in **Settings → Google Drive**; Drive never sees them in the clear. The theme, the language and the Google sign-in stay on each installation. The format is in [docs/settings-sync.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/settings-sync.md), shared with the app.
-- If the Drive library was deleted or emptied elsewhere, the sync pauses instead of uploading everything again, until you choose **Recreate in Drive from this library**.
-- This version writes the library format v5, which added the Trash. Its first sync upgrades the Drive library, and versions of the app from before the Trash then stop syncing with it until they are updated.
-- **Disconnect without deleting** forgets the Google sign-in on this server only. It never revokes Foliore's access, which would sign out the app too.
-- The release ZIPs include Foliore's Google sign-in. A copy built from the source code needs its own OAuth client of the *Desktop app* type in Google Cloud (Drive API on, scope `drive.appdata`), set in `config.php` as `'google_client_id'` and `'google_client_secret'`. It then sees its own Drive folder, not the app's.
+- Without a connection Foliore still opens: the browser keeps the page and its scripts for each version, and the library shows the last lists and covers it saw. A bar at the bottom says there is no connection.
+- The last 20 books you opened are kept in that browser and open offline where you left them. The place you reach offline waits there and goes to the server when the connection is back; a newer place read in another browser meanwhile is kept. While offline, the books not kept are faded in the library.
+- What the browser keeps belongs to the account signed in: signing out, or another account signing in, deletes it. **Settings → App** shows how many books are kept, deletes them, and can stop keeping books in that browser.
+- On the server nothing changes: the books stay encrypted there. The copies in the browser are protected like the rest of its data, by the device.
+- An update of Foliore Web is picked up the next time the app opens with a connection.
+
+## The Foliore app
+
+The Foliore Android app is discontinued: Foliore Web, installed as an app, takes its place. Its code stays open source at [JohanKRS/foliore](https://github.com/JohanKRS/foliore).
+
+Since 0.8.0 Foliore Web no longer syncs with the app or with other installations through Google Drive, and settings no longer travel between them: everything lives on your server. Books synced before stay in the library. The Drive folder is left as it was; Foliore Web no longer reads or writes it.
 
 ## Your books are encrypted
 
@@ -149,7 +155,8 @@ As in the app, an empty library and the end of Settings link to public domain EP
 - Every change needs a JSON request with a custom header and a per-session token, so other sites cannot act on your behalf.
 - Pages send a strict Content Security Policy: no inline scripts, nothing loaded from other sites. Preact, htm and the MOBI converter are bundled in `assets/vendor`; the policy allows compiling WebAssembly (`'wasm-unsafe-eval'`), not `eval`.
 - The reader takes the book's own scripts out and shows the book in a sandboxed frame with its own policy (when scrolling, the chapters around the one you read join that same frame), so a book cannot run code or load anything from the internet. Its links to other sites open only after you confirm.
-- The Google Drive sign-in, the SMTP password and the OpenAI API key are sealed with the library's key, like the books, so they work only while you are signed in.
+- The SMTP password and the OpenAI API key are sealed with the library's key, like the books, so they work only while you are signed in.
+- The service worker only keeps copies of Foliore's own files and answers; it sends nothing anywhere else.
 
 ## Development
 
@@ -161,11 +168,11 @@ tools/build-release.sh                       # dist/foliore-web-<version>.zip an
 tools/docker-smoke.sh                        # builds the Docker image and tries it
 ```
 
-There is no build step: the browser loads the ES modules in `assets/js` directly. Interface text lives in `assets/i18n/<language>.json`, one file per language the Android app supports.
+There is no build step: the browser loads the ES modules in `assets/js` directly. Interface text lives in `assets/i18n/<language>.json`, one file per language.
 
 The one compiled file is `assets/vendor/libmobi/mobi.wasm`, the MOBI and AZW3 converter. It is built from the unchanged libmobi sources in `third-party/libmobi` by `third-party/libmobi/foliore/build.sh` (clang and wasi-libc on Ubuntu 24.04), and CI checks that the committed file matches them.
 
-A release is published by merging into `main` a new version in `app/src/Version.php` (without a suffix such as `-dev`) with its section in `CHANGELOG.md`. The release workflow then runs the tests, tags that commit `v<version>`, publishes both ZIPs and writes Foliore's Google sign-in into them (`app/google-client.php`) from the `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` Actions secrets; it is never committed.
+A release is published by merging into `main` a new version in `app/src/Version.php` (without a suffix such as `-dev`) with its section in `CHANGELOG.md`. The release workflow then runs the tests, tags that commit `v<version>` and publishes both ZIPs.
 
 ## License
 
@@ -175,17 +182,19 @@ A release is published by merging into `main` a new version in `app/src/Version.
 
 ## Português
 
-O Foliore Web é a versão web, para hospedar você mesmo, do [Foliore](https://github.com/JohanKRS/foliore), o gerenciador de bibliotecas EPUB gratuito e de código aberto. Funciona em quase qualquer hospedagem com PHP: envie a pasta, abra o endereço e siga três etapas. A biblioteca fica num banco SQLite, os livros ficam criptografados com a sua senha e a biblioteca sincroniza com o app Foliore para Android pelo Google Drive.
+O Foliore Web é a versão web, para hospedar você mesmo, do [Foliore](https://github.com/JohanKRS/foliore), o gerenciador de bibliotecas EPUB gratuito e de código aberto. Funciona em quase qualquer hospedagem com PHP: envie a pasta, abra o endereço e siga três etapas. A biblioteca fica num banco SQLite, os livros ficam criptografados com a sua senha e ele se instala como app no celular, no tablet e no computador, onde os livros que você abriu podem ser lidos sem conexão.
 
-> **Estado: inicial.** Esta versão traz a instalação, contas para várias pessoas, a importação de EPUB, MOBI e AZW3 pelo navegador, a biblioteca com busca, filtros e ordenação, a edição de metadados e capas, a busca de metadados em catálogos abertos, o download do EPUB preparado, o envio de livros para o Kindle por e-mail, a leitura no navegador, a sincronização de livros, posições de leitura e ajustes com o app Foliore pelo Google Drive, e as funções opcionais de IA com a sua própria chave de API da OpenAI. O login com o ChatGPT chega numa próxima versão.
+O Foliore Web agora é o Foliore principal: o app para Android foi descontinuado, e o código dele continua aberto. Veja [O app Foliore](#o-app-foliore).
+
+> **Estado: inicial.** Esta versão traz a instalação, contas para várias pessoas, a importação de EPUB, MOBI e AZW3 pelo navegador, a biblioteca com busca, filtros e ordenação, a edição de metadados e capas, a busca de metadados em catálogos abertos, o download do EPUB preparado, o envio de livros para o Kindle por e-mail, a leitura no navegador, a instalação como app com leitura sem conexão, e as funções opcionais de IA com a sua própria chave de API da OpenAI. O login com o ChatGPT chega numa próxima versão.
 
 ### Requisitos
 
 - PHP 8.1 ou mais novo, com `pdo_sqlite`, `sodium`, `zip`, `dom`, `mbstring` e `json` (a maioria das hospedagens já tem).
-- Recomendado: `curl` e `openssl` (Google Drive, metadados online, envio para o Kindle e IA), `gd` (miniaturas das capas), `fileinfo`, `intl`.
+- Recomendado: `curl` e `openssl` (metadados online, envio para o Kindle e IA), `gd` (miniaturas das capas), `fileinfo`, `intl`.
 - Apache, LiteSpeed, Nginx, Caddy ou IIS. Sem servidor de banco de dados, Composer, Node ou linha de comando.
 - Qualquer limite de envio funciona: os livros sobem em partes de até 8 MB (metade do `post_max_size`, se for menor), até 256 MB por livro.
-- HTTPS em qualquer endereço acessível pela internet.
+- HTTPS em qualquer endereço acessível pela internet. Instalar o app e ler sem conexão também exigem HTTPS (ou `localhost`).
 
 ### Instalação
 
@@ -212,18 +221,17 @@ docker compose up -d        # depois abra http://localhost:8080
 - Para atualizar, coloque os arquivos do release novo na pasta e rode `docker compose up -d --build`. O volume é mantido.
 - Esqueceu a senha: `docker compose exec foliore-web rm /var/lib/foliore/config.php` e siga [Esqueci a senha](#esqueci-a-senha).
 - Antes de abrir para a internet, coloque um proxy reverso com HTTPS na frente. Defina `FOLIORE_TRUSTED_PROXIES` com os endereços do proxy (por exemplo `172.16.0.0/12` numa rede Docker) para que senhas erradas sejam freadas por visitante; a linha está comentada no `compose.yaml`.
-- Uma imagem montada a partir de um clone do repositório não tem o login do Google; veja [Sincronizar com o app Foliore](#sincronizar-com-o-app-foliore).
 - Fora do Docker, a variável de ambiente `FOLIORE_CONFIG_DIR` faz o mesmo: tira o `config.php`, e a pasta de dados padrão, da pasta do código.
 
 ### Contas
 
-O instalador cria a primeira conta, de administrador. Em **Configurações → Contas**, um administrador pode criar contas para outras pessoas, cada uma com a própria biblioteca, Google Drive, Kindle e IA. Uma conta nova começa com uma senha provisória; no primeiro acesso a pessoa escolhe a própria senha, que tranca os livros dela e gera a chave de recuperação dela, então nem os administradores conseguem abrir os livros dos outros. Os administradores também podem renomear contas, tornar administrador ou usuário, redefinir uma senha esquecida e excluir uma conta com a biblioteca dela. Para entrar, digite o usuário e a senha; depois de atualizar da 0.1.0, o usuário é **admin**. Os detalhes estão em [docs/accounts.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/accounts.md).
+O instalador cria a primeira conta, de administrador. Em **Configurações → Contas**, um administrador pode criar contas para outras pessoas, cada uma com a própria biblioteca, Kindle e IA. Uma conta nova começa com uma senha provisória; no primeiro acesso a pessoa escolhe a própria senha, que tranca os livros dela e gera a chave de recuperação dela, então nem os administradores conseguem abrir os livros dos outros. Os administradores também podem renomear contas, tornar administrador ou usuário, redefinir uma senha esquecida e excluir uma conta com a biblioteca dela. Para entrar, digite o usuário e a senha; depois de atualizar da 0.1.0, o usuário é **admin**. Os detalhes estão em [docs/accounts.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/accounts.md).
 
 Ao atualizar da 0.1.0, a senha dela vira o administrador **admin**, com a mesma senha, a mesma biblioteca e os mesmos navegadores conectados.
 
 ### Esqueci a senha
 
-Se houver outras contas, peça a um administrador para redefinir em **Configurações → Contas**. No próximo acesso você escolhe uma senha nova e digita a sua **chave de recuperação** para manter os livros, ou recomeça com a biblioteca vazia neste servidor (os livros do Google Drive voltam ao sincronizar).
+Se houver outras contas, peça a um administrador para redefinir em **Configurações → Contas**. No próximo acesso você escolhe uma senha nova e digita a sua **chave de recuperação** para manter os livros, ou recomeça com a biblioteca vazia neste servidor.
 
 Para a primeira conta, quando nenhum outro administrador puder ajudar: apague o `config.php` no servidor e abra o endereço de novo. Escolha a mesma pasta de dados e digite a **chave de recuperação** mostrada na instalação: a biblioteca é mantida, os livros abrem com a senha nova e todos os navegadores saem da conta. Sem a chave de recuperação, os livros não podem mais ser abertos, então guarde-a em um lugar seguro. Nas Configurações dá para criar uma nova (a anterior deixa de funcionar).
 
@@ -233,7 +241,7 @@ Livros do Kindle em MOBI ou AZW3 também são importados, como no app. Eles são
 
 ### Ler no navegador
 
-**Ler** na página do livro abre o leitor, o mesmo do app: páginas ou rolagem, temas papel, claro e escuro, a formatação do livro ou a sua (fonte, tamanho, espaçamento, margens), sumário, busca, marcadores, notas numa caixa e livros de layout fixo ajustados à janela. O teclado, a roda do mouse e toques nas bordas da página viram as páginas. Posições e marcadores ficam no formato do app, então passam do navegador para o celular e vice-versa. A biblioteca mostra sob cada capa quanto você já leu e pode ordenar por **Lidos recentemente**.
+**Ler** na página do livro abre o leitor, o mesmo do app: páginas ou rolagem, temas papel, claro e escuro, a formatação do livro ou a sua (fonte, tamanho, espaçamento, margens), sumário, busca, marcadores, notas numa caixa e livros de layout fixo ajustados à janela. O teclado, a roda do mouse e toques nas bordas da página viram as páginas. Posições e marcadores ficam na biblioteca, então qualquer navegador abre o livro onde você parou. A biblioteca mostra sob cada capa quanto você já leu e pode ordenar por **Lidos recentemente**.
 
 ### Metadados online
 
@@ -248,7 +256,7 @@ Livros do Kindle em MOBI ou AZW3 também são importados, como no app. Eles são
 O Foliore Web funciona por completo sem IA. Com a sua própria chave de API da OpenAI, adicionada em **Configurações → Inteligência artificial**, ele faz o que o app faz com uma:
 
 - **Buscar metadados** abre na aba **IA**: uma prévia dos dados do livro, preenchidos e conferidos na web a partir do que está no editor (pode levar até um minuto). **Aplicar prévia** coloca os dados no formulário, e nada fica gravado até você salvar. Os catálogos abertos continuam na aba deles.
-- **Gerar capas**, na página do livro, desenha duas capas novas em estilos diferentes, ou encontra capas já publicadas do livro. As capas encontradas são baixadas e conferidas pelo servidor (só de endereços `https` públicos) e pertencem aos seus titulares: use-as só na sua biblioteca pessoal. **Usar capa** troca a capa do livro na hora. Uma capa desenhada que você usa vira a referência visual dos próximos livros da mesma série, também no app.
+- **Gerar capas**, na página do livro, desenha duas capas novas em estilos diferentes, ou encontra capas já publicadas do livro. As capas encontradas são baixadas e conferidas pelo servidor (só de endereços `https` públicos) e pertencem aos seus titulares: use-as só na sua biblioteca pessoal. **Usar capa** troca a capa do livro na hora. Uma capa desenhada que você usa vira a referência visual dos próximos livros da mesma série.
 - Os dados do livro e o prompt (que você pode editar) vão para a OpenAI com a sua chave, e o uso é cobrado na sua conta da OpenAI. A chave fica selada com a chave da biblioteca no servidor, nunca volta para o navegador e só vai para as suas outras instalações criptografada com a frase-senha dos ajustes.
 
 ### Enviar para o Kindle
@@ -258,11 +266,13 @@ O Foliore Web funciona por completo sem IA. Com a sua própria chave de API da O
 - O seu endereço `@kindle.com` (na Amazon, em *Gerenciar seu conteúdo e dispositivos → Preferências → Configurações de documentos pessoais*).
 - Um remetente SMTP: o e-mail, o servidor, a porta, o usuário e a senha. No Gmail, use `smtp.gmail.com`, porta 587 e uma [senha de app](https://myaccount.google.com/apppasswords). Adicione esse mesmo e-mail aos remetentes aprovados na Amazon.
 
-A porta 465 usa TLS desde o início; qualquer outra porta precisa oferecer STARTTLS. O certificado do servidor é sempre conferido, e a senha nunca vai por uma conexão sem criptografia. A senha do SMTP fica selada com a chave da biblioteca, como o login do Google. Vários livros vão no menor número de e-mails que caibam em 24 MB, e o primeiro e-mail que falhar interrompe o resto. Um envio que caiu no meio fica marcado como sem confirmação e nunca é repetido sozinho: confira os enviados antes. Algumas hospedagens bloqueiam o envio de e-mail pelo PHP; nesse caso o erro diz que não foi possível conectar ao servidor SMTP.
+A porta 465 usa TLS desde o início; qualquer outra porta precisa oferecer STARTTLS. O certificado do servidor é sempre conferido, e a senha nunca vai por uma conexão sem criptografia. A senha do SMTP fica selada com a chave da biblioteca, como os livros. Vários livros vão no menor número de e-mails que caibam em 24 MB, e o primeiro e-mail que falhar interrompe o resto. Um envio que caiu no meio fica marcado como sem confirmação e nunca é repetido sozinho: confira os enviados antes. Algumas hospedagens bloqueiam o envio de e-mail pelo PHP; nesse caso o erro diz que não foi possível conectar ao servidor SMTP.
 
-### No computador
+### No tablet e no computador
 
-Numa tela com 840 pixels de largura ou mais, o cabeçalho reúne a navegação: o Foliore e o nome da página à esquerda; a **Biblioteca**, os botões da própria página e a sua conta à direita. O menu da conta abre as **Configurações**, sincroniza na hora (ou configura a sincronização) e sai da conta. Uma faixa fina embaixo mostra quando a biblioteca sincronizou pela última vez, com **Sincronizar agora**, a versão e a **Lixeira**, com o número de livros nela. No celular, a barra de baixo continua, como no app.
+No computador, ou no tablet deitado, com 840 pixels de largura ou mais, o cabeçalho reúne a navegação: o Foliore e o nome da página à esquerda; a **Biblioteca**, os botões da própria página e a sua conta à direita. O menu da conta abre as **Configurações**, instala o app (quando o navegador oferece) e sai da conta. Uma faixa fina embaixo mostra a versão e a **Lixeira**, com o número de livros nela, e avisa quando não há conexão.
+
+O tablet em pé mantém o layout de tablet do app: a barra de baixo tem **Biblioteca**, **Lixeira** e **Configurações**, com as ações do livro ao lado na página dele, e a página do livro mostra a capa à esquerda e os detalhes à direita. No celular, a barra de baixo tem o mesmo, como no app.
 
 ### Selecionar vários livros
 
@@ -270,20 +280,23 @@ Na biblioteca, passe o mouse sobre uma capa e clique no círculo que aparece nel
 
 ### Lixeira
 
-Excluir livros, na biblioteca ou na página de um livro, leva os livros para a **Lixeira**, com **Desfazer** logo em seguida. Eles ficam lá por 30 dias e depois são excluídos de vez. Na Lixeira, **Restaurar** traz um livro de volta, e **Excluir de vez** e **Esvaziar a Lixeira** apagam na hora. Com a sincronização, a Lixeira é a mesma no app e nas suas outras instalações: um livro movido para a Lixeira, restaurado ou excluído de vez em uma delas aparece assim nas outras depois da próxima sincronização. O formato está em [docs/trash.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/trash.md).
+Excluir livros, na biblioteca ou na página de um livro, leva os livros para a **Lixeira**, com **Desfazer** logo em seguida. Eles ficam lá por 30 dias e depois são excluídos de vez. Na Lixeira, **Restaurar** traz um livro de volta, e **Excluir de vez** e **Esvaziar a Lixeira** apagam na hora. O formato está em [docs/trash.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/trash.md).
 
-### Sincronizar com o app Foliore
+### Instalar como app
 
-Em **Configurações → Google Drive**, escolha **Conectar Google Drive** e entre na mesma conta Google do app Foliore. Depois de permitir o acesso, o Google leva você a um endereço começando com `http://127.0.0.1:8765` que não carrega: copie o endereço inteiro da barra de endereços e cole de volta no Foliore Web. Esse passo a mais é o único jeito de o Google deixar um servidor próprio chegar à pasta oculta do app no Drive.
+O Foliore Web é um app web progressivo (PWA): no celular, no tablet ou no computador, o navegador o instala com o ícone dele, e ele abre na própria janela. No Chrome, no Edge e em outros navegadores que oferecem, use **Instalar o app** na biblioteca vazia, no menu da conta ou em **Configurações → App**, ou o botão de instalar do próprio navegador. No iPhone ou iPad, abra no Safari e escolha **Compartilhar → Adicionar à Tela de Início**. Instalar exige HTTPS.
 
-- A web e o app compartilham uma biblioteca na área oculta do Foliore no Drive, no formato do app: livros, edições, capas, a Lixeira e exclusões vão e voltam, e as posições de leitura do app são mantidas. Um livro apagado aqui é apagado no celular, e vice-versa. Edições feitas nos dois lados ao mesmo tempo são mescladas quando mexem em campos diferentes; senão, as duas versões ficam, como no app.
-- A sincronização roda enquanto a biblioteca está aberta num navegador: ao abrir, pouco depois de cada mudança, ao voltar para a aba e em **Sincronizar agora**. O servidor não sincroniza sozinho, porque os livros estão criptografados com a sua senha.
-- As posições de leitura também têm um caminho mais rápido: sair de um livro, ou fechar ou esconder a aba, envia um arquivo pequeno com as posições e marcadores desta biblioteca, e abrir um livro lê os arquivos dos outros aparelhos. Se o celular estiver mais adiante, o leitor pergunta se você quer continuar de lá. O formato está em [docs/reading-channel.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/reading-channel.md).
-- O e-mail do Kindle e o remetente SMTP também vão junto com a biblioteca, então você só digita uma vez. A senha do SMTP e a chave de API da OpenAI só vão criptografadas com uma frase-senha que você digita uma vez em cada instalação, em **Configurações → Google Drive**; o Drive nunca as vê abertas. O tema, o idioma e o login do Google ficam em cada instalação. O formato está em [docs/settings-sync.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/settings-sync.md), o mesmo do app.
-- Se a biblioteca do Drive foi apagada ou esvaziada em outro lugar, a sincronização pausa em vez de enviar tudo de novo, até você escolher **Recriar no Drive com esta biblioteca**.
-- Esta versão grava o formato v5 da biblioteca, que trouxe a Lixeira. A primeira sincronização atualiza a biblioteca do Drive, e versões do app de antes da Lixeira deixam de sincronizar com ela até serem atualizadas.
-- **Desconectar sem apagar** esquece o login do Google só neste servidor. Nunca revoga o acesso do Foliore, o que desconectaria o app também.
-- Os ZIPs do release já incluem o login do Google do Foliore. Uma cópia feita a partir do código-fonte precisa de um cliente OAuth próprio do tipo *App para computador* no Google Cloud (API do Drive ativada, escopo `drive.appdata`), configurado no `config.php` como `'google_client_id'` e `'google_client_secret'`. Essa cópia vê a própria pasta no Drive, não a do app.
+- Sem conexão o Foliore continua abrindo: o navegador guarda a página e os scripts de cada versão, e a biblioteca mostra as últimas listas e capas que viu. Uma barra embaixo avisa que não há conexão.
+- Os últimos 20 livros que você abriu ficam guardados naquele navegador e abrem sem conexão onde você parou. O ponto a que você chegar sem conexão espera ali e vai para o servidor quando a conexão voltar; se outro navegador tiver lido mais adiante nesse meio-tempo, vale o mais recente. Sem conexão, os livros não guardados aparecem apagados na biblioteca.
+- O que o navegador guarda pertence à conta conectada: sair da conta, ou entrar com outra, apaga tudo. **Configurações → App** mostra quantos livros estão guardados, apaga esses livros e pode parar de guardar livros naquele navegador.
+- No servidor nada muda: os livros continuam criptografados lá. As cópias no navegador ficam protegidas como os demais dados dele, pelo aparelho.
+- Uma atualização do Foliore Web é aplicada na próxima vez que o app abrir com conexão.
+
+### O app Foliore
+
+O app Foliore para Android foi descontinuado: o Foliore Web, instalado como app, ocupa o lugar dele. O código do app continua aberto em [JohanKRS/foliore](https://github.com/JohanKRS/foliore).
+
+Desde a 0.8.0 o Foliore Web não sincroniza mais com o app nem com outras instalações pelo Google Drive, e as configurações não viajam mais entre elas: tudo fica no seu servidor. Os livros sincronizados antes continuam na biblioteca. A pasta do Drive fica como estava; o Foliore Web não lê nem grava mais nela.
 
 ### Seus livros ficam criptografados
 
@@ -309,7 +322,8 @@ Como no app, a biblioteca vazia e o fim das Configurações têm links para EPUB
 - Toda alteração exige um pedido JSON com um cabeçalho próprio e um token da sessão, então outros sites não agem em seu nome.
 - As páginas usam uma Content Security Policy rígida: sem scripts embutidos e nada carregado de outros sites. A política permite compilar WebAssembly (`'wasm-unsafe-eval'`), para o conversor de MOBI, mas não `eval`.
 - O leitor tira os scripts do próprio livro e mostra cada capítulo num quadro isolado com uma política própria, então um livro não consegue rodar código nem carregar nada da internet. Links para outros sites só abrem depois que você confirma.
-- O login do Google Drive, a senha do SMTP e a chave de API da OpenAI são selados com a chave da biblioteca, como os livros, então só funcionam enquanto você está conectado.
+- A senha do SMTP e a chave de API da OpenAI são seladas com a chave da biblioteca, como os livros, então só funcionam enquanto você está conectado.
+- O service worker só guarda cópias dos arquivos e respostas do próprio Foliore; não envia nada para nenhum outro lugar.
 
 ### Licença
 

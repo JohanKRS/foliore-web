@@ -1,5 +1,5 @@
-// The Trash (sync format v5, docs/trash.md): books deleted from the library
-// stay here for 30 days, on every device that syncs it, and can come back.
+// The Trash (docs/trash.md): books deleted from the library stay here for
+// 30 days and can come back.
 
 import { html, useEffect, useState } from '../lib.js';
 import { api } from '../api.js';
@@ -12,17 +12,17 @@ import { Cover } from './library.js';
 const DAY = 24 * 60 * 60 * 1000;
 
 /** How long until a book is deleted for good. */
-function remaining(book, syncing) {
+function remaining(book) {
   if (book.deleteAt == null) return null;
   const days = Math.ceil((book.deleteAt - Date.now()) / DAY);
-  // Without sync the server deletes those books before listing them; with sync, the sync does.
-  if (days <= 0) return syncing ? t('trash.dueNextSync') : null;
+  // The server deletes those books before listing them.
+  if (days <= 0) return null;
   return t('trash.daysLeft', { count: days });
 }
 
-function TrashRow({ book, syncing, busy, onRestore, onDelete }) {
+function TrashRow({ book, busy, onRestore, onDelete }) {
   const authors = authorsLabel(book.authors);
-  const left = remaining(book, syncing);
+  const left = remaining(book);
   return html`
     <li class="trash-row">
       <div class="trash-cover">
@@ -46,8 +46,8 @@ function TrashRow({ book, syncing, busy, onRestore, onDelete }) {
     </li>`;
 }
 
-/** #/trash. `books` is the library list; a new one (after a sync, say) reloads the Trash too. */
-export function TrashView({ books, onChanged, sync, banner }) {
+/** #/trash. `books` is the library list; a new one (after a restore, say) reloads the Trash too. */
+export function TrashView({ books, onChanged, banner }) {
   const [trash, setTrash] = useState(null);
   const [error, setError] = useState(null);
   const [actionError, setActionError] = useState(null);
@@ -122,7 +122,7 @@ export function TrashView({ books, onChanged, sync, banner }) {
         <p class="hint">${t('trash.hint')}</p>
         <ul class="trash-list">
           ${list.map((book) => html`
-            <${TrashRow} key=${book.id} book=${book} syncing=${trash.syncing} busy=${busy}
+            <${TrashRow} key=${book.id} book=${book} busy=${busy}
               onRestore=${() => restore(book)} onDelete=${() => setDialog({ book })} />`)}
         </ul>
         <div class="actions end">
@@ -140,5 +140,5 @@ export function TrashView({ books, onChanged, sync, banner }) {
           confirmLabel=${t('trash.empty')} onClose=${() => setDialog(null)}
           onConfirm=${() => deleteForever(null)} />`}
     </section>
-    <${BottomBar} active="trash" sync=${sync} />`;
+    <${BottomBar} active="trash" />`;
 }

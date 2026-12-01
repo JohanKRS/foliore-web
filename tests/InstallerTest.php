@@ -145,7 +145,7 @@ final class InstallerTest extends TestCase
         $pdo = Database::open("$root/data/foliore.sqlite");
         $settings = new Settings($pdo);
         $deviceId = $settings->get('device_id');
-        $settings->set('secret.drive_refresh_token', 'v1:sealed');
+        $settings->set('secret.smtp_password', 'v1:sealed');
         $pdo->exec("INSERT INTO sessions (id_hash, csrf_token, created_at, last_seen_at, expires_at) VALUES ('h', 'c', 1, 1, 9999999999)");
         unset($pdo, $settings);
 
@@ -156,12 +156,12 @@ final class InstallerTest extends TestCase
 
         $pdo = Database::open("$root/data/foliore.sqlite");
         $settings = new Settings($pdo);
-        $this->assertSame($deviceId, $settings->get('device_id'), 'the sync identity survives');
+        $this->assertSame($deviceId, $settings->get('device_id'), 'the installation keeps its identity');
         $owner = (new Accounts($pdo))->owner();
         $this->assertSame(1, (new Accounts($pdo))->count(), 'the first account is reset, not duplicated');
         $this->assertSame('johan', $owner->username);
         $this->assertTrue(Passwords::verify('second password', $owner->passwordHash));
-        $this->assertSame(null, $settings->get('secret.drive_refresh_token'), 'secrets sealed with the old key are dropped');
+        $this->assertSame(null, $settings->get('secret.smtp_password'), 'secrets sealed with the old key are dropped');
         $this->assertSame(0, (int) $pdo->query('SELECT COUNT(*) FROM sessions')->fetchColumn());
     }
 

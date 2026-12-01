@@ -46,14 +46,14 @@ final class AiController
         if (!$this->settings()->saveApiKey(Guard::string($request->json(), 'apiKey', 1024), $key->publicKey)) {
             throw new HttpError(400, 'invalid_api_key');
         }
-        return $this->changed($key);
+        return $this->saved();
     }
 
     public function clearKey(Request $request): Response
     {
-        $session = Guard::session($this->app, $request);
+        Guard::session($this->app, $request);
         $this->settings()->clearApiKey();
-        return $this->changed(Guard::libraryKey($this->app, $session));
+        return $this->saved();
     }
 
     /** The book's details as the AI fills and corrects them; the editor shows them before applying. */
@@ -172,10 +172,9 @@ final class AiController
         return Response::json(['book' => LibraryController::detail($book, new Books($this->app->pdo()))]);
     }
 
-    private function changed(LibraryKey $key): Response
+    private function saved(): Response
     {
-        $outcome = SettingsSyncController::changed($this->app, $key, 'openai');
-        return Response::json(['ai' => $this->settings()->status(), 'settingsSync' => $outcome]);
+        return Response::json(['ai' => $this->settings()->status()]);
     }
 
     private function service(LibraryKey $key): AiService

@@ -17,7 +17,7 @@ final class Database
         ]);
         $pdo->exec('PRAGMA foreign_keys = ON');
         $pdo->exec('PRAGMA busy_timeout = 15000');
-        // WAL lets the reader keep working while a sync writes. Some network
+        // WAL lets the reader keep working while another request writes. Some network
         // filesystems refuse it; SQLite then stays in its default journal mode.
         try {
             $pdo->query('PRAGMA journal_mode = WAL')->fetchAll();

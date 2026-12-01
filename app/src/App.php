@@ -19,7 +19,8 @@ use PDO;
 
 /**
  * One request: loads config.php, opens the database (bringing its schema up to
- * date), and hands the request to the API or to the page shell.
+ * date), and hands the request to the API or to the page shell. The app's
+ * manifest and service worker need neither (see Pwa).
  *
  * Two databases can be in play. The main one (data/foliore.sqlite) lists the
  * accounts and their sessions; the library of the account signed in for this
@@ -37,11 +38,6 @@ final class App
     private \Closure $clock;
     private readonly bool $realClock;
 
-    /** Tests replace Google: a fake Drive client for a token, the token endpoint, the OAuth client. */
-    public ?\Closure $driveClient = null;
-    public ?\Closure $googlePost = null;
-    /** @var array{id: string, secret: string}|null */
-    public ?array $googleClient = null;
     /** Tests answer catalog addresses here instead of the network (see Metadata\Fetcher). */
     public ?\Closure $metadataFetch = null;
     /** Tests send Kindle e-mail to a local SMTP server that trusts their own certificate. */
@@ -180,6 +176,14 @@ final class App
     public function handle(Request $request): Response
     {
         $route = $request->route();
+        // index.php?pwa=manifest and index.php?pwa=sw: the app's manifest and service worker.
+        $pwa = $request->query['pwa'] ?? null;
+        if ($route === null && is_string($pwa)) {
+            $response = (new Pwa($this->root))->handle($pwa);
+            if ($response !== null) {
+                return Headers::apply($response);
+            }
+        }
         try {
             $response = $route === null ? (new Shell($this))->render($request) : (new Router($this))->dispatch($request, $route);
         } catch (HttpError $error) {

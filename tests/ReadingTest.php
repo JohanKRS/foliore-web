@@ -4,21 +4,14 @@ declare(strict_types=1);
 
 namespace Foliore\Tests;
 
+use Foliore\Json\JsonNumber;
+use Foliore\Json\JsonObject;
 use Foliore\Library\Reading;
-use Foliore\Sync\Json;
-use Foliore\Sync\JsonNumber;
-use Foliore\Sync\JsonObject;
-use Foliore\Sync\Journal;
-use Foliore\Sync\ReadingChannel;
-use Foliore\Sync\ReadingState;
+use Foliore\Library\ReadingState;
+use Foliore\Storage\Database;
+use Foliore\Storage\Migrator;
 
-require_once __DIR__ . '/SyncDevice.php';
-
-/**
- * Reading positions and bookmarks: the app's records (ReadingState.kt), the
- * reader's API, the full sync carrying them both ways, and the reading
- * channel's file format.
- */
+/** Reading positions and bookmarks: the app's records (ReadingState.kt) and the reader's API. */
 final class ReadingTest extends TestCase
 {
     private const HASH = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
@@ -39,9 +32,10 @@ final class ReadingTest extends TestCase
 
     public function testPositionsAndBookmarksAreTheAppsRecords(): void
     {
-        $device = new SyncDevice($this->temporaryDir(), $this->temporaryDir(), 'web-a');
-        $reading = $device->reading();
-        $now = $device->now * 1000;
+        $pdo = Database::open($this->temporaryDir() . '/foliore.sqlite');
+        (new Migrator($pdo, dirname(__DIR__) . '/app/migrations'))->migrate();
+        $now = 1_800_000_000_000;
+        $reading = new Reading($pdo, 'web-a', static fn (): int => $now);
 
         $this->assertTrue($reading->savePosition('book-1', self::HASH, self::locator('OEBPS/ch1.xhtml', 0.25, 120, 'Era uma vez')));
         $this->assertFalse($reading->savePosition('book-1', self::HASH, self::locator('OEBPS/ch1.xhtml', 0.25, 120, 'Era uma vez')), 'the same place is not saved again');
@@ -65,27 +59,28 @@ final class ReadingTest extends TestCase
         $this->assertTrue($reading->deleteBookmark($id));
         $this->assertSame([], $reading->bookmarks('book-1', self::HASH));
         $kept = $reading->state()->bookmarks;
-        $this->assertSame(true, $kept[0]->get('deleted'), 'a deletion stays as a newer record, so other devices drop the bookmark too');
+        $this->assertSame(true, $kept[0]->get('deleted'), 'a deletion stays as a newer record');
 
         foreach ([['href' => '../x.xhtml'], ['href' => '/x.xhtml'], ['href' => 'x.xhtml', 'progression' => 1.5], ['href' => 'x.xhtml', 'textOffset' => -1],
             ['href' => 'https://example.com/x'], ['href' => 'x.xhtml', 'quote' => str_repeat('a', 201)], ['href' => '']] as $bad) {
             $this->assertSame(null, Reading::locator($bad + ['progression' => 0, 'textOffset' => 0, 'quote' => '']), json_encode($bad));
         }
 
-        // Progress read here counts for this edition only; a position synced from elsewhere tells when it was last read.
+        // Progress counts for this edition only; the newest position tells when it was last read.
         $reading->saveProgress('book-1', self::HASH, 0.4);
         $reading->saveProgress('book-3', str_repeat('c', 64), 1.7);
         $activity = $reading->activity(['book-1' => self::HASH, 'book-2' => self::HASH, 'book-3' => str_repeat('d', 64)]);
         $this->assertSame(['book-1'], array_keys($activity), 'unread books and other editions are left out');
         $this->assertSame(0.4, $activity['book-1']['fraction']);
-        $this->assertSame($now + 5001, $activity['book-1']['lastReadAt'], 'the newest of this progress and the synced position');
+        $this->assertSame($now + 5001, $activity['book-1']['lastReadAt'], 'the newest of this progress and the position');
         $reading->merge(ReadingState::of([self::position('book-2', self::locator('a.xhtml'), $now + 9000, 'android-1')]));
         $this->assertSame(['fraction' => null, 'lastReadAt' => $now + 9000], $reading->activity(['book-2' => self::HASH])['book-2']);
 
-        $reading->retain(['book-2' => true]);
-        $this->assertSame([], $reading->activity(['book-1' => self::HASH]), 'progress of books no longer here is dropped');
-        $reading->retain([]);
-        $this->assertTrue($reading->state()->isEmpty(), 'records of books no longer here are dropped');
+        // A position read offline comes later with its time: it only counts when nothing newer was saved since.
+        $this->assertFalse($reading->savePosition('book-2', self::HASH, self::locator('b.xhtml'), $now + 8000), 'older than the saved one');
+        $this->assertSame('a.xhtml', $reading->position('book-2', self::HASH)->object('locator')->get('href'));
+        $this->assertTrue($reading->savePosition('book-2', self::HASH, self::locator('c.xhtml'), $now + 9500));
+        $this->assertSame('c.xhtml', $reading->position('book-2', self::HASH)->object('locator')->get('href'));
     }
 
     public function testTheReaderApi(): void
@@ -107,7 +102,6 @@ final class ReadingTest extends TestCase
         $this->assertSame('Um', $added['bookmarks'][0]['title']);
         $shown = self::body($this->request($app, 'GET', 'reading', null, $cookies, [], '203.0.113.7', ['id' => $id]));
         $this->assertSame($locator, $shown['position']['locator']);
-        $this->assertSame(true, $shown['position']['own']);
         $removed = self::body($this->request($app, 'POST', 'reading/bookmark-delete', ['id' => $id, 'bookmark' => $added['bookmarks'][0]['id']], $cookies, $csrf));
         $this->assertSame([], $removed['bookmarks']);
 
@@ -122,12 +116,15 @@ final class ReadingTest extends TestCase
             $this->assertSame('invalid_field', self::errorCode($this->request($app, 'POST', 'reading/position', ['id' => $id, 'fraction' => $bad], $cookies, $csrf)), json_encode($bad));
         }
 
-        // Without Google Drive, leaving and pulling only save here.
-        $this->assertSame(['saved' => true, 'channel' => 'off'], self::body($this->request($app, 'POST', 'reading/leave',
-            ['id' => $id, 'locator' => ['href' => 'OEBPS/text/chapter.xhtml', 'progression' => 0.75, 'textOffset' => 90, 'quote' => '']], $cookies, $csrf)));
-        $this->assertSame('off', self::body($this->request($app, 'POST', 'reading/pull', ['id' => $id], $cookies, $csrf))['channel']);
-        $this->assertSame(['saved' => false, 'channel' => 'off'], self::body($this->request($app, 'POST', 'reading/leave', ['id' => $id, 'fraction' => 0.5], $cookies, $csrf)));
+        // Leaving the book sends the last place with the progress; a place read offline carries its time.
+        $this->assertSame(['saved' => true], self::body($this->request($app, 'POST', 'reading/position',
+            ['id' => $id, 'locator' => ['href' => 'OEBPS/text/chapter.xhtml', 'progression' => 0.75, 'textOffset' => 90, 'quote' => ''], 'fraction' => 0.5], $cookies, $csrf)));
         $this->assertSame(0.5, self::body($this->request($app, 'GET', 'books', null, $cookies))['books'][0]['reading']['fraction']);
+        $this->assertSame(['saved' => false], self::body($this->request($app, 'POST', 'reading/position',
+            ['id' => $id, 'locator' => ['href' => 'OEBPS/text/chapter.xhtml', 'progression' => 0.1, 'textOffset' => 5, 'quote' => ''], 'at' => 1_700_000_000_000], $cookies, $csrf)), 'a newer place was saved since');
+        $this->assertSame(90, self::body($this->request($app, 'GET', 'reading', null, $cookies, [], '203.0.113.7', ['id' => $id]))['position']['locator']['textOffset']);
+        $this->assertSame('invalid_field', self::errorCode($this->request($app, 'POST', 'reading/position', ['id' => $id, 'at' => 'yesterday'], $cookies, $csrf)));
+        $this->assertSame('not_found', self::errorCode($this->request($app, 'POST', 'reading/leave', ['id' => $id], $cookies, $csrf)), 'the reading channel is gone');
 
         // The reader opens the prepared EPUB without counting it as an export.
         $open = self::body($this->request($app, 'POST', 'books/open', ['id' => $id], $cookies, $csrf));
@@ -142,63 +139,6 @@ final class ReadingTest extends TestCase
         $this->assertTrue(preg_match("/script-src 'self' 'nonce-[A-Za-z0-9_-]+';/", $policy) === 1, $policy);
         $library = $app->handle(new \Foliore\Http\Request('GET', [], ['REQUEST_METHOD' => 'GET', 'SCRIPT_NAME' => '/index.php'], $cookies));
         $this->assertTrue(str_contains($library->headers['Content-Security-Policy'], "style-src 'self';"), 'the rest of the app keeps the strict policy');
-    }
-
-    public function testTheFullSyncCarriesPositionsBothWays(): void
-    {
-        $remote = $this->temporaryDir();
-        $a = new SyncDevice($this->temporaryDir(), $remote, 'web-a');
-        $b = new SyncDevice($this->temporaryDir(), $remote, 'web-b');
-        $id = $a->import($this->makeEpub(['title' => 'Lido']));
-        $a->sync();
-        $b->sync();
-        $hash = $a->books->get($id)['book']['originalHashSha256'];
-
-        $a->reading()->savePosition($id, $hash, self::locator('OEBPS/text/chapter.xhtml', 0.3, 10, 'Um'));
-        $a->sync();
-        $b->sync();
-        $this->assertSame(10, $b->reading()->position($id, $hash)->object('locator')->int('textOffset'));
-        $this->assertSame('web-a', $b->reading()->position($id, $hash)->get('deviceId'));
-
-        $b->now += 600;
-        $b->reading()->savePosition($id, $hash, self::locator('OEBPS/text/chapter.xhtml', 0.6, 20, 'Dois'));
-        $b->reading()->addBookmark($id, $hash, self::locator('OEBPS/text/chapter.xhtml', 0.6, 20), 'Marcado');
-        $b->sync();
-        $a->sync();
-        $this->assertSame(20, $a->reading()->position($id, $hash)->object('locator')->int('textOffset'));
-        $this->assertSame(['Marcado'], array_map(static fn (JsonObject $x): string => $x->get('title'), $a->reading()->bookmarks($id, $hash)));
-
-        $a->reading()->saveProgress($id, $hash, 0.6);
-        $a->editor()->delete([$id]);
-        $this->assertTrue($a->reading()->state()->isEmpty(), 'a deleted book takes its positions and bookmarks with it');
-        $this->assertSame([], $a->reading()->activity([$id => $hash]));
-        $a->sync();
-        $b->sync();
-        $this->assertTrue($b->reading()->state()->isEmpty());
-    }
-
-    public function testReadingFilesFollowTheFormat(): void
-    {
-        $file = Json::encode(new JsonObject([
-            'format' => ReadingChannel::FORMAT,
-            'version' => new JsonNumber('1'),
-            'libraryId' => 'lib-1',
-            'deviceId' => 'android-1',
-            'deviceName' => 'Pixel 8',
-            'updatedAt' => new JsonNumber('1800000000000'),
-            'positions' => [self::position('book-1', self::locator('a.xhtml'), 5, 'android-1'), new JsonObject(['bookId' => 'bad'])],
-            'bookmarks' => [],
-        ]));
-        $decoded = ReadingChannel::decodeFile($file, 'lib-1');
-        $this->assertSame('Pixel 8', $decoded['deviceName']);
-        $this->assertSame(1, count($decoded['state']->positions), 'records that do not decode are left out');
-        $this->assertSame(null, ReadingChannel::decodeFile($file, 'another-library'));
-        $this->assertSame('android-1', ReadingChannel::decodeFile($file, null)['deviceId']);
-        $this->assertSame(null, ReadingChannel::decodeFile(str_replace('"version":1', '"version":2', $file), 'lib-1'), 'a newer version is not read');
-        $this->assertSame(null, ReadingChannel::decodeFile('{"format":"other","version":1,"deviceId":"x"}', null));
-        $this->assertSame(null, ReadingChannel::decodeFile('not json', null));
-        $this->assertTrue(ReadingChannel::isReadingFile('foliore-reading-android-1.json'));
-        $this->assertFalse(ReadingChannel::isReadingFile(Journal::COMMIT_PREFIX . 'x.json'));
     }
 
     /** @return array{0: \Foliore\App, 1: array<string, string>, 2: array<string, string>} */

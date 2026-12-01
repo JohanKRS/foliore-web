@@ -27,7 +27,7 @@ export function useAiStatus() {
 }
 
 /** The AI part of Settings: the OpenAI API key, kept sealed on this server. */
-export function AiSection({ synced = null, onSaved = () => {} }) {
+export function AiSection() {
   const [status, setStatus] = useState(null);
   const [key, setKey] = useState('');
   const [busy, setBusy] = useState(false);
@@ -43,11 +43,6 @@ export function AiSection({ synced = null, onSaved = () => {} }) {
     api('ai').then((result) => remember(result.ai), setError);
   }, []);
 
-  useEffect(() => {
-    // A key saved or removed on another installation arrived with the settings sync.
-    if (synced && status && synced.hasApiKey !== status.hasApiKey) remember(synced);
-  }, [synced]);
-
   async function run(route, body, message) {
     setBusy(true);
     setError(null);
@@ -56,7 +51,6 @@ export function AiSection({ synced = null, onSaved = () => {} }) {
       remember((await api(route, body)).ai);
       setKey('');
       setNotice(message);
-      onSaved();
     } catch (failure) {
       setError(failure);
     } finally {

@@ -13,13 +13,12 @@ use Foliore\Http\Response;
 use Foliore\Library\Books;
 use Foliore\Library\Editor;
 use Foliore\Library\Reading;
+use Foliore\Library\Trash;
 use Foliore\Metadata\Enricher;
 use Foliore\Metadata\HttpFailure;
 use Foliore\Storage\BlobError;
 use Foliore\Storage\BlobStore;
 use Foliore\Storage\TempFiles;
-use Foliore\Sync\GoogleAuth;
-use Foliore\Sync\Trash;
 
 /**
  * The library: list, details, edits, covers, downloads and deletion. Files are
@@ -59,7 +58,6 @@ final class LibraryController
             'books' => array_map(static fn (array $item): array => self::summary($item) + [
                 'deleteAt' => self::deleteAt($item['book']['trashedAt']),
             ], $books),
-            'syncing' => $this->syncing(),
         ]);
     }
 
@@ -88,17 +86,9 @@ final class LibraryController
         return $millis === null ? null : $millis + Trash::RETENTION_SECONDS * 1000;
     }
 
-    /** Whether this library syncs with Drive: then the sync empties the Trash, after hearing from the other devices. */
-    private function syncing(): bool
-    {
-        return GoogleAuth::isConnected($this->app->settings());
-    }
-
     private function deleteExpiredTrash(): void
     {
-        if (!$this->syncing()) {
-            $this->editor()->deleteExpiredTrash();
-        }
+        $this->editor()->deleteExpiredTrash();
     }
 
     public function show(Request $request): Response
@@ -315,7 +305,6 @@ final class LibraryController
             'seriesName' => $metadata['seriesName'],
             'seriesIndex' => $metadata['seriesIndex'],
             'status' => $book['status'],
-            'syncStatus' => $book['syncStatus'],
             'importedAt' => $book['importedAt'],
             'updatedAt' => $book['updatedAt'],
             'revision' => $book['revision'],
@@ -335,7 +324,6 @@ final class LibraryController
             'fileSizeBytes' => $book['fileSizeBytes'],
             'lastPreparedAt' => $book['lastPreparedAt'],
             'lastExportedAt' => $book['lastExportedAt'],
-            'lastSyncedAt' => $book['lastSyncedAt'],
             'technicalStatus' => $book['technicalStatus'],
             'prepared' => $book['preparedFilePath'] !== null,
             'coverFull' => $book['coverImagePath'],

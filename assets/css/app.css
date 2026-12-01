@@ -978,35 +978,15 @@ button.ghost:hover {
   font-weight: 500;
 }
 
-.kindle-state,
-.sync-state {
+.kindle-state {
   margin: 0 0 12px;
   color: var(--muted);
   font-size: 14px;
   overflow-wrap: anywhere;
 }
 
-.kindle-state.ready,
-.sync-state.ready {
+.kindle-state.ready {
   color: var(--moss);
-}
-
-/* The settings that travel with the library, under the Google Drive buttons. */
-.settings-sync {
-  margin-top: 28px;
-  padding-top: 20px;
-  border-top: 1px solid var(--line);
-  scroll-margin-top: 80px;
-}
-
-.settings-sync .actions + .notice,
-.settings-sync form + .notice,
-.settings-sync .actions + .hint {
-  margin-top: 16px;
-}
-
-.settings-sync .link-button {
-  text-align: start;
 }
 
 .field-row.smtp-server {
@@ -1112,7 +1092,7 @@ button.ghost:hover {
   margin-top: 0;
 }
 
-/* The bottom bar: the sync line, a book's actions, then Library, Sync and Settings. */
+/* The bottom bar: the connection (only when there is none), a book's actions, then Library, Trash and Settings. */
 .bottom-bar {
   position: fixed;
   left: 0;
@@ -1128,8 +1108,12 @@ button.ghost:hover {
   -webkit-backdrop-filter: blur(24px) saturate(1.1);
 }
 
-.sync-status {
+.bar-status {
   grid-area: status;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   width: 100%;
   max-width: 560px;
   margin: 0 auto;
@@ -1137,33 +1121,18 @@ button.ghost:hover {
   color: var(--nav-muted);
   font-size: 12px;
   line-height: 16px;
-  text-align: center;
 }
 
-.sync-line {
+.bar-status .icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+
+.bar-line {
   grid-area: line;
-  position: relative;
   height: 1px;
-  overflow: hidden;
   background: color-mix(in srgb, var(--line) 58%, transparent);
-}
-
-.sync-line.running {
-  height: 2px;
-}
-
-.sync-line span {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  background: var(--accent);
-  transition: width 0.3s ease;
-}
-
-.sync-line.indeterminate span {
-  width: 35%;
-  animation: progress-slide 1.2s ease-in-out infinite;
 }
 
 .bottom-nav,
@@ -1228,6 +1197,28 @@ button.ghost:hover {
   height: 21px;
 }
 
+.nav-icon {
+  position: relative;
+  display: inline-flex;
+}
+
+/* The Trash's count, as an app's badge on its icon. */
+.nav-badge {
+  position: absolute;
+  top: -6px;
+  left: calc(100% - 7px);
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+
 .nav-label {
   max-width: 100%;
   overflow: hidden;
@@ -1244,26 +1235,7 @@ button.ghost:hover {
   font-weight: 700;
 }
 
-.nav-item.sync:disabled {
-  cursor: default;
-  color: var(--accent);
-}
-
-.nav-item.sync.running .icon {
-  animation: sync-spin 1.6s linear infinite;
-}
-
-.nav-item.sync.attention {
-  color: var(--danger);
-}
-
-@keyframes sync-spin {
-  to {
-    transform: rotate(-360deg);
-  }
-}
-
-/* Tablet and computer: Library, Sync and Settings stay together, as on the app's tablets. */
+/* A tablet (and a computer before its own header): Library, Trash and Settings stay together, as on the app's tablets. */
 @media (min-width: 840px) {
   .bottom-nav {
     width: min(560px, 100% - 52px);
@@ -1302,16 +1274,17 @@ button.ghost:hover {
 }
 
 /*
- * Tablet and computer: the navigation is all at the top (Foliore, Library and
- * Trash, the screen's actions and the account's menu) and a thin strip at the
- * bottom shows the sync and the version. Both edges line up with the
- * library's grid, 28 px in.
+ * Computer, or a tablet turned sideways: the navigation is all at the top
+ * (Foliore, Library, the screen's actions and the account's menu) and a thin
+ * strip at the bottom shows the connection, the version and the Trash. Both
+ * edges line up with the library's grid, 28 px in. A tablet held upright
+ * keeps the app's tablet bar above. The same query as WIDE in chrome.js.
  */
 .footer-strip {
   display: none;
 }
 
-@media (min-width: 840px) {
+@media (min-width: 840px) and (hover: hover), (min-width: 840px) and (orientation: landscape) {
   :root {
     --bottom-bar: 34px;
   }
@@ -1578,19 +1551,6 @@ button.ghost:hover {
   font-size: 18px;
 }
 
-/* The sync needs a look: a dot on the initial, as an app's badge. */
-.account-avatar.attention::after {
-  content: '';
-  position: absolute;
-  top: -2px;
-  right: -2px;
-  width: 10px;
-  height: 10px;
-  border: 2px solid var(--surface);
-  border-radius: 50%;
-  background: var(--danger);
-}
-
 .account-popup {
   position: absolute;
   top: calc(100% + 8px);
@@ -1669,11 +1629,6 @@ button.ghost:hover {
   color: var(--accent);
 }
 
-.menu-item.attention,
-.menu-item.attention .icon {
-  color: var(--danger);
-}
-
 .menu-item:disabled {
   color: var(--muted);
   cursor: default;
@@ -1696,39 +1651,18 @@ button.ghost:hover {
   line-height: 16px;
 }
 
-.footer-sync {
+.footer-offline {
   display: inline-flex;
   align-items: center;
   gap: 7px;
   min-width: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
+  white-space: nowrap;
 }
 
-.footer-sync:disabled {
-  cursor: default;
-}
-
-.footer-sync .icon {
+.footer-offline .icon {
   flex: none;
   width: 15px;
   height: 15px;
-}
-
-.footer-sync.running .icon {
-  animation: sync-spin 1.6s linear infinite;
-}
-
-.footer-sync.attention {
-  color: var(--danger);
-}
-
-.footer-sync:hover:not(:disabled) .footer-text {
-  color: var(--ink);
 }
 
 .footer-text {
@@ -2040,9 +1974,6 @@ button.ghost:hover {
   --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M8 16h8v2H8zm0-4h8v2H8zm6-10H6c-1.1 0-2 .9-2 2v16c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm4 18H6V4h7v5h5v11z'/%3E%3C/svg%3E");
 }
 
-.icon-cloud-done {
-  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM19 18H6c-2.21 0-4-1.79-4-4 0-2.05 1.53-3.76 3.56-3.97l1.07-.11.5-.95A5.469 5.469 0 0 1 12 6c2.62 0 4.88 1.86 5.39 4.43l.3 1.5 1.53.11A2.98 2.98 0 0 1 22 15c0 1.65-1.35 3-3 3zm-9-3.82-2.09-2.09L6.5 13.5 10 17l6.01-6.01-1.41-1.41z'/%3E%3C/svg%3E");
-}
 
 .icon-folder {
   --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9.17 6l2 2H20v10H4V6h5.17M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z'/%3E%3C/svg%3E");
@@ -2590,42 +2521,16 @@ input[type='search'] {
   --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM5.92 19H5v-.92l9.06-9.06.92.92L5.92 19zM20.71 5.63l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83a.996.996 0 0 0 0-1.41z'/%3E%3C/svg%3E");
 }
 
-/* Sync */
+/* Offline and the app */
 
-.icon-sync {
-  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z'/%3E%3C/svg%3E");
+.icon-cloud-off {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M19.35 10.04C18.67 6.59 15.64 4 12 4c-1.48 0-2.85.43-4.01 1.17l1.46 1.46C10.21 6.23 11.08 6 12 6c3.04 0 5.5 2.46 5.5 5.5v.5H19c1.66 0 3 1.34 3 3 0 1.13-.64 2.11-1.56 2.62l1.45 1.45C23.16 18.16 24 16.68 24 15c0-2.64-2.05-4.78-4.65-4.96zM3 5.27l2.75 2.74C2.56 8.15 0 10.77 0 14c0 3.31 2.69 6 6 6h11.73l2 2L21 20.73 4.27 4 3 5.27zM7.73 10l8 8H6c-2.21 0-4-1.79-4-4s1.79-4 4-4h1.73z'/%3E%3C/svg%3E");
 }
 
-.icon-sync-problem {
-  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 12c0 2.21.91 4.2 2.36 5.64L3 20h6v-6l-2.24 2.24A6 6 0 0 1 5 12a6 6 0 0 1 4-5.65V4.26C5.55 5.15 3 8.27 3 12zm8 5h2v-2h-2v2zM21 4h-6v6l2.24-2.24A6 6 0 0 1 19 12a6 6 0 0 1-4 5.65v2.09c3.45-.89 6-4.01 6-7.74 0-2.21-.91-4.2-2.36-5.64L21 4zm-10 9h2V7h-2v6z'/%3E%3C/svg%3E");
+.icon-install {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M17 1.01 7 1c-1.1 0-1.99.9-1.99 2v18c0 1.1.89 2 1.99 2h10c1.1 0 2-.9 2-2V3c0-1.1-.9-1.99-2-1.99zM17 19H7V5h10v14zm-1-6h-3V8h-2v5H8l4 4 4-4z'/%3E%3C/svg%3E");
 }
 
-.sync-progress {
-  display: grid;
-  gap: 0.5rem;
-  margin: 0 0 1rem;
-}
-
-.sync-progress p {
-  margin: 0;
-}
-
-.connect-steps ol {
-  display: grid;
-  gap: 1rem;
-  margin: 0.75rem 0 0;
-  padding-left: 1.25rem;
-}
-
-.connect-steps li p {
-  margin: 0 0 0.6rem;
-}
-
-.connect-steps .field {
-  margin-bottom: 0.5rem;
-}
-
-.notice .connect-steps,
 .notice .actions.tight {
   margin-bottom: 0.25rem;
 }
@@ -2816,6 +2721,13 @@ img.cover {
 a.tile:hover .cover,
 button.tile:hover .cover {
   filter: brightness(0.95);
+}
+
+/* Without a connection, the books not kept in this browser fade: they do not open. */
+a.tile.away .tile-cover,
+a.tile.away .tile-text {
+  opacity: 0.42;
+  filter: grayscale(0.6);
 }
 
 /* How far the book was read here, along the cover's foot as in the app. */
@@ -3602,11 +3514,11 @@ button.tile:hover .cover {
   color: var(--moss);
 }
 
-.book-section.sync-info .ornament {
+.book-section.file-info .ornament {
   margin: 14px 0 18px;
 }
 
-.book-section.sync-info .hint {
+.book-section.file-info .hint {
   margin-top: 12px;
   overflow-wrap: anywhere;
 }
@@ -4427,23 +4339,13 @@ button.tile:hover .cover {
   }
 }
 
-.reader-offer {
-  position: absolute;
-  z-index: 3;
-  left: 50%;
-  bottom: 1rem;
-  width: min(30rem, calc(100% - 2rem));
-  padding: 0.85rem 1rem 0.25rem;
-  transform: translateX(-50%);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--ink);
-  box-shadow: var(--shadow);
-}
-
-.reader-offer p {
-  margin: 0;
+/* Read without a connection: the place waits here (offline.js). */
+.reader-offline {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0 0.4rem;
+  opacity: 0.7;
 }
 
 .reader-show {

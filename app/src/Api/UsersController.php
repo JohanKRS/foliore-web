@@ -120,7 +120,7 @@ final class UsersController
         return Response::json(['user' => $this->describe($this->reload($account), $session['account'], 0)]);
     }
 
-    /** Deletes an account, its sessions and its library on this server. Its Google Drive is not touched. */
+    /** Deletes an account, its sessions and its library on this server. */
     public function delete(Request $request): Response
     {
         $session = Guard::admin($this->app, $request);

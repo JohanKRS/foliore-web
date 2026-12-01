@@ -8,7 +8,7 @@ import { amazonDocumentsUrl } from '../kindle.js';
 import { Dialog, Notice, PasswordField, Snackbar } from './common.js';
 import { openSettingsAt } from './chrome.js';
 
-export function KindleSection({ synced = null, onSaved = () => {} }) {
+export function KindleSection() {
   const [status, setStatus] = useState(null);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
@@ -31,11 +31,6 @@ export function KindleSection({ synced = null, onSaved = () => {} }) {
     api('kindle').then((result) => loaded(result.kindle), setError);
   }, []);
 
-  useEffect(() => {
-    // Another installation's settings arrived: show them (the form starts over only when something changed).
-    if (synced && status && JSON.stringify(synced) !== JSON.stringify(status)) loaded(synced);
-  }, [synced]);
-
   async function run(route, body, message, after) {
     setBusy(true);
     setError(null);
@@ -44,7 +39,6 @@ export function KindleSection({ synced = null, onSaved = () => {} }) {
       loaded((await api(route, body)).kindle);
       setNotice(message);
       if (after) after();
-      onSaved();
     } catch (failure) {
       setError(failure);
     } finally {

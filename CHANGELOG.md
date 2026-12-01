@@ -4,6 +4,28 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-01
+
+Foliore Web is now the main Foliore. The Android app is discontinued (its code stays open source), and Foliore Web installs as an app in its place.
+
+### Added
+
+- **Install as an app** on a phone, a tablet or a computer: Foliore Web has an app manifest and icons, and opens in its own window. Chrome, Edge and other browsers that offer it get **Install the app** in the empty library, in the account's menu and in the new **Settings → App**; on an iPhone or iPad, Safari's **Add to Home Screen**. Installing needs HTTPS.
+- **Opens without a connection**: a service worker keeps the page and its scripts for each version, and the last lists of the library, the covers and the details of the books, which answer when the server can't be reached. A bar at the bottom says when there is no connection.
+- **Reads the books you opened without a connection**: the last 20 are kept in the browser and open where you left them. A place reached offline goes to the server when the connection is back, unless another browser read further meanwhile. Opening a book kept in the browser no longer downloads it again when it has not changed. While offline, the books not kept are faded in the library. **Settings → App** shows the books kept and deletes them; signing out, or another account signing in, deletes everything the browser kept.
+
+### Changed
+
+- **A tablet held upright keeps the app's tablet layout**: the bar at the bottom with Library, Trash and Settings, and the book's actions beside them on its page. The header with the navigation is for computers and tablets turned sideways.
+- **The Trash is in the bar at the bottom** on a phone and a tablet, in place of Sync, with its number of books.
+- The browser's bar takes the colour of the app's theme, and of the page in the reader.
+
+### Removed
+
+- **Sync with Google Drive**: the library no longer syncs with the Foliore app or with other installations. Everything lives on your server; books synced before stay. The Drive folder is left as it was, and the release ZIPs no longer carry a Google sign-in.
+- **Settings sync** (the Kindle address, the sending server, the SMTP password and the OpenAI key with a passphrase) and the **reading positions channel** with other devices.
+- The sync state on books, the library's **Synced** and **Conflicts** filters, and the device ID in **Settings → About**. Upgrading deletes the sync's records from the database.
+
 ## [0.7.1] - 2026-12-01
 
 ### Fixed

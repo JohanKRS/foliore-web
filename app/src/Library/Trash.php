@@ -2,11 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Foliore\Sync;
+namespace Foliore\Library;
+
+use Foliore\Json\Json;
 
 /**
- * The Trash of sync format v5 (docs/trash.md), as the app's SyncTrash.kt:
- * a book's trashedAt is a state next to its content, decided on its own.
+ * The Trash (docs/trash.md): a book's trashedAt is a state next to its
+ * content, an ISO-8601 timestamp; 30 days later the book is deleted for good.
  */
 final class Trash
 {
@@ -44,54 +46,10 @@ final class Trash
         return ((self::millis($a) ?? 0) <=> (self::millis($b) ?? 0)) ?: Json::compareText($a, $b);
     }
 
-    /** The latest of some trashedAt values; null when none is set. @param list<mixed> $values */
-    public static function latest(array $values): ?string
-    {
-        $latest = null;
-        foreach ($values as $value) {
-            if (is_string($value) && ($latest === null || self::compare($value, $latest) > 0)) {
-                $latest = $value;
-            }
-        }
-        return $latest;
-    }
-
-    /**
-     * A book's Trash state after a sync, from its value at the last sync
-     * ($hasBase false when there is none), here and in the index.
-     */
-    public static function resolve(bool $hasBase, ?string $base, ?string $local, ?string $remote): ?string
-    {
-        if ($local === $remote) {
-            return $local;
-        }
-        if ($hasBase && $local === $base) {
-            return $remote;
-        }
-        if ($hasBase && $remote === $base) {
-            return $local;
-        }
-        return self::latest([$local, $remote]);
-    }
-
     /** Whether a book trashed at $trashedAt is due for permanent deletion. Never for a timestamp that is not one. */
     public static function expired(?string $trashedAt, int $now): bool
     {
         $millis = $trashedAt === null ? null : self::millis($trashedAt);
         return $millis !== null && $now * 1000 - $millis >= self::RETENTION_SECONDS * 1000;
-    }
-
-    /** A book entry with this Trash state. */
-    public static function withState(JsonObject $book, ?string $trashedAt): JsonObject
-    {
-        $book = $book->without('trashedAt');
-        return $trashedAt === null ? $book : $book->with(['trashedAt' => $trashedAt]);
-    }
-
-    /** An entry's trashedAt; anything but text counts as none. */
-    public static function of(?JsonObject $book): ?string
-    {
-        $value = $book?->get('trashedAt');
-        return is_string($value) ? $value : null;
     }
 }

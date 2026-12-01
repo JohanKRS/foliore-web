@@ -323,14 +323,14 @@ final class AccountsTest extends TestCase
         [$ana, $anaCsrf] = $this->firstSignIn($this->app(), 'ana', 'temporary pass', 'ana own password');
         $this->upload($this->app(), $ana, $anaCsrf, 'Ana book');
         $folder = $this->root . '/data/' . (new Accounts(Database::open($this->root . '/data/foliore.sqlite')))->findByUsername('ana')->libraryDir;
-        (new Settings(Database::open($folder . '/foliore.sqlite')))->set('secret.drive_refresh_token', 'v1:sealed');
+        (new Settings(Database::open($folder . '/foliore.sqlite')))->set('secret.smtp_password', 'v1:sealed');
 
         unlink($this->root . '/config.php');
         $this->assertSame('username_taken', self::errorCode($this->request($this->app(), 'POST', 'install/finish',
             ['username' => 'ana', 'password' => 'admin second', 'passwordConfirm' => 'admin second', 'dataDir' => ''])));
         $this->assertSame(200, $this->request($this->app(), 'POST', 'install/finish',
             ['username' => 'Johan', 'password' => 'admin second', 'passwordConfirm' => 'admin second', 'dataDir' => ''])->status);
-        $this->assertSame(null, (new Settings(Database::open($folder . '/foliore.sqlite')))->get('secret.drive_refresh_token'));
+        $this->assertSame(null, (new Settings(Database::open($folder . '/foliore.sqlite')))->get('secret.smtp_password'));
         [$ana] = $this->browser($this->request($this->app(), 'POST', 'auth/login', ['username' => 'ana', 'password' => 'ana own password']));
         $this->assertSame(['Ana book'], $this->titles($this->app(), $ana));
         $this->assertSame(null, $recoveryKey);

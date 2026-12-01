@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Foliore\Security;
 
 /**
- * Encrypts secrets kept in the database (Drive refresh token, OpenAI key, SMTP
- * password) with libsodium. The key lives in config.php, outside the database,
+ * Encrypts secrets kept in the database (OpenAI key, SMTP password) with
+ * libsodium. The key lives in config.php, outside the database,
  * so a copy of the database alone does not reveal them.
  */
 final class SecretBox
