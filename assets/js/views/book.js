@@ -4,7 +4,7 @@ import { api, apiBinary, apiUrl } from '../api.js';
 import { errorText, t } from '../i18n.js';
 import { coverUrl, displayDescription, formatBytes, formatDate, formatDateTime, seriesLabel } from '../format.js';
 import { ConfirmDialog, Dialog, Notice } from './common.js';
-import { BackChrome, BottomBar, Ornament } from './chrome.js';
+import { BackChrome, BottomBar, ChromeButton, ChromeTextButton, Ornament, useWide } from './chrome.js';
 import { LanguageList, draftFrom, fieldOf, metadataFrom } from './edit.js';
 import { MetadataLookupDialog, applyLookup } from './lookup.js';
 import { applyPreview, useAiStatus } from './ai.js';
@@ -184,6 +184,7 @@ function LeaveDialog({ saving, onSave, onDiscard, onClose }) {
  * and the sync. Read, Export and Save sit in the bottom bar.
  */
 export function BookView({ id, onChanged, onTrash, sync, banner }) {
+  const wide = useWide();
   const [book, setBook] = useState(null);
   const [draft, setDraft] = useState(null);
   const [error, setError] = useState(null);
@@ -408,8 +409,16 @@ export function BookView({ id, onChanged, onTrash, sync, banner }) {
       <span class="icon icon-mail" aria-hidden="true"></span>${t('kindle.button')}
     </button>`;
 
+  // On a computer the same actions sit in the header: Export and Kindle as icons, then Read (or Save).
+  const headerActions = html`
+    <${ChromeButton} icon="share" label=${busy === 'download' ? t('book.preparing') : t('book.export')} disabled=${working} onClick=${downloadEpub} />
+    <${ChromeButton} icon="mail" label=${t('kindle.button')} disabled=${working} onClick=${sendKindle} />
+    ${dirty
+      ? html`<${ChromeTextButton} icon="save" label=${busy === 'save' ? t('status.saving') : t('action.save')} form=${formId} disabled=${working} />`
+      : html`<${ChromeTextButton} icon="read" label=${t(book.reading?.fraction != null ? 'book.continueReading' : 'reader.read')} href=${readHref} />`}`;
+
   return html`
-    <${BackChrome} title=${t('edit.title')} onBack=${back} actions=${actions} onLeave=${leave} />
+    <${BackChrome} title=${t('edit.title')} onBack=${back} actions=${wide ? headerActions : null} onLeave=${leave} />
     <div class="book-page">
       <div class="book-side">
         <a class="book-cover" href=${readHref} aria-label=${t('book.openReader', { title: book.title })}>

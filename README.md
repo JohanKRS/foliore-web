@@ -102,7 +102,7 @@ Port 465 uses TLS from the start; any other port must offer STARTTLS. The server
 
 ## On a computer
 
-On a screen 840 pixels wide or more, the header holds the navigation: **Library** and **Trash** on the left, with the number of books in the Trash, the page's own buttons, and your account on the right. The account's menu opens **Settings**, syncs now (or sets up the sync) and signs out. A thin strip at the bottom shows when the library last synced, with **Sync now**, the version and a link to the source code. On a phone, the bar at the bottom stays, as in the app.
+On a screen 840 pixels wide or more, the header holds the navigation: Foliore and the page's name on the left; **Library**, the page's own buttons and your account on the right. The account's menu opens **Settings**, syncs now (or sets up the sync) and signs out. A thin strip at the bottom shows when the library last synced, with **Sync now**, the version and the **Trash**, with the number of books in it. On a phone, the bar at the bottom stays, as in the app.
 
 ## Select several books
 
@@ -262,7 +262,7 @@ A porta 465 usa TLS desde o início; qualquer outra porta precisa oferecer START
 
 ### No computador
 
-Numa tela com 840 pixels de largura ou mais, o cabeçalho reúne a navegação: **Biblioteca** e **Lixeira** à esquerda, com o número de livros na Lixeira, os botões da própria página e a sua conta à direita. O menu da conta abre as **Configurações**, sincroniza na hora (ou configura a sincronização) e sai da conta. Uma faixa fina embaixo mostra quando a biblioteca sincronizou pela última vez, com **Sincronizar agora**, a versão e um link para o código-fonte. No celular, a barra de baixo continua, como no app.
+Numa tela com 840 pixels de largura ou mais, o cabeçalho reúne a navegação: o Foliore e o nome da página à esquerda; a **Biblioteca**, os botões da própria página e a sua conta à direita. O menu da conta abre as **Configurações**, sincroniza na hora (ou configura a sincronização) e sai da conta. Uma faixa fina embaixo mostra quando a biblioteca sincronizou pela última vez, com **Sincronizar agora**, a versão e a **Lixeira**, com o número de livros nela. No celular, a barra de baixo continua, como no app.
 
 ### Selecionar vários livros
 
