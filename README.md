@@ -57,7 +57,7 @@ docker compose up -d        # then open http://localhost:8080
 
 ## Accounts
 
-The installer makes the first account, an administrator. In **Settings → Accounts**, an administrator can add accounts for other people, each with its own library, Google Drive, Kindle and AI settings. A new account starts with a temporary password; at the first sign-in the person chooses their own, which locks their books and gives them their own recovery key, so not even administrators can open someone else's books. Administrators can also rename accounts, make them administrators or users, reset a forgotten password and delete an account with its library. While there is only one account, signing in takes just the password. The details are in [docs/accounts.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/accounts.md).
+The installer makes the first account, an administrator. In **Settings → Accounts**, an administrator can add accounts for other people, each with its own library, Google Drive, Kindle and AI settings. A new account starts with a temporary password; at the first sign-in the person chooses their own, which locks their books and gives them their own recovery key, so not even administrators can open someone else's books. Administrators can also rename accounts, make them administrators or users, reset a forgotten password and delete an account with its library. Signing in takes the user name and the password; after updating from 0.1.0, the user name is **admin**. The details are in [docs/accounts.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/accounts.md).
 
 Updating from 0.1.0 turns its password into the administrator **admin**, with the same password, library and signed-in browsers.
 
@@ -213,7 +213,7 @@ docker compose up -d        # depois abra http://localhost:8080
 
 ### Contas
 
-O instalador cria a primeira conta, de administrador. Em **Configurações → Contas**, um administrador pode criar contas para outras pessoas, cada uma com a própria biblioteca, Google Drive, Kindle e IA. Uma conta nova começa com uma senha provisória; no primeiro acesso a pessoa escolhe a própria senha, que tranca os livros dela e gera a chave de recuperação dela, então nem os administradores conseguem abrir os livros dos outros. Os administradores também podem renomear contas, tornar administrador ou usuário, redefinir uma senha esquecida e excluir uma conta com a biblioteca dela. Enquanto houver uma conta só, para entrar basta a senha. Os detalhes estão em [docs/accounts.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/accounts.md).
+O instalador cria a primeira conta, de administrador. Em **Configurações → Contas**, um administrador pode criar contas para outras pessoas, cada uma com a própria biblioteca, Google Drive, Kindle e IA. Uma conta nova começa com uma senha provisória; no primeiro acesso a pessoa escolhe a própria senha, que tranca os livros dela e gera a chave de recuperação dela, então nem os administradores conseguem abrir os livros dos outros. Os administradores também podem renomear contas, tornar administrador ou usuário, redefinir uma senha esquecida e excluir uma conta com a biblioteca dela. Para entrar, digite o usuário e a senha; depois de atualizar da 0.1.0, o usuário é **admin**. Os detalhes estão em [docs/accounts.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/accounts.md).
 
 Ao atualizar da 0.1.0, a senha dela vira o administrador **admin**, com a mesma senha, a mesma biblioteca e os mesmos navegadores conectados.
 

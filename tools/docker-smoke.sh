@@ -81,7 +81,7 @@ rm -f "$work/cookies"
 csrf=''
 start -e FOLIORE_TRUSTED_PROXIES=172.16.0.0/12
 docker exec "$name" grep -q 'RemoteIPInternalProxy 172.16.0.0/12' /etc/apache2/conf-enabled/foliore-proxies.conf || fail "the proxy setting was not applied"
-api POST auth/login -H 'Content-Type: application/json' -d '{"password":"smoke test password"}' > /dev/null
+api POST auth/login -H 'Content-Type: application/json' -d '{"username":"admin","password":"smoke test password"}' > /dev/null
 [[ "$(api GET books | field "['books'][0]['title']")" == 'Docker Smoke' ]] || fail "the library was not kept"
 
 echo "Docker image OK"

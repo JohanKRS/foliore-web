@@ -4,9 +4,22 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-01
+
 ### Added
 
 - **Select several books in the library** the way file managers and photo apps do: a round marker appears on a cover under the mouse, and clicking it, or Ctrl-clicking (⌘-clicking) a book, starts selecting. Click to add or remove books, Shift-click to select every book between two, Ctrl+A (⌘A) for all the books shown, Esc to stop, and Space for the book under the keyboard. On a phone, hold a finger on a book, as in the app. The bar offers **Clear selection** once everything shown is selected, and the batch actions are as before: edit together, send to the Kindle and move to the Trash.
+
+## [0.4.0] - 2026-12-01
+
+### Changed
+
+- **Signing in always asks for the user name and the password**, also while there is only one account. The sign-in page remembers the last user name used on that browser. After an update from 0.1.0 the user name is **admin**, unless it was changed in **Settings → Accounts**; the sign-in page says so under **Forgot your user name or password?**
+- **Settings on a computer** lists its groups on the left (Appearance, Kindle, AI, Google Drive, Trash, Security, Accounts and About) and shows one at a time. The password, the recovery key and the signed-in browsers are together under **Security**. On a phone, Settings stays one page, as in the app.
+
+### Fixed
+
+- The account made by the installer showed "Has not signed in yet" in **Settings → Accounts**.
 
 ## [0.3.0] - 2026-12-01
 

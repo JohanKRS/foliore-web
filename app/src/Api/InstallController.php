@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Foliore\Api;
 
+use Foliore\Accounts\Accounts;
 use Foliore\App;
 use Foliore\Config;
 use Foliore\Http\HttpError;
@@ -76,6 +77,7 @@ final class InstallController
 
         // The person who just chose the password is signed in right away.
         $this->app->bindAccount($result['account']);
+        (new Accounts($this->app->instancePdo()))->touchSignIn($result['account']->id, $this->app->now());
         return Guard::signedIn($this->app, $request, $result['account'], $result['key'], ['installed' => true, 'recoveryKey' => $result['recoveryKey']]);
     }
 
