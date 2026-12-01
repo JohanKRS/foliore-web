@@ -1,40 +1,71 @@
 name: Release
 
-# Push a tag like v0.1.0 (matching app/src/Version.php and a CHANGELOG.md
-# section) to publish the server ZIP and the Docker ZIP on GitHub Releases.
+# A version in app/src/Version.php that has no tag yet is released when it
+# reaches main: the tests run, both ZIPs are built with Foliore's Google
+# sign-in from the Actions secrets, and the GitHub Release is published with
+# the CHANGELOG.md section of that version, tagged on the exact commit built.
+# Versions with a suffix (0.2.0-dev) are never released. "Run workflow" in the
+# Actions tab tries again, for example after a failed run.
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Find a version to release
+        id: version
+        run: |
+          version=$(sed -n "s/.*public const VERSION = '\(.*\)';.*/\1/p" app/src/Version.php)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Version $version is not a release version; nothing to publish."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          elif git rev-parse -q --verify "refs/tags/v$version" > /dev/null; then
+            echo "v$version is already released."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Releasing v$version from $GITHUB_SHA."
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: shivammathur/setup-php@v2
+        if: steps.version.outputs.release == 'true'
         with:
           php-version: '8.3'
           extensions: pdo_sqlite, sodium, zip, dom, mbstring
           coverage: none
       - name: Run tests
+        if: steps.version.outputs.release == 'true'
         run: php tests/run.php
       - name: Build the ZIPs
+        if: steps.version.outputs.release == 'true'
         env:
           # The Google sign-in goes only into the ZIPs, never into the repository.
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           REQUIRE_GOOGLE_CLIENT: '1'
-        run: tools/build-release.sh "${GITHUB_REF_NAME#v}"
+        run: tools/build-release.sh "${{ steps.version.outputs.version }}"
       - name: Publish the release
+        if: steps.version.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          gh release create "$GITHUB_REF_NAME" \
-            "dist/foliore-web-$version.zip" "dist/foliore-web-$version.zip.sha256" \
-            "dist/foliore-web-docker-$version.zip" "dist/foliore-web-docker-$version.zip.sha256" \
-            --title "Foliore Web $version" \
+          gh release create "v$VERSION" \
+            "dist/foliore-web-$VERSION.zip" "dist/foliore-web-$VERSION.zip.sha256" \
+            "dist/foliore-web-docker-$VERSION.zip" "dist/foliore-web-docker-$VERSION.zip.sha256" \
+            --target "$GITHUB_SHA" \
+            --title "Foliore Web $VERSION" \
             --notes-file dist/notes.md
