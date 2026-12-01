@@ -4,6 +4,12 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-01
+
+### Fixed
+
+- On a computer, **Library** and **Read** had the same icon side by side on a book's page. Library now shows a stack of books; Read keeps the open book, as in the app.
+
 ## [0.7.0] - 2026-12-01
 
 ### Changed
