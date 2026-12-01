@@ -148,7 +148,7 @@ There is no build step: the browser loads the ES modules in `assets/js` directly
 
 The one compiled file is `assets/vendor/libmobi/mobi.wasm`, the MOBI and AZW3 converter. It is built from the unchanged libmobi sources in `third-party/libmobi` by `third-party/libmobi/foliore/build.sh` (clang and wasi-libc on Ubuntu 24.04), and CI checks that the committed file matches them.
 
-A release is published by pushing a tag `v<version>` that matches `app/src/Version.php` and a section in `CHANGELOG.md`. The release workflow publishes both ZIPs and writes Foliore's Google sign-in into them (`app/google-client.php`) from the `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` Actions secrets; it is never committed.
+A release is published by merging into `main` a new version in `app/src/Version.php` (without a suffix such as `-dev`) with its section in `CHANGELOG.md`. The release workflow then runs the tests, tags that commit `v<version>`, publishes both ZIPs and writes Foliore's Google sign-in into them (`app/google-client.php`) from the `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` Actions secrets; it is never committed.
 
 ## License
 
