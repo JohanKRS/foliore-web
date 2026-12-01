@@ -1092,7 +1092,7 @@ button.ghost:hover {
   margin-top: 0;
 }
 
-/* The bottom bar: the connection (only when there is none), a book's actions, then Library, Trash and Settings. */
+/* The bottom bar: the connection (only when there is none), a book's actions, then Library and the account. */
 .bottom-bar {
   position: fixed;
   left: 0;
@@ -1204,23 +1204,6 @@ button.ghost:hover {
   height: 24px;
 }
 
-/* The Trash's count, as an app's badge on its icon. */
-.nav-badge {
-  position: absolute;
-  top: -6px;
-  left: calc(100% - 7px);
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: 8px;
-  background: var(--accent);
-  color: var(--on-accent);
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 16px;
-  text-align: center;
-}
-
 .nav-label {
   max-width: 100%;
   overflow: hidden;
@@ -1252,20 +1235,6 @@ button.ghost:hover {
 .nav-item.active .account-avatar.small {
   background: var(--accent);
   color: var(--on-accent);
-}
-
-/* PROTOTYPE B: Library on the left and the account's pill on the right, as in a computer's header. */
-.bottom-bar.nav-b .bottom-nav {
-  display: flex;
-  justify-content: space-between;
-}
-
-.bottom-bar.nav-b .nav-item {
-  width: 84px;
-}
-
-.bar-pill {
-  max-width: 60%;
 }
 
 /* The account's menu from the bottom bar: a sheet that rises on a phone, a menu over the button on a tablet. */
@@ -1393,7 +1362,7 @@ button.ghost:hover {
   }
 }
 
-/* A tablet (and a computer before its own header): Library, Trash and Settings stay together, as on the app's tablets. */
+/* A tablet held upright: Library and the account stay together, as on the app's tablets. */
 @media (min-width: 840px) {
   .bottom-nav {
     width: min(560px, 100% - 52px);
@@ -1887,7 +1856,7 @@ button.ghost:hover {
  * run by transition.js as a view transition. The page slides 360 ms with
  * FastOutSlowIn, fading in over 180 ms and out over 160 ms. The bottom bar
  * stays: on a phone it grows and the book's actions rise into it (320 ms, fading
- * in 220 ms); on a larger screen Library, Sync and Settings move aside 54 ms
+ * in 220 ms); on a tablet Library and the account move aside 54 ms
  * apart and the actions fade in after 220 ms.
  */
 .bottom-bar {
@@ -1900,10 +1869,6 @@ button.ghost:hover {
 
 .bottom-nav > :nth-child(2) {
   view-transition-name: fl-nav-2;
-}
-
-.bottom-nav > :nth-child(3) {
-  view-transition-name: fl-nav-3;
 }
 
 .action-strip {
@@ -1991,15 +1956,13 @@ button.ghost:hover {
 
 ::view-transition-old(fl-bar),
 ::view-transition-old(fl-nav-1),
-::view-transition-old(fl-nav-2),
-::view-transition-old(fl-nav-3) {
+::view-transition-old(fl-nav-2) {
   display: none;
 }
 
 ::view-transition-new(fl-bar),
 ::view-transition-new(fl-nav-1),
-::view-transition-new(fl-nav-2),
-::view-transition-new(fl-nav-3) {
+::view-transition-new(fl-nav-2) {
   animation: none;
   height: 100%;
   object-fit: none;
@@ -2007,21 +1970,15 @@ button.ghost:hover {
 }
 
 ::view-transition-group(fl-nav-1),
-::view-transition-group(fl-nav-2),
-::view-transition-group(fl-nav-3) {
+::view-transition-group(fl-nav-2) {
   animation-duration: 360ms;
   animation-timing-function: var(--fast-out-slow-in);
   animation-fill-mode: both;
 }
 
 :root[data-navigation='forward']::view-transition-group(fl-nav-2),
-:root[data-navigation='back']::view-transition-group(fl-nav-2) {
-  animation-delay: 54ms;
-}
-
-:root[data-navigation='forward']::view-transition-group(fl-nav-3),
 :root[data-navigation='back']::view-transition-group(fl-nav-1) {
-  animation-delay: 108ms;
+  animation-delay: 54ms;
 }
 
 ::view-transition-group(fl-actions) {

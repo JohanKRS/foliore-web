@@ -4,6 +4,16 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-01
+
+### Changed
+
+- **The bar at the bottom holds Library and your account** on a phone and a tablet held upright. Your account, with your initial and name, opens a menu with Settings, the Trash and its number of books, Install the app (when the browser offers it) and Sign out: a sheet from the bottom on a phone, a small menu over the button on a tablet. The phone's Back closes it.
+
+### Fixed
+
+- The names in **Settings → Accounts** were hidden in windows 840 to 1099 pixels wide.
+
 ## [0.8.0] - 2026-12-01
 
 Foliore Web is now the main Foliore. The Android app is discontinued (its code stays open source), and Foliore Web installs as an app in its place.
