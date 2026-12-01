@@ -87,10 +87,13 @@ final class AccountsTest extends TestCase
         $state = self::body($this->request($app, 'GET', 'state', null, $cookies));
         $this->assertSame('Johan', $state['account']['username']);
         $this->assertSame('admin', $state['account']['role']);
+        $users = self::body($this->request($app, 'GET', 'users', null, $cookies))['users'];
+        $this->assertTrue(is_int($users[0]['lastSignInAt']), 'installing counts as the first sign-in');
         $anonymous = self::body($this->request($this->app(), 'GET', 'state'));
-        $this->assertFalse($anonymous['askUsername'], 'one account signs in with just its password');
+        $this->assertFalse(array_key_exists('askUsername', $anonymous));
         $this->assertSame('pt-BR', $anonymous['language']);
-        $this->assertSame(200, $this->request($this->app(), 'POST', 'auth/login', ['password' => 'admin password'])->status);
+        $this->assertSame('username_required', self::errorCode($this->request($this->app(), 'POST', 'auth/login', ['password' => 'admin password'])),
+            'even the only account signs in with its name');
         $this->assertSame(200, $this->request($this->app(), 'POST', 'auth/login', ['username' => 'JOHAN', 'password' => 'admin password'])->status,
             'names match whatever their case');
     }
@@ -104,7 +107,6 @@ final class AccountsTest extends TestCase
         $this->assertSame('username_taken', self::errorCode(
             $this->request($app, 'POST', 'users/create', ['username' => 'ANA', 'password' => 'another pass', 'role' => 'member'], $admin, $adminCsrf)));
 
-        $this->assertTrue(self::body($this->request($this->app(), 'GET', 'state'))['askUsername']);
         $this->assertSame('username_required', self::errorCode($this->request($this->app(), 'POST', 'auth/login', ['password' => 'temporary pass'])));
         $this->assertSame('wrong_password', self::errorCode($this->request($this->app(), 'POST', 'auth/login', ['username' => 'nobody', 'password' => 'temporary pass'])));
         $required = $this->request($this->app(), 'POST', 'auth/login', ['username' => 'ana', 'password' => 'temporary pass']);
@@ -248,7 +250,6 @@ final class AccountsTest extends TestCase
         $this->assertFalse(is_dir($folder));
         $this->assertSame('not_signed_in', self::errorCode($this->request($this->app(), 'GET', 'books', null, $ana)));
         $this->assertSame('wrong_password', self::errorCode($this->request($this->app(), 'POST', 'auth/login', ['username' => 'ana', 'password' => 'ana own password'])));
-        $this->assertFalse(self::body($this->request($this->app(), 'GET', 'state'))['askUsername'], 'back to one account');
 
         // The first account cannot be deleted: its library is the main database.
         $other = $this->createUser($this->app(), $admin, $adminCsrf, 'bia', 'temporary pass', 'admin');
@@ -305,8 +306,7 @@ final class AccountsTest extends TestCase
         $this->assertSame('admin', $state['account']['username']);
         $this->assertSame('admin', $state['account']['role']);
         $this->assertSame(200, $this->request($this->app(), 'GET', 'books', null, [Sessions::COOKIE => $token])->status);
-        $this->assertFalse(self::body($this->request($this->app(), 'GET', 'state'))['askUsername']);
-        $response = $this->request($this->app(), 'POST', 'auth/login', ['password' => 'old password']);
+        $response = $this->request($this->app(), 'POST', 'auth/login', ['username' => 'admin', 'password' => 'old password']);
         $this->assertSame(200, $response->status, $response->body);
         $this->assertSame(null, self::body($response)['recoveryKey'], 'the library key and its recovery key are kept');
         $pdo = Database::open($this->root . '/data/foliore.sqlite');

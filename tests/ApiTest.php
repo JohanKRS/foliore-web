@@ -141,12 +141,12 @@ final class ApiTest extends TestCase
     public function testLoginLogoutAndThrottle(): void
     {
         [$app] = $this->installed();
-        $wrong = $this->request($app, 'POST', 'auth/login', ['password' => 'wrong password']);
+        $wrong = $this->request($app, 'POST', 'auth/login', ['username' => 'admin', 'password' => 'wrong password']);
         $this->assertSame(401, $wrong->status);
         $this->assertSame('wrong_password', self::errorCode($wrong));
         $this->assertSame([], $wrong->cookies);
 
-        $login = $this->request($app, 'POST', 'auth/login', ['password' => 'correct horse battery']);
+        $login = $this->request($app, 'POST', 'auth/login', ['username' => 'admin', 'password' => 'correct horse battery']);
         $this->assertSame(200, $login->status);
         $cookies = [Sessions::COOKIE => (string) self::cookieValue($login, Sessions::COOKIE)];
         $csrf = self::body($login)['csrf'];
@@ -157,15 +157,15 @@ final class ApiTest extends TestCase
         $this->assertFalse(self::body($this->request($app, 'GET', 'state', null, $cookies))['authenticated']);
 
         for ($i = 0; $i < LoginThrottle::FREE_FAILURES; $i++) {
-            $last = $this->request($app, 'POST', 'auth/login', ['password' => 'guess ' . $i]);
+            $last = $this->request($app, 'POST', 'auth/login', ['username' => 'admin', 'password' => 'guess ' . $i]);
         }
         $this->assertSame(30, self::body($last)['error']['retryAfter']);
-        $blocked = $this->request($app, 'POST', 'auth/login', ['password' => 'correct horse battery']);
+        $blocked = $this->request($app, 'POST', 'auth/login', ['username' => 'admin', 'password' => 'correct horse battery']);
         $this->assertSame(429, $blocked->status, 'even the right password waits');
         $this->assertSame('30', $blocked->headers['Retry-After']);
-        $this->assertSame(200, $this->request($app, 'POST', 'auth/login', ['password' => 'correct horse battery'], [], [], '203.0.113.99')->status);
+        $this->assertSame(200, $this->request($app, 'POST', 'auth/login', ['username' => 'admin', 'password' => 'correct horse battery'], [], [], '203.0.113.99')->status);
         $this->now += 31;
-        $this->assertSame(200, $this->request($app, 'POST', 'auth/login', ['password' => 'correct horse battery'])->status);
+        $this->assertSame(200, $this->request($app, 'POST', 'auth/login', ['username' => 'admin', 'password' => 'correct horse battery'])->status);
     }
 
     public function testPreferences(): void
@@ -214,7 +214,7 @@ final class ApiTest extends TestCase
     public function testChangePasswordSignsOutOtherBrowsers(): void
     {
         [$app, $cookies, $csrf] = $this->installed();
-        $other = $this->request($app, 'POST', 'auth/login', ['password' => 'correct horse battery'], [], [], '203.0.113.50');
+        $other = $this->request($app, 'POST', 'auth/login', ['username' => 'admin', 'password' => 'correct horse battery'], [], [], '203.0.113.50');
         $otherCookies = [Sessions::COOKIE => (string) self::cookieValue($other, Sessions::COOKIE)];
         $headers = ['X-Foliore-CSRF' => $csrf];
 
@@ -227,8 +227,8 @@ final class ApiTest extends TestCase
         $this->assertSame(['changed' => true, 'signedOutOthers' => 1], self::body($changed));
         $this->assertTrue(self::body($this->request($app, 'GET', 'state', null, $cookies))['authenticated']);
         $this->assertFalse(self::body($this->request($app, 'GET', 'state', null, $otherCookies))['authenticated']);
-        $this->assertSame(401, $this->request($app, 'POST', 'auth/login', ['password' => 'correct horse battery'])->status);
-        $this->assertSame(200, $this->request($app, 'POST', 'auth/login', ['password' => 'brand new password'])->status);
+        $this->assertSame(401, $this->request($app, 'POST', 'auth/login', ['username' => 'admin', 'password' => 'correct horse battery'])->status);
+        $this->assertSame(200, $this->request($app, 'POST', 'auth/login', ['username' => 'admin', 'password' => 'brand new password'])->status);
     }
 
     public function testMissingDatabaseIsReportedNotRecreated(): void
