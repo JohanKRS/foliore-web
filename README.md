@@ -65,7 +65,7 @@ Kindle books in MOBI or AZW3 are imported too, as in the app. They are converted
 
 ## Read in the browser
 
-**Read** on a book's page opens the reader, the same one as the app: pages or scrolling (which runs on from one chapter into the next), paper, light and dark themes, the book's own formatting or yours (font, size, spacing, margins), the table of contents, search, bookmarks, notes in a box, and fixed-layout books scaled to the window. The keyboard, the mouse wheel and taps on the page edges turn pages. When scrolling, turning the wheel up (or pulling down) at the top of a chapter opens the end of the one before. Positions and bookmarks are kept in the app's format, so they move between the browser and the phone. The library shows how far you read each book under its cover and can sort by **Recently read**.
+**Read** on a book's page opens the reader, the same one as the app: pages or scrolling (the whole book as one scroll, with the chapters joined as you reach them), paper, light and dark themes, the book's own formatting or yours (font, size, spacing, margins), the table of contents, search, bookmarks, notes in a box, and fixed-layout books scaled to the window. The keyboard, the mouse wheel and taps on the page edges turn pages. Positions and bookmarks are kept in the app's format, so they move between the browser and the phone. The library shows how far you read each book under its cover and can sort by **Recently read**.
 
 ## Online metadata
 
@@ -131,7 +131,7 @@ As in the app, an empty library and the end of Settings link to public domain EP
 - Sessions live in the database (only a hash of the cookie is stored), last 30 days from the last visit, and use `HttpOnly`, `SameSite=Strict` and `Secure` cookies. Settings shows how many browsers are signed in and can sign the others out.
 - Every change needs a JSON request with a custom header and a per-session token, so other sites cannot act on your behalf.
 - Pages send a strict Content Security Policy: no inline scripts, nothing loaded from other sites. Preact, htm and the MOBI converter are bundled in `assets/vendor`; the policy allows compiling WebAssembly (`'wasm-unsafe-eval'`), not `eval`.
-- The reader takes the book's own scripts out and shows each chapter in a sandboxed frame with its own policy, so a book cannot run code or load anything from the internet. Its links to other sites open only after you confirm.
+- The reader takes the book's own scripts out and shows the book in a sandboxed frame with its own policy (when scrolling, the chapters around the one you read join that same frame), so a book cannot run code or load anything from the internet. Its links to other sites open only after you confirm.
 - The Google Drive sign-in, the SMTP password and the OpenAI API key are sealed with the library's key, like the books, so they work only while you are signed in.
 
 ## Development

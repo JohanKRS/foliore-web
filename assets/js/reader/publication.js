@@ -90,6 +90,7 @@ export class Publication {
     this.urls = new Map();
     this.styles = new Map();
     this.chapters = new Map();
+    this.fragments = new Map();
   }
 
   static async open(buffer) {
@@ -311,6 +312,8 @@ export class Publication {
       if (this.coverImages.has(resolve(path, image.getAttribute('src'))?.[0])) image.setAttribute('data-foliore-cover', 'true');
     }
     doc.body.setAttribute('data-foliore-fixed', String(fixed));
+    // The chapter runtime.js names in its positions; the scroll joins its neighbours to it.
+    doc.body.setAttribute('data-foliore-href', path);
     return doc;
   }
 
@@ -327,7 +330,36 @@ export class Publication {
     return pending;
   }
 
-  async buildChapter(index, scriptUrls) {
+  /**
+   * A chapter that joins the scroll of the one open in the frame (FolioreReader.attach in runtime.js), like
+   * EpubPublication.fragment in the app: its body with the book's blob: and link addresses, its stylesheets,
+   * and its body's language, direction, classes and cover mark. Null for a fixed-layout chapter.
+   */
+  async chapterFragment(index) {
+    const section = this.sections[index];
+    if (!section || section.fixed) return null;
+    if (!this.fragments.has(index)) {
+      const pending = this.prepare(index).then((doc) => {
+        const html = doc.documentElement;
+        const attribute = (name) => [doc.body, html].map((element) => element.getAttribute(name) || element.getAttribute(`xml:${name}`) || '').find(Boolean) || '';
+        return {
+          href: section.href,
+          html: doc.body.innerHTML,
+          styles: [...doc.head.querySelectorAll('link, style')].filter((element) => element.id !== 'foliore-boot' && element.id !== 'foliore-style').map((element) => element.outerHTML),
+          lang: attribute('lang'),
+          dir: doc.body.getAttribute('dir') || html.getAttribute('dir') || '',
+          className: doc.body.className,
+          cover: doc.body.hasAttribute('data-foliore-cover'),
+        };
+      });
+      this.fragments.set(index, pending);
+      pending.catch(() => this.fragments.delete(index));
+    }
+    return this.fragments.get(index);
+  }
+
+  /** The chapter's sanitized document with the book's blob: and link addresses, before the reader's scripts. */
+  async prepare(index) {
     const path = this.sections[index].href;
     const source = await this.zip.text(path, XML_BYTES);
     if (source === null) throw new Error(`Missing ${path}`);
@@ -373,6 +405,11 @@ export class Publication {
       else anchor.removeAttribute('href');
     }
     await Promise.all(jobs);
+    return doc;
+  }
+
+  async buildChapter(index, scriptUrls) {
+    const doc = await this.prepare(index);
     const policy = doc.createElement('meta');
     policy.setAttribute('http-equiv', 'Content-Security-Policy');
     policy.setAttribute('content', `default-src 'none'; img-src blob: data:; style-src blob: 'unsafe-inline'; font-src blob: data:; `
@@ -415,5 +452,6 @@ export class Publication {
     }
     this.urls.clear();
     this.chapters.clear();
+    this.fragments.clear();
   }
 }

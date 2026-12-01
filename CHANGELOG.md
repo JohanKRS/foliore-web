@@ -4,6 +4,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Changed
+
+- **One continuous scroll.** In scrolling mode the whole book reads as a single scroll, as in the app: the chapters around the one you are reading join the same page above and below as you get near them, with a small mark between them, and nothing reloads. The footer, your position and bookmarks follow the chapter you are reading.
+
 ### Removed
 
 - Support, from Settings and from **Generate covers**, and the server route that sent its messages. Help and problem reports go through the repository's [issues](https://github.com/JohanKRS/foliore-web/issues); the Terms of use say so, and the Privacy notice no longer has a Support section.
