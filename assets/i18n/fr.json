@@ -387,6 +387,7 @@
   "lookup.resolving": "Chargement des détails…",
   "lookup.sourcesHint": "Foliore cherche le titre, les auteurs et l'ISBN dans Open Library, Internet Archive et le catalogue de la BnF. Les champs cochés vont dans le formulaire ; enregistrez pour les garder.",
 
+  "nav.account": "Compte de {name}",
   "nav.label": "Principal",
   "nav.library": "Bibliothèque",
   "nav.settings": "Paramètres",
@@ -613,6 +614,7 @@
   "sync.failed": "Échec de la synchronisation",
   "sync.finish": "Terminer la connexion",
   "sync.intro": "Synchronisez cette bibliothèque avec l’app Foliore sur votre téléphone ou tablette. Foliore utilise son espace masqué dans votre Google Drive, séparé des fichiers ordinaires.",
+  "sync.lastAt": "Synchronisé le {time}",
   "sync.lastFailed": "La synchronisation du {time} n’a pas abouti",
   "sync.lastSynced": "Dernière synchronisation : {time}. {uploaded} envoyés • {downloaded} reçus • {conflicted} conflits",
   "sync.never": "Pas encore synchronisée.",

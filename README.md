@@ -100,6 +100,10 @@ Foliore Web works fully without AI. With your own OpenAI API key, added in **Set
 
 Port 465 uses TLS from the start; any other port must offer STARTTLS. The server's certificate is always checked, and the password is never sent over an unencrypted connection. The SMTP password is sealed with the library key, like the Google sign-in. Several books go in as few e-mails as fit under 24 MB, and the first e-mail that fails stops the rest. A send that broke midway is marked as not confirmed and is never repeated on its own: check your sent mail first. Some hosts block outgoing e-mail from PHP; the error then says the SMTP server could not be reached.
 
+## On a computer
+
+On a screen 840 pixels wide or more, the header holds the navigation: **Library** and **Trash** on the left, with the number of books in the Trash, the page's own buttons, and your account on the right. The account's menu opens **Settings**, syncs now (or sets up the sync) and signs out. A thin strip at the bottom shows when the library last synced, with **Sync now**, the version and a link to the source code. On a phone, the bar at the bottom stays, as in the app.
+
 ## Select several books
 
 In the library, point at a cover and click the round marker that appears on it, or Ctrl-click (⌘-click) a book, to start selecting; on a phone, hold a finger on a book. Then click or tap books to add or remove them, Shift-click to select every book between two, press Ctrl+A (⌘A) for all the books shown, and Esc to stop. **Select books** in the library's options does the same. The selected books can be edited together (authors, tags, series and more), sent to the Kindle or moved to the Trash.
@@ -255,6 +259,10 @@ O Foliore Web funciona por completo sem IA. Com a sua própria chave de API da O
 - Um remetente SMTP: o e-mail, o servidor, a porta, o usuário e a senha. No Gmail, use `smtp.gmail.com`, porta 587 e uma [senha de app](https://myaccount.google.com/apppasswords). Adicione esse mesmo e-mail aos remetentes aprovados na Amazon.
 
 A porta 465 usa TLS desde o início; qualquer outra porta precisa oferecer STARTTLS. O certificado do servidor é sempre conferido, e a senha nunca vai por uma conexão sem criptografia. A senha do SMTP fica selada com a chave da biblioteca, como o login do Google. Vários livros vão no menor número de e-mails que caibam em 24 MB, e o primeiro e-mail que falhar interrompe o resto. Um envio que caiu no meio fica marcado como sem confirmação e nunca é repetido sozinho: confira os enviados antes. Algumas hospedagens bloqueiam o envio de e-mail pelo PHP; nesse caso o erro diz que não foi possível conectar ao servidor SMTP.
+
+### No computador
+
+Numa tela com 840 pixels de largura ou mais, o cabeçalho reúne a navegação: **Biblioteca** e **Lixeira** à esquerda, com o número de livros na Lixeira, os botões da própria página e a sua conta à direita. O menu da conta abre as **Configurações**, sincroniza na hora (ou configura a sincronização) e sai da conta. Uma faixa fina embaixo mostra quando a biblioteca sincronizou pela última vez, com **Sincronizar agora**, a versão e um link para o código-fonte. No celular, a barra de baixo continua, como no app.
 
 ### Selecionar vários livros
 

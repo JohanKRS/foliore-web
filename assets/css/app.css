@@ -1302,6 +1302,432 @@ button.ghost:hover {
 }
 
 /*
+ * Tablet and computer: the navigation is all at the top (Foliore, Library and
+ * Trash, the screen's actions and the account's menu) and a thin strip at the
+ * bottom shows the sync and the version. Both edges line up with the
+ * library's grid, 28 px in.
+ */
+.footer-strip {
+  display: none;
+}
+
+@media (min-width: 840px) {
+  :root {
+    --bottom-bar: 34px;
+  }
+
+  .top-chrome.wide {
+    view-transition-name: fl-header;
+  }
+
+  .top-chrome.wide .top-chrome-row {
+    gap: 6px;
+    padding: 0 28px;
+  }
+
+  .chrome-brand {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    margin-right: 22px;
+    color: var(--ink);
+    text-decoration: none;
+  }
+
+  .chrome-wordmark {
+    font-family: var(--serif);
+    font-weight: 300;
+    font-size: 32px;
+    line-height: 36px;
+  }
+
+  .app-tabs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+  }
+
+  .app-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 38px;
+    padding: 0 16px;
+    border-radius: 19px;
+    color: var(--nav-muted);
+    font-size: 15px;
+    font-weight: 500;
+    text-decoration: none;
+  }
+
+  .app-tab:hover {
+    color: var(--ink);
+    background: color-mix(in srgb, var(--ink) 6%, transparent);
+  }
+
+  .app-tab.active {
+    color: var(--accent);
+    font-weight: 700;
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+
+  .tab-count {
+    min-width: 20px;
+    padding: 1px 6px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--ink) 10%, transparent);
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 600;
+    text-align: center;
+  }
+
+  .chrome-page-title {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin: 0 0 0 14px;
+    padding-left: 20px;
+    border-left: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+    font-family: var(--serif);
+    font-size: 26px;
+    font-weight: 500;
+    line-height: 32px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .chrome-spacer {
+    flex: 1;
+  }
+
+  .top-chrome.wide .chrome-actions {
+    gap: 4px;
+    margin-right: 10px;
+  }
+
+  .top-chrome.wide .chrome-actions .button {
+    min-height: 38px;
+    padding: 0 16px;
+    gap: 8px;
+    font-size: 14px;
+    white-space: nowrap;
+  }
+
+  .top-chrome.wide .chrome-actions .button .icon {
+    width: 18px;
+    height: 18px;
+  }
+
+  /* The search and the batch bar under the header start where the covers do. */
+  .top-chrome.wide .chrome-search {
+    padding-left: 28px;
+    padding-right: 28px;
+  }
+
+  .top-chrome.wide .chrome-search .icon-button {
+    right: 32px;
+  }
+
+  .top-chrome.wide .batch-bar {
+    padding-left: 28px;
+    padding-right: 28px;
+  }
+
+  .bottom-bar {
+    display: none;
+  }
+
+  .footer-strip {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 20;
+    display: block;
+    padding-bottom: env(safe-area-inset-bottom);
+    background: var(--chrome);
+    backdrop-filter: blur(24px) saturate(1.1);
+    -webkit-backdrop-filter: blur(24px) saturate(1.1);
+    view-transition-name: fl-footer;
+  }
+}
+
+/* A narrower window keeps everything on one line: the account shows only its initial, the tabs come closer. */
+@media (min-width: 840px) and (max-width: 1099px) {
+  .account-name,
+  .account-button .icon {
+    display: none;
+  }
+
+  .account-button {
+    padding: 0 4px;
+  }
+
+  .chrome-brand {
+    margin-right: 12px;
+  }
+
+  .app-tab {
+    padding: 0 12px;
+  }
+
+  .chrome-page-title {
+    margin-left: 6px;
+    padding-left: 14px;
+    font-size: 22px;
+  }
+
+  .top-chrome.wide .chrome-actions .button {
+    padding: 0 12px;
+  }
+}
+
+.account-menu {
+  position: relative;
+  flex: none;
+}
+
+.account-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  max-width: 16rem;
+  padding: 0 8px 0 4px;
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  border-radius: 20px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.account-button:hover,
+.account-button[aria-expanded='true'],
+.account-button.current {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.account-button .icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+}
+
+.account-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-avatar {
+  position: relative;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.account-avatar.large {
+  width: 40px;
+  height: 40px;
+  font-size: 18px;
+}
+
+/* The sync needs a look: a dot on the initial, as an app's badge. */
+.account-avatar.attention::after {
+  content: '';
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--danger);
+}
+
+.account-popup {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 40;
+  min-width: 260px;
+  padding: 6px;
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.account-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 6px;
+  padding: 10px 10px 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+}
+
+.account-who {
+  display: grid;
+  min-width: 0;
+}
+
+.account-who strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-who span {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.menu-item .icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--muted);
+}
+
+.menu-item:hover:not(:disabled),
+.menu-item:focus-visible {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  outline: none;
+}
+
+.menu-item.current {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.menu-item.current .icon {
+  color: var(--accent);
+}
+
+.menu-item.attention,
+.menu-item.attention .icon {
+  color: var(--danger);
+}
+
+.menu-item:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+.menu-divider {
+  height: 1px;
+  margin: 6px 4px;
+  background: color-mix(in srgb, var(--line) 70%, transparent);
+}
+
+.footer-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: calc(var(--bottom-bar) - 1px);
+  padding: 0 28px;
+  color: var(--nav-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.footer-sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.footer-sync:disabled {
+  cursor: default;
+}
+
+.footer-sync .icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+
+.footer-sync.running .icon {
+  animation: sync-spin 1.6s linear infinite;
+}
+
+.footer-sync.attention {
+  color: var(--danger);
+}
+
+.footer-sync:hover:not(:disabled) .footer-text {
+  color: var(--ink);
+}
+
+.footer-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.footer-link-button,
+.footer-source {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brass-ink);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.footer-link-button:hover,
+.footer-source:hover {
+  text-decoration: underline;
+}
+
+.footer-version {
+  white-space: nowrap;
+}
+
+/*
  * Library <-> book: the app's route animation (navigation/FolioreNavHost.kt),
  * run by transition.js as a view transition. The page slides 360 ms with
  * FastOutSlowIn, fading in over 180 ms and out over 160 ms. The bottom bar
@@ -1473,6 +1899,10 @@ button.ghost:hover {
   background: currentColor;
   -webkit-mask: var(--icon) center / contain no-repeat;
   mask: var(--icon) center / contain no-repeat;
+}
+
+.icon-logout {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m17 7-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4z'/%3E%3C/svg%3E");
 }
 
 .icon-settings {

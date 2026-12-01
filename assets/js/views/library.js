@@ -4,7 +4,7 @@ import { errorText, language, t } from '../i18n.js';
 import { authorsLabel, coverUrl, placeholderTone, seriesLabel } from '../format.js';
 import { Dialog, Notice } from './common.js';
 import { BatchEditDialog } from './edit.js';
-import { BottomBar, ChromeButton, TopChrome, openSettingsAt, openSyncSettings } from './chrome.js';
+import { BottomBar, ChromeButton, TopChrome, openSettingsAt, openSyncSettings, useWide } from './chrome.js';
 import { sendToKindle } from '../kindle.js';
 import { KindleBatchDialog, KindleProgress, KindleResult, kindleFailure } from './kindle.js';
 import { PublicDomainLinks } from './public-domain.js';
@@ -295,6 +295,8 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, trashCo
   const [kindle, setKindle] = useState(null);
   const fileInput = useRef(null);
   const searchInput = useRef(null);
+  // On a wide screen the Trash is a tab in the header, so the library needs no button for it.
+  const wide = useWide();
   // The book a Shift-click counts from: the last one chosen or unchosen on its own.
   const anchor = useRef(null);
   // A finger resting on a book (see pressStart), and the book to keep the keyboard on once the grid changes.
@@ -527,11 +529,11 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, trashCo
     : html`
       ${hasBooks && html`<${ChromeButton} icon="tune" label=${t('organize.title')} onClick=${() => setOrganizing(true)} />`}
       ${hasBooks && html`<${ChromeButton} icon="search" label=${t('library.searchLabel')} pressed=${searching} onClick=${toggleSearch} />`}
-      ${trashCount > 0 && html`<${ChromeButton} icon="delete" label=${t('trash.openCount', { count: trashCount })} onClick=${() => { location.hash = '#/trash'; }} />`}
+      ${trashCount > 0 && !wide && html`<${ChromeButton} icon="delete" label=${t('trash.openCount', { count: trashCount })} onClick=${() => { location.hash = '#/trash'; }} />`}
       <${ChromeButton} icon="add" label=${t('library.import')} onClick=${pickFiles} />`;
 
   return html`
-    <${TopChrome} title="Foliore" brand actions=${headerActions}>
+    <${TopChrome} title="Foliore" brand page="library" actions=${headerActions}>
       ${hasBooks && searching && html`
         <div class="chrome-search">
           <input ref=${searchInput} type="search" value=${query} placeholder=${t('library.searchPlaceholder')}

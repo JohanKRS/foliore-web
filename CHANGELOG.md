@@ -4,6 +4,12 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-01
+
+### Changed
+
+- **The header holds the navigation on a computer** (840 pixels wide or more): **Library** and **Trash** on the left, the Trash with its number of books, and the page's buttons and your account on the right. The account's menu opens **Settings**, syncs now (or sets up the sync) and signs out, and shows a dot when the sync needs you. The bar at the bottom becomes a thin strip with the last sync, **Sync now**, the version and the source code. The header lines up with the covers on both sides. On a phone nothing changes: the bar at the bottom stays, as in the app.
+
 ## [0.5.0] - 2026-12-01
 
 ### Added

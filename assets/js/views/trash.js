@@ -105,7 +105,7 @@ export function TrashView({ books, onChanged, sync, banner }) {
     <${ChromeButton} icon="delete-forever" label=${t('trash.empty')} disabled=${busy} onClick=${() => setDialog({ empty: true })} />`;
 
   return html`
-    <${TopChrome} title=${t('nav.trash')} actions=${actions} />
+    <${TopChrome} title=${t('nav.trash')} actions=${actions} page="trash" />
     <section class="page-body trash">
       ${banner}
       ${notice && html`<${Notice} tone="success">${notice}<//>`}

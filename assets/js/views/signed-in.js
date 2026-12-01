@@ -6,6 +6,7 @@ import { ebookFormat } from '../convert.js';
 import { useSync } from '../sync.js';
 import { navigate, routeDirection } from '../transition.js';
 import { Notice, Snackbar } from './common.js';
+import { ChromeContext } from './chrome.js';
 import { BookView } from './book.js';
 import { LibraryView } from './library.js';
 import { SettingsView } from './settings.js';
@@ -192,7 +193,11 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
         <${Notice} tone="warning" title=${t('security.httpTitle')}>${t('security.httpPublic')}<//>`}
     </div>`;
 
+  // For the header and the bottom strip of wide screens: the account's menu, the Trash's count and the sync.
+  const chrome = { sync, account: state.account, trashCount, version: state.version, onSignedOut };
+
   return html`
+    <${ChromeContext.Provider} value=${chrome}>
     <div class="layout">
       ${route.page === 'library' && html`
         <${LibraryView} books=${books} error=${booksError} onReload=${changed} onImport=${uploads.add} sync=${sync} banner=${banner}
@@ -222,5 +227,6 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
             <span>${t('library.dropBody')}</span>
           </div>
         </div>`}
-    </div>`;
+    </div>
+    <//>`;
 }
