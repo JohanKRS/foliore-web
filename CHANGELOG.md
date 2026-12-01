@@ -4,6 +4,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Removed
+
+- Support, from Settings and from **Generate covers**, and the server route that sent its messages. Help and problem reports go through the repository's [issues](https://github.com/JohanKRS/foliore-web/issues); the Terms of use say so, and the Privacy notice no longer has a Support section.
+
 ## [0.1.0] - 2026-12-01
 
 The first release. It has the features of Foliore for Android that make sense on a server, and syncs with the app through Google Drive.

@@ -1,4 +1,4 @@
-Atualizada em 30 de novembro de 2026.
+Atualizada em 1º de dezembro de 2026.
 
 O Foliore Web é desenvolvido por JohanKRS. É gratuito e de código aberto, sob a licença GPL-3.0, com o código-fonte em https://github.com/JohanKRS/foliore-web. Ele funciona no servidor em que foi instalado, e quem mantém esse servidor responde por ele e pelos dados guardados ali. O projeto não hospeda nem recebe a sua biblioteca. Contato: foliore@johankrs.com.
 
@@ -19,9 +19,6 @@ Ao buscar metadados ou capas, este servidor envia os termos da busca, como títu
 
 Kindle
 O envio ao Kindle transmite o EPUB preparado, o assunto e os endereços de remetente e destinatário ao servidor SMTP que você configurou, por conexão criptografada. A senha SMTP fica neste servidor, criptografada com a chave da biblioteca. Nada é enviado sem uma ação sua.
-
-Suporte
-O formulário de suporte envia, a partir deste servidor, somente o texto que você escrever ao serviço do Foliore em foliore.johankrs.com. Nenhum livro, prompt ou imagem é anexado. As mensagens recebidas são guardadas por até 90 dias para análise. Se o envio falhar, você pode mandar o mesmo texto pelo seu programa de e-mail.
 
 Outros dados
 O Foliore Web não tem anúncios nem análise de comportamento e não vende dados pessoais. Os serviços externos e a hospedagem deste servidor recebem os dados técnicos da conexão, como o endereço IP, e aplicam as próprias políticas. Você pode excluir livros, remover a chave da API, desconectar o Drive e desconectar navegadores nas configurações.

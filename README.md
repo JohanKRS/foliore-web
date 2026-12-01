@@ -119,9 +119,9 @@ Purchased EPUBs often may not be shared, and a web server is easier to reach tha
 - A copied data folder, a backup or a direct link to a file shows only encrypted bytes. Titles, authors and the other metadata stay readable in the database, so the library can list and search them.
 - It does not protect against someone who knows your password, or who controls the server while you use it.
 
-## Support and free books
+## Help and free books
 
-Settings ends with **About**: the version, the licenses of everything bundled, the metadata sources and integrations, the **Terms of use**, the **Privacy** notice and **Support**. Support sends only the message you write, from your server, to the same Foliore service the app uses (`foliore.johankrs.com`); if it does not arrive, the text stays and can go by e-mail instead. **Generate covers** has the same Support link, as in the app.
+Settings ends with **About**: the version, the licenses of everything bundled, the metadata sources and integrations, the **Terms of use** and the **Privacy** notice. For help, or to report a problem, [open an issue](https://github.com/JohanKRS/foliore-web/issues) in this repository.
 
 As in the app, an empty library and the end of Settings link to public domain EPUBs: Project Gutenberg in your language, plus Wikisource, Elejandría, Ebooks libres et gratuits or Liber Liber for some languages.
 

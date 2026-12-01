@@ -1,7 +1,6 @@
 import { html, useEffect, useState } from '../lib.js';
 import { language, t } from '../i18n.js';
 import { Dialog, ExternalLink } from './common.js';
-import { SupportDialog, SUPPORT_EMAIL } from './support.js';
 
 /** Public repository with Foliore Web's source code, as the GPL-3.0 requires. */
 export const SOURCE_URL = 'https://github.com/JohanKRS/foliore-web';
@@ -44,7 +43,7 @@ const ICONS = {
 
 const SECTIONS = ['metadata', 'libraries', 'design', 'integrations'];
 
-/** The last part of Settings: this installation, the licence, then the credits, terms, privacy and support. */
+/** The last part of Settings: this installation, the licence, then the credits, terms and privacy. Help goes through the repository's issues. */
 export function AboutSection({ settings }) {
   const [open, setOpen] = useState(null);
   const close = () => setOpen(null);
@@ -73,12 +72,10 @@ export function AboutSection({ settings }) {
       <p class="links about-legal">
         <button type="button" class="link-button" onClick=${() => setOpen({ legal: 'terms' })}>${t('about.terms')}</button>
         <button type="button" class="link-button" onClick=${() => setOpen({ legal: 'privacy' })}>${t('about.privacy')}</button>
-        <button type="button" class="link-button" onClick=${() => setOpen({ support: true })}>${t('support.title')}</button>
       </p>
       ${open && open.section && html`<${AboutDialog} section=${open.section} onClose=${close} />`}
       ${open && open.notice && html`<${NoticeDialog} notice=${open.notice} onClose=${close} />`}
       ${open && open.legal && html`<${LegalDialog} kind=${open.legal} onClose=${close} />`}
-      ${open && open.support && html`<${SupportDialog} onClose=${close} />`}
     </section>`;
 }
 
@@ -232,7 +229,7 @@ function LegalDialog({ kind, onClose }) {
   return html`
     <${Dialog} title=${t(kind === 'terms' ? 'about.terms' : 'about.privacy')} onClose=${onClose} className="wide about-dialog">
       ${kind === 'terms'
-        ? html`<${LegalText} text=${t('about.termsBody', { email: SUPPORT_EMAIL, source: SOURCE_URL })} />`
+        ? html`<${LegalText} text=${t('about.termsBody', { source: SOURCE_URL })} />`
         : html`<${PrivacyText} />`}
     <//>`;
 }

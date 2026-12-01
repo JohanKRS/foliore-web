@@ -23,7 +23,7 @@
   "about.readNotice": "Ler licença ou aviso",
   "about.sourceNotice": "Código-fonte e substituição da biblioteca",
   "about.terms": "Termos de uso",
-  "about.termsBody": "Gratuito e de código aberto\nO Foliore Web é software livre, distribuído sob a Licença Pública Geral GNU, versão 3 (GPL-3.0). Não há compras, assinaturas nem limite de livros. Você pode usar, estudar, modificar e compartilhar o Foliore Web nos termos dessa licença. O código-fonte e o texto completo da licença estão em {source}.\n\nSem garantia\nComo prevê a GPL-3.0, o Foliore Web é fornecido “no estado em que se encontra”, sem garantias, na medida permitida pela lei aplicável. Isso não exclui responsabilidades previstas em lei nem limita seus direitos.\n\nSeu servidor\nO Foliore Web funciona no servidor em que foi instalado, e quem mantém esse servidor cuida do acesso, das atualizações e dos backups. O projeto não hospeda nem recebe a sua biblioteca.\n\nArquivos e backup\nMantenha cópias atualizadas dos seus livros e dados importantes fora do Foliore Web. A sincronização também propaga alterações e exclusões e não substitui um backup independente. Antes de excluir dados, trocar de servidor ou remover o Foliore Web, confira suas cópias. Sem a senha ou a chave de recuperação, os livros guardados no servidor não podem ser lidos. A recuperação depende dos arquivos e versões ainda disponíveis e pode não ser possível em todos os casos. Este aviso não exclui responsabilidades previstas em lei nem limita seus direitos.\n\nServiços opcionais\nGoogle Drive, Kindle e a API da OpenAI são opcionais, e o Foliore Web funciona sem nenhum deles. Ao usar um desses serviços, valem os termos dele. Pedidos feitos com uma chave da API da OpenAI são cobrados pela OpenAI na conta dessa chave.\n\nSugestões de IA\nSinopses, detalhes e capas sugeridos por IA podem conter erros. Revise antes de salvar. Capas encontradas na web pertencem aos seus titulares; use-as só na sua biblioteca pessoal.\n\nCompatibilidade e atualizações\nOs requisitos do servidor estão no README. O Foliore Web é mantido conforme a disponibilidade, sem promessa de novos recursos ou de funcionamento em todos os servidores, navegadores e versões futuras do PHP.\n\nSuporte\nSe precisar de ajuda, escreva para {email} ou abra uma issue no repositório do projeto.",
+  "about.termsBody": "Gratuito e de código aberto\nO Foliore Web é software livre, distribuído sob a Licença Pública Geral GNU, versão 3 (GPL-3.0). Não há compras, assinaturas nem limite de livros. Você pode usar, estudar, modificar e compartilhar o Foliore Web nos termos dessa licença. O código-fonte e o texto completo da licença estão em {source}.\n\nSem garantia\nComo prevê a GPL-3.0, o Foliore Web é fornecido “no estado em que se encontra”, sem garantias, na medida permitida pela lei aplicável. Isso não exclui responsabilidades previstas em lei nem limita seus direitos.\n\nSeu servidor\nO Foliore Web funciona no servidor em que foi instalado, e quem mantém esse servidor cuida do acesso, das atualizações e dos backups. O projeto não hospeda nem recebe a sua biblioteca.\n\nArquivos e backup\nMantenha cópias atualizadas dos seus livros e dados importantes fora do Foliore Web. A sincronização também propaga alterações e exclusões e não substitui um backup independente. Antes de excluir dados, trocar de servidor ou remover o Foliore Web, confira suas cópias. Sem a senha ou a chave de recuperação, os livros guardados no servidor não podem ser lidos. A recuperação depende dos arquivos e versões ainda disponíveis e pode não ser possível em todos os casos. Este aviso não exclui responsabilidades previstas em lei nem limita seus direitos.\n\nServiços opcionais\nGoogle Drive, Kindle e a API da OpenAI são opcionais, e o Foliore Web funciona sem nenhum deles. Ao usar um desses serviços, valem os termos dele. Pedidos feitos com uma chave da API da OpenAI são cobrados pela OpenAI na conta dessa chave.\n\nSugestões de IA\nSinopses, detalhes e capas sugeridos por IA podem conter erros. Revise antes de salvar. Capas encontradas na web pertencem aos seus titulares; use-as só na sua biblioteca pessoal.\n\nCompatibilidade e atualizações\nOs requisitos do servidor estão no README. O Foliore Web é mantido conforme a disponibilidade, sem promessa de novos recursos ou de funcionamento em todos os servidores, navegadores e versões futuras do PHP.\n\nSuporte\nSe precisar de ajuda, abra uma issue no repositório do projeto.",
   "about.thanks": "O Foliore conta com projetos abertos, catálogos públicos e suas comunidades. Obrigado a quem cria e mantém esses recursos.",
   "about.website": "Site",
 
@@ -550,15 +550,6 @@
   "status.saving": "Salvando…",
   "status.signingIn": "Entrando…",
 
-  "support.description": "Descreva uma dúvida, problema ou conteúdo inadequado gerado por IA. Só a mensagem é enviada.",
-  "support.email": "Enviar por e-mail",
-  "support.failure": "Não foi possível enviar. Seu texto continua aqui para tentar de novo ou mandar por e-mail.",
-  "support.message": "Mensagem",
-  "support.send": "Enviar",
-  "support.sending": "Enviando…",
-  "support.success": "Mensagem recebida. Obrigado.",
-  "support.title": "Suporte",
-
   "sync.connect": "Conectar Google Drive",
   "sync.connectStep1": "Abra o Google, escolha sua conta e permita que o Foliore use a área oculta dele no Drive.",
   "sync.connectStep2": "Depois o Google abre um endereço começando com {address} que não carrega. É normal: copie o endereço inteiro da barra de endereços e cole aqui.",
@@ -742,7 +733,6 @@
   "error.requirements_not_met": "Falta no servidor algo de que o Foliore Web precisa. Volte para a verificação do servidor.",
   "error.server_error": "Algo deu errado no servidor. Os detalhes estão no log de erros do PHP.",
   "error.settings_sync_needs_openssl": "Este servidor não tem a extensão OpenSSL do PHP, que criptografa as senhas. Peça para a hospedagem ativá-la.",
-  "error.support_not_received": "A mensagem não foi recebida. Tente de novo ou envie por e-mail.",
   "error.title_required": "Digite um título antes de salvar.",
   "error.too_large": "O arquivo tem mais de 256 MB.",
   "error.too_many_attempts": "Muitas senhas erradas.",
