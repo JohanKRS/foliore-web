@@ -9,6 +9,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 ### Changed
 
 - **The bar at the bottom holds Library and your account** on a phone and a tablet held upright. Your account, with your initial and name, opens a menu with Settings, the Trash and its number of books, Install the app (when the browser offers it) and Sign out: a sheet from the bottom on a phone, a small menu over the button on a tablet. The phone's Back closes it.
+- The thin strip at the bottom of a computer's screen shows the version as **Foliore 0.8.1**, without "Web".
 
 ### Fixed
 

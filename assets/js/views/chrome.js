@@ -434,7 +434,7 @@ function FooterStrip({ chrome, active, online, onLeave }) {
             <span class="icon icon-cloud-off" aria-hidden="true"></span>${t('offline.bar')}
           </span>`}
         <span class="chrome-spacer"></span>
-        <span class="footer-version">Foliore Web ${chrome.version}</span>
+        <span class="footer-version">Foliore ${chrome.version}</span>
         <a class=${`footer-trash ${inTrash ? 'current' : ''}`} href="#/trash" aria-current=${inTrash ? 'page' : undefined}
           aria-label=${count > 0 ? t('trash.openCount', { count }) : undefined} onClick=${openTrash}>
           <span class="icon icon-delete" aria-hidden="true"></span>${t('nav.trash')}
