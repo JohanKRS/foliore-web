@@ -533,6 +533,7 @@
   "settings.about": "À propos",
   "settings.appearance": "Apparence",
   "settings.changePassword": "Changer le mot de passe",
+  "settings.darkBackground": "Fond du thème sombre",
   "settings.dataFolder": "Dossier de données",
   "settings.dataInside": "Dans le dossier du site, protégé",
   "settings.dataOutside": "Hors du dossier du site",
@@ -649,6 +650,8 @@
   "syncStatus.SYNC_ERROR": "Erreur de synchronisation",
 
   "theme.dark": "Sombre",
+  "theme.darkDarker": "Plus sombre",
+  "theme.darkStandard": "Standard",
   "theme.light": "Clair",
   "theme.system": "Suivre le système",
 
@@ -755,6 +758,7 @@
   "error.invalid_api_key": "Ceci ne ressemble pas à une clé API OpenAI.",
   "error.invalid_field": "Une valeur n’a pas été comprise. Rechargez la page et réessayez.",
   "error.invalid_json": "Le serveur n’a pas pu lire la requête. Rechargez la page.",
+  "error.invalid_dark_background": "Fond inconnu.",
   "error.invalid_kindle_email": "Saisissez une adresse e-mail Kindle valide.",
   "error.invalid_language": "Langue inconnue.",
   "error.invalid_number": "Saisissez un nombre valide.",

@@ -533,6 +533,7 @@
   "settings.about": "About",
   "settings.appearance": "Appearance",
   "settings.changePassword": "Change password",
+  "settings.darkBackground": "Dark theme background",
   "settings.dataFolder": "Data folder",
   "settings.dataInside": "Inside the web folder, protected",
   "settings.dataOutside": "Outside the web folder",
@@ -649,6 +650,8 @@
   "syncStatus.SYNC_ERROR": "Sync error",
 
   "theme.dark": "Dark",
+  "theme.darkDarker": "Darker",
+  "theme.darkStandard": "Standard",
   "theme.light": "Light",
   "theme.system": "Follow system",
 
@@ -755,6 +758,7 @@
   "error.invalid_api_key": "This doesn’t look like an OpenAI API key.",
   "error.invalid_field": "A value was not understood. Reload the page and try again.",
   "error.invalid_json": "The server could not read the request. Reload the page.",
+  "error.invalid_dark_background": "Unknown background.",
   "error.invalid_kindle_email": "Enter a valid Kindle email.",
   "error.invalid_language": "Unknown language.",
   "error.invalid_number": "Enter a valid number.",

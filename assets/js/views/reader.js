@@ -20,6 +20,8 @@ const DEFAULTS = {
   publisherStyles: false, justify: false, adaptIllustrations: true,
 };
 const PAPER = { paper: '#f7f2e8', light: '#ffffff', dark: '#191c1b' };
+// The dark page with the darker background chosen in Settings; the same as runtime.js.
+const DARKER_PAPER = '#0f1110';
 const SCRIPTS = () => [assetUrl('assets/reader/image-tones.js'), assetUrl('assets/reader/runtime.js')];
 
 /** ReaderPreferences.normalized(). */
@@ -315,7 +317,7 @@ export function ReaderView({ id }) {
 
   return html`
     <div class=${`reader theme-${prefs.theme} ${chrome ? '' : 'immersive'} ${paginated ? 'paginated' : 'flowing'}`}
-      style=${{ '--reader-paper': PAPER[prefs.theme] }}>
+      style=${{ '--reader-paper': prefs.theme === 'dark' && document.documentElement.dataset.dark === 'darker' ? DARKER_PAPER : PAPER[prefs.theme] }}>
       <header class="reader-bar top" inert=${!chrome}>
         <a class="icon-button" href=${`./#/book/${encodeURIComponent(id)}`} aria-label=${t('reader.back')} title=${t('reader.back')}>
           <span class="icon icon-back" aria-hidden="true"></span>

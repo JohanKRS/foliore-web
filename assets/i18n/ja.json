@@ -533,6 +533,7 @@
   "settings.about": "このアプリについて",
   "settings.appearance": "表示",
   "settings.changePassword": "パスワードを変更",
+  "settings.darkBackground": "ダークテーマの背景",
   "settings.dataFolder": "データフォルダー",
   "settings.dataInside": "サイトのフォルダー内（保護済み）",
   "settings.dataOutside": "サイトのフォルダーの外",
@@ -649,6 +650,8 @@
   "syncStatus.SYNC_ERROR": "同期エラー",
 
   "theme.dark": "ダーク",
+  "theme.darkDarker": "より暗く",
+  "theme.darkStandard": "標準",
   "theme.light": "ライト",
   "theme.system": "システムに合わせる",
 
@@ -755,6 +758,7 @@
   "error.invalid_api_key": "OpenAI APIキーの形式ではないようです。",
   "error.invalid_field": "値を読み取れませんでした。ページを再読み込みしてもう一度お試しください。",
   "error.invalid_json": "サーバーがリクエストを読み取れませんでした。ページを再読み込みしてください。",
+  "error.invalid_dark_background": "不明な背景です。",
   "error.invalid_kindle_email": "有効なKindleメールアドレスを入力してください。",
   "error.invalid_language": "不明な言語です。",
   "error.invalid_number": "正しい数値を入力してください。",

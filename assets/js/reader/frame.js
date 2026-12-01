@@ -133,7 +133,9 @@ export class ReaderFrame {
     const win = this.window;
     const navigation = this.navigation;
     if (!win || !navigation) return;
-    const settings = { ...this.settings, rtl: this.publication.rtl, imageOpenLabel: this.imageOpenLabel };
+    // The darker dark background chosen in Settings, for the page as well as the frame around it.
+    const darker = document.documentElement.dataset.dark === 'darker';
+    const settings = { ...this.settings, rtl: this.publication.rtl, imageOpenLabel: this.imageOpenLabel, darker };
     win.FolioreReader.configure(settings, navigation.locator, navigation.fragment || '', Boolean(navigation.user));
     win.FolioreReader.highlight(this.highlightQuery);
     this.target = navigation;

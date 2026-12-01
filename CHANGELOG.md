@@ -4,6 +4,12 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-01
+
+### Added
+
+- **Settings → Appearance → Dark theme background**: Standard, as before, or Darker, a little darker (not black) for screens where the dark theme looks light. It applies to the whole app and to the reader's dark page, and each account keeps its own choice.
+
 ## [0.2.0] - 2026-12-01
 
 ### Added

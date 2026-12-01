@@ -8,7 +8,7 @@ import { SignedInView } from './views/signed-in.js';
 async function loadState() {
   const state = await api('state');
   setCsrf(state.csrf);
-  applyTheme(state.theme);
+  applyTheme(state.theme, state.darkBackground);
   await loadLanguage(state.language);
   return state;
 }

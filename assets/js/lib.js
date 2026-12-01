@@ -7,8 +7,11 @@ import htm from '../vendor/htm/htm.module.js';
 export const html = htm.bind(h);
 export { h, render, Fragment, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useId };
 
-export function applyTheme(theme) {
-  document.documentElement.dataset.theme = ['light', 'dark'].includes(theme) ? theme : 'system';
+export function applyTheme(theme, darkBackground) {
+  const root = document.documentElement;
+  root.dataset.theme = ['light', 'dark'].includes(theme) ? theme : 'system';
+  // The dark theme's background: the standard one, or a darker one (not black). Left as it is when not given.
+  if (darkBackground !== undefined) root.dataset.dark = darkBackground === 'darker' ? 'darker' : 'standard';
 }
 
 /**

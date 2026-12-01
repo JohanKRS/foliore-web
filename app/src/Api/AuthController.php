@@ -40,6 +40,7 @@ final class AuthController
                 'installed' => false,
                 'language' => self::preferredLanguage($request),
                 'theme' => 'system',
+                'darkBackground' => 'standard',
             ]);
         }
         $session = Guard::currentSession($this->app, $request);
@@ -49,6 +50,7 @@ final class AuthController
                 'installed' => true,
                 'language' => $settings->get('language', 'en'),
                 'theme' => $settings->get('theme', 'system'),
+                'darkBackground' => SettingsController::darkBackground($settings),
                 'authenticated' => false,
                 // With one account, signing in takes only its password, as before accounts.
                 'askUsername' => (new Accounts($this->app->instancePdo()))->count() !== 1,
@@ -60,6 +62,7 @@ final class AuthController
             'installed' => true,
             'language' => $settings->get('language', 'en'),
             'theme' => $settings->get('theme', 'system'),
+            'darkBackground' => SettingsController::darkBackground($settings),
             'authenticated' => true,
             'csrf' => $session['csrf'],
             'account' => ['id' => $account->id, 'username' => $account->username, 'role' => $account->role],

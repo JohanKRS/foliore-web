@@ -533,6 +533,7 @@
   "settings.about": "关于",
   "settings.appearance": "外观",
   "settings.changePassword": "修改密码",
+  "settings.darkBackground": "深色主题背景",
   "settings.dataFolder": "数据文件夹",
   "settings.dataInside": "位于网站文件夹内，已受保护",
   "settings.dataOutside": "位于网站文件夹外",
@@ -649,6 +650,8 @@
   "syncStatus.SYNC_ERROR": "同步错误",
 
   "theme.dark": "深色",
+  "theme.darkDarker": "更暗",
+  "theme.darkStandard": "标准",
   "theme.light": "浅色",
   "theme.system": "跟随系统",
 
@@ -755,6 +758,7 @@
   "error.invalid_api_key": "这看起来不像 OpenAI API 密钥。",
   "error.invalid_field": "有一个值无法识别。请重新加载页面后重试。",
   "error.invalid_json": "服务器无法读取请求。请重新加载页面。",
+  "error.invalid_dark_background": "未知背景。",
   "error.invalid_kindle_email": "请输入有效的 Kindle 邮箱。",
   "error.invalid_language": "未知语言。",
   "error.invalid_number": "请输入有效的数字。",
