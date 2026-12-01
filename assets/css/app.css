@@ -488,11 +488,11 @@ button.ghost:hover {
   border-color: color-mix(in srgb, var(--moss) 40%, transparent);
 }
 
-/* Snackbar: a short message over the bottom bar, like the app's. */
+/* Snackbar: a short message over the bottom bar (and the book standing in its middle), like the app's. */
 .snackbar {
   position: fixed;
   left: 50%;
-  bottom: calc(var(--bottom-bar) + 62px + env(safe-area-inset-bottom));
+  bottom: calc(var(--bottom-bar) + 32px + env(safe-area-inset-bottom));
   z-index: 30;
   width: min(560px, 100% - 32px);
   transform: translateX(-50%);
@@ -548,7 +548,7 @@ button.ghost:hover {
   overflow-wrap: anywhere;
 }
 
-@media (min-width: 840px) {
+@media (min-width: 840px) and (hover: hover), (min-width: 840px) and (orientation: landscape) {
   .snackbar {
     bottom: calc(var(--bottom-bar) + 16px + env(safe-area-inset-bottom));
   }
@@ -841,7 +841,7 @@ button.ghost:hover {
 }
 
 .page-body {
-  padding: 24px 16px calc(var(--bottom-bar) + 32px + env(safe-area-inset-bottom));
+  padding: 24px 16px calc(var(--bottom-bar) + 44px + env(safe-area-inset-bottom));
 }
 
 .page-body.settings {
@@ -1054,9 +1054,13 @@ button.ghost:hover {
 .account-name {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: 4px 8px;
   overflow-wrap: anywhere;
+}
+
+.account-name .account-avatar {
+  margin-right: 2px;
 }
 
 .account-tag {
@@ -1092,7 +1096,7 @@ button.ghost:hover {
   margin-top: 0;
 }
 
-/* The bottom bar: the connection (only when there is none), a book's actions, then Library and the account. */
+/* The bottom bar: the connection (only when there is none), then Library, what the screen is for, and the account. */
 .bottom-bar {
   position: fixed;
   left: 0;
@@ -1101,7 +1105,7 @@ button.ghost:hover {
   z-index: 20;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: 'status' 'line' 'actions' 'nav';
+  grid-template-areas: 'status' 'line' 'nav';
   padding-bottom: env(safe-area-inset-bottom);
   background: var(--chrome);
   backdrop-filter: blur(24px) saturate(1.1);
@@ -1135,40 +1139,16 @@ button.ghost:hover {
   background: color-mix(in srgb, var(--line) 58%, transparent);
 }
 
-.bottom-nav,
-.action-strip {
+.bottom-nav {
+  grid-area: nav;
   width: min(720px, 100% - 32px);
+  height: var(--bottom-bar);
   margin: 0 auto;
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
   gap: 8px;
   align-items: center;
-}
-
-.bottom-nav {
-  grid-area: nav;
-  height: var(--bottom-bar);
-}
-
-.action-strip {
-  grid-area: actions;
-  height: 50px;
-  padding: 6px 0 4px;
-}
-
-.action-strip .button {
-  min-height: 40px;
-  height: 40px;
-  padding: 0 4px;
-  gap: 5px;
-  font-size: 13px;
-  white-space: nowrap;
-}
-
-.action-strip .button .icon {
-  width: 18px;
-  height: 18px;
 }
 
 .nav-item {
@@ -1235,6 +1215,15 @@ button.ghost:hover {
 .nav-item.active .account-avatar.small {
   background: var(--accent);
   color: var(--on-accent);
+}
+
+/* With a photo, the tab's state is a ring around it. */
+.nav-item .account-avatar.small.photo {
+  background: var(--line);
+}
+
+.nav-item.active .account-avatar.small.photo {
+  box-shadow: 0 0 0 2px var(--chrome-solid, var(--bg)), 0 0 0 4px var(--accent);
 }
 
 /* The account's menu from the bottom bar: a sheet that rises on a phone, a menu over the button on a tablet. */
@@ -1369,34 +1358,9 @@ button.ghost:hover {
     gap: 18px;
   }
 
-  .bottom-bar.with-actions {
-    grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
-    grid-template-areas: 'status status' 'line line' 'nav actions';
-  }
-
   .bottom-bar.with-actions .bottom-nav {
-    width: min(560px, 100% - 52px);
-  }
-
-  .bottom-bar.with-actions .action-strip {
-    width: auto;
-    height: var(--bottom-bar);
-    margin: 0;
-    padding: 7px 24px;
-    gap: 16px;
-    border-left: 1px solid color-mix(in srgb, var(--line) 58%, transparent);
-  }
-
-  .bottom-bar.with-actions .action-strip .button {
-    height: 50px;
-    padding: 0 16px;
-    gap: 9px;
-    font-size: 14px;
-  }
-
-  .bottom-bar.with-actions .action-strip .button .icon {
-    width: 20px;
-    height: 20px;
+    width: min(680px, 100% - 52px);
+    gap: 10px;
   }
 }
 
@@ -1555,7 +1519,7 @@ button.ghost:hover {
     margin-right: 10px;
   }
 
-  /* The search and the batch bar under the header start where the covers do. */
+  /* The search under the header starts where the covers do. */
   .top-chrome.wide .chrome-search {
     padding-left: 28px;
     padding-right: 28px;
@@ -1563,11 +1527,6 @@ button.ghost:hover {
 
   .top-chrome.wide .chrome-search .icon-button {
     right: 32px;
-  }
-
-  .top-chrome.wide .batch-bar {
-    padding-left: 28px;
-    padding-right: 28px;
   }
 
   .bottom-bar {
@@ -1676,6 +1635,41 @@ button.ghost:hover {
   width: 40px;
   height: 40px;
   font-size: 18px;
+}
+
+.account-avatar.huge {
+  width: 72px;
+  height: 72px;
+  font-size: 30px;
+}
+
+/* A photo fills the circle. */
+.account-avatar.photo {
+  overflow: hidden;
+  background: var(--line);
+}
+
+.account-avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Settings > Profile: the photo beside the account's name and role. */
+.profile-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.profile-card .account-who strong {
+  font-size: 18px;
+}
+
+#profile-settings .actions + input + .hint {
+  margin-top: 12px;
 }
 
 .account-popup {
@@ -1863,16 +1857,207 @@ button.ghost:hover {
   view-transition-name: fl-bar;
 }
 
-.bottom-nav > :nth-child(1) {
+.bottom-nav > .nav-library {
   view-transition-name: fl-nav-1;
 }
 
-.bottom-nav > :nth-child(2) {
+.bottom-nav > .nav-account {
   view-transition-name: fl-nav-2;
 }
 
-.action-strip {
-  view-transition-name: fl-actions;
+/*
+ * Between Library and the account, in the tabs' own shape: the book being
+ * read or, on a book's page, its actions. The main one is a small book
+ * standing in the middle of the bar. It hangs from the icon's own box, so
+ * every label sits on one line, and the bar rises around it: a rim of the
+ * bar's own glass, with the bar's hairline going up and over the book.
+ */
+.bottom-bar.with-actions .bottom-nav {
+  width: min(640px, 100% - 8px);
+  gap: 0;
+}
+
+/* The narrowest phones: five labels side by side need smaller letters. */
+@media (max-width: 340px) {
+  .bottom-bar.with-actions .nav-item {
+    font-size: 10px;
+  }
+}
+
+.nav-action.primary {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.nav-action.primary .nav-icon {
+  justify-content: center;
+  width: 24px;
+}
+
+/* 36 by 52: its foot just under the icons' line, its head 15 px over the bar's hairline. */
+.nav-medal {
+  position: absolute;
+  left: 50%;
+  bottom: -0.5px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 52px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 16%);
+  transform: translateX(-50%);
+  transition: transform 120ms var(--fast-out-slow-in);
+}
+
+.nav-action.primary:active .nav-medal {
+  transform: translateX(-50%) scale(0.95);
+}
+
+.nav-action.primary:disabled .nav-medal {
+  opacity: 0.6;
+}
+
+.nav-medal .icon {
+  width: 22px;
+  height: 22px;
+}
+
+.nav-medal.has-cover {
+  background: var(--surface-variant);
+}
+
+.nav-medal img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* How far the book was read, along the cover's foot. */
+.nav-read {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: linear-gradient(to right, var(--accent) calc(var(--read, 0) * 100%), color-mix(in srgb, #fff 78%, transparent) 0);
+}
+
+/*
+ * The rise around the book, 58 px wide and 20 px over the hairline: 5 px
+ * around the cover, round at the top and curving into the bar at its foot.
+ * The glass is drawn by ::before so that it can have that outline (the bar's
+ * own box stays as it is, for taps and for the page's padding); the hairline
+ * leaves a gap under the rise and goes around it. With the "no connection"
+ * line on top the glass already covers the rise, and only the hairline bends.
+ */
+.bottom-bar.has-medal:not(.offline) {
+  background: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.bottom-bar.has-medal:not(.offline)::before {
+  content: '';
+  position: absolute;
+  inset: -20px 0 0;
+  z-index: -1;
+  background: var(--chrome);
+  backdrop-filter: blur(24px) saturate(1.1);
+  -webkit-backdrop-filter: blur(24px) saturate(1.1);
+  -webkit-mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 58 21'%3E%3Cpath d='M0 20h.5A5.5 5.5 0 0 0 6 14.5V7a7 7 0 0 1 7-7h32a7 7 0 0 1 7 7v7.5a5.5 5.5 0 0 0 5.5 5.5h.5v1H0z'/%3E%3C/svg%3E") center top / 58px 21px no-repeat,
+    linear-gradient(#000, #000) left bottom / 100% calc(100% - 20px) no-repeat;
+  mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 58 21'%3E%3Cpath d='M0 20h.5A5.5 5.5 0 0 0 6 14.5V7a7 7 0 0 1 7-7h32a7 7 0 0 1 7 7v7.5a5.5 5.5 0 0 0 5.5 5.5h.5v1H0z'/%3E%3C/svg%3E") center top / 58px 21px no-repeat,
+    linear-gradient(#000, #000) left bottom / 100% calc(100% - 20px) no-repeat;
+  pointer-events: none;
+}
+
+.bottom-bar.has-medal .bar-line {
+  --hairline: color-mix(in srgb, var(--line) 58%, transparent);
+  position: relative;
+  background: linear-gradient(to right, var(--hairline) calc(50% - 29px), transparent 0, transparent calc(50% + 29px), var(--hairline) 0);
+}
+
+.bottom-bar.has-medal .bar-line::before {
+  content: '';
+  position: absolute;
+  left: calc(50% - 29px);
+  bottom: 0;
+  width: 58px;
+  height: 21px;
+  background: var(--hairline);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 58 21'%3E%3Cpath d='M0 20.5h.5a6 6 0 0 0 6-6V7A6.5 6.5 0 0 1 13 .5h32A6.5 6.5 0 0 1 51.5 7v7.5a6 6 0 0 0 6 6h.5' fill='none' stroke='%23000'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 58 21'%3E%3Cpath d='M0 20.5h.5a6 6 0 0 0 6-6V7A6.5 6.5 0 0 1 13 .5h32A6.5 6.5 0 0 1 51.5 7v7.5a6 6 0 0 0 6 6h.5' fill='none' stroke='%23000'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+}
+
+/* The connection's note moves aside, out of the book's way. */
+.bottom-bar.has-medal .bar-status {
+  justify-content: flex-start;
+  max-width: none;
+  margin: 0;
+  padding-right: calc(50% + 36px);
+}
+
+/* From the library to a book, the book in the middle stays where it is and the other actions pop in beside it. */
+.bottom-bar.with-actions .nav-action.primary {
+  view-transition-name: fl-act-main;
+}
+
+.bottom-bar.with-actions .nav-action.act-1 {
+  view-transition-name: fl-act-1;
+}
+
+.bottom-bar.with-actions .nav-action.act-3 {
+  view-transition-name: fl-act-2;
+}
+
+::view-transition-group(fl-act-main) {
+  animation-duration: 360ms;
+  animation-timing-function: var(--fast-out-slow-in);
+}
+
+/* It keeps its size while its place in the bar narrows or widens around it. */
+::view-transition-old(fl-act-main),
+::view-transition-new(fl-act-main) {
+  height: 100%;
+  object-fit: none;
+  object-position: center;
+}
+
+:root[data-navigation='forward']::view-transition-new(fl-act-main):only-child,
+:root[data-navigation='forward']::view-transition-new(fl-act-1),
+:root[data-navigation='forward']::view-transition-new(fl-act-2) {
+  animation: fl-pop-in 260ms var(--fast-out-slow-in) 140ms both;
+}
+
+:root[data-navigation='forward']::view-transition-new(fl-act-2) {
+  animation-delay: 200ms;
+}
+
+:root[data-navigation='back']::view-transition-old(fl-act-main):only-child,
+:root[data-navigation='back']::view-transition-old(fl-act-1),
+:root[data-navigation='back']::view-transition-old(fl-act-2) {
+  animation: fl-pop-out 140ms var(--fast-out-slow-in) both;
+}
+
+@keyframes fl-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.86);
+  }
+}
+
+@keyframes fl-pop-out {
+  to {
+    opacity: 0;
+    transform: scale(0.86);
+  }
 }
 
 @keyframes fl-from-end {
@@ -1979,28 +2164,6 @@ button.ghost:hover {
 :root[data-navigation='forward']::view-transition-group(fl-nav-2),
 :root[data-navigation='back']::view-transition-group(fl-nav-1) {
   animation-delay: 54ms;
-}
-
-::view-transition-group(fl-actions) {
-  overflow: clip;
-}
-
-:root[data-navigation='forward']::view-transition-new(fl-actions) {
-  animation: fl-rise 320ms var(--fast-out-slow-in) both, fl-fade-in 220ms var(--fast-out-slow-in) both;
-}
-
-:root[data-navigation='back']::view-transition-old(fl-actions) {
-  animation: fl-sink 320ms var(--fast-out-slow-in) both, fl-fade-out 220ms var(--fast-out-slow-in) both;
-}
-
-@media (min-width: 840px) {
-  :root[data-navigation='forward']::view-transition-new(fl-actions) {
-    animation: fl-fade-in 220ms var(--fast-out-slow-in) 220ms both;
-  }
-
-  :root[data-navigation='back']::view-transition-old(fl-actions) {
-    animation: fl-fade-out 90ms var(--fast-out-slow-in) both;
-  }
 }
 
 /* Icons (Material Icons, Apache License 2.0), drawn in the text colour */
@@ -2747,19 +2910,211 @@ input[type='search'] {
 }
 
 /* BatchActionBar, under the library's title while books are being chosen. */
-.batch-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem 1rem;
-  padding: 4px 16px 16px 16px;
+/*
+ * Choosing books: the header counts them, with a button to stop on its left;
+ * what to do with them is in the bottom bar on a phone or tablet, as tabs,
+ * and in the header on a computer (see TopChrome and BottomBar in chrome.js).
+ * The header and the bar take a hint of the accent while it lasts, each piece
+ * comes in with a short motion of its own, and the usual header and tabs fade
+ * back when it ends. Nothing changes height, so the books stay where they are.
+ */
+.top-chrome,
+.bottom-bar {
+  transition: background-color 220ms var(--fast-out-slow-in);
 }
 
-.batch-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
+.top-chrome.selecting,
+.bottom-bar.selecting {
+  background: color-mix(in srgb, var(--accent) 9%, var(--chrome));
+}
+
+/* Under the tinted header the ornament is a plain hairline. */
+.top-chrome.selecting .chrome-ornament {
+  gap: 0;
+}
+
+.top-chrome.selecting .chrome-ornament span {
+  display: none;
+}
+
+.selection-row {
+  gap: 2px;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.selection-row > .chrome-button:first-child {
+  animation: selection-turn 280ms var(--fast-out-slow-in) both;
+}
+
+.chrome-title.selection-title {
+  padding-left: 8px;
+  font-size: 28px;
+  font-weight: 400;
+  line-height: 34px;
+  animation: selection-rise 280ms var(--fast-out-slow-in) both;
+}
+
+.selection-row .chrome-actions {
+  animation: selection-fade 220ms var(--fast-out-slow-in) 80ms both;
+}
+
+.selection-nav {
+  width: min(560px, 100% - 12px);
+  gap: 2px;
+}
+
+.nav-action {
+  color: var(--ink);
+}
+
+.nav-action.danger {
+  color: var(--danger);
+}
+
+.nav-action:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.selection-nav .nav-action {
+  animation: selection-pop 300ms var(--fast-out-slow-in) both;
+}
+
+.selection-nav .nav-action:nth-child(2) {
+  animation-delay: 45ms;
+}
+
+.selection-nav .nav-action:nth-child(3) {
+  animation-delay: 90ms;
+}
+
+.selection-nav .nav-action:nth-child(4) {
+  animation-delay: 135ms;
+}
+
+.selection-nav .nav-action:nth-child(n + 5) {
+  animation-delay: 180ms;
+}
+
+.top-chrome-row.after-selection > *,
+.bottom-nav.after-selection > .nav-item {
+  animation: selection-fade 220ms var(--fast-out-slow-in) both;
+}
+
+@keyframes selection-turn {
+  from {
+    opacity: 0;
+    transform: rotate(-90deg) scale(0.6);
+  }
+}
+
+@keyframes selection-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@keyframes selection-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes selection-pop {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.84);
+  }
+}
+
+@keyframes selection-slide {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+}
+
+@media (min-width: 840px) and (hover: hover), (min-width: 840px) and (orientation: landscape) {
+  .top-chrome.wide .selection-row {
+    gap: 4px;
+    padding-left: 20px;
+  }
+
+  .top-chrome.wide .selection-title {
+    padding-left: 10px;
+    border-left: 0;
+    font-size: 26px;
+    font-weight: 500;
+    line-height: 32px;
+  }
+
+  .selection-hint {
+    flex: 0 1 auto;
+    min-width: 0;
+    margin: 2px 0 0 20px;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 13px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    animation: selection-fade 260ms var(--fast-out-slow-in) 120ms both;
+  }
+
+  .selection-actions {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .selection-actions .chrome-text-button {
+    animation: selection-slide 280ms var(--fast-out-slow-in) both;
+  }
+
+  .selection-actions .chrome-text-button:nth-child(2) {
+    animation-delay: 35ms;
+  }
+
+  .selection-actions .chrome-text-button:nth-child(3) {
+    animation-delay: 70ms;
+  }
+
+  .selection-actions .chrome-text-button:nth-child(4) {
+    animation-delay: 105ms;
+  }
+
+  .selection-actions .chrome-text-button:nth-child(n + 5) {
+    animation-delay: 140ms;
+  }
+
+  .chrome-text-button.danger:not(:disabled),
+  .chrome-text-button.danger:hover:not(:disabled) {
+    color: var(--danger);
+  }
+}
+
+/* A narrow window has no room for the tip, and a narrower one keeps only the actions' icons. */
+@media (max-width: 1480px) {
+  .selection-hint {
+    display: none;
+  }
+}
+
+@media (max-width: 1120px) {
+  .selection-actions .chrome-text-button {
+    padding: 0 10px;
+  }
+
+  .selection-actions .steady-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 /*
@@ -2996,27 +3351,6 @@ a.tile.away .tile-text {
   .book-grid:not(.selecting) .tile-check:hover {
     opacity: 1;
     background-color: rgba(17, 20, 17, 0.6);
-  }
-}
-
-.batch-hint {
-  flex-basis: 100%;
-  margin: 0;
-  color: var(--muted);
-  font-size: 0.85rem;
-}
-
-.batch-hint.pointer {
-  display: none;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .batch-hint.pointer {
-    display: block;
-  }
-
-  .batch-hint.touch {
-    display: none;
   }
 }
 
@@ -3381,7 +3715,7 @@ a.tile.away .tile-text {
 .book-page {
   width: min(720px, 100%);
   margin: 0 auto;
-  padding: 16px 16px calc(var(--bottom-bar) + 50px + 32px + env(safe-area-inset-bottom));
+  padding: 16px 16px calc(var(--bottom-bar) + 44px + env(safe-area-inset-bottom));
 }
 
 .book-cover {
@@ -3936,6 +4270,14 @@ a.tile.away .tile-text {
   --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 8l-6 6 1.41 1.41L12 10.83l4.59 4.58L18 14z'/%3E%3C/svg%3E");
 }
 
+.icon-copy {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z'/%3E%3C/svg%3E");
+}
+
+.icon-select-all {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 5h2V3c-1.1 0-2 .9-2 2zm0 8h2v-2H3v2zm4 8h2v-2H7v2zM3 9h2V7H3v2zm10-6h-2v2h2V3zm6 0v2h2c0-1.1-.9-2-2-2zM5 21v-2H3c0 1.1.9 2 2 2zm-2-4h2v-2H3v2zM9 3H7v2h2V3zm2 18h2v-2h-2v2zm8-8h2v-2h-2v2zm0 8c1.1 0 2-.9 2-2h-2v2zm0-12h2V7h-2v2zm0 8h2v-2h-2v2zm-4 4h2v-2h-2v2zm0-16h2V3h-2v2zM7 17h10V7H7v10zm2-8h6v6H9V9z'/%3E%3C/svg%3E");
+}
+
 .icon-check {
   --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z'/%3E%3C/svg%3E");
 }
@@ -4250,7 +4592,7 @@ a.tile.away .tile-text {
   --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M21 5c-1.11-.35-2.33-.5-3.5-.5-1.95 0-4.05.4-5.5 1.5-1.45-1.1-3.55-1.5-5.5-1.5S2.45 4.9 1 6v14.65c0 .25.25.5.5.5.1 0 .15-.05.25-.05C3.1 20.45 5.05 20 6.5 20c1.95 0 4.05.4 5.5 1.5 1.35-.85 3.8-1.5 5.5-1.5 1.65 0 3.35.3 4.75 1.05.1.05.15.05.25.05.25 0 .5-.25.5-.5V6c-.6-.45-1.25-.75-2-1zm0 13.5c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5V8c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5v11.5z'/%3E%3C/svg%3E");
 }
 
-/* The wide header's Library: a stack of books, so it differs from Read's open book next to it. */
+/* The Library, in the header and in the bottom bar: a stack of books, so it differs from Read's open book. */
 .icon-collection {
   --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H8V4h4v8l2.5-1.5L17 12V4h3v12z'/%3E%3C/svg%3E");
 }
@@ -4716,5 +5058,265 @@ a.tile.away .tile-text {
   * {
     transition: none !important;
     animation: none !important;
+  }
+}
+
+/* Sharing (views/share.js): the link to copy, and Settings' list of the account's links. */
+.share-what {
+  margin: 0 0 12px;
+  font-family: var(--serif);
+  font-size: 1.3rem;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.share-link {
+  display: flex;
+  gap: 8px;
+}
+
+.share-link input {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.92rem;
+  text-overflow: ellipsis;
+}
+
+.share-link .button {
+  flex: none;
+  white-space: nowrap;
+}
+
+.share-dialog .hint {
+  margin: 10px 0 0;
+}
+
+.shares-none {
+  margin: 14px 0 0;
+  color: var(--muted);
+}
+
+.shares-list {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+}
+
+.shares-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.shares-list li:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.shares-list li > .icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--muted);
+}
+
+.shares-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.shares-text strong {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.shares-text span {
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+.shares-list .button {
+  flex: none;
+}
+
+@media (max-width: 480px) {
+  .share-link {
+    flex-direction: column;
+  }
+
+  .shares-list li {
+    flex-wrap: wrap;
+  }
+
+  .shares-list li > .icon {
+    display: none;
+  }
+
+  .shares-list .button {
+    margin-left: auto;
+  }
+}
+
+/*
+ * The page a share link opens (app/views/share.php): Foliore's name, the
+ * book's cover, title and author, and a button to download it; several books
+ * make a list. It has no script, so everything here is plain layout.
+ */
+.share-page {
+  width: min(100%, 34rem);
+  margin: 0 auto;
+  padding: max(20px, env(safe-area-inset-top)) 24px max(40px, env(safe-area-inset-bottom));
+}
+
+.share-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 0 0 14px;
+  font-family: var(--serif);
+  font-size: 1.7rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
+
+.share-brand img {
+  flex: none;
+  border-radius: 22%;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+.share-book,
+.share-gone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 32px;
+  text-align: center;
+}
+
+.share-cover {
+  display: block;
+  flex: none;
+  border-radius: 4px;
+  background: var(--surface-variant);
+  box-shadow: 0 10px 28px rgba(40, 30, 15, 0.22), 0 2px 6px rgba(40, 30, 15, 0.14);
+}
+
+.share-book .share-cover {
+  width: min(62vw, 230px);
+  height: auto;
+  margin-bottom: 26px;
+}
+
+.share-cover.none {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 2 / 3;
+  color: var(--muted);
+}
+
+.share-book .share-cover.none .icon {
+  width: 44px;
+  height: 44px;
+}
+
+.share-title {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 2rem;
+  font-weight: 500;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.share-title.many {
+  padding: 28px 0 6px;
+  text-align: center;
+}
+
+.share-author {
+  margin: 8px 0 0;
+  font-size: 1.05rem;
+}
+
+.share-meta {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.share-book .button {
+  margin-top: 26px;
+  min-width: min(100%, 15rem);
+  justify-content: center;
+}
+
+.share-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.share-list li {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+}
+
+.share-list .share-cover {
+  width: 56px;
+  height: auto;
+  box-shadow: 0 3px 9px rgba(40, 30, 15, 0.2);
+}
+
+.share-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.share-text h2 {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 1.25rem;
+  font-weight: 500;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.share-text p {
+  margin: 3px 0 0;
+  font-size: 0.92rem;
+}
+
+.share-text .share-meta {
+  font-size: 0.82rem;
+}
+
+.share-list .button {
+  flex: none;
+}
+
+.share-note {
+  margin: 30px 0 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+  text-align: center;
+}
+
+.share-gone p {
+  margin: 12px 0 0;
+}
+
+@media (max-width: 420px) {
+  .share-list .button {
+    padding-left: 10px;
+    padding-right: 10px;
   }
 }

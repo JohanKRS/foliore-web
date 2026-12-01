@@ -4,6 +4,7 @@ import { t } from '../i18n.js';
 import { useUploads } from '../uploads.js';
 import { ebookFormat } from '../convert.js';
 import { navigate, routeDirection } from '../transition.js';
+import { coverUrl } from '../format.js';
 import { Notice, Snackbar } from './common.js';
 import { ChromeContext } from './chrome.js';
 import { BookView } from './book.js';
@@ -19,6 +20,14 @@ function routeFromHash() {
   const path = location.hash.replace(/^#\/?/, '');
   if (path.startsWith('book/')) return { page: 'book', id: decodeURIComponent(path.slice(5)) };
   return { page: PAGES.includes(path) ? path : 'library' };
+}
+
+/** The book being read: the one opened last that is not at its end yet. For the bottom bar's Continue. */
+function bookBeingRead(books) {
+  const open = (books || []).filter((book) => book.reading && book.reading.lastReadAt && !(book.reading.fraction >= 0.995));
+  if (!open.length) return null;
+  const book = open.reduce((latest, next) => (next.reading.lastReadAt > latest.reading.lastReadAt ? next : latest));
+  return { id: book.id, title: book.title, cover: coverUrl(book.id, book.cover), fraction: book.reading.fraction ?? null };
 }
 
 /** Files dropped on the page, folders included (their EPUBs, at any depth). */
@@ -47,6 +56,8 @@ async function droppedFiles(dataTransfer) {
 
 export function SignedInView({ state, onSignedOut, onLanguage }) {
   const [route, setRoute] = useState(routeFromHash());
+  // The account as the page shows it: a photo chosen in Settings appears at once.
+  const [account, setAccount] = useState(state.account);
   const [dataExposed, setDataExposed] = useState(false);
   const [books, setBooks] = useState(null);
   const [trashCount, setTrashCount] = useState(0);
@@ -183,8 +194,11 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
         <${Notice} tone="warning" title=${t('security.httpTitle')}>${t('security.httpPublic')}<//>`}
     </div>`;
 
-  // For the header and the bottom bar or strip: the account's menu, the Trash's count and the version.
-  const chrome = { account: state.account, trashCount, version: state.version, onSignedOut };
+  // For the header and the bottom bar or strip: the account's menu, the Trash's count, the version and the book being read.
+  const chrome = {
+    account, trashCount, version: state.version, onSignedOut, reading: bookBeingRead(books),
+    onAccount: (changes) => setAccount((current) => ({ ...current, ...changes })),
+  };
 
   return html`
     <${ChromeContext.Provider} value=${chrome}>

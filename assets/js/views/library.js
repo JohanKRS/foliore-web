@@ -10,6 +10,7 @@ import { useKeptIds, useOnline } from '../offline.js';
 import { sendToKindle } from '../kindle.js';
 import { KindleBatchDialog, KindleProgress, KindleResult, kindleFailure } from './kindle.js';
 import { PublicDomainLinks } from './public-domain.js';
+import { SHARE_MAX_BOOKS, ShareFlow } from './share.js';
 import { pageReady } from '../transition.js';
 
 // The library's display options are kept in this browser, like the app keeps them on the phone.
@@ -295,6 +296,8 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
   const [dialog, setDialog] = useState(null);
   const [notice, setNotice] = useState(null);
   const [kindle, setKindle] = useState(null);
+  // The books being shared (see share.js), from the tap on Share until its menu or dialog closes.
+  const [sharing, setSharing] = useState(null);
   // Without a connection, the books not kept in this browser are shown faded: they do not open.
   const online = useOnline();
   const kept = useKeptIds(!online);
@@ -520,22 +523,52 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
       await onTrash(selectedIds);
       endBatch();
     } catch (failure) {
-      setNotice(errorText(failure));
+      setNotice({ tone: 'danger', text: errorText(failure) });
     }
+  }
+
+  /** Shares the selection: the phone's share menu, or a link to copy (see share.js). */
+  function shareSelected() {
+    setNotice(null);
+    if (selectedIds.length > SHARE_MAX_BOOKS) {
+      setNotice({ tone: 'danger', text: t('share.limit', { max: SHARE_MAX_BOOKS }) });
+      return;
+    }
+    const byId = new Map((books || []).map((book) => [book.id, book]));
+    setSharing(selectedIds.map((id) => byId.get(id)).filter(Boolean).map((book) => ({ id: book.id, title: book.title, authors: book.authors })));
   }
 
   const filtered = options.filter !== 'all' || options.series !== 'all';
 
   const hasBooks = Boolean(books && books.length > 0);
-  const headerActions = batch
-    ? html`<${ChromeButton} icon="close" label=${t('library.cancelBatch')} onClick=${endBatch} />`
-    : html`
-      ${hasBooks && html`<${ChromeButton} icon="tune" label=${t('organize.title')} onClick=${() => setOrganizing(true)} />`}
-      ${hasBooks && html`<${ChromeButton} icon="search" label=${t('library.searchLabel')} pressed=${searching} onClick=${toggleSearch} />`}
-      <${ChromeButton} icon="add" label=${t('library.import')} onClick=${pickFiles} />`;
+  const headerActions = html`
+    ${hasBooks && html`<${ChromeButton} icon="tune" label=${t('organize.title')} onClick=${() => setOrganizing(true)} />`}
+    ${hasBooks && html`<${ChromeButton} icon="search" label=${t('library.searchLabel')} pressed=${searching} onClick=${toggleSearch} />`}
+    <${ChromeButton} icon="add" label=${t('library.import')} onClick=${pickFiles} />`;
+
+  // While books are being chosen the header counts them and the bars hold what to do with them (see TopChrome).
+  const none = selected.size === 0;
+  const working = Boolean(kindle && kindle.progress) || Boolean(sharing);
+  const selection = batch && {
+    label: t('library.selectBooks'),
+    title: none ? t('library.selectBooks') : t('batch.selected', { count: selected.size }),
+    hint: t('batch.hint'),
+    closeLabel: t('library.cancelBatch'),
+    onClose: endBatch,
+    all: {
+      icon: 'select-all', label: t(allShownSelected ? 'batch.clearSelection' : 'batch.selectVisible'),
+      pressed: allShownSelected, disabled: !visible.length, onClick: selectVisible,
+    },
+    actions: [
+      { icon: 'edit', label: t('batch.edit'), short: t('action.edit'), disabled: none || working, onClick: () => setDialog('edit') },
+      { icon: 'mail', label: t('kindle.button'), disabled: none || working, onClick: sendSelected },
+      { icon: 'share', label: t('share.button'), disabled: none || working, onClick: shareSelected },
+      { icon: 'delete', label: t('action.delete'), danger: true, disabled: none, onClick: trashSelected },
+    ],
+  };
 
   return html`
-    <${TopChrome} title="Foliore" brand page="library" actions=${headerActions}>
+    <${TopChrome} title="Foliore" brand page="library" actions=${headerActions} selection=${selection || null}>
       ${hasBooks && searching && html`
         <div class="chrome-search">
           <input ref=${searchInput} type="search" value=${query} placeholder=${t('library.searchPlaceholder')}
@@ -546,28 +579,12 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
             <span class="icon icon-close" aria-hidden="true"></span>
           </button>
         </div>`}
-      ${batch && html`
-        <div class="batch-bar" role="toolbar" aria-label=${t('library.selectBooks')}>
-          <strong>${t('batch.selected', { count: selected.size })}</strong>
-          <div class="batch-actions">
-            <button type="button" class="button small" disabled=${!visible.length} onClick=${selectVisible}>
-              ${t(allShownSelected ? 'batch.clearSelection' : 'batch.selectVisible')}
-            </button>
-            <button type="button" class="button small" disabled=${!selected.size || Boolean(kindle && kindle.progress)} onClick=${() => setDialog('edit')}>${t('batch.edit')}</button>
-            <button type="button" class="button small" disabled=${!selected.size || Boolean(kindle && kindle.progress)} onClick=${sendSelected}>
-              <span class="icon icon-mail" aria-hidden="true"></span>${t('kindle.button')}
-            </button>
-            <button type="button" class="button small danger" disabled=${!selected.size} onClick=${trashSelected}>${t('action.delete')}</button>
-          </div>
-          <p class="batch-hint pointer">${t('batch.hint')}</p>
-          <p class="batch-hint touch">${t('batch.hintTouch')}</p>
-        </div>`}
     <//>
     <section class="page-body library">
       <input ref=${fileInput} type="file" multiple accept=".epub,.mobi,.azw3,application/epub+zip,application/x-mobipocket-ebook,application/vnd.amazon.ebook" class="visually-hidden"
         tabindex="-1" aria-hidden="true" onChange=${filesChosen} />
       ${banner}
-      ${notice && html`<${Notice} tone="success">${notice}<//>`}
+      ${notice && html`<${Notice} tone=${notice.tone || 'success'}>${notice.text || notice}<//>`}
       ${error && html`
         <${Notice} tone="danger">
           <p>${errorText(error)}</p>
@@ -615,6 +632,8 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
       ${dialog === 'edit' && html`
         <${BatchEditDialog} ids=${selectedIds} onClose=${() => setDialog(null)}
           onDone=${async (count) => { setDialog(null); endBatch(); await onReload(); setNotice(t('batch.done', { count })); }} />`}
+      ${sharing && html`
+        <${ShareFlow} books=${sharing} onClose=${(shared) => { setSharing(null); if (shared) endBatch(); }} />`}
     </section>
-    <${BottomBar} active="library" />`;
+    <${BottomBar} active="library" selection=${selection || null} />`;
 }

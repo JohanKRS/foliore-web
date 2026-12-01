@@ -21,6 +21,31 @@ final class CoverImage
     /** @return array{cover: string, thumb: string, width: int, height: int}|null */
     public static function render(string $bytes): ?array
     {
+        $image = self::decode($bytes);
+        if ($image === null) {
+            return null;
+        }
+        try {
+            $width = imagesx($image);
+            $height = imagesy($image);
+            return [
+                'cover' => self::scaledJpeg($image, $width, $height, self::COVER_WIDTH, self::COVER_HEIGHT, 90),
+                'thumb' => self::scaledJpeg($image, $width, $height, self::THUMB_WIDTH, self::THUMB_HEIGHT, 84),
+                'width' => $width,
+                'height' => $height,
+            ];
+        } finally {
+            imagedestroy($image);
+        }
+    }
+
+    /**
+     * The picture gd reads from these bytes, or null: nothing gd cannot read
+     * (SVG, HEIF), nothing larger than a cover may be, and nothing the host's
+     * memory cannot hold. The caller destroys the image.
+     */
+    public static function decode(string $bytes): ?\GdImage
+    {
         if ($bytes === '' || strlen($bytes) > EpubArchive::ENTRY_BYTES || !function_exists('imagecreatefromstring')) {
             return null;
         }
@@ -37,21 +62,7 @@ final class CoverImage
             return null;
         }
         $image = @imagecreatefromstring($bytes);
-        if ($image === false) {
-            return null;
-        }
-        try {
-            $width = imagesx($image);
-            $height = imagesy($image);
-            return [
-                'cover' => self::scaledJpeg($image, $width, $height, self::COVER_WIDTH, self::COVER_HEIGHT, 90),
-                'thumb' => self::scaledJpeg($image, $width, $height, self::THUMB_WIDTH, self::THUMB_HEIGHT, 84),
-                'width' => $width,
-                'height' => $height,
-            ];
-        } finally {
-            imagedestroy($image);
-        }
+        return $image === false ? null : $image;
     }
 
     public static function detectedFormat(string $bytes): string

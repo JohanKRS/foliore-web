@@ -17,11 +17,17 @@ To open without a connection, the browser keeps Foliore's page and scripts, the 
 Search and artificial intelligence
 When you search for metadata or covers, this server sends the search terms, such as title, author, and ISBN, to the services it queries: Open Library, Internet Archive, and the National Library of France (BnF). AI features are optional and use your own OpenAI API key, kept on this server and encrypted with the library key. When you ask for details, cover searches, or new covers, the prompt and the metadata used in the request are sent to OpenAI, and images it finds are downloaded by this server directly from the sites it names. The full content of the book is not sent. Requests are billed by OpenAI to the key's account. Answers may be inaccurate and should be reviewed before you apply them.
 
+Account photo
+A photo you choose for your account is kept on this server, without encryption, and is shown to you and, in Settings > Accounts, to the administrators. Only a small square copy is kept, without what else the file carried, such as where the photo was taken. You can remove it in Settings.
+
+Sharing
+Sharing a book makes a link that downloads it without signing in, for 7 days. For the link, the server keeps a copy of the EPUB and of its cover, encrypted with a key that only the link carries: anyone who has the link can download the book, and the web server's access log may record the link. The page the link opens shows the book's title, authors, and cover. You can end a link sooner in Settings > Sharing, which deletes its copy. Where the browser's share menu takes files (Safari on an iPhone, iPad, or Mac), the file goes straight to the app you choose, and no link is made.
+
 Kindle
 Sending to Kindle transmits the prepared EPUB, the subject, and the sender and recipient addresses to the SMTP server you set up, over an encrypted connection. The SMTP password is kept on this server, encrypted with the library key. Nothing is sent without an action of yours.
 
 Other data
-Foliore Web has no ads or behavior analytics and does not sell personal data. External services and this server's host receive the technical data of the connection, such as the IP address, and apply their own policies. You can delete books, remove the API key, delete the books kept in a browser, and sign out browsers in Settings.
+Foliore Web has no ads or behavior analytics and does not sell personal data. External services and this server's host receive the technical data of the connection, such as the IP address, and apply their own policies. You can delete books, remove the API key, end share links, remove your photo, delete the books kept in a browser, and sign out browsers in Settings.
 
 Changes
 Relevant changes to these data flows will be reflected in this text before they are released.

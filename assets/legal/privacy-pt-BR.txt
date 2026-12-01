@@ -17,11 +17,17 @@ Para abrir sem conexão, o navegador guarda a página e os scripts do Foliore, a
 Busca e inteligência artificial
 Ao buscar metadados ou capas, este servidor envia os termos da busca, como título, autor e ISBN, aos serviços consultados: Open Library, Internet Archive e Biblioteca Nacional da França (BnF). Os recursos de IA são opcionais e usam a sua própria chave da API da OpenAI, guardada neste servidor e criptografada com a chave da biblioteca. Ao pedir preenchimento de detalhes, busca de capas ou geração de capas, o prompt e os metadados usados no pedido são enviados à OpenAI, e as imagens encontradas são baixadas por este servidor diretamente dos sites indicados. O conteúdo completo do livro não é enviado. Os pedidos são cobrados pela OpenAI na conta da chave. As respostas podem estar incorretas e devem ser revisadas antes de aplicar.
 
+Foto da conta
+A foto que você escolher para a sua conta fica neste servidor, sem criptografia, e aparece para você e, em Configurações > Contas, para os administradores. Só uma cópia pequena e quadrada é guardada, sem o que mais o arquivo trazia, como o lugar em que a foto foi tirada. Você pode removê-la nas configurações.
+
+Compartilhamento
+Compartilhar um livro cria um link que permite baixá-lo sem entrar, por 7 dias. Para o link, o servidor guarda uma cópia do EPUB e da capa, criptografada com uma chave que só o link carrega: quem tiver o link consegue baixar o livro, e o registro de acessos do servidor web pode guardar o link. A página que o link abre mostra o título, os autores e a capa do livro. Você pode encerrar um link antes em Configurações > Compartilhamento, o que apaga a cópia. Onde o menu de compartilhar do navegador aceita arquivos (Safari no iPhone, no iPad ou no Mac), o arquivo vai direto para o app que você escolher, e nenhum link é criado.
+
 Kindle
 O envio ao Kindle transmite o EPUB preparado, o assunto e os endereços de remetente e destinatário ao servidor SMTP que você configurou, por conexão criptografada. A senha SMTP fica neste servidor, criptografada com a chave da biblioteca. Nada é enviado sem uma ação sua.
 
 Outros dados
-O Foliore Web não tem anúncios nem análise de comportamento e não vende dados pessoais. Os serviços externos e a hospedagem deste servidor recebem os dados técnicos da conexão, como o endereço IP, e aplicam as próprias políticas. Você pode excluir livros, remover a chave da API, apagar os livros guardados em um navegador e desconectar navegadores nas configurações.
+O Foliore Web não tem anúncios nem análise de comportamento e não vende dados pessoais. Os serviços externos e a hospedagem deste servidor recebem os dados técnicos da conexão, como o endereço IP, e aplicam as próprias políticas. Você pode excluir livros, remover a chave da API, encerrar links de compartilhamento, remover a sua foto, apagar os livros guardados em um navegador e desconectar navegadores nas configurações.
 
 Alterações
 Mudanças relevantes nos fluxos de dados serão refletidas neste texto antes de serem publicadas.

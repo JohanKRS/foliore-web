@@ -335,4 +335,57 @@ final class AccountsTest extends TestCase
         $this->assertSame(['Ana book'], $this->titles($this->app(), $ana));
         $this->assertSame(null, $recoveryKey);
     }
+
+    public function testAccountPhoto(): void
+    {
+        [$app, $admin, $adminCsrf] = $this->installed();
+        $this->createUser($app, $admin, $adminCsrf, 'ana');
+        [$ana, $anaCsrf] = $this->firstSignIn($this->app(), 'ana', 'temporary pass', 'ana own password');
+        $state = fn (array $cookies): array => self::body($this->request($this->app(), 'GET', 'state', null, $cookies))['account'];
+        $this->assertSame(null, $state($ana)['avatar'], 'no photo to begin with');
+        $anaId = $state($ana)['id'];
+
+        // A wide photo becomes the square JPEG that is kept.
+        $upload = $this->rawRequest($this->app(), 'POST', ['api' => 'profile/avatar'], self::jpeg(900, 400, [200, 60, 40]), $ana, $anaCsrf);
+        $this->assertSame(200, $upload->status, $upload->body);
+        $url = self::body($upload)['avatar'];
+        $this->assertSame($url, $state($ana)['avatar']);
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+        $this->assertSame(['api' => 'profile/avatar', 'id' => $anaId], ['api' => $query['api'], 'id' => $query['id']]);
+        $photo = $this->rawRequest($this->app(), 'GET', $query, '', $ana);
+        $this->assertSame(200, $photo->status);
+        $this->assertSame('image/jpeg', $photo->headers['Content-Type']);
+        $this->assertSame('private, max-age=31536000, immutable', $photo->headers['Cache-Control']);
+        $size = getimagesizefromstring($photo->body);
+        $this->assertSame([256, 256], [$size[0], $size[1]]);
+
+        // The administrator sees it in the list of accounts; nobody else does.
+        $listed = array_column(self::body($this->request($this->app(), 'GET', 'users', null, $admin))['users'], 'avatar', 'username');
+        $this->assertSame(['ana' => $url, 'Johan' => null], $listed);
+        $this->assertSame(200, $this->rawRequest($this->app(), 'GET', $query, '', $admin)->status);
+        $this->createUser($this->app(), $admin, $adminCsrf, 'rui');
+        [$rui, $ruiCsrf] = $this->firstSignIn($this->app(), 'rui', 'temporary pass', 'rui own password');
+        $this->assertSame(404, $this->rawRequest($this->app(), 'GET', $query, '', $rui)->status, 'another member cannot see it');
+        $this->assertSame(404, $this->rawRequest($this->app(), 'GET', ['api' => 'profile/avatar'], '', $rui)->status, 'rui has none');
+        $this->assertSame('not_signed_in', self::errorCode($this->rawRequest($this->app(), 'GET', $query, '')));
+
+        // A new photo has a new address, even within the same second.
+        $again = self::body($this->rawRequest($this->app(), 'POST', ['api' => 'profile/avatar'], self::jpeg(300, 300, [20, 60, 140]), $ana, $anaCsrf))['avatar'];
+        $this->assertTrue($again !== $url, 'the address changes with the photo');
+
+        // What is not a picture is refused, and so is a request without the session's token.
+        $this->assertSame('unreadable_image', self::errorCode($this->rawRequest($this->app(), 'POST', ['api' => 'profile/avatar'], 'not an image', $ana, $anaCsrf)));
+        $this->assertSame('unreadable_image', self::errorCode($this->rawRequest($this->app(), 'POST', ['api' => 'profile/avatar'], '<svg xmlns="http://www.w3.org/2000/svg"/>', $ana, $anaCsrf)));
+        $this->assertSame('bad_csrf_token', self::errorCode($this->rawRequest($this->app(), 'POST', ['api' => 'profile/avatar'], self::jpeg(10, 10, [0, 0, 0]), $ana)));
+        $this->assertSame($again, $state($ana)['avatar'], 'the photo stays as it was');
+
+        // Removing it, and deleting the account, leave nothing behind.
+        $this->assertSame(200, $this->request($this->app(), 'POST', 'profile/avatar-clear', [], $ana, $anaCsrf)->status);
+        $this->assertSame(null, $state($ana)['avatar']);
+        $this->assertSame(404, $this->rawRequest($this->app(), 'GET', $query, '', $ana)->status);
+        $this->rawRequest($this->app(), 'POST', ['api' => 'profile/avatar'], self::jpeg(300, 300, [20, 60, 140]), $ana, $anaCsrf);
+        $this->assertSame(200, $this->request($this->app(), 'POST', 'users/delete', ['id' => $anaId, 'confirm' => 'ana'], $admin, $adminCsrf)->status);
+        $main = Database::open($this->root . '/data/foliore.sqlite');
+        $this->assertSame(0, (int) $main->query('SELECT COUNT(*) FROM user_avatars')->fetchColumn());
+    }
 }

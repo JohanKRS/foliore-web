@@ -6,12 +6,14 @@ namespace Foliore\Api;
 
 use Foliore\Accounts\Account;
 use Foliore\Accounts\Accounts;
+use Foliore\Accounts\Avatar;
 use Foliore\App;
 use Foliore\Http\HttpError;
 use Foliore\Http\Request;
 use Foliore\Http\Response;
 use Foliore\Security\Passwords;
 use Foliore\Security\Sessions;
+use Foliore\Sharing\Shares;
 use Foliore\Storage\Database;
 
 /**
@@ -137,12 +139,15 @@ final class UsersController
             throw new HttpError(400, 'confirm_username', 'Type the account name to confirm.');
         }
         $main = $this->app->instancePdo();
-        Database::transaction($main, static function (\PDO $main) use ($account): void {
+        $shares = new Shares($main, $this->app->config()->dataDir());
+        Database::transaction($main, static function (\PDO $main) use ($account, $shares): void {
             $accounts = new Accounts($main);
             if ($account->isAdmin() && $accounts->adminCount() <= 1) {
                 throw new HttpError(400, 'last_admin', 'There must always be an administrator.');
             }
             (new Sessions($main))->destroyForUser($account->id);
+            // The links the account shared end with it, and their copies are deleted.
+            $shares->deleteForUser($account->id);
             $accounts->delete($account->id);
         });
         $this->app->libraries()->remove($account->libraryDir);
@@ -162,6 +167,7 @@ final class UsersController
             'sessions' => $sessions,
             'you' => $account->id === $viewer->id,
             'firstAccount' => $account->ownsMainLibrary(),
+            'avatar' => Avatar::url($account->id, (new Avatar($this->app->instancePdo()))->version($account->id)),
         ];
     }
 

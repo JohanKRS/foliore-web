@@ -23,7 +23,7 @@ final class Router
     }
 
     /** Routes that take a raw file body instead of JSON. */
-    private const BINARY = ['uploads/part', 'books/cover'];
+    private const BINARY = ['uploads/part', 'books/cover', 'profile/avatar'];
 
     public function dispatch(Request $request, string $route): Response
     {
@@ -43,6 +43,8 @@ final class Router
         $kindle = new KindleController($this->app);
         $ai = new AiController($this->app);
         $users = new UsersController($this->app);
+        $profile = new ProfileController($this->app);
+        $shares = new ShareController($this->app);
 
         return match ($request->method . ' ' . $route) {
             'GET state' => $auth->state($request),
@@ -56,6 +58,9 @@ final class Router
             'POST settings/preferences' => $settings->preferences($request),
             'POST settings/password' => $settings->password($request),
             'POST settings/recovery-key' => $settings->recoveryKey($request),
+            'GET profile/avatar' => $profile->avatar($request),
+            'POST profile/avatar' => $profile->uploadAvatar($request),
+            'POST profile/avatar-clear' => $profile->clearAvatar($request),
             'GET users' => $users->list($request),
             'POST users/create' => $users->create($request),
             'POST users/reset-password' => $users->resetPassword($request),
@@ -81,6 +86,9 @@ final class Router
             'POST books/open' => $library->open($request),
             'POST books/delete-original' => $library->deleteOriginal($request),
             'POST books/cover-from-url' => $library->coverFromUrl($request),
+            'GET shares' => $shares->list($request),
+            'POST shares/create' => $shares->create($request),
+            'POST shares/delete' => $shares->delete($request),
             'POST metadata/search' => $metadata->search($request),
             'POST metadata/resolve' => $metadata->resolve($request),
             'GET metadata/cover' => $metadata->cover($request),

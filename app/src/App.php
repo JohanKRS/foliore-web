@@ -12,6 +12,7 @@ use Foliore\Http\Request;
 use Foliore\Http\Response;
 use Foliore\Metadata\Fetcher;
 use Foliore\Security\Headers;
+use Foliore\Sharing\SharePage;
 use Foliore\Storage\Database;
 use Foliore\Storage\Migrator;
 use Foliore\Storage\Settings;
@@ -19,8 +20,9 @@ use PDO;
 
 /**
  * One request: loads config.php, opens the database (bringing its schema up to
- * date), and hands the request to the API or to the page shell. The app's
- * manifest and service worker need neither (see Pwa).
+ * date), and hands the request to the API, to a share link's page (see
+ * Sharing\SharePage) or to the page shell. The app's manifest and service
+ * worker need neither (see Pwa).
  *
  * Two databases can be in play. The main one (data/foliore.sqlite) lists the
  * accounts and their sessions; the library of the account signed in for this
@@ -184,8 +186,14 @@ final class App
                 return Headers::apply($response);
             }
         }
+        // index.php?share=<token>: the page and the files of a share link, for anyone who has it.
+        $share = $request->query['share'] ?? null;
         try {
-            $response = $route === null ? (new Shell($this))->render($request) : (new Router($this))->dispatch($request, $route);
+            $response = match (true) {
+                $route !== null => (new Router($this))->dispatch($request, $route),
+                is_string($share) => (new SharePage($this))->handle($request, $share),
+                default => (new Shell($this))->render($request),
+            };
         } catch (HttpError $error) {
             $response = $route === null ? Shell::errorPage($error->getMessage(), $error->status) : Response::error($error);
         } catch (\Throwable $error) {

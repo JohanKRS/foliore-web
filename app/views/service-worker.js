@@ -4,8 +4,9 @@
 //
 // - the page and its scripts, styles, translations and icons are kept for
 //   this version of the assets, and dropped when a new version installs;
-// - the library's lists and covers are fetched from the server as usual and a
-//   copy is kept, which answers only when the server cannot be reached;
+// - the library's lists and covers, and the account's photo, are fetched from
+//   the server as usual and a copy is kept, which answers only when the server
+//   cannot be reached;
 // - books opened for reading are kept by the page itself (assets/js/offline.js).
 //
 // Nothing is sent anywhere else. Signing out deletes what was kept for the
@@ -58,10 +59,13 @@ self.addEventListener('fetch', (event) => {
   const index = path === '' || path === 'index.php';
   const api = url.searchParams.get('api');
   if (request.mode === 'navigate') {
-    if (index && api === null && !url.searchParams.has('pwa')) event.respondWith(page(event, url.searchParams.has('read')));
+    // A share link's page (index.php?share=...) is the server's own, never the kept one.
+    if (index && api === null && !url.searchParams.has('pwa') && !url.searchParams.has('share')) {
+      event.respondWith(page(event, url.searchParams.has('read')));
+    }
   } else if (path.startsWith('assets/')) {
     event.respondWith(asset(event));
-  } else if (index && api === 'books/cover') {
+  } else if (index && (api === 'books/cover' || api === 'profile/avatar')) {
     event.respondWith(cover(event));
   } else if (index && DATA_ROUTES.has(api)) {
     event.respondWith(data(event));
@@ -109,7 +113,7 @@ async function asset(event) {
   }
 }
 
-/** A cover's address changes with the cover, so a kept one is always right. */
+/** A cover's address changes with the cover (and an account's photo's with the photo), so a kept one is always right. */
 async function cover(event) {
   const request = event.request;
   const kept = await caches.match(request, { cacheName: DATA });
