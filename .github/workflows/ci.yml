@@ -46,7 +46,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install clang and wasi-libc
-        run: sudo apt-get update && sudo apt-get install -y clang-18 lld-18 wasi-libc libclang-rt-18-dev-wasm32
+        # The Ubuntu archive sometimes answers 503 for a while: retry each download with a growing delay.
+        run: sudo apt-get -o Acquire::Retries=6 update && sudo apt-get -o Acquire::Retries=6 install -y clang-18 lld-18 wasi-libc libclang-rt-18-dev-wasm32
       - name: Rebuild mobi.wasm and compare
         run: third-party/libmobi/foliore/build.sh --check
 

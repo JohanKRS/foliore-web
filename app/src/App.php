@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Foliore;
 
+use Foliore\Accounts\Account;
+use Foliore\Accounts\Libraries;
 use Foliore\Api\Router;
 use Foliore\Http\HttpError;
 use Foliore\Http\Request;
@@ -18,11 +20,19 @@ use PDO;
 /**
  * One request: loads config.php, opens the database (bringing its schema up to
  * date), and hands the request to the API or to the page shell.
+ *
+ * Two databases can be in play. The main one (data/foliore.sqlite) lists the
+ * accounts and their sessions; the library of the account signed in for this
+ * request may be another (data/users/<id>/foliore.sqlite). pdo(), settings()
+ * and libraryDir() are always that account's library, and fail when no
+ * account has been bound (see Api\Guard::session).
  */
 final class App
 {
     private ?Config $config = null;
     private ?PDO $pdo = null;
+    private ?Account $account = null;
+    private ?PDO $libraryPdo = null;
     /** @var \Closure(): int */
     private \Closure $clock;
     private readonly bool $realClock;
@@ -57,6 +67,8 @@ final class App
     {
         $this->config = null;
         $this->pdo = null;
+        $this->account = null;
+        $this->libraryPdo = null;
     }
 
     public function now(): int
@@ -70,7 +82,8 @@ final class App
         return $this->realClock ? (int) floor(microtime(true) * 1000) : $this->now() * 1000;
     }
 
-    public function pdo(): PDO
+    /** The main database: accounts, sessions, sign-in attempts, and the first account's library. */
+    public function instancePdo(): PDO
     {
         if ($this->pdo === null) {
             $config = $this->config();
@@ -86,9 +99,73 @@ final class App
         return $this->pdo;
     }
 
+    /** Settings of the main database: the sign-in page's language and theme. */
+    public function instanceSettings(): Settings
+    {
+        return new Settings($this->instancePdo());
+    }
+
+    /** Makes $account's library the one this request works on. */
+    public function bindAccount(Account $account): void
+    {
+        if ($this->account !== null && $this->account->libraryDir !== $account->libraryDir) {
+            $this->libraryPdo = null;
+        }
+        $this->account = $account;
+    }
+
+    /** Closes the account's library database, before its folder is emptied or replaced. */
+    public function closeLibrary(): void
+    {
+        $this->libraryPdo = null;
+    }
+
+    public function account(): ?Account
+    {
+        return $this->account;
+    }
+
+    public function libraries(): Libraries
+    {
+        return new Libraries($this->root, $this->config()->dataDir());
+    }
+
+    /** The signed-in account's library database. */
+    public function pdo(): PDO
+    {
+        $account = $this->requireAccount();
+        if ($account->ownsMainLibrary()) {
+            return $this->instancePdo();
+        }
+        if ($this->libraryPdo === null) {
+            $this->instancePdo(); // the main database first: it may need its own update
+            try {
+                $this->libraryPdo = $this->libraries()->open($account->libraryDir);
+            } catch (\RuntimeException $error) {
+                throw new HttpError(500, 'library_missing', $error->getMessage());
+            }
+        }
+        return $this->libraryPdo;
+    }
+
+    /** The signed-in account's library folder: its encrypted files, temporary files and backups. */
+    public function libraryDir(): string
+    {
+        return $this->libraries()->path($this->requireAccount()->libraryDir);
+    }
+
+    /** The signed-in account's settings. */
     public function settings(): Settings
     {
         return new Settings($this->pdo());
+    }
+
+    private function requireAccount(): Account
+    {
+        if ($this->account === null) {
+            throw new \LogicException('No account is bound to this request.');
+        }
+        return $this->account;
     }
 
     /** The catalog client for online metadata, or a 503 when this PHP cannot reach the network. */

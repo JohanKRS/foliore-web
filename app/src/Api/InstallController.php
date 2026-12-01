@@ -58,6 +58,7 @@ final class InstallController
         $data = $request->json();
         $input = [
             'password' => Guard::string($data, 'password', 4096),
+            'username' => Guard::string($data, 'username', 1024),
             'dataDir' => Guard::string($data, 'dataDir', 4096),
             'language' => Guard::string($data, 'language', 16),
             'theme' => Guard::string($data, 'theme', 16),
@@ -74,7 +75,8 @@ final class InstallController
         $this->app->reloadConfig();
 
         // The person who just chose the password is signed in right away.
-        return Guard::signedIn($this->app, $request, $result['key'], ['installed' => true, 'recoveryKey' => $result['recoveryKey']]);
+        $this->app->bindAccount($result['account']);
+        return Guard::signedIn($this->app, $request, $result['account'], $result['key'], ['installed' => true, 'recoveryKey' => $result['recoveryKey']]);
     }
 
     private function assertRequirements(): void

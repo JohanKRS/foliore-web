@@ -22,7 +22,7 @@ final class DataFolder
     /** Names the installer may find in a folder it is asked to use. Anything else means "someone else's folder". */
     private const KNOWN_ENTRIES = [
         '.htaccess', 'index.html', 'web.config', self::PROBE_FILE, 'foliore.sqlite', 'foliore.sqlite-wal',
-        'foliore.sqlite-shm', 'foliore.sqlite-journal', 'blobs', 'books', 'originals', 'tmp', 'backups', 'cache', 'sync',
+        'foliore.sqlite-shm', 'foliore.sqlite-journal', 'blobs', 'books', 'originals', 'tmp', 'backups', 'cache', 'sync', 'users',
     ];
 
     public const HTACCESS = <<<'TXT'

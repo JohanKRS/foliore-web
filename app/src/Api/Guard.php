@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Foliore\Api;
 
+use Foliore\Accounts\Account;
+use Foliore\Accounts\Accounts;
 use Foliore\App;
 use Foliore\Http\HttpError;
 use Foliore\Http\Request;
@@ -53,7 +55,12 @@ final class Guard
         }
     }
 
-    /** @return array{idHash: string, csrf: string, token: string, vault: ?string} */
+    /**
+     * The signed-in session, with its account's library bound to the app for
+     * the rest of the request.
+     *
+     * @return array{idHash: string, userId: string, csrf: string, token: string, vault: ?string, account: Account}
+     */
     public static function session(App $app, Request $request): array
     {
         self::installed($app);
@@ -67,10 +74,39 @@ final class Guard
         return $session;
     }
 
-    /** @return array{idHash: string, csrf: string, token: string, vault: ?string}|null */
+    /**
+     * The session of an administrator.
+     *
+     * @return array{idHash: string, userId: string, csrf: string, token: string, vault: ?string, account: Account}
+     */
+    public static function admin(App $app, Request $request): array
+    {
+        $session = self::session($app, $request);
+        if (!$session['account']->isAdmin()) {
+            throw new HttpError(403, 'admin_only', 'Only an administrator can do this.');
+        }
+        return $session;
+    }
+
+    /**
+     * The browser's session and its account, bound to the app, or null when it
+     * is not signed in. An account that is gone, or whose password an
+     * administrator replaced, has no session.
+     *
+     * @return array{idHash: string, userId: string, csrf: string, token: string, vault: ?string, account: Account}|null
+     */
     public static function currentSession(App $app, Request $request): ?array
     {
-        return (new Sessions($app->pdo()))->find($request->cookies[Sessions::COOKIE] ?? null, $app->now());
+        $session = (new Sessions($app->instancePdo()))->find($request->cookies[Sessions::COOKIE] ?? null, $app->now());
+        if ($session === null) {
+            return null;
+        }
+        $account = (new Accounts($app->instancePdo()))->find($session['userId']);
+        if ($account === null || $account->passwordState !== Account::PASSWORD_SET) {
+            return null;
+        }
+        $app->bindAccount($account);
+        return $session + ['account' => $account];
     }
 
     /**
@@ -83,22 +119,22 @@ final class Guard
     {
         $key = Vault::openFromSession($app->settings(), $session['vault'], $session['token']);
         if ($key === null) {
-            (new Sessions($app->pdo()))->destroy($session['idHash']);
+            (new Sessions($app->instancePdo()))->destroy($session['idHash']);
             throw new HttpError(401, 'not_signed_in');
         }
         return $key;
     }
 
     /**
-     * Signs this browser in: a JSON response with the session's CSRF token and
-     * its cookie, for a new session that carries the library key.
+     * Signs this browser in to $account: a JSON response with the session's
+     * CSRF token and its cookie, for a new session that carries the library key.
      *
      * @param array<string, mixed> $body
      */
-    public static function signedIn(App $app, Request $request, LibraryKey $key, array $body): Response
+    public static function signedIn(App $app, Request $request, Account $account, LibraryKey $key, array $body): Response
     {
-        $sessions = new Sessions($app->pdo());
-        $session = $sessions->create($request->ip(), $request->userAgent(), $app->now());
+        $sessions = new Sessions($app->instancePdo());
+        $session = $sessions->create($account->id, $request->ip(), $request->userAgent(), $app->now());
         $sessions->setVault($session['idHash'], Vault::sealForSession($key, $session['token']));
         $response = Response::json($body + ['csrf' => $session['csrf']]);
         self::setSessionCookie($response, $request, $session['token'], $app->now());

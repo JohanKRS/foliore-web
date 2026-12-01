@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Foliore\Install;
 
+use Foliore\Accounts\Account;
+use Foliore\Accounts\Accounts;
+use Foliore\Accounts\Libraries;
 use Foliore\Config;
 use Foliore\Paths;
 use Foliore\Security\LibraryKey;
@@ -79,8 +82,13 @@ final class Installer
     }
 
     /**
-     * @param array{password: string, dataDir?: string, language?: string, theme?: string, recoveryKey?: string} $input
-     * @return array{config: Config, key: LibraryKey, recoveryKey: ?string} recoveryKey is set when a new one was made
+     * Makes the first account, an administrator. Over an existing data folder
+     * it resets the first account's password instead (keeping its library with
+     * the recovery key) and makes it an administrator again; the other
+     * accounts keep their libraries and passwords.
+     *
+     * @param array{password: string, username?: string, dataDir?: string, language?: string, theme?: string, recoveryKey?: string} $input
+     * @return array{config: Config, account: Account, key: LibraryKey, recoveryKey: ?string} recoveryKey is set when a new one was made
      */
     public function finish(array $input): array
     {
@@ -94,6 +102,12 @@ final class Installer
             if ($problem !== null) {
                 throw new InstallError($problem);
             }
+            $username = Accounts::normalizeUsername($input['username'] ?? '');
+            $username = $username === '' ? 'admin' : $username;
+            $problem = Accounts::usernameProblem($username);
+            if ($problem !== null) {
+                throw new InstallError($problem);
+            }
             $language = in_array($input['language'] ?? '', self::LANGUAGES, true) ? $input['language'] : 'en';
             $theme = in_array($input['theme'] ?? '', self::THEMES, true) ? $input['theme'] : 'system';
             $prepared = $this->prepare($input['dataDir'] ?? '');
@@ -104,7 +118,8 @@ final class Installer
             (new Migrator($pdo, $this->root . '/app/migrations', $dir . '/backups'))->migrate();
             $settings = new Settings($pdo);
             $keepFiles = Vault::exists($settings) && (new BlobStore($pdo, $dir))->count() > 0;
-            $vault = Database::transaction($pdo, static function (PDO $pdo) use ($settings, $input, $language, $theme, $keepFiles): array {
+            $now = time();
+            $vault = Database::transaction($pdo, static function (PDO $pdo) use ($settings, $input, $language, $theme, $keepFiles, $username, $now): array {
                 if ($keepFiles) {
                     $recovery = trim((string) ($input['recoveryKey'] ?? ''));
                     if ($recovery === '') {
@@ -120,7 +135,22 @@ final class Installer
                 } else {
                     $vault = Vault::create($settings, $input['password']);
                 }
-                $settings->set('password_hash', Passwords::hash($input['password']));
+                $accounts = new Accounts($pdo);
+                $owner = $accounts->owner();
+                $other = $accounts->findByUsername($username);
+                if ($other !== null && $other->id !== $owner?->id) {
+                    throw new InstallError('username_taken');
+                }
+                $hash = Passwords::hash($input['password']);
+                if ($owner === null) {
+                    $owner = $accounts->insert(bin2hex(random_bytes(16)), $username, Account::ADMIN, '', $hash, Account::PASSWORD_SET, $now);
+                } else {
+                    $accounts->rename($owner->id, $username);
+                    $accounts->setPassword($owner->id, $hash, Account::PASSWORD_SET);
+                    $accounts->setRole($owner->id, Account::ADMIN);
+                    $owner = $accounts->find($owner->id);
+                }
+                $vault['account'] = $owner;
                 if ($settings->get('device_id') === null) {
                     $settings->set('device_id', 'web-' . self::uuid());
                 }
@@ -134,6 +164,12 @@ final class Installer
                 return $vault;
             });
             @chmod($dir . '/foliore.sqlite', 0640);
+            // The other accounts' stored secrets were sealed with the previous installation's key too.
+            (new Libraries($this->root, $dir))->each($pdo, static function (PDO $library) use ($pdo): void {
+                if ($library !== $pdo) {
+                    $library->exec("DELETE FROM settings WHERE key LIKE 'secret.%'");
+                }
+            });
 
             $values = [
                 'data_dir' => DataFolder::isUnderWebRoot($this->root, $dir)
@@ -143,7 +179,12 @@ final class Installer
                 'installed_at' => gmdate('c'),
             ];
             Paths::writeAtomic(Config::path($this->root), Config::render($values), 0640);
-            return ['config' => Config::fromArray($this->root, $values), 'key' => $vault['key'], 'recoveryKey' => $vault['recoveryKey']];
+            return [
+                'config' => Config::fromArray($this->root, $values),
+                'account' => $vault['account'],
+                'key' => $vault['key'],
+                'recoveryKey' => $vault['recoveryKey'],
+            ];
         } finally {
             flock($lock, LOCK_UN);
             fclose($lock);

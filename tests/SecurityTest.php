@@ -18,6 +18,10 @@ final class SecurityTest extends TestCase
     {
         $pdo = Database::open($this->temporaryDir() . '/test.sqlite');
         (new Migrator($pdo, dirname(__DIR__) . '/app/migrations'))->migrate();
+        foreach (['u1' => 'ana', 'u2' => 'bia'] as $id => $name) {
+            $pdo->prepare("INSERT INTO users (id, username, role, library_dir, password_hash, password_state, created_at) VALUES (?, ?, 'member', '', 'x', 'set', 0)")
+                ->execute([$id, $name]);
+        }
         return $pdo;
     }
 
@@ -48,11 +52,12 @@ final class SecurityTest extends TestCase
     {
         $pdo = $this->database();
         $sessions = new Sessions($pdo);
-        $created = $sessions->create('203.0.113.7', 'Test', 1000);
+        $created = $sessions->create('u1', '203.0.113.7', 'Test', 1000);
         $stored = $pdo->query('SELECT id_hash FROM sessions')->fetchColumn();
         $this->assertSame(hash('sha256', $created['token']), $stored);
         $found = $sessions->find($created['token'], 1001);
         $this->assertSame($created['csrf'], $found['csrf']);
+        $this->assertSame('u1', $found['userId']);
         $this->assertSame(null, $sessions->find('not-a-token', 1001));
         $this->assertSame(null, $sessions->find(str_repeat('a', 64), 1001));
     }
@@ -60,7 +65,7 @@ final class SecurityTest extends TestCase
     public function testSessionsSlideAndExpire(): void
     {
         $sessions = new Sessions($this->database());
-        $created = $sessions->create('203.0.113.7', 'Test', 0);
+        $created = $sessions->create('u1', '203.0.113.7', 'Test', 0);
         // Used after 29 days: still valid, and the expiry moves forward.
         $this->assertTrue($sessions->find($created['token'], 29 * 86400) !== null);
         $this->assertTrue($sessions->find($created['token'], 58 * 86400) !== null);
@@ -71,12 +76,16 @@ final class SecurityTest extends TestCase
     public function testDestroyOthersKeepsCurrentSession(): void
     {
         $sessions = new Sessions($this->database());
-        $mine = $sessions->create('203.0.113.7', 'A', 10);
-        $sessions->create('203.0.113.8', 'B', 10);
-        $sessions->create('203.0.113.9', 'C', 10);
-        $this->assertSame(2, $sessions->destroyOthers($mine['idHash']));
-        $this->assertSame(1, $sessions->count(11));
+        $mine = $sessions->create('u1', '203.0.113.7', 'A', 10);
+        $sessions->create('u1', '203.0.113.8', 'B', 10);
+        $sessions->create('u1', '203.0.113.9', 'C', 10);
+        $someoneElse = $sessions->create('u2', '203.0.113.9', 'D', 10);
+        $this->assertSame(2, $sessions->destroyOthers($mine['idHash'], 'u1'));
+        $this->assertSame(1, $sessions->count('u1', 11));
         $this->assertTrue($sessions->find($mine['token'], 11) !== null);
+        $this->assertTrue($sessions->find($someoneElse['token'], 11) !== null, 'another account keeps its browsers');
+        $this->assertSame(1, $sessions->destroyForUser('u2'));
+        $this->assertSame(null, $sessions->find($someoneElse['token'], 11));
     }
 
     public function testThrottleAllowsFewFailuresThenDoublesTheWait(): void

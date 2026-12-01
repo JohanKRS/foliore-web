@@ -378,9 +378,9 @@ final class LibraryController
         $pdo = $app->pdo();
         return new Editor(
             $pdo,
-            new BlobStore($pdo, $app->config()->dataDir()),
+            new BlobStore($pdo, $app->libraryDir()),
             new Books($pdo),
-            new TempFiles($app->config()->dataDir()),
+            new TempFiles($app->libraryDir()),
             (string) $app->settings()->get('device_id', 'web'),
             $app->now(),
         );
@@ -388,7 +388,7 @@ final class LibraryController
 
     private function blobs(): BlobStore
     {
-        return new BlobStore($this->app->pdo(), $this->app->config()->dataDir());
+        return new BlobStore($this->app->pdo(), $this->app->libraryDir());
     }
 
     private function bookId(mixed $value): string
