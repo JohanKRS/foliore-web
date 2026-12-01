@@ -39,8 +39,6 @@ final class App
     /** Tests answer OpenAI here (see Ai\OpenAi) and the covers it finds (see Ai\CoverDownload). */
     public ?\Closure $openAiPost = null;
     public ?\Closure $aiImageFetch = null;
-    /** Tests receive Support messages here instead of Foliore's support service: fn (string $url, string $json): int status. */
-    public ?\Closure $supportPost = null;
 
     /** @param (\Closure(): int)|null $clock */
     public function __construct(public readonly string $root, ?\Closure $clock = null)

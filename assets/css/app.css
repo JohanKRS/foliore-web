@@ -1741,20 +1741,6 @@ button.ghost:hover {
   margin-top: 36px;
 }
 
-/* Support: the address, the message and, after a failure, the way out through e-mail. */
-.support-address {
-  margin-top: 0;
-  font-weight: 500;
-}
-
-.support-outcome.sent {
-  color: var(--moss);
-}
-
-.support-outcome.failed {
-  color: var(--danger);
-}
-
 /* Shared pieces */
 
 .visually-hidden {

@@ -23,7 +23,7 @@
   "about.readNotice": "阅读许可证或声明",
   "about.sourceNotice": "源代码与软件库替换",
   "about.terms": "使用条款",
-  "about.termsBody": "免费且开源\nFoliore Web 是依据 GNU 通用公共许可证第 3 版（GPL-3.0）发布的自由软件。没有购买、订阅或图书数量限制。你可以按照该许可证使用、研究、修改和分享 Foliore Web。源代码和许可证全文见 {source}。\n\n不提供担保\n如 GPL-3.0 所述，在适用法律允许的范围内，Foliore Web 按“原样”提供，不附带任何担保。这不免除法律规定的责任，也不限制你的权利。\n\n你的服务器\nFoliore Web 运行在安装它的服务器上，由运营该服务器的人负责访问、更新和备份。本项目不托管也不接收你的书库。\n\n文件与备份\n请在 Foliore Web 之外保留书籍和重要数据的最新副本。同步也会传播修改和删除操作，不能替代独立备份。删除数据、更换服务器或移除 Foliore Web 前，请检查你的副本。没有密码或恢复密钥，就无法读取服务器上保存的图书。能否恢复取决于仍然可用的文件和版本，并非所有情况下都能恢复。本说明不免除法律规定的责任，也不限制你的权利。\n\n可选服务\nGoogle Drive、Kindle 和 OpenAI API 均为可选，不使用其中任何一项也能使用 Foliore Web。使用某项服务时，适用该服务自己的条款。使用 OpenAI API 密钥发出的请求由 OpenAI 向该密钥所属账号收费。\n\nAI 建议\nAI 建议的简介、信息和封面可能有误，请在保存前检查。网上找到的封面归其权利人所有，请仅在个人书库中使用。\n\n兼容性与更新\n服务器要求见 README。Foliore Web 会尽力维护，但不承诺提供新功能，也不承诺在所有服务器、浏览器和未来的 PHP 版本上运行。\n\n支持\n如需帮助，请发送邮件至 {email}，或在项目代码库中提交 issue。",
+  "about.termsBody": "免费且开源\nFoliore Web 是依据 GNU 通用公共许可证第 3 版（GPL-3.0）发布的自由软件。没有购买、订阅或图书数量限制。你可以按照该许可证使用、研究、修改和分享 Foliore Web。源代码和许可证全文见 {source}。\n\n不提供担保\n如 GPL-3.0 所述，在适用法律允许的范围内，Foliore Web 按“原样”提供，不附带任何担保。这不免除法律规定的责任，也不限制你的权利。\n\n你的服务器\nFoliore Web 运行在安装它的服务器上，由运营该服务器的人负责访问、更新和备份。本项目不托管也不接收你的书库。\n\n文件与备份\n请在 Foliore Web 之外保留书籍和重要数据的最新副本。同步也会传播修改和删除操作，不能替代独立备份。删除数据、更换服务器或移除 Foliore Web 前，请检查你的副本。没有密码或恢复密钥，就无法读取服务器上保存的图书。能否恢复取决于仍然可用的文件和版本，并非所有情况下都能恢复。本说明不免除法律规定的责任，也不限制你的权利。\n\n可选服务\nGoogle Drive、Kindle 和 OpenAI API 均为可选，不使用其中任何一项也能使用 Foliore Web。使用某项服务时，适用该服务自己的条款。使用 OpenAI API 密钥发出的请求由 OpenAI 向该密钥所属账号收费。\n\nAI 建议\nAI 建议的简介、信息和封面可能有误，请在保存前检查。网上找到的封面归其权利人所有，请仅在个人书库中使用。\n\n兼容性与更新\n服务器要求见 README。Foliore Web 会尽力维护，但不承诺提供新功能，也不承诺在所有服务器、浏览器和未来的 PHP 版本上运行。\n\n支持\n如需帮助，请在项目代码库中提交 issue。",
   "about.thanks": "Foliore依托开放项目、公共目录及其社区。感谢所有创建和维护这些资源的人。",
   "about.website": "网站",
 
@@ -550,15 +550,6 @@
   "status.saving": "正在保存…",
   "status.signingIn": "正在登录…",
 
-  "support.description": "请描述你的疑问、问题或AI生成的不当内容。仅发送你的消息。",
-  "support.email": "通过电子邮件发送",
-  "support.failure": "无法发送。文字已保留，可重试或通过电子邮件发送。",
-  "support.message": "消息",
-  "support.send": "发送",
-  "support.sending": "正在发送…",
-  "support.success": "消息已收到，谢谢。",
-  "support.title": "支持",
-
   "sync.connect": "连接 Google Drive",
   "sync.connectStep1": "打开 Google，选择你的账号，并允许 Foliore 使用它在 Drive 中的隐藏空间。",
   "sync.connectStep2": "随后 Google 会打开一个以 {address} 开头、无法加载的地址。这是正常的：从地址栏复制完整地址，然后粘贴到这里。",
@@ -742,7 +733,6 @@
   "error.requirements_not_met": "服务器缺少 Foliore Web 所需的组件。请返回服务器检查。",
   "error.server_error": "服务器出错了。详细信息在 PHP 错误日志中。",
   "error.settings_sync_needs_openssl": "此服务器缺少用于加密密码的 PHP OpenSSL 扩展。请让主机服务商启用它。",
-  "error.support_not_received": "消息未被接收。请重试或通过电子邮件发送。",
   "error.title_required": "保存前请输入书名。",
   "error.too_large": "文件超过 256 MB。",
   "error.too_many_attempts": "密码错误次数过多。",

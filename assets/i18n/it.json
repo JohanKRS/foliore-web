@@ -23,7 +23,7 @@
   "about.readNotice": "Leggi licenza o avviso",
   "about.sourceNotice": "Codice sorgente e sostituzione della libreria",
   "about.terms": "Condizioni d’uso",
-  "about.termsBody": "Gratuito e open source\nFoliore Web è software libero distribuito con la GNU General Public License, versione 3 (GPL-3.0). Non ci sono acquisti, abbonamenti né limiti di libri. Puoi usarlo, studiarlo, modificarlo e condividerlo secondo questa licenza. Il codice sorgente e il testo completo della licenza sono disponibili su {source}.\n\nNessuna garanzia\nCome previsto dalla GPL-3.0, Foliore Web è fornito “così com’è”, senza garanzia, nei limiti consentiti dalla legge applicabile. Questo non esclude le responsabilità previste dalla legge né limita i tuoi diritti.\n\nIl tuo server\nFoliore Web funziona sul server in cui è stato installato, e chi gestisce quel server si occupa di accesso, aggiornamenti e backup. Il progetto non ospita né riceve la tua biblioteca.\n\nFile e backup\nConserva copie aggiornate dei tuoi libri e dati importanti al di fuori di Foliore Web. La sincronizzazione propaga anche modifiche ed eliminazioni e non sostituisce un backup indipendente. Prima di eliminare dati, cambiare server o rimuovere Foliore Web, verifica le tue copie. Senza la password o la chiave di recupero, i libri conservati sul server non possono essere letti. Il recupero dipende dai file e dalle versioni ancora disponibili e potrebbe non essere possibile in tutti i casi. Questo avviso non esclude le responsabilità previste dalla legge né limita i tuoi diritti.\n\nServizi facoltativi\nGoogle Drive, Kindle e l’API OpenAI sono facoltativi, e Foliore Web funziona senza nessuno di essi. Quando ne usi uno, si applicano le sue condizioni. Le richieste fatte con una chiave API OpenAI vengono addebitate da OpenAI sull’account di quella chiave.\n\nSuggerimenti dell’IA\nTrame, dati e copertine suggeriti dall’IA possono contenere errori. Controllali prima di salvare. Le copertine trovate sul web appartengono ai rispettivi titolari; usale solo nella tua biblioteca personale.\n\nCompatibilità e aggiornamenti\nI requisiti del server sono indicati nel README. Foliore Web è mantenuto secondo disponibilità, senza promesse di nuove funzioni o di funzionamento con tutti i server, i browser e le future versioni di PHP.\n\nSupporto\nPer assistenza, scrivi a {email} o apri una segnalazione nel repository del progetto.",
+  "about.termsBody": "Gratuito e open source\nFoliore Web è software libero distribuito con la GNU General Public License, versione 3 (GPL-3.0). Non ci sono acquisti, abbonamenti né limiti di libri. Puoi usarlo, studiarlo, modificarlo e condividerlo secondo questa licenza. Il codice sorgente e il testo completo della licenza sono disponibili su {source}.\n\nNessuna garanzia\nCome previsto dalla GPL-3.0, Foliore Web è fornito “così com’è”, senza garanzia, nei limiti consentiti dalla legge applicabile. Questo non esclude le responsabilità previste dalla legge né limita i tuoi diritti.\n\nIl tuo server\nFoliore Web funziona sul server in cui è stato installato, e chi gestisce quel server si occupa di accesso, aggiornamenti e backup. Il progetto non ospita né riceve la tua biblioteca.\n\nFile e backup\nConserva copie aggiornate dei tuoi libri e dati importanti al di fuori di Foliore Web. La sincronizzazione propaga anche modifiche ed eliminazioni e non sostituisce un backup indipendente. Prima di eliminare dati, cambiare server o rimuovere Foliore Web, verifica le tue copie. Senza la password o la chiave di recupero, i libri conservati sul server non possono essere letti. Il recupero dipende dai file e dalle versioni ancora disponibili e potrebbe non essere possibile in tutti i casi. Questo avviso non esclude le responsabilità previste dalla legge né limita i tuoi diritti.\n\nServizi facoltativi\nGoogle Drive, Kindle e l’API OpenAI sono facoltativi, e Foliore Web funziona senza nessuno di essi. Quando ne usi uno, si applicano le sue condizioni. Le richieste fatte con una chiave API OpenAI vengono addebitate da OpenAI sull’account di quella chiave.\n\nSuggerimenti dell’IA\nTrame, dati e copertine suggeriti dall’IA possono contenere errori. Controllali prima di salvare. Le copertine trovate sul web appartengono ai rispettivi titolari; usale solo nella tua biblioteca personale.\n\nCompatibilità e aggiornamenti\nI requisiti del server sono indicati nel README. Foliore Web è mantenuto secondo disponibilità, senza promesse di nuove funzioni o di funzionamento con tutti i server, i browser e le future versioni di PHP.\n\nSupporto\nPer assistenza, apri una segnalazione nel repository del progetto.",
   "about.thanks": "Foliore utilizza progetti aperti, cataloghi pubblici e il lavoro delle loro comunità. Grazie a chi crea e mantiene queste risorse.",
   "about.website": "Sito web",
 
@@ -550,15 +550,6 @@
   "status.saving": "Salvataggio…",
   "status.signingIn": "Accesso…",
 
-  "support.description": "Descrivi un dubbio, problema o contenuto inappropriato generato dall’IA. Viene inviato solo il messaggio.",
-  "support.email": "Invia via email",
-  "support.failure": "Invio non riuscito. Il testo resta qui per riprovare o inviarlo via email.",
-  "support.message": "Messaggio",
-  "support.send": "Invia",
-  "support.sending": "Invio…",
-  "support.success": "Messaggio ricevuto. Grazie.",
-  "support.title": "Assistenza",
-
   "sync.connect": "Connetti Google Drive",
   "sync.connectStep1": "Apri Google, scegli il tuo account e consenti a Foliore di usare la sua area nascosta in Drive.",
   "sync.connectStep2": "Poi Google apre un indirizzo che inizia con {address} e che non si carica. È normale: copia l’indirizzo completo dalla barra degli indirizzi e incollalo qui.",
@@ -742,7 +733,6 @@
   "error.requirements_not_met": "Al server manca qualcosa di cui Foliore Web ha bisogno. Torna alla verifica del server.",
   "error.server_error": "Qualcosa è andato storto sul server. I dettagli sono nel registro degli errori di PHP.",
   "error.settings_sync_needs_openssl": "Questo server non ha l’estensione OpenSSL di PHP, che cifra le password. Chiedi al tuo hosting di attivarla.",
-  "error.support_not_received": "Il messaggio non è stato ricevuto. Riprova o invialo via e-mail.",
   "error.title_required": "Inserisci un titolo prima di salvare.",
   "error.too_large": "Il file supera i 256 MB.",
   "error.too_many_attempts": "Troppe password sbagliate.",
