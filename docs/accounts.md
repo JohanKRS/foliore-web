@@ -28,7 +28,7 @@ Each library has its own key, locked with its account's password and with its ow
 
 ## Upgrading from a single-password installation
 
-Schema version 9 turns the existing password into the administrator **admin**, with the same password and library, and keeps every signed-in browser signed in. While there is only one account, the sign-in page asks only for the password, as before. With more accounts, it asks for the user name too.
+Schema version 9 turns the existing password into the administrator **admin**, with the same password and library, and keeps every signed-in browser signed in. From then on the sign-in page asks for the user name and the password, so the first sign-in after updating takes **admin** (or the new name, after a rename). The page remembers the last user name signed in on that browser.
 
 ## Forgot the password
 

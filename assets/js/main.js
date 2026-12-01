@@ -1,6 +1,7 @@
 import { html, render, useState, applyTheme } from './lib.js';
 import { api, setCsrf } from './api.js';
 import { loadLanguage, t } from './i18n.js';
+import { rememberUsername } from './views/common.js';
 import { InstallView } from './views/install.js';
 import { LoginView } from './views/login.js';
 import { SignedInView } from './views/signed-in.js';
@@ -9,6 +10,8 @@ async function loadState() {
   const state = await api('state');
   setCsrf(state.csrf);
   applyTheme(state.theme, state.darkBackground);
+  // The sign-in page offers it next time, also after an update from before accounts.
+  if (state.account) rememberUsername(state.account.username);
   await loadLanguage(state.language);
   return state;
 }

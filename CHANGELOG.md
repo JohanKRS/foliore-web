@@ -4,6 +4,17 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-01
+
+### Changed
+
+- **Signing in always asks for the user name and the password**, also while there is only one account. The sign-in page remembers the last user name used on that browser. After an update from 0.1.0 the user name is **admin**, unless it was changed in **Settings → Accounts**; the sign-in page says so under **Forgot your user name or password?**
+- **Settings on a computer** lists its groups on the left (Appearance, Kindle, AI, Google Drive, Trash, Security, Accounts and About) and shows one at a time. The password, the recovery key and the signed-in browsers are together under **Security**. On a phone, Settings stays one page, as in the app.
+
+### Fixed
+
+- The account made by the installer showed "Has not signed in yet" in **Settings → Accounts**.
+
 ## [0.3.0] - 2026-12-01
 
 ### Added

@@ -13,12 +13,16 @@ import { AboutSection } from './about.js';
 import { PublicDomainLinks } from './public-domain.js';
 import { AccountsSection, roleLabel } from './accounts.js';
 
+// The section shown on a computer, kept while the page stays open.
+let lastSection = 'appearance';
+
 export function SettingsView({ sync, banner, bookCount = 0, trashCount = 0, onSignedOut, onLanguage }) {
   const [settings, setSettings] = useState(null);
   const [error, setError] = useState(null);
   // Kindle and AI settings brought by another installation, and a tick after each change made here.
   const [synced, setSynced] = useState(null);
   const [settingsStamp, setSettingsStamp] = useState(0);
+  const [current, setCurrent] = useState(lastSection);
 
   async function reload() {
     try {
@@ -34,16 +38,24 @@ export function SettingsView({ sync, banner, bookCount = 0, trashCount = 0, onSi
     reload();
   }, []);
 
+  function show(id) {
+    lastSection = id;
+    setCurrent(id);
+  }
+
   useEffect(() => {
     // Sync in the bottom bar opens this page at the Google Drive section when it needs a look,
     // and Kindle at its own section when it is not set up yet.
     const focus = settings && takeSettingsFocus();
-    if (focus) requestAnimationFrame(() => document.getElementById(focus)?.scrollIntoView({ block: 'start' }));
+    if (!focus) return;
+    const group = document.getElementById(focus)?.closest('.settings-group');
+    if (group) show(group.dataset.section);
+    requestAnimationFrame(() => document.getElementById(focus)?.scrollIntoView({ block: 'start' }));
   }, [Boolean(settings)]);
 
   const page = (body) => html`
     <${TopChrome} title=${t('nav.settings')} />
-    <section class="page-body settings">
+    <section class=${`page-body settings ${settings ? 'with-nav' : ''}`}>
       ${banner}
       ${body}
     </section>
@@ -52,31 +64,57 @@ export function SettingsView({ sync, banner, bookCount = 0, trashCount = 0, onSi
   if (error) return page(html`<${Notice} tone="danger">${errorText(error)}<//>`);
   if (!settings) return page(html`<p class="muted">${t('status.loading')}</p>`);
 
-  // The app's settings: a short title over each part, with the ornament between them.
+  const savedHere = () => setSettingsStamp((stamp) => stamp + 1);
+  // The app's settings: a short title over each part, with the ornament between them. On a
+  // phone they follow one another; on a computer a list on the left shows one group at a time.
+  const groups = [
+    { id: 'appearance', icon: 'palette', label: t('settings.appearance'),
+      parts: [html`<${Appearance} settings=${settings} onChange=${setSettings} onLanguage=${onLanguage} />`] },
+    { id: 'kindle', icon: 'mail', label: t('kindle.title'),
+      parts: [html`<${KindleSection} synced=${synced && synced.kindle} onSaved=${savedHere} />`] },
+    { id: 'ai', icon: 'auto-awesome', label: t('ai.title'),
+      parts: [html`<${AiSection} synced=${synced && synced.ai} onSaved=${savedHere} />`] },
+    { id: 'sync', icon: 'sync', label: t('sync.title'),
+      parts: [html`<${DriveCard} sync=${sync} settingsStamp=${settingsStamp} onSynced=${setSynced} />`] },
+    { id: 'trash', icon: 'delete', label: t('nav.trash'), parts: [html`<${TrashSection} count=${trashCount} />`] },
+    { id: 'security', icon: 'lock', label: t('settings.security'),
+      parts: [
+        html`<${ChangePassword} onChanged=${reload} />`,
+        html`<${RecoveryKeyCard} />`,
+        html`<${SessionsCard} settings=${settings} onChanged=${reload} onSignedOut=${onSignedOut} />`,
+      ] },
+    settings.account.role === 'admin' && { id: 'accounts', icon: 'group', label: t('accounts.title'),
+      parts: [html`<${AccountsSection} onSignedOut=${onSignedOut} />`] },
+    { id: 'about', icon: 'info', label: t('settings.about'),
+      parts: [html`<${AboutSection} settings=${settings} />`, bookCount > 0 && html`<${PublicDomainLinks} />`].filter(Boolean) },
+  ].filter(Boolean);
+  const shown = groups.some((group) => group.id === current) ? current : groups[0].id;
+
   return page(html`
-    <${Appearance} settings=${settings} onChange=${setSettings} onLanguage=${onLanguage} />
-    <${Ornament} className="section-ornament" />
-    <${KindleSection} synced=${synced && synced.kindle} onSaved=${() => setSettingsStamp((stamp) => stamp + 1)} />
-    <${Ornament} className="section-ornament" />
-    <${AiSection} synced=${synced && synced.ai} onSaved=${() => setSettingsStamp((stamp) => stamp + 1)} />
-    <${Ornament} className="section-ornament" />
-    <${DriveCard} sync=${sync} settingsStamp=${settingsStamp} onSynced=${setSynced} />
-    <${Ornament} className="section-ornament" />
-    <${TrashSection} count=${trashCount} />
-    <${Ornament} className="section-ornament" />
-    <${ChangePassword} onChanged=${reload} />
-    <${Ornament} className="section-ornament" />
-    <${RecoveryKeyCard} />
-    <${Ornament} className="section-ornament" />
-    <${SessionsCard} settings=${settings} onChanged=${reload} onSignedOut=${onSignedOut} />
-    ${settings.account.role === 'admin' && html`
-      <${Ornament} className="section-ornament" />
-      <${AccountsSection} onSignedOut=${onSignedOut} />`}
-    <${Ornament} className="section-ornament" />
-    <${AboutSection} settings=${settings} />
-    ${bookCount > 0 && html`
-      <${Ornament} className="section-ornament" />
-      <${PublicDomainLinks} />`}`);
+    <div class="settings-layout">
+      <nav class="settings-nav" aria-label=${t('settings.sections')}>
+        <ul>
+          ${groups.map((group) => html`
+            <li key=${group.id}>
+              <button type="button" class="settings-nav-item" aria-current=${group.id === shown ? 'true' : undefined}
+                onClick=${() => { show(group.id); window.scrollTo({ top: 0 }); }}>
+                <span class=${`icon icon-${group.icon}`} aria-hidden="true"></span>
+                <span>${group.label}</span>
+              </button>
+            </li>`)}
+        </ul>
+        <p class="settings-nav-account">${t('settings.signedInAs', { name: settings.account.username, role: roleLabel(settings.account.role) })}</p>
+      </nav>
+      <div class="settings-groups">
+        ${groups.map((group, index) => html`
+          ${index > 0 && html`<${Ornament} className="section-ornament between-groups" />`}
+          <div key=${group.id} class=${`settings-group ${group.id === shown ? 'current' : ''}`} data-section=${group.id}>
+            ${group.parts.map((part, partIndex) => html`
+              ${partIndex > 0 && html`<${Ornament} className="section-ornament" />`}
+              ${part}`)}
+          </div>`)}
+      </div>
+    </div>`);
 }
 
 /** Where the Trash is when the library has nothing in it to show the header's button. */

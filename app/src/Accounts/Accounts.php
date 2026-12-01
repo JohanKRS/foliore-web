@@ -84,7 +84,7 @@ final class Accounts
         return null;
     }
 
-    /** The only account, when there is exactly one: its sign-in needs no name. */
+    /** The only account, when there is exactly one. */
     public function only(): ?Account
     {
         $rows = $this->pdo->query('SELECT * FROM users LIMIT 2')->fetchAll();

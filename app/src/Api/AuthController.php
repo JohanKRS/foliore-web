@@ -52,8 +52,6 @@ final class AuthController
                 'theme' => $settings->get('theme', 'system'),
                 'darkBackground' => SettingsController::darkBackground($settings),
                 'authenticated' => false,
-                // With one account, signing in takes only its password, as before accounts.
-                'askUsername' => (new Accounts($this->app->instancePdo()))->count() !== 1,
             ]);
         }
         $settings = $this->app->settings();
@@ -72,9 +70,8 @@ final class AuthController
     }
 
     /**
-     * Signs in with a name and password (just the password while there is one
-     * account). An account whose password an administrator chose must pick its
-     * own first: the answer is 409 password_change_required until the request
+     * Signs in with a user name and password. An account whose password an
+     * administrator chose must pick its own first: the answer is 409 password_change_required until the request
      * carries newPassword, and, after a reset, the recovery key or startOver.
      */
     public function login(Request $request): Response
@@ -83,6 +80,9 @@ final class AuthController
         $data = $request->json();
         $username = Accounts::normalizeUsername(Guard::string($data, 'username', 1024));
         $password = Guard::string($data, 'password', 4096);
+        if ($username === '') {
+            throw new HttpError(400, 'username_required', 'Type your user name.');
+        }
         $now = $this->app->now();
         $pdo = $this->app->instancePdo();
         $throttle = new LoginThrottle($pdo);
@@ -91,10 +91,7 @@ final class AuthController
             throw new HttpError(429, 'too_many_attempts', 'Too many wrong passwords. Wait and try again.', ['retryAfter' => $wait]);
         }
         $accounts = new Accounts($pdo);
-        $account = $username === '' ? $accounts->only() : $accounts->findByUsername($username);
-        if ($account === null && $username === '' && $accounts->count() > 1) {
-            throw new HttpError(400, 'username_required', 'Type the account name.');
-        }
+        $account = $accounts->findByUsername($username);
         // An unknown name costs the same time as a wrong password, so names cannot be probed by timing.
         $verified = Passwords::verify($password, $account?->passwordHash ?? self::dummyHash());
         if ($account === null || !$verified) {

@@ -1,16 +1,18 @@
-import { html, useState } from '../lib.js';
+import { html, useEffect, useState } from '../lib.js';
 import { api, setCsrf } from '../api.js';
 import { errorText, t } from '../i18n.js';
-import { InsecureNotice, Notice, PasswordField, Wordmark, formatWait, useCountdown } from './common.js';
+import {
+  InsecureNotice, Notice, PasswordField, Wordmark, formatWait, rememberedUsername, useCountdown,
+} from './common.js';
 import { RecoveryKeyPanel } from './recovery.js';
 
 /**
- * Sign-in. With one account it asks only for the password, as before there
- * were accounts. An account whose password an administrator chose goes on to
- * ChoosePassword before the library opens.
+ * Sign-in with the user name, which this browser remembers, and the password.
+ * An account whose password an administrator chose goes on to ChoosePassword
+ * before the library opens.
  */
 export function LoginView({ state, onSignedIn }) {
-  const [username, setUsername] = useState('');
+  const [username, setUsername] = useState(rememberedUsername);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -18,6 +20,13 @@ export function LoginView({ state, onSignedIn }) {
   const [recoveryKey, setRecoveryKey] = useState(null);
   // The server's answer when the password was chosen by an administrator: { reason, libraryLocked }.
   const [change, setChange] = useState(null);
+  // A remembered name goes straight to the password.
+  const [nameFirst] = useState(() => username === '');
+
+  useEffect(() => {
+    // autofocus only works when the page loads, not after signing out.
+    document.getElementById(nameFirst ? 'username' : 'password')?.focus();
+  }, []);
 
   async function finish(result) {
     setCsrf(result.csrf);
@@ -64,34 +73,34 @@ export function LoginView({ state, onSignedIn }) {
       onCancel=${() => { setChange(null); setPassword(''); }} />`;
   }
 
-  const wrong = error && error.code === 'wrong_password' && state.askUsername;
+  const wrong = error && error.code === 'wrong_password';
   return html`
     <main class="center-page">
       <form class="card narrow login" onSubmit=${signIn}>
         <${Wordmark} />
-        <p class="lede">${state.askUsername ? t('login.introAccounts') : t('login.intro')}</p>
+        <p class="lede">${t('login.introAccounts')}</p>
         <${InsecureNotice} state=${state} />
-        ${state.askUsername && html`
-          <div class="field">
-            <label for="username">${t('field.username')}</label>
-            <input id="username" value=${username} onInput=${(event) => setUsername(event.currentTarget.value)}
-              autocomplete="username" autofocus spellcheck="false" autocapitalize="off" maxlength="64" required />
-          </div>`}
+        <div class="field">
+          <label for="username">${t('field.username')}</label>
+          <input id="username" value=${username} onInput=${(event) => setUsername(event.currentTarget.value)}
+            autocomplete="username" autofocus=${nameFirst} spellcheck="false" autocapitalize="off" maxlength="64" required />
+        </div>
         <${PasswordField} id="password" label=${t('field.password')} value=${password} onInput=${setPassword}
-          autocomplete="current-password" autofocus=${!state.askUsername} />
+          autocomplete="current-password" autofocus=${!nameFirst} />
         ${error && html`<${Notice} tone="danger">
           ${wrong ? t('login.wrongNameOrPassword') : errorText(error)}${wait > 0 ? ` ${t('login.waitFor', { time: formatWait(wait) })}` : ''}
         <//>`}
         <div class="actions">
           <button type="submit" class="button primary wide"
-            disabled=${busy || wait > 0 || password === '' || (state.askUsername && username.trim() === '')}>
+            disabled=${busy || wait > 0 || password === '' || username.trim() === ''}>
             ${busy ? t('status.signingIn') : t('login.submit')}
           </button>
         </div>
         <details class="forgot">
           <summary>${t('login.forgot')}</summary>
-          ${state.askUsername && html`<p>${t('login.forgotAccounts')}</p>`}
-          <p>${state.askUsername && html`<strong>${t('login.forgotInstaller')}</strong> `}${t('login.forgotHelp')}</p>
+          <p>${t('login.forgotUsername')}</p>
+          <p>${t('login.forgotAccounts')}</p>
+          <p><strong>${t('login.forgotInstaller')}</strong> ${t('login.forgotHelp')}</p>
         </details>
       </form>
     </main>`;

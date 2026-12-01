@@ -210,3 +210,22 @@ export function ExternalLink({ href, children }) {
       ${children}<span class="icon icon-open-in-new" aria-hidden="true"></span>
     </a>`;
 }
+
+const USERNAME_KEY = 'foliore.username';
+
+/** The last user name signed in on this browser, for the sign-in page. */
+export function rememberedUsername() {
+  try {
+    return localStorage.getItem(USERNAME_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function rememberUsername(name) {
+  try {
+    if (name) localStorage.setItem(USERNAME_KEY, name);
+  } catch {
+    // Private windows may refuse; the name is then typed again.
+  }
+}

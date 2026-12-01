@@ -2,7 +2,7 @@ import { html, useEffect, useState } from '../lib.js';
 import { api } from '../api.js';
 import { errorText, t } from '../i18n.js';
 import { formatDateTime } from '../format.js';
-import { ChoiceGroup, Dialog, Notice, PasswordField } from './common.js';
+import { ChoiceGroup, Dialog, Notice, PasswordField, rememberUsername } from './common.js';
 
 const roleOptions = () => [
   { value: 'member', label: t('accounts.roleMember') },
@@ -163,7 +163,9 @@ function RenameDialog({ user, onClose, onDone }) {
     setBusy(true);
     setError(null);
     try {
-      await api('users/rename', { id: user.id, username: username.trim() });
+      const result = await api('users/rename', { id: user.id, username: username.trim() });
+      // The sign-in page of this browser then offers the new name.
+      if (user.you) rememberUsername(result.user.username);
       onDone();
     } catch (failure) {
       setError(failure);

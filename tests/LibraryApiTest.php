@@ -465,7 +465,7 @@ final class LibraryApiTest extends TestCase
         $this->assertSame(200, $changed->status, $changed->body);
         $this->assertSame(200, $this->rawRequest($app, 'GET', ['api' => 'books/cover', 'id' => $bookId], '', $cookies)->status, 'this browser keeps access');
 
-        $login = $this->request($this->app(), 'POST', 'auth/login', ['password' => 'new secret phrase']);
+        $login = $this->request($this->app(), 'POST', 'auth/login', ['username' => 'admin', 'password' => 'new secret phrase']);
         $this->assertSame(200, $login->status, $login->body);
         $this->assertSame(null, self::body($login)['recoveryKey']);
         $fresh = [Sessions::COOKIE => (string) self::cookieValue($login, Sessions::COOKIE)];
@@ -506,7 +506,7 @@ final class LibraryApiTest extends TestCase
         $pdo->exec('UPDATE sessions SET vault_key = NULL');
         $this->assertSame('not_signed_in', self::errorCode($this->request($app, 'POST', 'uploads/finish', ['id' => 'x'], $cookies, $csrf)));
         $this->assertSame('not_signed_in', self::errorCode($this->request($app, 'GET', 'books', null, $cookies)), 'that session is closed');
-        $login = $this->request($this->app(), 'POST', 'auth/login', ['password' => 'correct horse battery']);
+        $login = $this->request($this->app(), 'POST', 'auth/login', ['username' => 'admin', 'password' => 'correct horse battery']);
         $this->assertTrue(is_string(self::body($login)['recoveryKey']), 'the first sign-in after the update shows a recovery key');
         $fresh = [Sessions::COOKIE => (string) self::cookieValue($login, Sessions::COOKIE)];
         $csrf = ['X-Foliore-CSRF' => self::body($login)['csrf']];
