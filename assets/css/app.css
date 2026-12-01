@@ -3648,12 +3648,18 @@ button.tile:hover .cover {
   overflow: hidden;
 }
 
+/*
+ * The chapters have no colour scheme of their own (light). A frame whose
+ * scheme differs from its document's gets an opaque white backdrop, which
+ * flashed between chapters with the dark theme; keep both light.
+ */
 .reader-frame {
   display: block;
   width: 100%;
   height: 100%;
   border: 0;
   background: transparent;
+  color-scheme: light;
 }
 
 .reader-frame.fixed {
