@@ -267,44 +267,147 @@ export function takeSettingsFocus() {
   return focus;
 }
 
+// PROTOTYPE (not for main): which bottom bar to show, from ?nav=a|b|c.
+const NAV = new URLSearchParams(location.search).get('nav') || 'a';
+
 /**
- * The bottom bar: Library, Trash and Settings, and a book's actions on its
- * page. onLeave, when given, may stop a move to another screen (a book with
- * unsaved changes asks first). On a computer the navigation is in the header,
- * and this is a thin strip with the connection, the version and the Trash.
+ * The bottom bar: Library and the account, and a book's actions on its page.
+ * onLeave, when given, may stop a move to another screen (a book with unsaved
+ * changes asks first). On a computer the navigation is in the header, and
+ * this is a thin strip with the connection, the version and the Trash.
  */
 export function BottomBar({ active, actions, onLeave }) {
   const wide = useWide();
   const chrome = useContext(ChromeContext);
   const online = useOnline();
+  const [menu, setMenu] = useState(null);
   if (wide && chrome) return html`<${FooterStrip} chrome=${chrome} active=${active} online=${online} onLeave=${onLeave} />`;
-  const count = (chrome && chrome.trashCount) || 0;
+  const account = (chrome && chrome.account) || {};
+  const name = account.username || '';
 
   function go(event, href) {
     if (onLeave && onLeave(href)) event.preventDefault();
   }
 
-  const item = (name, icon, label = t(`nav.${name}`), badge = 0) => html`
-    <a href=${`#/${name}`} class=${`nav-item ${active === name ? 'active' : ''}`}
-      aria-current=${active === name ? 'page' : undefined} aria-label=${badge > 0 ? t('trash.openCount', { count: badge }) : undefined}
-      onClick=${(event) => go(event, `#/${name}`)}>
-      <span class="nav-icon">
-        <span class=${`icon icon-${icon}`} aria-hidden="true"></span>
-        ${badge > 0 && html`<span class="nav-badge" aria-hidden="true">${badge > 99 ? '99+' : badge}</span>`}
-      </span>
+  const item = (key, icon, label = t(`nav.${key}`)) => html`
+    <a href=${`#/${key}`} class=${`nav-item ${active === key ? 'active' : ''}`}
+      aria-current=${active === key ? 'page' : undefined} onClick=${(event) => go(event, `#/${key}`)}>
+      <span class="nav-icon"><span class=${`icon icon-${icon}`} aria-hidden="true"></span></span>
       <span class="nav-label">${label}</span>
     </a>`;
 
-  return html`
-    <div class=${`bottom-bar ${actions ? 'with-actions' : ''}`}>
+  // The account's own screens: in A, Settings and the Trash; in C, the Trash.
+  const mine = NAV === 'c' ? active === 'trash' : active === 'settings' || active === 'trash';
+  const openMenu = (event) => setMenu(event.currentTarget.getBoundingClientRect());
+
+  const accountTab = html`
+    <button type="button" class=${`nav-item account-tab ${mine ? 'active' : ''}`} aria-haspopup="menu" aria-expanded=${Boolean(menu)}
+      title=${t('nav.account', { name })} onClick=${openMenu}>
+      <span class="nav-icon"><span class="account-avatar small" aria-hidden="true">${name.slice(0, 1).toUpperCase()}</span></span>
+      <span class="nav-label">${name}</span>
+    </button>`;
+
+  const accountPill = html`
+    <button type="button" class=${`account-button bar-pill ${mine ? 'current' : ''}`} aria-haspopup="menu" aria-expanded=${Boolean(menu)}
+      title=${t('nav.account', { name })} onClick=${openMenu}>
+      <span class="account-avatar" aria-hidden="true">${name.slice(0, 1).toUpperCase()}</span>
+      <span class="account-name">${name}</span>
+      <span class="icon icon-expand-less" aria-hidden="true"></span>
+    </button>`;
+
+  return [
+    html`
+    <div class=${`bottom-bar nav-${NAV} ${actions ? 'with-actions' : ''}`}>
       ${!online && html`<p class="bar-status" role="status"><span class="icon icon-cloud-off" aria-hidden="true"></span>${t('offline.bar')}</p>`}
       <div class="bar-line"></div>
       ${actions && html`<div class="action-strip">${actions}</div>`}
       <nav class="bottom-nav" aria-label=${t('nav.label')}>
         ${item('library', 'library')}
-        ${item('trash', 'delete', t('nav.trash'), count)}
-        ${item('settings', 'settings')}
+        ${NAV === 'c' && item('settings', 'settings')}
+        ${NAV === 'b' ? accountPill : accountTab}
       </nav>
+    </div>`,
+    menu && html`<${AccountSheet} chrome=${chrome} active=${active} from=${menu} settings=${NAV !== 'c'}
+      onClose=${() => setMenu(null)} onLeave=${onLeave} />`,
+  ];
+}
+
+/**
+ * The account's menu from the bottom bar. On a phone it is a sheet that rises
+ * from the bottom; on a tablet, a menu over the account's button.
+ */
+function AccountSheet({ chrome, active, from, settings, onClose, onLeave }) {
+  const root = useRef(null);
+  const account = chrome.account || {};
+  const name = account.username || '';
+  const count = chrome.trashCount || 0;
+  const install = useInstall();
+  const [closing, setClosing] = useState(false);
+  const phone = window.innerWidth < 840;
+
+  function close(then) {
+    setClosing(true);
+    setTimeout(() => {
+      onClose();
+      if (then) then();
+    }, phone ? 180 : 90);
+  }
+
+  useEffect(() => {
+    const key = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      }
+    };
+    document.addEventListener('keydown', key, true);
+    requestAnimationFrame(() => root.current?.querySelector('[role=menuitem]')?.focus({ preventScroll: true }));
+    return () => document.removeEventListener('keydown', key, true);
+  }, []);
+
+  function go(event, href) {
+    event.preventDefault();
+    close(() => {
+      if (onLeave && onLeave(href)) return;
+      if (location.hash !== href) location.hash = href;
+    });
+  }
+
+  const link = (key, icon, label, extra = null) => html`
+    <a role="menuitem" class=${`menu-item ${active === key ? 'current' : ''}`} href=${`#/${key}`} onClick=${(event) => go(event, `#/${key}`)}>
+      <span class=${`icon icon-${icon}`} aria-hidden="true"></span><span class="menu-label">${label}</span>${extra}
+    </a>`;
+
+  // On a tablet the menu opens over the account's button, centred on it and kept on the screen.
+  const width = 280;
+  const style = phone ? undefined
+    : `left:${Math.max(16, Math.min(window.innerWidth - width - 16, from.left + from.width / 2 - width / 2))}px;`
+      + `bottom:${window.innerHeight - from.top + 10}px;width:${width}px`;
+
+  return html`
+    <div class=${`sheet-layer ${phone ? 'phone' : 'tablet'} ${closing ? 'closing' : ''}`}>
+      <div class="sheet-scrim" onClick=${() => close()}></div>
+      <div class="account-sheet" role="menu" aria-label=${t('nav.account', { name })} ref=${root} style=${style}>
+        ${phone && html`<div class="sheet-handle" aria-hidden="true"></div>`}
+        <div class="account-head">
+          <span class="account-avatar large" aria-hidden="true">${name.slice(0, 1).toUpperCase()}</span>
+          <span class="account-who">
+            <strong>${name}</strong>
+            <span>${account.role ? roleLabel(account.role) : ''}</span>
+          </span>
+        </div>
+        ${settings && link('settings', 'settings', t('nav.settings'))}
+        ${link('trash', 'delete', t('nav.trash'), count > 0 && html`<span class="menu-count">${count > 99 ? '99+' : count}</span>`)}
+        ${install.canPrompt && !install.installed && html`
+          <button type="button" role="menuitem" class="menu-item" onClick=${() => close(() => install.install())}>
+            <span class="icon icon-install" aria-hidden="true"></span><span class="menu-label">${t('pwa.install')}</span>
+          </button>`}
+        <div class="menu-divider" role="separator"></div>
+        <button type="button" role="menuitem" class="menu-item" onClick=${() => close(() => signOutHere(chrome.onSignedOut))}>
+          <span class="icon icon-logout" aria-hidden="true"></span><span class="menu-label">${t('settings.signOut')}</span>
+        </button>
+      </div>
     </div>`;
 }
 
