@@ -6,11 +6,11 @@
 // the bar with Library, Sync and Settings, the sync's progress line and, on a
 // book's page, its actions.
 //
-// On a tablet or computer (840 px and wider) the navigation is all at the top,
-// as desktop apps have it: Foliore, then Library and Trash, the screen's own
-// actions, and the account's menu with Settings, the sync and Sign out. A thin
-// strip at the bottom shows the sync and the version. Both edges line up with
-// the library's grid.
+// On a tablet or computer (840 px and wider) the navigation is at the top, as
+// desktop apps have it: Foliore and the screen's name on the left; Library, the
+// screen's own actions and the account's menu (Settings, the sync and Sign out)
+// on the right. A thin strip at the bottom shows the sync, the version and the
+// Trash. Both edges line up with the library's grid.
 
 import { assetUrl, createContext, html, useContext, useEffect, useRef, useState } from '../lib.js';
 import { api } from '../api.js';
@@ -18,7 +18,6 @@ import { t } from '../i18n.js';
 import { formatDateTime } from '../format.js';
 import { needsAttention, progressText, progressValue } from '../sync.js';
 import { roleLabel } from './accounts.js';
-import { SOURCE_URL } from './about.js';
 
 /** What the signed-in screens share with their frame: the sync, the account, the Trash's count, the version and signing out. */
 export const ChromeContext = createContext(null);
@@ -87,35 +86,32 @@ export function BackChrome({ title, onBack, actions, onLeave }) {
 }
 
 /**
- * The wide header: Foliore, the tabs, the screen's name where no tab says it
- * (Settings, a book), the screen's actions and the account's menu.
+ * The wide header: Foliore, which also goes back to the library, the screen's
+ * name (Settings, the Trash, a book), then on the right Library, the screen's
+ * actions and the account's menu.
  */
 function WideChrome({ page, title, actions, children, onLeave }) {
   const chrome = useContext(ChromeContext);
   const go = (event, href) => {
     if (onLeave && onLeave(href)) event.preventDefault();
   };
-  const tabPage = page === 'book' ? 'library' : page;
-  const tab = (name, count = 0) => html`
-    <a href=${`#/${name}`} class=${`app-tab ${tabPage === name ? 'active' : ''}`}
-      aria-current=${tabPage === name ? 'page' : undefined} onClick=${(event) => go(event, `#/${name}`)}>
-      ${t(`nav.${name}`)}
-      ${count > 0 && html`<span class="tab-count" aria-label=${t('trash.openCount', { count })}>${count}</span>`}
-    </a>`;
-  const named = page === 'settings' || page === 'book';
+  const library = page === 'library';
   return html`
     <header class="top-chrome wide">
       <div class="top-chrome-row">
-        <a class="chrome-brand" href="#/library" onClick=${(event) => go(event, '#/library')}>
+        <a class="chrome-brand" href="#/library" aria-label=${library ? undefined : t('nav.library')}
+          aria-current=${library ? 'page' : undefined} onClick=${(event) => go(event, '#/library')}>
           <img class="chrome-icon" src=${assetUrl('assets/img/icon-96.png')} alt="" width="32" height="32" />
           <span class="chrome-wordmark">Foliore</span>
         </a>
-        <nav class="app-tabs" aria-label=${t('nav.label')}>
-          ${tab('library')}
-          ${tab('trash', chrome.trashCount)}
-        </nav>
-        <h1 class=${named ? 'chrome-page-title' : 'visually-hidden'}>${title}</h1>
+        <h1 class=${library ? 'visually-hidden' : 'chrome-page-title'}>${title}</h1>
         <span class="chrome-spacer"></span>
+        <nav class="app-tabs" aria-label=${t('nav.label')}>
+          <a href="#/library" class=${`app-tab ${library ? 'active' : ''}`} aria-current=${library ? 'page' : undefined}
+            onClick=${(event) => go(event, '#/library')}>
+            <span class="icon icon-library" aria-hidden="true"></span><${SteadyLabel} text=${t('nav.library')} />
+          </a>
+        </nav>
         ${actions && html`<div class="chrome-actions">${actions}</div>`}
         <${AccountMenu} chrome=${chrome} page=${page} onLeave=${onLeave} />
       </div>
@@ -241,6 +237,22 @@ function AccountMenu({ chrome, page, onLeave }) {
     </div>`;
 }
 
+/** A label that keeps its width when the hover makes it bold. */
+function SteadyLabel({ text }) {
+  return html`<span class="steady-label" data-label=${text}>${text}</span>`;
+}
+
+/**
+ * The wide header's text action, with no background: a link (href), a submit
+ * button for a form (form) or a button (onClick). The hover makes it bold.
+ */
+export function ChromeTextButton({ icon, label, href, form, onClick, disabled = false }) {
+  const inside = html`<span class=${`icon icon-${icon}`} aria-hidden="true"></span><${SteadyLabel} text=${label} />`;
+  if (href) return html`<a class="chrome-text-button" href=${href}>${inside}</a>`;
+  return html`
+    <button type=${form ? 'submit' : 'button'} form=${form} class="chrome-text-button" disabled=${disabled} onClick=${onClick}>${inside}</button>`;
+}
+
 /** One of the header's icon buttons (40 px, a 21 px icon), named for screen readers. */
 export function ChromeButton({ icon, label, onClick, pressed, disabled = false }) {
   return html`
@@ -275,13 +287,13 @@ export function takeSettingsFocus() {
  * The bottom bar. Sync runs the sync of a connected library, as the app's
  * button does, and otherwise opens its settings. onLeave, when given, may stop
  * a move to another screen (a book with unsaved changes asks first). On a wide
- * screen the navigation and a book's actions are in the header, and this is a
- * thin strip with the sync and the version.
+ * screen the navigation is in the header, a book's actions are under its cover,
+ * and this is a thin strip with the sync, the version and the Trash.
  */
 export function BottomBar({ active, sync, actions, onLeave }) {
   const wide = useWide();
   const chrome = useContext(ChromeContext);
-  if (wide && chrome) return html`<${FooterStrip} sync=${sync} version=${chrome.version} onLeave=${onLeave} />`;
+  if (wide && chrome) return html`<${FooterStrip} sync=${sync} chrome=${chrome} active=${active} onLeave=${onLeave} />`;
   const state = syncState(sync);
   const { running, attention } = state;
 
@@ -320,10 +332,15 @@ export function BottomBar({ active, sync, actions, onLeave }) {
 
 /**
  * The wide screens' bottom strip: the sync's line, what it is doing or when it
- * last ran (a click runs it, or opens its settings), and the version with a
- * link to the source.
+ * last ran (a click runs it, or opens its settings), the version and the Trash
+ * with its count.
  */
-function FooterStrip({ sync, version, onLeave }) {
+function FooterStrip({ sync, chrome, active, onLeave }) {
+  const count = chrome.trashCount || 0;
+  const inTrash = active === 'trash';
+  const openTrash = (event) => {
+    if (onLeave && onLeave('#/trash')) event.preventDefault();
+  };
   const state = syncState(sync);
   const { status, running, attention, connected } = state;
   let text = '';
@@ -346,8 +363,12 @@ function FooterStrip({ sync, version, onLeave }) {
         ${state.ready && !running && !attention && html`
           <button type="button" class="footer-link-button" onClick=${() => sync.run()}>${t('sync.now')}</button>`}
         <span class="chrome-spacer"></span>
-        <span class="footer-version">Foliore Web ${version}</span>
-        <a class="footer-source" href=${SOURCE_URL} target="_blank" rel="noopener noreferrer">${t('settings.sourceCode')}</a>
+        <span class="footer-version">Foliore Web ${chrome.version}</span>
+        <a class=${`footer-trash ${inTrash ? 'current' : ''}`} href="#/trash" aria-current=${inTrash ? 'page' : undefined}
+          aria-label=${count > 0 ? t('trash.openCount', { count }) : undefined} onClick=${openTrash}>
+          <span class="icon icon-delete" aria-hidden="true"></span>${t('nav.trash')}
+          ${count > 0 && html`<span class="footer-count" aria-hidden="true">${count}</span>`}
+        </a>
       </div>
     </footer>`;
 }

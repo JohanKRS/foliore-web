@@ -1344,50 +1344,97 @@ button.ghost:hover {
   .app-tabs {
     display: flex;
     align-items: center;
-    gap: 4px;
     flex: none;
+    margin-right: 6px;
   }
 
-  .app-tab {
+  /*
+   * The header's buttons have no background (only the account's pill has one):
+   * the pointer makes a name bold or an icon darker, and the page's own place
+   * is in the accent color.
+   */
+  .app-tab,
+  .chrome-text-button {
     display: inline-flex;
     align-items: center;
     gap: 8px;
     min-height: 38px;
-    padding: 0 16px;
-    border-radius: 19px;
+    padding: 0 12px;
+    border: 0;
+    background: none;
     color: var(--nav-muted);
+    font: inherit;
     font-size: 15px;
     font-weight: 500;
     text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
   }
 
-  .app-tab:hover {
+  .app-tab .icon,
+  .chrome-text-button .icon {
+    width: 20px;
+    height: 20px;
+  }
+
+  .app-tab:hover,
+  .chrome-text-button:hover:not(:disabled) {
     color: var(--ink);
-    background: color-mix(in srgb, var(--ink) 6%, transparent);
+    font-weight: 700;
   }
 
   .app-tab.active {
     color: var(--accent);
     font-weight: 700;
-    background: color-mix(in srgb, var(--accent) 12%, transparent);
   }
 
-  .tab-count {
-    min-width: 20px;
-    padding: 1px 6px;
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--ink) 10%, transparent);
+  .chrome-text-button {
+    color: var(--accent);
+  }
+
+  .chrome-text-button:hover:not(:disabled) {
+    color: var(--accent);
+  }
+
+  .chrome-text-button:disabled {
     color: var(--muted);
-    font-size: 12px;
-    line-height: 16px;
-    font-weight: 600;
-    text-align: center;
+    cursor: default;
+  }
+
+  /* The bold width is kept from the start, so the hover does not move anything. */
+  .steady-label {
+    display: inline-flex;
+    flex-direction: column;
+  }
+
+  .steady-label::after {
+    content: attr(data-label);
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    font-weight: 700;
+    user-select: none;
+    pointer-events: none;
+  }
+
+  .top-chrome.wide .chrome-button {
+    color: var(--nav-muted);
+  }
+
+  .top-chrome.wide .chrome-button:hover:not(:disabled) {
+    background: none;
+    color: var(--ink);
+  }
+
+  .top-chrome.wide .chrome-button[aria-pressed='true'],
+  .top-chrome.wide .chrome-button.accent {
+    color: var(--accent);
   }
 
   .chrome-page-title {
     flex: 0 1 auto;
     min-width: 0;
-    margin: 0 0 0 14px;
+    margin: 0;
     padding-left: 20px;
     border-left: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
     font-family: var(--serif);
@@ -1406,19 +1453,6 @@ button.ghost:hover {
   .top-chrome.wide .chrome-actions {
     gap: 4px;
     margin-right: 10px;
-  }
-
-  .top-chrome.wide .chrome-actions .button {
-    min-height: 38px;
-    padding: 0 16px;
-    gap: 8px;
-    font-size: 14px;
-    white-space: nowrap;
-  }
-
-  .top-chrome.wide .chrome-actions .button .icon {
-    width: 18px;
-    height: 18px;
   }
 
   /* The search and the batch bar under the header start where the covers do. */
@@ -1455,7 +1489,7 @@ button.ghost:hover {
   }
 }
 
-/* A narrower window keeps everything on one line: the account shows only its initial, the tabs come closer. */
+/* A narrower window keeps everything on one line: the account shows only its initial, the title comes closer. */
 @media (min-width: 840px) and (max-width: 1099px) {
   .account-name,
   .account-button .icon {
@@ -1467,21 +1501,17 @@ button.ghost:hover {
   }
 
   .chrome-brand {
-    margin-right: 12px;
+    margin-right: 14px;
   }
 
-  .app-tab {
-    padding: 0 12px;
+  .app-tab,
+  .chrome-text-button {
+    padding: 0 8px;
   }
 
   .chrome-page-title {
-    margin-left: 6px;
     padding-left: 14px;
     font-size: 22px;
-  }
-
-  .top-chrome.wide .chrome-actions .button {
-    padding: 0 12px;
   }
 }
 
@@ -1707,8 +1737,7 @@ button.ghost:hover {
   white-space: nowrap;
 }
 
-.footer-link-button,
-.footer-source {
+.footer-link-button {
   padding: 0;
   border: 0;
   background: none;
@@ -1718,9 +1747,43 @@ button.ghost:hover {
   cursor: pointer;
 }
 
-.footer-link-button:hover,
-.footer-source:hover {
+.footer-link-button:hover {
   text-decoration: underline;
+}
+
+.footer-trash {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.footer-trash .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.footer-trash:hover,
+.footer-trash.current {
+  color: var(--ink);
+}
+
+.footer-trash.current {
+  font-weight: 600;
+}
+
+.footer-count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 600;
+  text-align: center;
 }
 
 .footer-version {

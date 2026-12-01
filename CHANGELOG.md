@@ -4,6 +4,14 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-01
+
+### Changed
+
+- **On a computer, the Trash is in the strip at the bottom**, in place of the source code link, with its number of books. The source code is still in **Settings → About**.
+- **Library is on the right of the header**, before the page's buttons; Foliore and the page's name stay on the left.
+- **The header's buttons have no background**: the pointer makes a name bold or an icon darker, and the page's place shows in the accent color. Only the account keeps its pill. On a book's page, Export and Kindle are icons and Read is a text button.
+
 ## [0.6.0] - 2026-12-01
 
 ### Changed
