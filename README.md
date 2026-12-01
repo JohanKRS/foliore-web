@@ -105,7 +105,7 @@ Port 465 uses TLS from the start; any other port must offer STARTTLS. The server
 
 On a computer, or a tablet turned sideways, 840 pixels wide or more, the header holds the navigation: Foliore and the page's name on the left; **Library**, the page's own buttons and your account on the right. The account's menu opens **Settings**, installs the app (when the browser offers it) and signs out. A thin strip at the bottom shows the version and the **Trash**, with the number of books in it, and says when there is no connection.
 
-A tablet held upright keeps the app's tablet layout: the bar at the bottom holds **Library**, **Trash** and **Settings**, with a book's actions beside them on its page, and the book's page shows the cover on the left and its details on the right. On a phone, the bar at the bottom holds the same, as in the app.
+A tablet held upright keeps the app's tablet layout: the bar at the bottom holds **Library** and your account, with a book's actions beside them on its page, and the book's page shows the cover on the left and its details on the right. On a phone, the bar at the bottom holds the same. Your account, with your initial and name, opens **Settings**, the **Trash** (with the number of books in it), installs the app (when the browser offers it) and signs out.
 
 ## Select several books
 
@@ -272,7 +272,7 @@ A porta 465 usa TLS desde o início; qualquer outra porta precisa oferecer START
 
 No computador, ou no tablet deitado, com 840 pixels de largura ou mais, o cabeçalho reúne a navegação: o Foliore e o nome da página à esquerda; a **Biblioteca**, os botões da própria página e a sua conta à direita. O menu da conta abre as **Configurações**, instala o app (quando o navegador oferece) e sai da conta. Uma faixa fina embaixo mostra a versão e a **Lixeira**, com o número de livros nela, e avisa quando não há conexão.
 
-O tablet em pé mantém o layout de tablet do app: a barra de baixo tem **Biblioteca**, **Lixeira** e **Configurações**, com as ações do livro ao lado na página dele, e a página do livro mostra a capa à esquerda e os detalhes à direita. No celular, a barra de baixo tem o mesmo, como no app.
+O tablet em pé mantém o layout de tablet do app: a barra de baixo tem a **Biblioteca** e a sua conta, com as ações do livro ao lado na página dele, e a página do livro mostra a capa à esquerda e os detalhes à direita. No celular, a barra de baixo tem o mesmo. A sua conta, com a sua inicial e o seu nome, abre as **Configurações**, a **Lixeira** (com o número de livros nela), instala o app (quando o navegador oferece) e sai da conta.
 
 ### Selecionar vários livros
 

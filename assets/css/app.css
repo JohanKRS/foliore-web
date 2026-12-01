@@ -1092,7 +1092,7 @@ button.ghost:hover {
   margin-top: 0;
 }
 
-/* The bottom bar: the connection (only when there is none), a book's actions, then Library, Trash and Settings. */
+/* The bottom bar: the connection (only when there is none), a book's actions, then Library and the account. */
 .bottom-bar {
   position: fixed;
   left: 0;
@@ -1200,23 +1200,8 @@ button.ghost:hover {
 .nav-icon {
   position: relative;
   display: inline-flex;
-}
-
-/* The Trash's count, as an app's badge on its icon. */
-.nav-badge {
-  position: absolute;
-  top: -6px;
-  left: calc(100% - 7px);
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: 8px;
-  background: var(--accent);
-  color: var(--on-accent);
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 16px;
-  text-align: center;
+  align-items: center;
+  height: 24px;
 }
 
 .nav-label {
@@ -1235,7 +1220,149 @@ button.ghost:hover {
   font-weight: 700;
 }
 
-/* A tablet (and a computer before its own header): Library, Trash and Settings stay together, as on the app's tablets. */
+/* The account in the bottom bar: its initial as the tab's icon, grey until one of its screens is open. */
+.account-avatar.small {
+  width: 24px;
+  height: 24px;
+  font-size: 12px;
+}
+
+.nav-item .account-avatar.small {
+  background: var(--nav-muted);
+  color: var(--surface);
+}
+
+.nav-item.active .account-avatar.small {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* The account's menu from the bottom bar: a sheet that rises on a phone, a menu over the button on a tablet. */
+.sheet-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+}
+
+.sheet-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 34%);
+  animation: sheet-fade 200ms ease-out both;
+}
+
+.sheet-layer.tablet .sheet-scrim {
+  background: transparent;
+}
+
+.account-sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 6px 12px calc(14px + env(safe-area-inset-bottom));
+  border-radius: 22px 22px 0 0;
+  background: var(--surface);
+  box-shadow: 0 -10px 32px rgb(0 0 0 / 18%);
+  animation: sheet-rise 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.sheet-layer.tablet .account-sheet {
+  right: auto;
+  padding: 6px;
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  animation: sheet-pop 160ms ease-out both;
+}
+
+.sheet-handle {
+  width: 36px;
+  height: 4px;
+  margin: 4px auto 8px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--ink) 22%, transparent);
+}
+
+.sheet-layer.phone .account-head {
+  padding: 8px 12px 16px;
+}
+
+.sheet-layer.phone .menu-item {
+  min-height: 52px;
+  gap: 16px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 16px;
+}
+
+.sheet-layer.phone .menu-item .icon {
+  width: 22px;
+  height: 22px;
+}
+
+.menu-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.menu-count {
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 22px;
+  text-align: center;
+}
+
+.sheet-layer.closing .sheet-scrim {
+  animation: sheet-fade-out 180ms ease-in both;
+}
+
+.sheet-layer.phone.closing .account-sheet {
+  animation: sheet-sink 180ms ease-in both;
+}
+
+.sheet-layer.tablet.closing .account-sheet {
+  animation: sheet-fade-out 90ms ease-in both;
+}
+
+@keyframes sheet-rise {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes sheet-sink {
+  to {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes sheet-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes sheet-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes sheet-pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+
+/* A tablet held upright: Library and the account stay together, as on the app's tablets. */
 @media (min-width: 840px) {
   .bottom-nav {
     width: min(560px, 100% - 52px);
@@ -1464,12 +1591,12 @@ button.ghost:hover {
 
 /* A narrower window keeps everything on one line: the account shows only its initial, the title comes closer. */
 @media (min-width: 840px) and (max-width: 1099px) {
-  .account-name,
-  .account-button .icon {
+  .top-chrome .account-button .account-name,
+  .top-chrome .account-button .icon {
     display: none;
   }
 
-  .account-button {
+  .top-chrome .account-button {
     padding: 0 4px;
   }
 
@@ -1523,7 +1650,7 @@ button.ghost:hover {
   color: var(--muted);
 }
 
-.account-name {
+.account-button .account-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1729,7 +1856,7 @@ button.ghost:hover {
  * run by transition.js as a view transition. The page slides 360 ms with
  * FastOutSlowIn, fading in over 180 ms and out over 160 ms. The bottom bar
  * stays: on a phone it grows and the book's actions rise into it (320 ms, fading
- * in 220 ms); on a larger screen Library, Sync and Settings move aside 54 ms
+ * in 220 ms); on a tablet Library and the account move aside 54 ms
  * apart and the actions fade in after 220 ms.
  */
 .bottom-bar {
@@ -1742,10 +1869,6 @@ button.ghost:hover {
 
 .bottom-nav > :nth-child(2) {
   view-transition-name: fl-nav-2;
-}
-
-.bottom-nav > :nth-child(3) {
-  view-transition-name: fl-nav-3;
 }
 
 .action-strip {
@@ -1833,15 +1956,13 @@ button.ghost:hover {
 
 ::view-transition-old(fl-bar),
 ::view-transition-old(fl-nav-1),
-::view-transition-old(fl-nav-2),
-::view-transition-old(fl-nav-3) {
+::view-transition-old(fl-nav-2) {
   display: none;
 }
 
 ::view-transition-new(fl-bar),
 ::view-transition-new(fl-nav-1),
-::view-transition-new(fl-nav-2),
-::view-transition-new(fl-nav-3) {
+::view-transition-new(fl-nav-2) {
   animation: none;
   height: 100%;
   object-fit: none;
@@ -1849,21 +1970,15 @@ button.ghost:hover {
 }
 
 ::view-transition-group(fl-nav-1),
-::view-transition-group(fl-nav-2),
-::view-transition-group(fl-nav-3) {
+::view-transition-group(fl-nav-2) {
   animation-duration: 360ms;
   animation-timing-function: var(--fast-out-slow-in);
   animation-fill-mode: both;
 }
 
 :root[data-navigation='forward']::view-transition-group(fl-nav-2),
-:root[data-navigation='back']::view-transition-group(fl-nav-2) {
-  animation-delay: 54ms;
-}
-
-:root[data-navigation='forward']::view-transition-group(fl-nav-3),
 :root[data-navigation='back']::view-transition-group(fl-nav-1) {
-  animation-delay: 108ms;
+  animation-delay: 54ms;
 }
 
 ::view-transition-group(fl-actions) {
