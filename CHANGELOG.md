@@ -17,6 +17,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 - Updating turns the password of an installation from 0.1.0 into the administrator **admin**, with the same password and library; signed-in browsers stay signed in. While there is only one account, signing in still takes just the password.
 - Sessions, signing out other browsers and the browser count in Settings are per account.
+- **One continuous scroll.** In scrolling mode the whole book reads as a single scroll, as in the app: the chapters around the one you are reading join the same page above and below as you get near them, with a small mark between them, and nothing reloads. The footer, your position and bookmarks follow the chapter you are reading.
 
 ### Removed
 
