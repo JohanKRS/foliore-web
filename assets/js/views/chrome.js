@@ -111,7 +111,7 @@ function WideChrome({ page, title, actions, children, onLeave }) {
         <nav class="app-tabs" aria-label=${t('nav.label')}>
           <a href="#/library" class=${`app-tab ${library ? 'active' : ''}`} aria-current=${library ? 'page' : undefined}
             onClick=${(event) => go(event, '#/library')}>
-            <span class="icon icon-library" aria-hidden="true"></span><${SteadyLabel} text=${t('nav.library')} />
+            <span class="icon icon-collection" aria-hidden="true"></span><${SteadyLabel} text=${t('nav.library')} />
           </a>
         </nav>
         ${actions && html`<div class="chrome-actions">${actions}</div>`}

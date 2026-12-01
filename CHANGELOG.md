@@ -26,6 +26,12 @@ Foliore Web is now the main Foliore. The Android app is discontinued (its code s
 - **Settings sync** (the Kindle address, the sending server, the SMTP password and the OpenAI key with a passphrase) and the **reading positions channel** with other devices.
 - The sync state on books, the library's **Synced** and **Conflicts** filters, and the device ID in **Settings → About**. Upgrading deletes the sync's records from the database.
 
+## [0.7.1] - 2026-12-01
+
+### Fixed
+
+- On a computer, **Library** and **Read** had the same icon side by side on a book's page. Library now shows a stack of books; Read keeps the open book, as in the app.
+
 ## [0.7.0] - 2026-12-01
 
 ### Changed
