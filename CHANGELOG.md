@@ -11,7 +11,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 - **Share books**: **Share** on a book's page, and on books selected in the library. On an Android phone or tablet the system's share menu opens with a link, to send by WhatsApp, e-mail or a message; whoever opens it sees the cover, title and author and downloads the EPUB without an account. In Safari on an iPhone, iPad or Mac the EPUB itself goes to the share menu. On a computer the link is shown to copy.
 - A share link works for 7 days and holds up to 50 books. The server keeps a copy of each book for it, encrypted with a key that only the link carries. **Settings → Sharing** lists your links and ends any of them at once. The format is in `docs/sharing.md`.
 - **A photo for your account**, chosen in the new **Settings → Profile**. It takes the place of your initial in the account's menu and in the bar at the bottom, and administrators see it in **Settings → Accounts**.
-- **Continue** in the bar at the bottom, on a phone and a tablet held upright: a round button with the cover of the book you are reading, and a ring that shows how far you are, opens it where you left off.
+- **Continue** in the bar at the bottom, on a phone and a tablet held upright: the cover of the book you are reading stands in the middle of the bar, which rises around it, and opens the book where you left off. A line along the cover's foot shows how far you are.
 
 ### Changed
 

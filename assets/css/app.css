@@ -488,11 +488,11 @@ button.ghost:hover {
   border-color: color-mix(in srgb, var(--moss) 40%, transparent);
 }
 
-/* Snackbar: a short message over the bottom bar (and the medal raised over its middle), like the app's. */
+/* Snackbar: a short message over the bottom bar (and the book standing in its middle), like the app's. */
 .snackbar {
   position: fixed;
   left: 50%;
-  bottom: calc(var(--bottom-bar) + 38px + env(safe-area-inset-bottom));
+  bottom: calc(var(--bottom-bar) + 32px + env(safe-area-inset-bottom));
   z-index: 30;
   width: min(560px, 100% - 32px);
   transform: translateX(-50%);
@@ -1867,8 +1867,10 @@ button.ghost:hover {
 
 /*
  * Between Library and the account, in the tabs' own shape: the book being
- * read or, on a book's page, its actions. The main one is a medal raised over
- * the bar; it hangs from the icon's own box, so every label sits on one line.
+ * read or, on a book's page, its actions. The main one is a small book
+ * standing in the middle of the bar. It hangs from the icon's own box, so
+ * every label sits on one line, and the bar rises around it: a rim of the
+ * bar's own glass, with the bar's hairline going up and over the book.
  */
 .bottom-bar.with-actions .bottom-nav {
   width: min(640px, 100% - 8px);
@@ -1892,24 +1894,26 @@ button.ghost:hover {
   width: 24px;
 }
 
+/* 36 by 52: its foot just under the icons' line, its head 15 px over the bar's hairline. */
 .nav-medal {
   position: absolute;
   left: 50%;
-  bottom: -2px;
+  bottom: -0.5px;
   display: grid;
   place-items: center;
-  width: 52px;
+  width: 36px;
   height: 52px;
-  border-radius: 50%;
+  overflow: hidden;
+  border-radius: 3px;
   background: var(--accent);
   color: var(--on-accent);
-  box-shadow: 0 0 0 3px var(--bg), 0 3px 7px rgb(0 0 0 / 10%);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 16%);
   transform: translateX(-50%);
   transition: transform 120ms var(--fast-out-slow-in);
 }
 
 .nav-action.primary:active .nav-medal {
-  transform: translateX(-50%) scale(0.94);
+  transform: translateX(-50%) scale(0.95);
 }
 
 .nav-action.primary:disabled .nav-medal {
@@ -1917,8 +1921,12 @@ button.ghost:hover {
 }
 
 .nav-medal .icon {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
+}
+
+.nav-medal.has-cover {
+  background: var(--surface-variant);
 }
 
 .nav-medal img {
@@ -1926,61 +1934,77 @@ button.ghost:hover {
   inset: 0;
   width: 100%;
   height: 100%;
-  border-radius: inherit;
   object-fit: cover;
-  object-position: center 18%;
 }
 
-/* C2: the cover in the circle, inside a ring that fills as the book is read. */
-.bar-c2 .nav-medal.has-cover {
-  bottom: 6px;
-  width: 48px;
-  height: 48px;
-  background: var(--surface-variant);
-  box-shadow: none;
-}
-
-.bar-c2 .nav-medal.has-cover .nav-read {
-  position: absolute;
-  inset: -5px;
-  z-index: -1;
-  border-radius: 50%;
-  /* From the centre out: a gap in the page's colour, then the ring. */
-  background:
-    radial-gradient(closest-side, var(--bg) calc(100% - 3px), transparent calc(100% - 2.5px)),
-    conic-gradient(var(--accent) calc(var(--read, 0) * 1turn), color-mix(in srgb, var(--line) 85%, var(--bg)) 0);
-  box-shadow: 0 0 0 2px var(--bg), 0 3px 7px rgb(0 0 0 / 10%);
-}
-
-/* C3: the cover itself, standing in the bar, with the progress along its foot. */
-.bar-c3 .nav-medal.has-cover {
-  bottom: 1px;
-  width: 40px;
-  height: 58px;
-  overflow: hidden;
-  border-radius: 3px;
-  background: var(--surface-variant);
-  box-shadow: 0 0 0 2px var(--bg), 0 3px 7px rgb(0 0 0 / 12%);
-}
-
-.bar-c3 .nav-medal.has-cover img {
-  object-position: center;
-}
-
-.bar-c3 .nav-medal.unread .nav-read {
-  display: none;
-}
-
-.bar-c3 .nav-medal.has-cover .nav-read {
+/* How far the book was read, along the cover's foot. */
+.nav-read {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  height: 4px;
+  height: 3px;
   background: linear-gradient(to right, var(--accent) calc(var(--read, 0) * 100%), color-mix(in srgb, #fff 78%, transparent) 0);
 }
 
-/* From the library to a book the medal stays where it is and the book's other actions pop in beside it. */
+/*
+ * The rise around the book, 58 px wide and 20 px over the hairline: 5 px
+ * around the cover, round at the top and curving into the bar at its foot.
+ * The glass is drawn by ::before so that it can have that outline (the bar's
+ * own box stays as it is, for taps and for the page's padding); the hairline
+ * leaves a gap under the rise and goes around it. With the "no connection"
+ * line on top the glass already covers the rise, and only the hairline bends.
+ */
+.bottom-bar.has-medal:not(.offline) {
+  background: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.bottom-bar.has-medal:not(.offline)::before {
+  content: '';
+  position: absolute;
+  inset: -20px 0 0;
+  z-index: -1;
+  background: var(--chrome);
+  backdrop-filter: blur(24px) saturate(1.1);
+  -webkit-backdrop-filter: blur(24px) saturate(1.1);
+  -webkit-mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 58 21'%3E%3Cpath d='M0 20h.5A5.5 5.5 0 0 0 6 14.5V7a7 7 0 0 1 7-7h32a7 7 0 0 1 7 7v7.5a5.5 5.5 0 0 0 5.5 5.5h.5v1H0z'/%3E%3C/svg%3E") center top / 58px 21px no-repeat,
+    linear-gradient(#000, #000) left bottom / 100% calc(100% - 20px) no-repeat;
+  mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 58 21'%3E%3Cpath d='M0 20h.5A5.5 5.5 0 0 0 6 14.5V7a7 7 0 0 1 7-7h32a7 7 0 0 1 7 7v7.5a5.5 5.5 0 0 0 5.5 5.5h.5v1H0z'/%3E%3C/svg%3E") center top / 58px 21px no-repeat,
+    linear-gradient(#000, #000) left bottom / 100% calc(100% - 20px) no-repeat;
+  pointer-events: none;
+}
+
+.bottom-bar.has-medal .bar-line {
+  --hairline: color-mix(in srgb, var(--line) 58%, transparent);
+  position: relative;
+  background: linear-gradient(to right, var(--hairline) calc(50% - 29px), transparent 0, transparent calc(50% + 29px), var(--hairline) 0);
+}
+
+.bottom-bar.has-medal .bar-line::before {
+  content: '';
+  position: absolute;
+  left: calc(50% - 29px);
+  bottom: 0;
+  width: 58px;
+  height: 21px;
+  background: var(--hairline);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 58 21'%3E%3Cpath d='M0 20.5h.5a6 6 0 0 0 6-6V7A6.5 6.5 0 0 1 13 .5h32A6.5 6.5 0 0 1 51.5 7v7.5a6 6 0 0 0 6 6h.5' fill='none' stroke='%23000'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 58 21'%3E%3Cpath d='M0 20.5h.5a6 6 0 0 0 6-6V7A6.5 6.5 0 0 1 13 .5h32A6.5 6.5 0 0 1 51.5 7v7.5a6 6 0 0 0 6 6h.5' fill='none' stroke='%23000'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+}
+
+/* The connection's note moves aside, out of the book's way. */
+.bottom-bar.has-medal .bar-status {
+  justify-content: flex-start;
+  max-width: none;
+  margin: 0;
+  padding-right: calc(50% + 36px);
+}
+
+/* From the library to a book, the book in the middle stays where it is and the other actions pop in beside it. */
 .bottom-bar.with-actions .nav-action.primary {
   view-transition-name: fl-act-main;
 }
@@ -1998,7 +2022,7 @@ button.ghost:hover {
   animation-timing-function: var(--fast-out-slow-in);
 }
 
-/* The medal keeps its size while its place in the bar narrows or widens around it. */
+/* It keeps its size while its place in the bar narrows or widens around it. */
 ::view-transition-old(fl-act-main),
 ::view-transition-new(fl-act-main) {
   height: 100%;

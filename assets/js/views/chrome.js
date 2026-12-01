@@ -317,25 +317,22 @@ export function takeSettingsFocus() {
   return focus;
 }
 
-// PROTOTYPE until the middle button's look is chosen: c1 (icon), c2 (cover in a circle), c3 (upright cover).
-const BAR = new URLSearchParams(location.search).get('bar') || 'c2';
-
 /**
  * One action in the bottom bar, in the tabs' own shape: a link (href), a form's
- * submit button (form) or a button. The main one (primary) stands out as a
- * medal raised over the bar: its icon, or the book's cover (cover) with how
- * far it was read (progress, 0 to 1; null for a book not opened yet).
+ * submit button (form) or a button. The main one (primary) is a small book
+ * standing in the middle of the bar, which rises around it: the book's cover
+ * (cover) with how far it was read along its foot (progress, 0 to 1; null for
+ * a book not opened yet), or the action's icon on a plain cover.
  */
 function barAction(action, index) {
   const className = `nav-item nav-action ${action.primary ? 'primary' : `act-${index + 1}`} ${action.danger ? 'danger' : ''}`;
   const icon = html`<span class=${`icon icon-${action.icon}`} aria-hidden="true"></span>`;
-  const cover = BAR === 'c1' ? null : action.cover;
   const progress = typeof action.progress === 'number' ? Math.min(1, Math.max(0, action.progress)) : null;
   const mark = action.primary
     ? html`
-      <span class=${`nav-medal ${cover ? 'has-cover' : ''} ${progress === null ? 'unread' : ''}`} style=${{ '--read': progress || 0 }}>
-        ${cover ? html`<img src=${cover} alt="" draggable=${false} />` : icon}
-        ${cover && html`<span class="nav-read" aria-hidden="true"></span>`}
+      <span class=${`nav-medal ${action.cover ? 'has-cover' : ''}`} style=${{ '--read': progress || 0 }}>
+        ${action.cover ? html`<img src=${action.cover} alt="" draggable=${false} />` : icon}
+        ${action.cover && progress !== null && html`<span class="nav-read" aria-hidden="true"></span>`}
       </span>`
     : icon;
   const inside = html`
@@ -400,7 +397,7 @@ export function BottomBar({ active, actions = null, selection = null, onLeave })
   }] : []);
   return [
     html`
-    <div class=${`bottom-bar bar-${BAR} ${middle.length ? 'with-actions' : ''}`}>
+    <div class=${`bottom-bar ${middle.length ? 'with-actions' : ''} ${middle.some((action) => action.primary) ? 'has-medal' : ''} ${online ? '' : 'offline'}`}>
       ${status}
       <div class="bar-line"></div>
       <nav class=${`bottom-nav ${selected.current ? 'after-selection' : ''}`} key="tabs" aria-label=${t('nav.label')}>
