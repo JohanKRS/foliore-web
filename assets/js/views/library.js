@@ -60,6 +60,10 @@ function saveOptions(options) {
   }
 }
 
+// How long a finger rests on a book to start choosing books, as a long press in the app.
+const LONG_PRESS_MS = 450;
+const LONG_PRESS_SLOP = 10;
+
 // Kept while the person opens a book and comes back.
 let rememberedQuery = '';
 let rememberedScroll = 0;
@@ -147,7 +151,13 @@ export function Cover({ title, authors, src, toneKey, alt = '', large = false })
 /** The share of the book read here, as a whole percent; 0 hides the bar, as in the app. */
 const readPercent = (book) => (typeof book.reading?.fraction === 'number' ? Math.min(100, Math.max(0, Math.floor(book.reading.fraction * 100))) : 0);
 
-function BookTile({ book, options, batch, selected, onToggle }) {
+/**
+ * One book. Outside selection it is a link to the book's page, with a round
+ * marker on its cover that appears under the mouse; clicking the marker, or the
+ * book with Ctrl, Cmd or Shift, starts selecting. While selecting, the book is a
+ * toggle button and the marker shows whether it is chosen.
+ */
+function BookTile({ book, options, batch, selected, onPick }) {
   const badge = gridBadge(book);
   const percent = readPercent(book);
   const series = options.showSeries ? seriesLabel(book) : null;
@@ -156,22 +166,35 @@ function BookTile({ book, options, batch, selected, onToggle }) {
     <span class="tile-cover">
       <${Cover} title=${book.title} authors=${book.authors} src=${coverUrl(book.id, book.cover)} toneKey=${book.id}
         alt=${options.showTitle ? '' : t('book.coverOf', { title: book.title })} />
-      ${badge && !batch && html`<span class=${`badge ${badge.tone}`}>${badge.label}</span>`}
+      ${badge && html`<span class=${`badge ${badge.tone}`}>${badge.label}</span>`}
       ${percent > 0 && html`
         <span class="tile-progress" aria-hidden="true"><span style=${{ width: `${percent}%` }}></span></span>
         <span class="visually-hidden">${t('library.bookProgress', { percent })}</span>`}
-      ${batch && html`<span class="tile-check" aria-hidden="true"></span>`}
+      <span class="tile-check" aria-hidden="true" title=${batch ? undefined : t('library.selectBook')}></span>
     </span>
     <span class=${`tile-text ${showText ? '' : 'bare'}`}>
       ${options.showTitle && html`<span class="tile-title">${book.title}</span>`}
       ${options.showAuthor && html`<span class="tile-author">${authorsLabel(book.authors)}</span>`}
       ${series && html`<span class="tile-series">${series}</span>`}
     </span>`;
+  const link = (event) => {
+    // The marker, or a click with Ctrl, Cmd or Shift, chooses the book instead of opening it.
+    if (event.button !== 0 || !(event.target.closest('.tile-check') || event.ctrlKey || event.metaKey || event.shiftKey)) return;
+    event.preventDefault();
+    onPick(book.id, event.shiftKey);
+  };
+  const key = (event) => {
+    // Space chooses the book under the keyboard, as it does once choosing has started.
+    if (event.key !== ' ' || event.ctrlKey || event.metaKey || event.altKey) return;
+    event.preventDefault();
+    onPick(book.id, event.shiftKey);
+  };
   return html`
-    <li class="tile-item">
+    <li class="tile-item" data-book=${book.id}>
       ${batch
-        ? html`<button type="button" class=${`tile ${selected ? 'selected' : ''}`} aria-pressed=${selected} onClick=${onToggle}>${inner}</button>`
-        : html`<a class="tile" href=${`#/book/${encodeURIComponent(book.id)}`}>${inner}</a>`}
+        ? html`<button type="button" class=${`tile ${selected ? 'selected' : ''}`} aria-pressed=${selected}
+            onClick=${(event) => onPick(book.id, event.shiftKey)}>${inner}</button>`
+        : html`<a class="tile" href=${`#/book/${encodeURIComponent(book.id)}`} onClick=${link} onKeyDown=${key}>${inner}</a>`}
     </li>`;
 }
 
@@ -272,6 +295,11 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, trashCo
   const [kindle, setKindle] = useState(null);
   const fileInput = useRef(null);
   const searchInput = useRef(null);
+  // The book a Shift-click counts from: the last one chosen or unchosen on its own.
+  const anchor = useRef(null);
+  // A finger resting on a book (see pressStart), and the book to keep the keyboard on once the grid changes.
+  const press = useRef(null);
+  const refocus = useRef(null);
 
   const words = useMemo(() => fold(query).split(/\s+/).filter(Boolean), [query]);
   const visible = useMemo(() => {
@@ -302,18 +330,45 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, trashCo
     return () => clearTimeout(timer);
   }, [notice]);
 
+  // Read by the keyboard shortcuts below, which are set up once.
+  const latest = useRef({});
+  latest.current = { batch, visible };
+
   useEffect(() => {
-    // "/" jumps to the search box, as on many sites.
     const key = (event) => {
-      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
-      if (event.target.closest('input, textarea, select, [contenteditable], dialog')) return;
-      event.preventDefault();
-      setSearching(true);
-      requestAnimationFrame(() => searchInput.current?.focus());
+      if (event.target.closest('input, textarea, select, [contenteditable], dialog') || document.querySelector('dialog[open]')) return;
+      // "/" jumps to the search box, as on many sites.
+      if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault();
+        setSearching(true);
+        requestAnimationFrame(() => searchInput.current?.focus());
+        return;
+      }
+      // Ctrl+A (Cmd+A) chooses every book shown, and Esc stops choosing.
+      if (event.key.toLowerCase() === 'a' && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
+        if (!latest.current.visible.length) return;
+        event.preventDefault();
+        setBatch(true);
+        setSelected(new Set(latest.current.visible.map((book) => book.id)));
+        return;
+      }
+      if (event.key === 'Escape' && latest.current.batch) {
+        event.preventDefault();
+        endBatch();
+      }
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, []);
+
+  // A book chosen from the keyboard keeps the focus when its link becomes a toggle, or back.
+  useLayoutEffect(() => {
+    const id = refocus.current;
+    refocus.current = null;
+    if (!id) return;
+    const tile = [...document.querySelectorAll('.book-grid .tile-item')].find((item) => item.dataset.book === id);
+    tile?.querySelector('.tile')?.focus({ preventScroll: true });
+  });
 
   useEffect(() => {
     // Books removed elsewhere leave the selection.
@@ -346,7 +401,23 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, trashCo
     event.currentTarget.value = '';
   }
 
-  function toggle(id) {
+  /**
+   * Chooses a book, or unchooses it, and starts choosing books if that had not
+   * started. With Shift, every book shown from the last one chosen up to this
+   * one is chosen too, as in file managers.
+   */
+  function pick(id, range = false) {
+    if (document.activeElement?.closest?.('.tile-item')?.dataset.book === id) refocus.current = id;
+    setBatch(true);
+    const ids = visible.map((book) => book.id);
+    const from = range ? ids.indexOf(anchor.current) : -1;
+    const to = ids.indexOf(id);
+    if (from >= 0 && to >= 0) {
+      const [first, last] = from < to ? [from, to] : [to, from];
+      setSelected((current) => new Set([...current, ...ids.slice(first, last + 1)]));
+      return;
+    }
+    anchor.current = id;
     setSelected((current) => {
       const next = new Set(current);
       if (next.has(id)) next.delete(id);
@@ -355,9 +426,59 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, trashCo
     });
   }
 
+  /** A finger resting on a book chooses it, without opening it or the browser's menu for the link. */
+  function pressStart(event) {
+    if (event.pointerType === 'mouse' || !event.isPrimary) {
+      press.current = null;
+      return;
+    }
+    const id = event.target.closest('.tile-item')?.dataset.book;
+    if (!id) return;
+    clearTimeout(press.current?.timer);
+    const current = { id, x: event.clientX, y: event.clientY, fired: false };
+    current.timer = setTimeout(() => {
+      current.fired = true;
+      navigator.vibrate?.(15);
+      anchor.current = id;
+      setBatch(true);
+      setSelected((selection) => new Set([...selection, id]));
+    }, LONG_PRESS_MS);
+    press.current = current;
+  }
+
+  function pressMove(event) {
+    const current = press.current;
+    if (!current || current.fired) return;
+    if (Math.hypot(event.clientX - current.x, event.clientY - current.y) > LONG_PRESS_SLOP) {
+      clearTimeout(current.timer);
+      press.current = null;
+    }
+  }
+
+  function pressEnd() {
+    const current = press.current;
+    if (current && !current.fired) {
+      clearTimeout(current.timer);
+      press.current = null;
+    }
+  }
+
+  // The click that ends a long press, and the menu a browser opens for it, are not taps.
+  function pressClick(event) {
+    if (!press.current?.fired) return;
+    event.preventDefault();
+    event.stopPropagation();
+    press.current = null;
+  }
+
+  function pressMenu(event) {
+    if (press.current && event.target.closest('.tile-item')) event.preventDefault();
+  }
+
+  const allShownSelected = visible.length > 0 && visible.every((book) => selected.has(book.id));
+
   function selectVisible() {
-    const allSelected = visible.length > 0 && visible.every((book) => selected.has(book.id));
-    setSelected(allSelected ? new Set() : new Set(visible.map((book) => book.id)));
+    setSelected(allShownSelected ? new Set() : new Set(visible.map((book) => book.id)));
   }
 
   /** Sends the selection to Kindle; what was not sent stays selected, as in the app. */
@@ -376,8 +497,11 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, trashCo
   }
 
   function endBatch() {
+    const focused = document.activeElement?.closest?.('.tile-item')?.dataset.book;
+    if (focused) refocus.current = focused;
     setBatch(false);
     setSelected(new Set());
+    anchor.current = null;
   }
 
   // In the order shown, so a batch series number follows the grid.
@@ -422,13 +546,17 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, trashCo
         <div class="batch-bar" role="toolbar" aria-label=${t('library.selectBooks')}>
           <strong>${t('batch.selected', { count: selected.size })}</strong>
           <div class="batch-actions">
-            <button type="button" class="button small" onClick=${selectVisible}>${t('batch.selectVisible')}</button>
+            <button type="button" class="button small" disabled=${!visible.length} onClick=${selectVisible}>
+              ${t(allShownSelected ? 'batch.clearSelection' : 'batch.selectVisible')}
+            </button>
             <button type="button" class="button small" disabled=${!selected.size || Boolean(kindle && kindle.progress)} onClick=${() => setDialog('edit')}>${t('batch.edit')}</button>
             <button type="button" class="button small" disabled=${!selected.size || Boolean(kindle && kindle.progress)} onClick=${sendSelected}>
               <span class="icon icon-mail" aria-hidden="true"></span>${t('kindle.button')}
             </button>
             <button type="button" class="button small danger" disabled=${!selected.size} onClick=${trashSelected}>${t('action.delete')}</button>
           </div>
+          <p class="batch-hint pointer">${t('batch.hint')}</p>
+          <p class="batch-hint touch">${t('batch.hintTouch')}</p>
         </div>`}
     <//>
     <section class="page-body library">
@@ -463,10 +591,13 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, trashCo
               </button>
             </div>`
           : html`
-            <ul class=${`book-grid ${gridLayout(options.columns).className}`} style=${gridLayout(options.columns).style}>
+            <ul class=${`book-grid ${gridLayout(options.columns).className} ${batch ? 'selecting' : ''}`} style=${gridLayout(options.columns).style}
+              onPointerDown=${pressStart} onPointerMove=${pressMove} onPointerUp=${pressEnd} onPointerCancel=${pressEnd}
+              onClickCapture=${pressClick} onContextMenu=${pressMenu}
+              onMouseDown=${(event) => { if (event.shiftKey && event.target.closest('.tile')) event.preventDefault(); }}>
               ${visible.map((book) => html`
                 <${BookTile} key=${book.id} book=${book} options=${options} batch=${batch}
-                  selected=${selected.has(book.id)} onToggle=${() => toggle(book.id)} />`)}
+                  selected=${selected.has(book.id)} onPick=${pick} />`)}
             </ul>`}`}
 
       ${organizing && html`

@@ -133,12 +133,15 @@
   "ai.usingApiKey": "使用您的 OpenAI API 密钥",
 
   "batch.apply": "应用",
+  "batch.clearSelection": "取消全选",
   "batch.dialogBody": "留空的字段不会改动所选图书。",
   "batch.dialogTitle.one": "编辑 {count} 本书",
   "batch.dialogTitle.other": "编辑 {count} 本书",
   "batch.done.one": "已更新 {count} 本书。",
   "batch.done.other": "已更新 {count} 本书。",
   "batch.edit": "批量编辑",
+  "batch.hint": "Shift+点击选择一个范围，Ctrl+A（⌘A）选择所有显示的图书，Esc 结束。",
+  "batch.hintTouch": "轻点图书以选择或取消选择。",
   "batch.selectVisible": "全选当前显示",
   "batch.selected.one": "已选 {count} 本",
   "batch.selected.other": "已选 {count} 本",
@@ -347,6 +350,7 @@
   "library.noResults": "没有找到图书。",
   "library.searchLabel": "搜索书库",
   "library.searchPlaceholder": "搜索书名、作者或系列",
+  "library.selectBook": "选择",
   "library.selectBooks": "选择图书",
   "library.showAll": "显示所有图书",
 

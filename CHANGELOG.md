@@ -4,6 +4,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Added
+
+- **Select several books in the library** the way file managers and photo apps do: a round marker appears on a cover under the mouse, and clicking it, or Ctrl-clicking (⌘-clicking) a book, starts selecting. Click to add or remove books, Shift-click to select every book between two, Ctrl+A (⌘A) for all the books shown, Esc to stop, and Space for the book under the keyboard. On a phone, hold a finger on a book, as in the app. The bar offers **Clear selection** once everything shown is selected, and the batch actions are as before: edit together, send to the Kindle and move to the Trash.
+
 ## [0.3.0] - 2026-12-01
 
 ### Added

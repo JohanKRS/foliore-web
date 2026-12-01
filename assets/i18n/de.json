@@ -133,12 +133,15 @@
   "ai.usingApiKey": "Nutzt deinen OpenAI-API-Schlüssel",
 
   "batch.apply": "Anwenden",
+  "batch.clearSelection": "Auswahl aufheben",
   "batch.dialogBody": "Leere Felder ändern die ausgewählten Bücher nicht.",
   "batch.dialogTitle.one": "{count} Buch bearbeiten",
   "batch.dialogTitle.other": "{count} Bücher bearbeiten",
   "batch.done.one": "{count} Buch aktualisiert.",
   "batch.done.other": "{count} Bücher aktualisiert.",
   "batch.edit": "Gemeinsam bearbeiten",
+  "batch.hint": "Umschalt+Klick wählt einen Bereich, Strg+A (⌘A) alle angezeigten Bücher, und Esc beendet die Auswahl.",
+  "batch.hintTouch": "Tippe auf Bücher, um sie aus- oder abzuwählen.",
   "batch.selectVisible": "Alle angezeigten auswählen",
   "batch.selected.one": "{count} ausgewählt",
   "batch.selected.other": "{count} ausgewählt",
@@ -347,6 +350,7 @@
   "library.noResults": "Keine Bücher gefunden.",
   "library.searchLabel": "In der Bibliothek suchen",
   "library.searchPlaceholder": "Titel, Autor oder Reihe suchen",
+  "library.selectBook": "Auswählen",
   "library.selectBooks": "Bücher auswählen",
   "library.showAll": "Alle Bücher anzeigen",
 

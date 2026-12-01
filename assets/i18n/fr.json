@@ -133,12 +133,15 @@
   "ai.usingApiKey": "Utilise votre clé API OpenAI",
 
   "batch.apply": "Appliquer",
+  "batch.clearSelection": "Tout désélectionner",
   "batch.dialogBody": "Les champs vides ne modifient pas les livres sélectionnés.",
   "batch.dialogTitle.one": "Modifier {count} livre",
   "batch.dialogTitle.other": "Modifier {count} livres",
   "batch.done.one": "{count} livre mis à jour.",
   "batch.done.other": "{count} livres mis à jour.",
   "batch.edit": "Modifier par lot",
+  "batch.hint": "Maj+clic sélectionne une plage, Ctrl+A (⌘A) sélectionne tous les livres affichés et Échap termine.",
+  "batch.hintTouch": "Touchez les livres pour les sélectionner ou les désélectionner.",
   "batch.selectVisible": "Sélectionner les livres affichés",
   "batch.selected.one": "{count} sélectionné",
   "batch.selected.other": "{count} sélectionnés",
@@ -347,6 +350,7 @@
   "library.noResults": "Aucun livre trouvé.",
   "library.searchLabel": "Rechercher dans la bibliothèque",
   "library.searchPlaceholder": "Rechercher un titre, un auteur ou une série",
+  "library.selectBook": "Sélectionner",
   "library.selectBooks": "Sélectionner des livres",
   "library.showAll": "Afficher tous les livres",
 
