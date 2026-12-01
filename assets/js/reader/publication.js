@@ -10,6 +10,9 @@ const XML_BYTES = 16 * 1024 * 1024;
 const MAX_SECTIONS = 10_000;
 /** Links inside the book point here, so the reader can tell them from links out of it. */
 export const BOOK_ORIGIN = 'https://book.foliore.invalid';
+// The chapter stays hidden until runtime.js marks it ready; the same as BOOT_STYLE in the app's EpubPublication.kt.
+const BOOT_STYLE = 'html:not(.foliore-ready),html:not(.foliore-ready) body{background:transparent!important}'
+  + 'html:not(.foliore-ready) body{opacity:0!important}';
 const HTML_TYPES = new Set(['application/xhtml+xml', 'text/html']);
 const FONT_TYPES = new Set(['font/ttf', 'font/otf', 'font/woff', 'font/woff2', 'application/vnd.ms-opentype', 'application/font-sfnt', 'application/font-woff']);
 const RESOURCE_TYPES = new Set(['text/css', 'image/jpeg', 'image/png', 'image/gif', 'image/svg+xml', 'image/webp', ...FONT_TYPES]);
@@ -289,6 +292,12 @@ export class Publication {
     viewport.setAttribute('name', 'viewport');
     viewport.setAttribute('content', original || 'width=device-width, initial-scale=1.0');
     doc.head.prepend(viewport);
+    // Hidden, over the reader's own background, until runtime.js has laid it out and shown the right page;
+    // otherwise the publisher's colours and the chapter's first page flash before the reader's.
+    const boot = doc.createElement('style');
+    boot.id = 'foliore-boot';
+    boot.textContent = BOOT_STYLE;
+    doc.head.append(boot);
     const style = doc.createElement('style');
     style.id = 'foliore-style';
     doc.head.append(style);
