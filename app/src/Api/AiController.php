@@ -196,6 +196,36 @@ final class AiController
         return Response::json(['brief' => $this->call(static fn (): string => $service->coverBrief($draft))]);
     }
 
+    /**
+     * The plan of one set of a series' covers, made with the text model
+     * before any of them is drawn; the page sends it with each cover of
+     * the set, so they share their type, grid, palette and technique.
+     */
+    public function coverPlan(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        $data = $request->json();
+        $books = [];
+        foreach (is_array($data['books'] ?? null) ? array_slice(array_values($data['books']), 0, self::MAX_SET) : [] as $book) {
+            if (!is_array($book)) {
+                continue;
+            }
+            $books[] = [
+                'id' => $this->requireBook($book['id'] ?? null),
+                'draft' => $this->draft($book),
+                'brief' => is_string($book['brief'] ?? null) ? mb_substr($book['brief'], 0, CoverDesign::MAX_BRIEF) : null,
+            ];
+        }
+        if ($books === []) {
+            throw new HttpError(400, 'invalid_field', 'books must list the set\'s books.', ['field' => 'books']);
+        }
+        $tags = CoverDesign::tags($data['tags'] ?? null);
+        $direction = CoverDesign::version($data['version'] ?? null, $tags !== []) ?? Guard::string($data, 'style', 500);
+        $notes = is_string($data['notes'] ?? null) ? mb_substr($data['notes'], 0, CoverDesign::MAX_NOTES) : null;
+        $service = $this->service(Guard::libraryKey($this->app, $session));
+        return Response::json(['plan' => $this->call(static fn (): array => $service->coverPlan($books, $direction, $tags, $notes))]);
+    }
+
     /** Addresses of covers the AI found on the web for this book, to download one by one. */
     public function findCovers(Request $request): Response
     {
@@ -242,6 +272,8 @@ final class AiController
         // Each version the page asks for at once has its own direction; an older page sends its own words.
         $style = CoverDesign::version($data['version'] ?? null, $tags !== []) ?? Guard::string($data, 'style', 500);
         $notes = is_string($data['notes'] ?? null) ? mb_substr($data['notes'], 0, CoverDesign::MAX_NOTES) : null;
+        $plan = CoverDesign::plan($data['plan'] ?? null);
+        $planLines = $plan === null ? [] : CoverDesign::planLines($plan, $bookId);
         $key = Guard::libraryKey($this->app, $session);
         // New covers are new: an earlier cover of the series is followed only when the person asks.
         $reference = ($data['followReference'] ?? false) === true ? $this->prompts()->referenceFor($bookId, $draft['seriesName']) : null;
@@ -257,14 +289,15 @@ final class AiController
             }
         }
         $service = $this->service($key);
-        $cover = $this->call(static fn (): array => $service->generateCover($draft, $prompt, $style, $reference, $model, $set, $brief, $tags, $notes));
+        $cover = $this->call(static fn (): array => $service->generateCover($draft, $prompt, $style, $reference, $model, $set, $brief, $tags, $notes, $planLines));
         if (!AiService::usableCover($cover['bytes'])) {
             throw new HttpError(502, 'ai_request_failed', 'The image is not a usable cover.');
         }
         $id = $this->candidates()->put($bookId, $cover['bytes'], $key->publicKey, [
             'kind' => 'generated', 'prompt' => $cover['prompt'], 'style' => $style, 'reference' => $reference,
         ]);
-        return Response::json(['candidate' => ['id' => $id] + self::size($cover['bytes'])]);
+        // A sibling the image model could not draw from the model image is drawn from words, and says so.
+        return Response::json(['candidate' => ['id' => $id, 'fromModel' => $cover['fromModel']] + self::size($cover['bytes'])]);
     }
 
     /**

@@ -128,6 +128,102 @@ final class CoverDesign
         return 'an idea built on ' . $idea . ($styled ? ', in the style asked for.' : '; technique: ' . $technique . ', unless another suits this book much better.');
     }
 
+    /** Instructions for the plan of a set's covers, made before any of them is drawn. */
+    public const PLAN_INSTRUCTIONS = <<<'TEXT'
+        You are the art director of a book series' covers. Before any cover is drawn, plan one visual system for this set, and each cover's words and motif, so that every cover is unmistakably part of the same set. Follow the direction, the style asked for and the reader's notes, and build on the research about each book.
+        Return only JSON matching the schema. Write in English, except the words set on the covers:
+        - concept: the set's shared idea.
+        - typography: the exact treatment of every text element, the same on every cover: for the title, the subtitle line, the author's name and the volume mark, the typeface (name a real typeface or describe it precisely), weight, case, letter-spacing, size relative to the cover, colour and position; and how a title with a number, a colon or two parts is split into lines. Describe it so precisely that two illustrators would set identical lettering.
+        - layout: the grid: where the type sits, where the image sits, the margins and the framing.
+        - palette: three to five colours with hex codes and what each is used for; say which one, if any, changes from volume to volume.
+        - technique: the image-making technique and its finish.
+        - recurringElement: the graphic element every cover repeats.
+        - volumeMark: how each volume is told apart (a written number, a count of marks, a symbol or a colour), or "none".
+        - covers: one entry per book, in the order given, with its bookId; the exact words set on it (titleText, subtitleText, authorText, volumeText; an empty string where there are none), keeping each book's spelling and splitting every title the same way; and motif: its own image, from its own story and spoiler-free, composed the same way as the others.
+        Only the words, the motif and the volume mark change from cover to cover; the type treatment, its sizes and places, the grid, the technique and the recurring element do not.
+        TEXT;
+    public const MAX_PLAN_FIELD = 1500;
+
+    /**
+     * A plan as the page sends it back with each cover, with only the
+     * fields it may have and each text cut to size; null when it is not one.
+     *
+     * @return array{concept: string, typography: string, layout: string, palette: string, technique: string, recurringElement: string, volumeMark: string,
+     *     covers: list<array{bookId: string, titleText: string, subtitleText: string, authorText: string, volumeText: string, motif: string}>}|null
+     */
+    public static function plan(mixed $plan): ?array
+    {
+        if (!is_array($plan) || !is_array($plan['covers'] ?? null)) {
+            return null;
+        }
+        $text = static fn (mixed $value): string => is_string($value) ? trim(mb_substr($value, 0, self::MAX_PLAN_FIELD)) : '';
+        $clean = [];
+        foreach (['concept', 'typography', 'layout', 'palette', 'technique', 'recurringElement', 'volumeMark'] as $field) {
+            $clean[$field] = $text($plan[$field] ?? null);
+        }
+        if ($clean['typography'] === '') {
+            return null;
+        }
+        $clean['covers'] = [];
+        foreach (array_slice(array_values($plan['covers']), 0, 40) as $cover) {
+            if (!is_array($cover) || !is_string($cover['bookId'] ?? null)) {
+                continue;
+            }
+            $entry = ['bookId' => mb_substr($cover['bookId'], 0, 64)];
+            foreach (['titleText', 'subtitleText', 'authorText', 'volumeText', 'motif'] as $field) {
+                $entry[$field] = $text($cover[$field] ?? null);
+            }
+            $clean['covers'][] = $entry;
+        }
+        return $clean;
+    }
+
+    /**
+     * What the image prompt says of the set's plan, and of this book's cover
+     * in it.
+     *
+     * @param array<string, mixed> $plan as plan() gives it
+     * @return list<string>
+     */
+    public static function planLines(array $plan, string $bookId): array
+    {
+        $lines = ['', 'The plan of this set\'s covers, made before any of them was drawn; every cover follows it exactly:',
+            'Concept: ' . $plan['concept'],
+            'Typography, identical on every cover: ' . $plan['typography'],
+            'Layout: ' . $plan['layout'],
+            'Palette: ' . $plan['palette'],
+            'Technique: ' . $plan['technique'],
+            'Recurring element: ' . $plan['recurringElement'],
+            'Volume mark: ' . $plan['volumeMark'],
+        ];
+        foreach ($plan['covers'] as $cover) {
+            if ($cover['bookId'] === $bookId) {
+                array_push($lines, '', 'This cover, exactly as planned:',
+                    'Title as set: ' . $cover['titleText'],
+                    'Subtitle line: ' . ($cover['subtitleText'] !== '' ? $cover['subtitleText'] : '(none)'),
+                    'Author line: ' . $cover['authorText'],
+                    'Volume mark: ' . ($cover['volumeText'] !== '' ? $cover['volumeText'] : '(none)'),
+                    'Motif: ' . $cover['motif']);
+            }
+        }
+        return $lines;
+    }
+
+    public static function planSchema(): array
+    {
+        $strings = static fn (array $names): array => array_fill_keys($names, ['type' => 'string']);
+        $cover = ['bookId', 'titleText', 'subtitleText', 'authorText', 'volumeText', 'motif'];
+        $fields = ['concept', 'typography', 'layout', 'palette', 'technique', 'recurringElement', 'volumeMark'];
+        return [
+            'type' => 'object',
+            'additionalProperties' => false,
+            'properties' => $strings($fields) + ['covers' => ['type' => 'array', 'items' => [
+                'type' => 'object', 'additionalProperties' => false, 'properties' => $strings($cover), 'required' => $cover,
+            ]]],
+            'required' => [...$fields, 'covers'],
+        ];
+    }
+
     public static function briefSchema(): array
     {
         return [

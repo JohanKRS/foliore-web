@@ -27,13 +27,23 @@ final class AiModels
     /** Books one batch request fills in, by effort, so a request ends before the server's time limit. */
     public const BATCH_BOOKS = ['low' => 4, 'medium' => 3, 'high' => 2];
 
-    /** Models that can't write the book's details with web search and a JSON answer. */
+    /**
+     * The tiers of OpenAI's general-purpose models, best first: a bare
+     * version ("gpt-5.5"), or a version and one of these words
+     * ("gpt-6.2-astra", "gpt-image-2.6-flare"). Any other word is a model
+     * for one field (health, finance, cyber, code, voice…), which the
+     * lists leave out.
+     */
+    private const TIERS = ['' => 0, 'astra' => 0, 'sunburst' => 0, 'sol' => 1, 'flare' => 1, 'terra' => 2, 'luna' => 3, 'mini' => 4];
+    /** Only when the key lists no model of a known tier: models that can't write the book's details with web search and a JSON answer. */
     private const NOT_TEXT = ['image', 'audio', 'realtime', 'tts', 'transcribe', 'search', 'embedding', 'moderation',
-        'codex', 'instruct', 'deep-research', 'computer-use', 'chat', 'nano', 'pro', 'oss', 'preview'];
+        'codex', 'instruct', 'deep-research', 'computer-use', 'chat', 'nano', 'pro', 'oss', 'preview', 'live', 'translate',
+        'cyber', 'health', 'finance'];
 
     /**
-     * The text models, newest family first, and the image models, from the
-     * Models API's list.
+     * The general-purpose text models, newest family first and its best
+     * tier first, and the image models, from the Models API's list. A key
+     * that lists none of a known tier gets every model of that kind.
      *
      * @param list<array{id: string, created: int}> $models
      * @return array{text: list<array{id: string, reasoning: bool}>, image: list<array{id: string}>}
@@ -42,17 +52,29 @@ final class AiModels
     {
         $text = [];
         $image = [];
+        $otherText = [];
+        $otherImage = [];
         foreach ($models as $model) {
             $id = $model['id'];
             if (!self::validId($id) || preg_match('/-\d{4}-\d{2}-\d{2}$/', $id) === 1) {
                 continue;
             }
             if (preg_match('/^(chatgpt-)?gpt-image(-|$)/', $id) === 1) {
-                $image[] = $model;
+                if (self::general($id)) {
+                    $image[] = $model;
+                } else {
+                    $otherImage[] = $model;
+                }
             } elseif (self::isText($id)) {
-                $text[] = $model;
+                if (self::general($id)) {
+                    $text[] = $model;
+                } else {
+                    $otherText[] = $model;
+                }
             }
         }
+        $text = $text !== [] ? $text : $otherText;
+        $image = $image !== [] ? $image : $otherImage;
         usort($text, [self::class, 'newestFirst']);
         usort($image, [self::class, 'newestFirst']);
         return [
@@ -62,15 +84,16 @@ final class AiModels
     }
 
     /**
-     * The newest flagship of the list ("gpt-6" before "gpt-5.5" and before
-     * "gpt-6-mini"), or else its first model; null for an empty list.
+     * The newest flagship of the list ("gpt-6.2-astra" before "gpt-6.2-sol",
+     * "gpt-6.1-terra" and "gpt-5.5"), or else its first model; null for an
+     * empty list.
      *
      * @param list<array{id: string}> $choices as choices() sorts them
      */
     public static function newest(array $choices): ?string
     {
         foreach ($choices as $choice) {
-            if (preg_match('/^(gpt|gpt-image)-\d+(\.\d+)*$/', $choice['id']) === 1) {
+            if (self::rank($choice['id']) === 0 && self::version($choice['id']) !== null) {
                 return $choice['id'];
             }
         }
@@ -97,6 +120,22 @@ final class AiModels
         return $reasoning ? (self::BATCH_BOOKS[$effort] ?? 3) : 4;
     }
 
+    /** A model for everything, of a known tier: "gpt-6.2-sol", "gpt-5.5", "o3", "gpt-image-2.6-sunburst"; not "gpt-6.2-health". */
+    private static function general(string $id): bool
+    {
+        return self::rank($id) < 9;
+    }
+
+    /** The place of the model's tier, 0 for a flagship; 9 for a model of another kind. */
+    private static function rank(string $id): int
+    {
+        if (preg_match('/^(?:gpt-image|gpt)-\d+(?:\.\d+)*o?(?:-([a-z]+))?$/', $id, $match) !== 1
+            && preg_match('/^o\d+(?:-([a-z]+))?$/', $id, $match) !== 1) {
+            return 9;
+        }
+        return self::TIERS[$match[1] ?? ''] ?? 9;
+    }
+
     private static function isText(string $id): bool
     {
         if (preg_match('/^(gpt-\d|o[3-9])/', $id) !== 1) {
@@ -118,14 +157,13 @@ final class AiModels
         return preg_match('/^(?:chatgpt-)?gpt-(?:image-)?(\d+(?:\.\d+)*)/', $id, $match) === 1 ? $match[1] : null;
     }
 
-    /** Higher versions first; within one, the flagship before its variants, then the newest. */
+    /** Higher versions first; within one, the best tier first, then the newest. */
     private static function newestFirst(array $a, array $b): int
     {
         $versions = version_compare(self::version($b['id']) ?? '0', self::version($a['id']) ?? '0');
         if ($versions !== 0) {
             return $versions;
         }
-        $flagship = (int) (preg_match('/^(gpt|gpt-image)-\d+(\.\d+)*$/', $b['id']) === 1) <=> (int) (preg_match('/^(gpt|gpt-image)-\d+(\.\d+)*$/', $a['id']) === 1);
-        return $flagship ?: (($b['created'] ?? 0) <=> ($a['created'] ?? 0)) ?: strcmp($a['id'], $b['id']);
+        return (self::rank($a['id']) <=> self::rank($b['id'])) ?: (($b['created'] ?? 0) <=> ($a['created'] ?? 0)) ?: strcmp($a['id'], $b['id']);
     }
 }
