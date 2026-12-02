@@ -10,8 +10,9 @@
 //
 // On a computer, or a tablet turned sideways, the navigation is at the top, as
 // desktop apps have it: Foliore and the screen's name on the left; Library, the
-// book being read (Continue, with its small cover), the screen's own actions
-// and the account's menu (All covers, Settings, Install and Sign out) on the right. A thin strip at the bottom shows the connection,
+// screen's own actions and the account's menu (All covers, Settings, Install
+// and Sign out) on the right. The book being read is at the top of the library
+// there (see ContinueShelf in library.js). A thin strip at the bottom shows the connection,
 // the version and the Trash. Both edges line up with the library's grid.
 
 import { assetUrl, createContext, html, useContext, useEffect, useRef, useState } from '../lib.js';
@@ -121,10 +122,8 @@ export function BackChrome({ title, onBack, actions, onLeave }) {
 
 /**
  * The wide header: Foliore, which also goes back to the library, the screen's
- * name (Settings, the Trash, a book), then on the right Library, the book
- * being read (as the phone's bar has it between Library and the account; not
- * on a book's page, whose own Read is there), the screen's actions and the
- * account's menu.
+ * name (Settings, the Trash, a book), then on the right Library, the screen's
+ * actions and the account's menu.
  */
 function WideChrome({ page, title, actions, children, onLeave, selection = null, back = '' }) {
   const chrome = useContext(ChromeContext);
@@ -132,7 +131,6 @@ function WideChrome({ page, title, actions, children, onLeave, selection = null,
     if (onLeave && onLeave(href)) event.preventDefault();
   };
   const library = page === 'library';
-  const reading = page !== 'book' && chrome.reading;
   if (selection) {
     // The selection's own header: stop, how many, and what to do with them.
     return html`
@@ -167,7 +165,6 @@ function WideChrome({ page, title, actions, children, onLeave, selection = null,
             onClick=${(event) => go(event, '#/library')}>
             <span class="icon icon-collection" aria-hidden="true"></span><${SteadyLabel} text=${t('nav.library')} />
           </a>
-          ${reading && html`<${ContinueTab} reading=${reading} />`}
         </nav>
         ${actions && html`<div class="chrome-actions">${actions}</div>`}
         <${AccountMenu} chrome=${chrome} page=${page} onLeave=${onLeave} />
@@ -175,26 +172,6 @@ function WideChrome({ page, title, actions, children, onLeave, selection = null,
       ${children}
       <${Ornament} className="chrome-ornament" />
     </header>`;
-}
-
-/**
- * The wide header's Continue: the book being read standing small, with how far
- * it was read along its foot, as the phone's bar shows it; a book without a
- * cover has the Read icon on a plain one.
- */
-function ContinueTab({ reading }) {
-  const progress = typeof reading.fraction === 'number' ? Math.min(1, Math.max(0, reading.fraction)) : null;
-  return html`
-    <a class="app-tab continue-tab" href=${`index.php?read=${encodeURIComponent(reading.id)}`}
-      aria-label=${t('book.continueTitle', { title: reading.title })} title=${t('book.continueTitle', { title: reading.title })}>
-      <span class=${`continue-cover ${reading.cover ? 'has-cover' : ''}`} style=${{ '--read': progress || 0 }} aria-hidden="true">
-        ${reading.cover
-          ? html`<img src=${reading.cover} alt="" draggable=${false} />`
-          : html`<span class="icon icon-read"></span>`}
-        ${reading.cover && progress !== null && html`<span class="nav-read"></span>`}
-      </span>
-      <span>${t('book.continueReading')}</span>
-    </a>`;
 }
 
 /** Signs out here, and deletes what this browser kept for the account. */

@@ -12,6 +12,7 @@
 // Everything here belongs to the account signed in and is forgotten with it.
 
 import { api } from './api.js';
+import { forgetPlaces, keptFor } from './offline.js';
 
 // Details younger than this, of a book the list says has not changed, are used as they are.
 const FRESH_MS = 30_000;
@@ -113,4 +114,36 @@ export function loadList() {
   const early = earlyList;
   earlyList = null;
   return early || api('books');
+}
+
+// From here on a book read this far is at its end (Reading::FINISHED on the server).
+export const FINISHED = 0.995;
+
+/** Whether the book is marked read, by reaching its end or by hand. */
+export function isFinished(book) {
+  return Boolean(book && book.reading && book.reading.finishedAt);
+}
+
+/** A book marked read that was opened again since, and is not at its end. */
+export function isReread(book) {
+  const reading = book && book.reading;
+  return isFinished(book) && reading.lastReadAt > reading.finishedAt && !(reading.fraction >= FINISHED);
+}
+
+/**
+ * Marks books read or not read (POST reading/finished): { reading } by id.
+ * Not read, a book opens from its start, here too.
+ */
+export async function markFinished(ids, finished) {
+  const result = await api('reading/finished', { ids, finished });
+  const reading = result.reading || {};
+  if (!finished) forgetPlaces(keptFor(), ids);
+  // What is known of these books says so too, so that their pages open as they are now.
+  for (const id of ids) {
+    const entry = details.get(id);
+    if (entry) details.set(id, { ...entry, book: { ...entry.book, reading: reading[id] || null } });
+    const line = summaries.get(id);
+    if (line) summaries.set(id, { ...line, reading: reading[id] || null });
+  }
+  return reading;
 }

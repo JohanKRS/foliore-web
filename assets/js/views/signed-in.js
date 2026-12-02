@@ -11,7 +11,7 @@ import { resetAiStatus } from './ai.js';
 import { Notice, PhpMissingNotice, Snackbar } from './common.js';
 import { ChromeContext, openSettingsAt } from './chrome.js';
 import { BookView } from './book.js';
-import { LibraryView, forgetLibraryPlace, libraryNeighbours, returningFrom } from './library.js';
+import { LibraryView, booksBeingRead, forgetLibraryPlace, libraryNeighbours, returningFrom } from './library.js';
 import { SettingsView } from './settings.js';
 import { TrashView } from './trash.js';
 import { CoversView } from './covers.js';
@@ -28,11 +28,10 @@ function routeFromHash() {
   return { page: PAGES.includes(path) ? path : 'library' };
 }
 
-/** The book being read: the one opened last that is not at its end yet. For the bottom bar's Continue. */
+/** The book being read: the one opened last that is not finished. For the bottom bar's Continue. */
 function bookBeingRead(books) {
-  const open = (books || []).filter((book) => book.reading && book.reading.lastReadAt && !(book.reading.fraction >= 0.995));
-  if (!open.length) return null;
-  const book = open.reduce((latest, next) => (next.reading.lastReadAt > latest.reading.lastReadAt ? next : latest));
+  const [book] = booksBeingRead(books);
+  if (!book) return null;
   return { id: book.id, title: book.title, cover: coverUrl(book.id, book.cover), fraction: book.reading.fraction ?? null };
 }
 

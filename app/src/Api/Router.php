@@ -130,6 +130,7 @@ final class Router
             'POST uploads/cancel' => $uploads->cancel($request),
             'GET reading' => $reading->show($request),
             'POST reading/position' => $reading->position($request),
+            'POST reading/finished' => $reading->finished($request),
             'POST reading/bookmark' => $reading->addBookmark($request),
             'POST reading/bookmark-delete' => $reading->deleteBookmark($request),
             'GET kindle' => $kindle->status($request),

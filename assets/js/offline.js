@@ -190,10 +190,22 @@ export function placeHere(account, id) {
  */
 export function placeToOpen(here, server) {
   if (!here) return server?.locator || null;
-  if (!server) return here.locator;
+  // A place the server had and no longer has: the book was marked not read, from the start.
+  if (!server) return here.waiting === false ? null : here.locator;
   // Older versions did not say whether the place was sent: the newer of the two, as before.
   const unsent = here.waiting === true || here.waiting === undefined;
   return unsent && here.at > (server.clock || 0) ? here.locator : server.locator;
+}
+
+/** Forgets where these books were in this browser, read or waiting: they were marked not read. */
+export function forgetPlaces(account, ids) {
+  if (!account) return;
+  const pending = read(PENDING_KEY) || {};
+  for (const id of ids) {
+    write(`${PLACE_KEY}${account}.${id}`, null);
+    delete pending[`${account}:${id}`];
+  }
+  write(PENDING_KEY, pending);
 }
 
 /** Remembers where the book is in this browser; offline, the place also waits for the server. */
