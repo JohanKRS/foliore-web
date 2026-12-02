@@ -109,6 +109,21 @@ final class AiConversationController
         return Response::json(['conversation' => $this->shown($id, $key), 'kick' => (object) $kick]);
     }
 
+    /** Conversations the person saw as they are now without opening them (the phone's bar, put away). */
+    public function seen(Request $request): Response
+    {
+        Guard::session($this->app, $request);
+        $ids = $request->json()['ids'] ?? null;
+        if (!is_array($ids) || !array_is_list($ids) || count($ids) > Conversations::MAX) {
+            throw new HttpError(400, 'invalid_field', 'ids must list the conversations seen.', ['field' => 'ids']);
+        }
+        $now = $this->app->now();
+        foreach ($ids as $id) {
+            $this->conversations()->seen(self::id($id), $now);
+        }
+        return Response::json(['ok' => true]);
+    }
+
     /** Deletes a conversation; its work ends with it. */
     public function delete(Request $request): Response
     {

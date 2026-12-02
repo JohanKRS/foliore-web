@@ -104,6 +104,78 @@ export async function deleteConversation(id) {
   if (list) publish(list.filter((one) => one.id !== id));
 }
 
+/** Stops the AI's work in a conversation, from outside its dialog. */
+export async function stopConversation(id) {
+  const result = await api('ai/conversations/act', { id, action: 'stop' });
+  startRunners(result.kick);
+  if (result.conversation) changed(result.conversation);
+}
+
+/** Something came in the conversation since the person last saw it. */
+export const isNew = (conversation) => conversation.updatedAt > conversation.seenAt;
+
+/** The person saw these conversations as they are now, without opening them. */
+export async function markSeen(ids) {
+  if (list) publish(list.map((one) => (ids.includes(one.id) ? { ...one, seenAt: Math.max(one.seenAt, one.updatedAt) } : one)));
+  await api('ai/conversations/seen', { ids }).catch(() => {});
+}
+
+// A conversation to open again (from the header, the bar or the Conversations page), until the screen that shows it takes it.
+let opening = null;
+const openers = new Set();
+
+/** Where a conversation is had: a book's page, the library, or the reader (a page of its own). */
+export function conversationHref(conversation) {
+  const book = encodeURIComponent(conversation.bookIds[0]);
+  if (conversation.kind === 'reader') return `index.php?read=${book}&chat=1`;
+  return conversation.kind === 'covers' || conversation.kind === 'metadata' ? `#/book/${book}` : '#/library';
+}
+
+/**
+ * Opens a conversation where it was had: a book's covers or details on the
+ * book's page, a series or a batch in the library, the reader's in the
+ * reader. The screen already showing that place takes it at once; with
+ * navigate false, the one shown next does (after a question about unsaved
+ * changes, say).
+ */
+export function openConversation(conversation, navigate = true) {
+  opening = { conversation, at: Date.now() };
+  for (const opener of openers) {
+    if (opener(conversation)) {
+      opening = null;
+      return;
+    }
+  }
+  if (!navigate) return;
+  const href = conversationHref(conversation);
+  if (href.startsWith('#')) {
+    location.hash = href;
+  } else {
+    opening = null;
+    location.href = href;
+  }
+}
+
+/**
+ * A screen that can show conversations: claims(conversation) says whether
+ * it is one of its own, open(conversation) shows it. A conversation asked
+ * for just before the screen came takes it too.
+ */
+export function useOpening(claims, open) {
+  const latest = useRef(null);
+  latest.current = { claims, open };
+  useEffect(() => {
+    const opener = (conversation) => {
+      if (!latest.current.claims(conversation)) return false;
+      latest.current.open(conversation);
+      return true;
+    };
+    if (opening && Date.now() - opening.at < 10000 && opener(opening.conversation)) opening = null;
+    openers.add(opener);
+    return () => openers.delete(opener);
+  }, []);
+}
+
 /**
  * The conversation of a dialog: the newest of its kind about these books,
  * or the one asked for by id, followed while the AI works on it; act sends
@@ -148,5 +220,8 @@ export function useConversation(kind, bookIds, { id = null } = {}) {
     return take(result);
   }
 
-  return { conversation, view: conversation ? conversation.view : null, act, loading: conversation === undefined };
+  /** The next act starts a new conversation; the one before stays in the list. */
+  const restart = () => setConversation(null);
+
+  return { conversation, view: conversation ? conversation.view : null, act, restart, loading: conversation === undefined };
 }

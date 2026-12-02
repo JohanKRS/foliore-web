@@ -8,7 +8,7 @@ use Foliore\Security\LibraryKey;
 use PDO;
 
 /**
- * The person's conversations with the AI (migration 017): beside a book's
+ * The person's conversations with the AI (migration 018): beside a book's
  * covers or details, beside the covers or details of several books, and in
  * the reader. Each holds what the page shows (what was asked, answered and
  * drawn) and the work still to do, which runs on the server whether the page

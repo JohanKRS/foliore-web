@@ -5,6 +5,7 @@ import { authorsLabel, coverUrl, placeholderTone, seriesLabel } from '../format.
 import { Dialog, Notice } from './common.js';
 import { BatchEditDialog } from './edit.js';
 import { AiBatchFillDialog, AiSeriesCoversDialog } from './ai-batch.js';
+import { useOpening } from '../conversations.js';
 import { useAiStatus } from './ai.js';
 import { BottomBar, ChromeButton, TopChrome, openSettingsAt } from './chrome.js';
 import { useInstall } from '../pwa.js';
@@ -381,11 +382,14 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
   const [batch, setBatch] = useState(false);
   const [selected, setSelected] = useState(() => new Set());
   const [dialog, setDialog] = useState(null);
+  // A series' covers or a batch opened again from the AI's list: its own dialog, on the books still here.
+  const [reopened, setReopened] = useState(null);
   const [notice, setNotice] = useState(null);
   const [kindle, setKindle] = useState(null);
   // The books being shared (see share.js), from the tap on Share until its menu or dialog closes.
   const [sharing, setSharing] = useState(null);
   const ai = useAiStatus();
+  useOpening((conversation) => conversation.kind === 'series-covers' || conversation.kind === 'batch', setReopened);
   // Without a connection, the books not kept in this browser are shown faded: they do not open.
   const online = useOnline();
   const kept = useKeptIds(!online);
@@ -750,6 +754,16 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
         return dialog === 'ai-fill'
           ? html`<${AiBatchFillDialog} books=${chosen} onClose=${() => setDialog('edit')} onDone=${done('batch.done')} />`
           : html`<${AiSeriesCoversDialog} books=${chosen} onClose=${() => setDialog('edit')} onDone=${done('aiBatch.coversDone')} />`;
+      })()}
+      ${reopened && books && (() => {
+        const byId = new Map(books.map((book) => [book.id, book]));
+        const chosen = reopened.bookIds.map((id) => byId.get(id)).filter(Boolean);
+        if (!chosen.length) return null;
+        const close = () => setReopened(null);
+        const done = (message) => async (count) => { close(); await onReload(); setNotice(t(message, { count })); };
+        return reopened.kind === 'batch'
+          ? html`<${AiBatchFillDialog} key=${reopened.id} books=${chosen} conversationId=${reopened.id} onClose=${close} onDone=${done('batch.done')} />`
+          : html`<${AiSeriesCoversDialog} key=${reopened.id} books=${chosen} conversationId=${reopened.id} onClose=${close} onDone=${done('aiBatch.coversDone')} />`;
       })()}
       ${sharing && html`
         <${ShareFlow} books=${sharing} onClose=${(shared) => { setSharing(null); if (shared) endBatch(); }} />`}

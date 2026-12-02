@@ -14,11 +14,12 @@ import { LibraryView, forgetLibraryPlace } from './library.js';
 import { SettingsView } from './settings.js';
 import { TrashView } from './trash.js';
 import { CoversView } from './covers.js';
+import { ConversationsView } from './conversations.js';
 import { DuplicatesDialog, UploadPanel } from './import.js';
 
-const PAGES = ['library', 'settings', 'trash', 'covers'];
+const PAGES = ['library', 'settings', 'trash', 'covers', 'conversations'];
 
-/** #/library, #/settings, #/trash, #/covers, #/covers/<id> and #/book/<id>. */
+/** #/library, #/settings, #/trash, #/covers, #/covers/<id>, #/conversations and #/book/<id>. */
 function routeFromHash() {
   const path = location.hash.replace(/^#\/?/, '');
   if (path.startsWith('book/')) return { page: 'book', id: decodeURIComponent(path.slice(5)) };
@@ -224,9 +225,10 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
         <${Notice} tone="warning" title=${t('security.httpTitle')}>${t('security.httpPublic')}<//>`}
     </div>`;
 
-  // For the header and the bottom bar or strip: the account's menu, the Trash's count, the version and the book being read.
+  // For the header and the bottom bar or strip: the account's menu, the Trash's count, the version, the book being read
+  // and the books, for the AI's work.
   const chrome = {
-    account, trashCount, version: state.version, update, onUpdate: setUpdate, onSignedOut, reading: bookBeingRead(books),
+    account, trashCount, version: state.version, update, onUpdate: setUpdate, onSignedOut, reading: bookBeingRead(books), books,
     onAccount: (changes) => setAccount((current) => ({ ...current, ...changes })),
   };
 
@@ -241,6 +243,7 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
       ${route.page === 'trash' && html`<${TrashView} books=${books} onChanged=${changed} banner=${banner} />`}
       ${route.page === 'covers' && html`
         <${CoversView} key=${route.id || ''} bookId=${route.id || null} books=${books} onChanged=${changed} banner=${banner} />`}
+      ${route.page === 'conversations' && html`<${ConversationsView} books=${books} banner=${banner} />`}
       ${route.page === 'settings' && html`
         <${SettingsView} banner=${banner} bookCount=${books ? books.length : 0} trashCount=${trashCount}
           onSignedOut=${onSignedOut} onLanguage=${onLanguage} />`}

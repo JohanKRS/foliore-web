@@ -96,6 +96,15 @@ let tokens = 0;
 const navigation = (section, locator, fragment = null, user = false) => ({ section, locator, fragment, user, token: (tokens += 1) });
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** index.php?read=<book>&chat=1: the reader opened for its conversation, from the Conversations page. */
+const openedForChat = (() => {
+  const params = new URLSearchParams(location.search);
+  if (!params.has('chat')) return false;
+  params.delete('chat');
+  history.replaceState(history.state, '', `${location.pathname}?${params}${location.hash}`);
+  return true;
+})();
+
 export function ReaderView({ id, account: who }) {
   const account = who?.id || null;
   const [book, setBook] = useState(null);
@@ -115,9 +124,10 @@ export function ReaderView({ id, account: who }) {
   const [offline, setOffline] = useState(false);
   const online = useOnline();
   const [attempt, setAttempt] = useState(0);
-  // The conversation: open or not, kept once opened; the passage selected, and the one asked about.
-  const [chatOpen, setChatOpen] = useState(false);
-  const [chatKept, setChatKept] = useState(false);
+  // The conversation: open or not, kept once opened (at once when the page was opened for it, from the
+  // Conversations page); the passage selected, and the one asked about.
+  const [chatOpen, setChatOpen] = useState(openedForChat);
+  const [chatKept, setChatKept] = useState(openedForChat);
   const [selection, setSelection] = useState(null);
   const [asked, setAsked] = useState(null);
   const [focusChat, setFocusChat] = useState(0);

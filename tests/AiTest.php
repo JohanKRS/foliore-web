@@ -1810,6 +1810,13 @@ final class AiTest extends TestCase
         $listed = array_column(self::body($call('GET', 'ai/conversations'))['conversations'], null, 'kind');
         $this->assertSame(['ai', 'A cartógrafa.'], [$listed['reader']['summary']['who'], $listed['reader']['summary']['text']]);
         $this->assertSame(['Troquei a série.', 'Mudei o título.'], [$listed['batch']['summary']['text'], $listed['metadata']['summary']['text']]);
+
+        // Put away from the phone's bar: seen as they are, without opening them.
+        $this->assertSame(400, $call('POST', 'ai/conversations/seen', ['ids' => 'all'])->status);
+        $this->assertSame(200, $call('POST', 'ai/conversations/seen', ['ids' => array_column($listed, 'id')])->status);
+        foreach (self::body($call('GET', 'ai/conversations'))['conversations'] as $one) {
+            $this->assertTrue($one['seenAt'] >= $one['updatedAt'], 'seen as it is');
+        }
     }
 
     /** @return array{0: App, 1: array<string, string>, 2: array<string, string>, 3: \Closure} */

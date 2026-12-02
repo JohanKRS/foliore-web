@@ -174,6 +174,7 @@ final class Router
             'POST ai/conversations/find' => $conversations->find($request),
             'POST ai/conversations/act' => $conversations->act($request),
             'POST ai/conversations/delete' => $conversations->delete($request),
+            'POST ai/conversations/seen' => $conversations->seen($request),
             'POST ai/conversation-run' => $conversations->run($request),
             'POST jobs/result' => (new Jobs($this->app))->result($request),
             default => throw new HttpError(404, 'not_found', 'Unknown API route.'),
