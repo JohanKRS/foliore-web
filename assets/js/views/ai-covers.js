@@ -22,12 +22,28 @@ const TAGS = ['classic', 'retro', 'typographic', 'minimal', 'illustrated', 'phot
 /** The kinds of idea of the versions drawn together (CoverDesign::VERSIONS), taken in turns. */
 const VERSIONS = ['symbol', 'lettering', 'place', 'pattern', 'metaphor', 'detail'];
 const COUNTS = [1, 2, 3, 4];
-let turn = 0;
+const TURN_KEY = 'foliore.covers.turn';
+// Where the turns stand, kept in this browser: a page opened again goes on
+// with the next kinds of idea instead of starting over at the first one.
+let turn = (() => {
+  try {
+    const saved = localStorage.getItem(TURN_KEY);
+    if (saved !== null && /^\d+$/.test(saved)) return Number(saved) % VERSIONS.length;
+  } catch {
+    // No storage here: a random start, so the first one isn't always the same.
+  }
+  return Math.floor(Math.random() * VERSIONS.length);
+})();
 
 /** The next kinds of idea, so "Generate new ones" brings other ones. */
 export function nextVersions(count) {
   const keys = Array.from({ length: count }, (_, index) => VERSIONS[(turn + index) % VERSIONS.length]);
-  turn += count;
+  turn = (turn + count) % VERSIONS.length;
+  try {
+    localStorage.setItem(TURN_KEY, String(turn));
+  } catch {
+    // Not kept: the turns still go on while the page is open.
+  }
   return keys;
 }
 

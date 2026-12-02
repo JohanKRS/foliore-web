@@ -2,6 +2,12 @@
 
 All notable changes to Foliore Web are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- **AI covers no longer always start with "One central symbol".** Each version, or each set of a series, is drawn from its own kind of idea (a central symbol, the lettering, a place, a pattern, a visual metaphor, a detail), taken in turns; the turns started over every time the page opened, so the first one was always the symbol. They now go on where they stopped in this browser.
+
 ## [0.15.0] - 2026-12-02
 
 ### Added
