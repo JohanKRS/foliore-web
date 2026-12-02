@@ -18,6 +18,7 @@ import { formatBytes, formatDate, formatDateTime } from '../format.js';
 // How many versions older than the installed one show before "Show older versions".
 const OLDER_SHOWN = 3;
 const TOKEN_KEY = 'foliore.updateToken';
+const REOPEN_KEY = 'foliore.reopenUpdates';
 // Steps after which the new version answers: if it doesn't, the rescue script puts the old one back.
 const AFTER_SWAP = ['migrate', 'check'];
 
@@ -37,6 +38,28 @@ function saveToken(token) {
     else sessionStorage.removeItem(TOKEN_KEY);
   } catch {
     // Private windows may refuse: the update still runs, it just can't carry on after a reload.
+  }
+}
+
+/** The code changed: the page comes again from the version now installed, opened at Updates. */
+function reloadIntoUpdates() {
+  try {
+    sessionStorage.setItem(REOPEN_KEY, '1');
+  } catch {
+    // It opens at the first section instead.
+  }
+  if (window.location.hash !== '#/settings') window.location.hash = '#/settings';
+  window.location.reload();
+}
+
+/** True once after an update or a restore reloaded the page: Settings opens at Updates. */
+export function takeReopenUpdates() {
+  try {
+    const reopen = sessionStorage.getItem(REOPEN_KEY) === '1';
+    sessionStorage.removeItem(REOPEN_KEY);
+    return reopen;
+  } catch {
+    return false;
   }
 }
 
@@ -120,8 +143,7 @@ export function UpdatesSection() {
         setJob(current);
         if (current.done) {
           saveToken(null);
-          // The code changed: the page itself comes from the version now installed.
-          window.location.reload();
+          reloadIntoUpdates();
           return;
         }
         if (current.error) break;
@@ -144,7 +166,7 @@ export function UpdatesSection() {
       const result = await response.json();
       if (!response.ok || !result.version) throw new Error(`HTTP ${response.status}`);
       saveToken(null);
-      window.location.reload();
+      reloadIntoUpdates();
     } catch {
       setRescuing(null);
       setError(new ApiError(0, 'update_rescue_failed', ''));
@@ -197,7 +219,7 @@ export function UpdatesSection() {
       }
       saveToken(null);
       if (answer.job?.done) {
-        window.location.reload();
+        reloadIntoUpdates();
         return;
       }
       await load();
@@ -253,7 +275,7 @@ export function UpdatesSection() {
       ${error && html`<${Notice} tone="danger">${errorText(error)}<//>`}
       ${status.mode !== 'disabled' && !job && html`
         <p class="update-checked muted">
-          ${status.checkedAt ? t('updates.checkedAt', { time: formatDateTime(status.checkedAt) }) : t('updates.neverChecked')}
+          ${status.checkedAt ? t('updates.checkedAt', { time: formatDateTime(status.checkedAt * 1000) }) : t('updates.neverChecked')}
           <span aria-hidden="true"> · </span>
           <button type="button" class="link-button" disabled=${checking} onClick=${() => load(true)}>
             ${checking ? t('updates.checking') : t('updates.checkNow')}
@@ -555,7 +577,7 @@ function BackupList({ backups, busy, onRestore, onDelete }) {
               </div>
               <p class="account-state">
                 ${t(`updates.backupReason.${backup.reason}`, { version: backup.target })}
-                <br />${formatDateTime(backup.createdAt)} · ${formatBytes(backup.size)}
+                <br />${formatDateTime(backup.createdAt * 1000)} · ${formatBytes(backup.size)}
               </p>
               <div class="actions tight">
                 <button type="button" class="button small" disabled=${busy} onClick=${() => onRestore(backup)}>
@@ -598,7 +620,7 @@ function RestoreDialog({ backup, current, onConfirm, onClose }) {
       ${!what && !error && html`<p class="muted">${t('status.loading')}</p>`}
       ${what && (what.schemaChanged
         ? html`
-          <p>${t('updates.restoreDatabases', { date: formatDateTime(backup.createdAt) })}</p>
+          <p>${t('updates.restoreDatabases', { date: formatDateTime(backup.createdAt * 1000) })}</p>
           ${changes > 0 && html`
             <${Notice} tone="warning" title=${t('updates.restoreSinceTitle')}>
               <ul class="restore-since">

@@ -322,6 +322,7 @@ final class UpdateTest extends TestCase
             'SCRIPT_NAME' => '/index.php', 'HTTP_ACCEPT_LANGUAGE' => 'pt-BR,pt;q=0.9'], [], ''));
         $this->assertSame(503, $page->status);
         $this->assertTrue(str_contains($page->body, 'Atualizando'), 'the waiting page in the visitor\'s language');
+        $this->assertTrue(str_contains($page->headers['Content-Security-Policy'], "style-src 'sha256-"), 'its own style is allowed');
 
         $job = $this->runSteps($token);
         $this->assertTrue($job['done'], json_encode($job));

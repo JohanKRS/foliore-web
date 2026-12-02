@@ -61,14 +61,21 @@ final class Maintenance
     public static function response(bool $api, string $acceptLanguage): Response
     {
         if ($api) {
-            $response = Response::error(new HttpError(503, 'updating', 'Foliore Web is being updated. Try again in a moment.', ['retryAfter' => 5]));
-        } else {
-            $response = Response::html(self::page($acceptLanguage), 503);
-            $response->headers['Cache-Control'] = 'no-store';
-            $response->headers['Retry-After'] = '5';
+            return Response::error(new HttpError(503, 'updating', 'Foliore Web is being updated. Try again in a moment.', ['retryAfter' => 5]));
         }
+        $response = Response::html(self::page($acceptLanguage), 503);
+        $response->headers['Cache-Control'] = 'no-store';
+        $response->headers['Retry-After'] = '5';
+        // Its own style, inline: assets/ may be on its way out.
+        $response->headers['Content-Security-Policy'] = "default-src 'none'; style-src 'sha256-" . base64_encode(hash('sha256', self::STYLE, true))
+            . "'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
         return $response;
     }
+
+    private const STYLE = 'body{margin:0;min-height:100vh;display:grid;place-items:center;font:17px/1.55 Georgia,"Times New Roman",serif;'
+        . 'background:#f8f3ea;color:#24231f}@media (prefers-color-scheme:dark){body{background:#111411;color:#f0e7d8}}'
+        . 'main{max-width:26rem;padding:2rem;text-align:center}h1{font-weight:400;font-size:2.2rem;margin:0 0 .6rem;letter-spacing:.02em}'
+        . 'p{margin:0;opacity:.8}';
 
     /** No database, no settings and no other file: the page must work whatever the update is doing. */
     private static function page(string $acceptLanguage): string
@@ -96,9 +103,7 @@ final class Maintenance
         return '<!doctype html><html lang="' . $language . '"><head><meta charset="utf-8">'
             . '<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark">'
             . '<meta name="robots" content="noindex, nofollow"><meta http-equiv="refresh" content="5"><title>' . $e($title) . ' · Foliore</title>'
-            . '<style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 Georgia,serif;background:#f8f3ea;color:#24231f}'
-            . '@media (prefers-color-scheme:dark){body{background:#111411;color:#f0e7d8}}main{max-width:26rem;padding:2rem;text-align:center}'
-            . 'h1{font-weight:400;font-size:2rem;margin:0 0 .5rem;letter-spacing:.02em}p{margin:0;opacity:.8}</style></head>'
+            . '<style>' . self::STYLE . '</style></head>'
             . '<body><main><h1>Foliore</h1><p>' . $e($text) . '</p></main></body></html>';
     }
 }

@@ -16,7 +16,7 @@ import { AboutSection } from './about.js';
 import { PublicDomainLinks } from './public-domain.js';
 import { AccountsSection, roleLabel } from './accounts.js';
 import { SharesSection } from './share.js';
-import { UpdatesSection } from './updates.js';
+import { UpdatesSection, takeReopenUpdates } from './updates.js';
 
 // The section shown on a computer, kept while the page stays open.
 let lastSection = 'profile';
@@ -48,7 +48,8 @@ export function SettingsView({ banner, bookCount = 0, trashCount = 0, onSignedOu
 
   useEffect(() => {
     // Kindle opens this page at its own section when it is not set up yet.
-    const focus = settings && takeSettingsFocus();
+    // ...and so does an update, after it reloads the page.
+    const focus = settings && (takeSettingsFocus() || (takeReopenUpdates() ? 'updates-settings' : null));
     if (!focus) return;
     const group = document.getElementById(focus)?.closest('.settings-group');
     if (group) show(group.dataset.section);
