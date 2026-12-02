@@ -117,11 +117,84 @@ export function AiSection() {
                 { value: 'app', label: t('ai.textLanguageApp') },
               ]} />
             <p class="hint">${t('ai.textLanguageHint')}</p>
-          </div>`
+          </div>
+          ${status.hasApiKey && html`<${AiModelSettings} status=${status} onStatus=${remember} />`}`
         : !error && html`<p class="muted">${t('status.loading')}</p>`}
       ${error && html`<${Notice} tone="danger">${errorText(error)}<//>`}
       ${notice && html`<${Notice} tone="success">${notice}<//>`}
     </section>`;
+}
+
+const EFFORTS = [['low', 'ai.effortLow'], ['medium', 'ai.effortMedium'], ['high', 'ai.effortHigh']];
+const QUALITIES = [['auto', 'ai.qualityAuto'], ['low', 'ai.qualityLow'], ['medium', 'ai.qualityMedium'], ['high', 'ai.qualityHigh']];
+const effortLabel = (value) => t((EFFORTS.find(([key]) => key === value) || EFFORTS[1])[1]);
+
+/** A model to choose: "The newest" (the default), then each model the key lists. */
+function ModelSelect({ id, label, value, models, newest, onChange, disabled }) {
+  const ids = models.map((model) => model.id);
+  if (value && !ids.includes(value)) ids.unshift(value);
+  return html`
+    <div class="field">
+      <label for=${id}>${label}</label>
+      <select id=${id} value=${value || ''} disabled=${disabled} onChange=${(event) => onChange(event.currentTarget.value)}>
+        <option value="">${newest ? t('ai.newestModel', { model: newest }) : t('ai.newestModelUnknown')}</option>
+        ${ids.map((model) => html`<option value=${model}>${model}</option>`)}
+      </select>
+    </div>`;
+}
+
+/**
+ * The models that write the text and draw the covers, from the list the
+ * API key gives: the newest unless one is chosen, with the text's effort
+ * and the covers' quality.
+ */
+function AiModelSettings({ status, onStatus }) {
+  const [list, setList] = useState(null);
+  const [error, setError] = useState(null);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    setError(null);
+    api('ai/models').then((result) => {
+      if (!alive) return;
+      setList(result.models);
+      onStatus(result.ai);
+    }, (failure) => { if (alive) setError(failure); });
+    return () => { alive = false; };
+  }, []);
+
+  async function choose(change) {
+    setSaving(true);
+    setError(null);
+    onStatus({ ...status, ...change });
+    try {
+      onStatus((await api('ai/models', change)).ai);
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const textModel = status.textModel || list?.newest?.text || status.inUse?.text;
+  const listed = list?.text.find((model) => model.id === textModel);
+  const reasoning = listed ? listed.reasoning : status.inUse?.reasoning !== false;
+  return html`
+    <div class="kindle-group ai-models">
+      <h3 class="group-title">${t('ai.modelsHeading')}</h3>
+      ${!list && !error && html`<p class="hint">${t('ai.modelsLoading')}</p>`}
+      <${ModelSelect} id="ai-text-model" label=${t('ai.textModel')} value=${status.textModel} models=${list?.text || []}
+        newest=${list?.newest?.text || status.inUse?.text} disabled=${saving || !list} onChange=${(value) => choose({ textModel: value })} />
+      <${ChoiceGroup} name="ai-text-effort" label=${t('ai.textEffort')} value=${status.textEffort || 'medium'} disabled=${saving || !reasoning}
+        onChange=${(value) => choose({ textEffort: value })} options=${EFFORTS.map(([value, key]) => ({ value, label: t(key) }))} />
+      <p class="hint">${reasoning ? t('ai.effortHint') : t('ai.effortNone')}</p>
+      <${ModelSelect} id="ai-image-model" label=${t('ai.imageModel')} value=${status.imageModel} models=${list?.image || []}
+        newest=${list?.newest?.image || status.inUse?.image} disabled=${saving || !list} onChange=${(value) => choose({ imageModel: value })} />
+      <${ChoiceGroup} name="ai-image-quality" label=${t('ai.imageQuality')} value=${status.imageQuality || 'auto'} disabled=${saving}
+        onChange=${(value) => choose({ imageQuality: value })} options=${QUALITIES.map(([value, key]) => ({ value, label: t(key) }))} />
+      <p class="hint">${t('ai.modelsHint')}</p>
+      ${error && html`<${Notice} tone="danger">${t('ai.modelsFailed')} ${errorText(error)}<//>`}
+    </div>`;
 }
 
 /** The time a request has been running, as m:ss, since an answer checked on the web can take a minute. */
@@ -157,8 +230,14 @@ export function AiError({ error }) {
 }
 
 /** AiDataNoticeToggle: which account pays, and what is sent, one tap away. */
-export function AiDataNotice() {
+/** What a request sends, and the model it goes to ('text' or 'image') as Settings left it. */
+export function AiDataNotice({ kind = 'text' }) {
   const [open, setOpen] = useState(false);
+  const status = useAiStatus();
+  const model = kind === 'image'
+    ? status?.imageModel || status?.inUse?.image
+    : status?.textModel || status?.inUse?.text;
+  const effort = kind === 'text' && status?.inUse?.reasoning !== false && status?.textEffort;
   return html`
     <div class="ai-data">
       <button type="button" class="ai-data-toggle" aria-expanded=${open} onClick=${() => setOpen(!open)}>
@@ -166,7 +245,9 @@ export function AiDataNotice() {
         <span>${t('ai.usingApiKey')}</span>
         <span class=${`icon ${open ? 'icon-expand-less' : 'icon-expand-more'}`} aria-hidden="true"></span>
       </button>
-      ${open && html`<p class="small muted">${t('ai.disclosure')}</p>`}
+      ${open && html`
+        ${model && html`<p class="small">${effort ? t('ai.modelInUseEffort', { model, effort: effortLabel(effort) }) : t('ai.modelInUse', { model })}</p>`}
+        <p class="small muted">${t('ai.disclosure')}</p>`}
     </div>`;
 }
 

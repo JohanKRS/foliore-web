@@ -25,6 +25,9 @@ final class AiTest extends TestCase
     private array $sent = [];
     /** @var list<array{status: int, body: string}> */
     private array $answers = [];
+    /** What the Models API lists for the key, or an error status. */
+    private array|int $listed = [];
+    private int $listings = 0;
 
     public function testKeyIsSealedAndRequired(): void
     {
@@ -32,11 +35,11 @@ final class AiTest extends TestCase
         $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
         $call = fn (string $method, string $route, ?array $body = null) => $this->request($app, $method, $route, $body, $cookies, $method === 'POST' ? $csrf : []);
 
-        $this->assertSame(['hasApiKey' => false, 'textLanguage' => 'book'], self::body($call('GET', 'ai'))['ai']);
+        $this->assertSame(['hasApiKey' => false, 'textLanguage' => 'book'], array_intersect_key(self::body($call('GET', 'ai'))['ai'], ['hasApiKey' => 1, 'textLanguage' => 1]));
         $this->assertSame('ai_not_configured', self::errorCode($call('POST', 'ai/metadata', ['id' => $bookId, 'metadata' => ['title' => 'Book'], 'prompt' => 'Fill.'])));
         $this->assertSame('invalid_api_key', self::errorCode($call('POST', 'ai/key', ['apiKey' => 'with spaces in it'])));
         $saved = self::body($call('POST', 'ai/key', ['apiKey' => '  sk-proj-secret-0123456789  ']));
-        $this->assertSame(['hasApiKey' => true, 'textLanguage' => 'book'], $saved['ai']);
+        $this->assertSame(['hasApiKey' => true, 'textLanguage' => 'book'], array_intersect_key($saved['ai'], ['hasApiKey' => 1, 'textLanguage' => 1]));
         $this->assertSame(['ai'], array_keys($saved));
         $stored = (string) (new Settings(Database::open($app->config()->databasePath())))->get('ai.openai.apiKey');
         $this->assertFalse(str_contains($stored, 'sk-proj'), 'the key is sealed');
@@ -47,7 +50,7 @@ final class AiTest extends TestCase
         $this->assertSame(200, $call('POST', 'ai/metadata', ['id' => $bookId, 'metadata' => ['title' => 'Book'], 'prompt' => 'Fill.'])->status);
         $this->assertSame('sk-proj-secret-0123456789', $this->sent[0]['apiKey']);
 
-        $this->assertSame(['hasApiKey' => false, 'textLanguage' => 'book'], self::body($call('POST', 'ai/key-clear', []))['ai']);
+        $this->assertSame(['hasApiKey' => false, 'textLanguage' => 'book'], array_intersect_key(self::body($call('POST', 'ai/key-clear', []))['ai'], ['hasApiKey' => 1, 'textLanguage' => 1]));
         $this->assertSame('ai_not_configured', self::errorCode($call('POST', 'ai/metadata', ['id' => $bookId, 'metadata' => ['title' => 'Book'], 'prompt' => 'Fill.'])));
     }
 
@@ -71,7 +74,9 @@ final class AiTest extends TestCase
 
         $request = $this->sent[0];
         $this->assertSame('https://api.openai.com/v1/responses', $request['url']);
-        $this->assertSame('gpt-5.5', $request['body']['model']);
+        // The newest flagship the key lists, with a medium effort unless Settings say otherwise.
+        $this->assertSame('gpt-6', $request['body']['model']);
+        $this->assertSame(['effort' => 'medium'], $request['body']['reasoning']);
         $this->assertSame([['type' => 'web_search']], $request['body']['tools']);
         $this->assertSame('json_schema', $request['body']['text']['format']['type']);
         $this->assertSame('foliore_metadata', $request['body']['text']['format']['name']);
@@ -157,7 +162,7 @@ final class AiTest extends TestCase
             'style' => 'Minimalist, quiet editorial style.']))['candidate'];
         $request = $this->sent[0];
         $this->assertSame('https://api.openai.com/v1/images/generations', $request['url']);
-        $this->assertSame(['model' => 'gpt-image-1.5', 'size' => '1024x1536', 'n' => 1], array_intersect_key($request['body'], ['model' => 1, 'size' => 1, 'n' => 1]));
+        $this->assertSame(['model' => 'gpt-image-2.6', 'size' => '1024x1536', 'n' => 1], array_intersect_key($request['body'], ['model' => 1, 'size' => 1, 'n' => 1]));
         $this->assertTrue(str_contains($request['body']['prompt'], "Target style for this option: Minimalist, quiet editorial style.\n"));
         $this->assertFalse(str_contains($request['body']['prompt'], 'Series visual reference'));
 
@@ -243,13 +248,13 @@ final class AiTest extends TestCase
         [$app, $cookies, $csrf, $call] = $this->withKey();
         $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
         $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/text-language', ['value' => 'klingon'])));
-        $this->assertSame(['hasApiKey' => true, 'textLanguage' => 'app'], self::body($call('POST', 'ai/text-language', ['value' => 'app']))['ai']);
+        $this->assertSame(['hasApiKey' => true, 'textLanguage' => 'app'], array_intersect_key(self::body($call('POST', 'ai/text-language', ['value' => 'app']))['ai'], ['hasApiKey' => 1, 'textLanguage' => 1]));
         $empty = ['title' => 'Book', 'subtitle' => null, 'authors' => [], 'sortAuthor' => null, 'language' => 'en', 'publisher' => null,
             'publishedDate' => null, 'description' => null, 'tags' => [], 'isbn' => null, 'seriesName' => null, 'seriesIndex' => null];
         $this->answers[] = ['status' => 200, 'body' => self::answer($empty)];
         $call('POST', 'ai/metadata', ['id' => $bookId, 'metadata' => ['title' => 'Book'], 'prompt' => 'Fill.', 'uiLanguage' => 'pt-BR']);
         $this->assertTrue(str_contains($this->sent[0]['body']['instructions'], '(pt-BR), even when the book is in another language.'));
-        $this->assertSame(['hasApiKey' => true, 'textLanguage' => 'book'], self::body($call('POST', 'ai/text-language', ['value' => 'book']))['ai']);
+        $this->assertSame(['hasApiKey' => true, 'textLanguage' => 'book'], array_intersect_key(self::body($call('POST', 'ai/text-language', ['value' => 'book']))['ai'], ['hasApiKey' => 1, 'textLanguage' => 1]));
     }
 
     public function testSeriesCoversAreDrawnFromTheModel(): void
@@ -269,7 +274,7 @@ final class AiTest extends TestCase
             'prompt' => 'Covers for a series.', 'style' => 'Series', 'model' => ['book' => $first, 'candidate' => $chosen['id']]]))['candidate'];
         $edit = $this->sent[1];
         $this->assertSame('https://api.openai.com/v1/images/edits', $edit['url']);
-        $this->assertSame(['model' => 'gpt-image-1.5', 'size' => '1024x1536', 'n' => '1'], array_intersect_key($edit['body'], ['model' => 1, 'size' => 1, 'n' => 1]));
+        $this->assertSame(['model' => 'gpt-image-2.6', 'size' => '1024x1536', 'n' => '1'], array_intersect_key($edit['body'], ['model' => 1, 'size' => 1, 'n' => 1]));
         $this->assertSame(['file' => 'reference.jpg', 'type' => 'image/jpeg', 'bytes' => $model], $edit['body']['image']);
         $this->assertTrue(str_contains($edit['body']['prompt'], "Series: The Saga #2\n"));
         $this->assertTrue(str_contains($edit['body']['prompt'], "Reference book: Volume One\nReference style: Woodcut.\n"));
@@ -318,6 +323,98 @@ final class AiTest extends TestCase
         ]], JSON_UNESCAPED_UNICODE);
     }
 
+    public function testModelsComeFromTheKeysList(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
+        $this->listed[] = ['id' => 'gpt-6-2026-09-01', 'created' => 6];
+        $this->listed[] = ['id' => 'gpt-4.1', 'created' => 0];
+        $this->listed[] = ['id' => 'gpt-realtime', 'created' => 7];
+        $this->listed[] = ['id' => 'dall-e-3', 'created' => 0];
+
+        // Settings list the text and image models, newest family first, without snapshots or other kinds.
+        $listed = self::body($call('GET', 'ai/models'));
+        $this->assertSame(['gpt-6', 'gpt-6-mini', 'gpt-5.5', 'gpt-4.1'], array_column($listed['models']['text'], 'id'));
+        $this->assertSame([true, true, true, false], array_column($listed['models']['text'], 'reasoning'));
+        $this->assertSame(['gpt-image-2.6', 'gpt-image-1.5'], array_column($listed['models']['image'], 'id'));
+        $this->assertSame(['text' => 'gpt-6', 'image' => 'gpt-image-2.6'], $listed['models']['newest']);
+        $this->assertSame(['text' => 'gpt-6', 'image' => 'gpt-image-2.6', 'reasoning' => true], $listed['ai']['inUse']);
+        $this->assertSame(3, $listed['ai']['batchBooks']);
+
+        // A request uses the list kept for a day, without asking for it again.
+        $listings = $this->listings;
+        $fill = fn () => $call('POST', 'ai/metadata', ['id' => $bookId, 'metadata' => ['title' => 'Book'], 'prompt' => 'Fill.']);
+        $this->answers[] = ['status' => 200, 'body' => self::answer(self::emptyMetadata())];
+        $this->assertSame(200, $fill()->status);
+        $this->assertSame($listings, $this->listings);
+
+        // The chosen model and effort, and the chosen image quality.
+        $saved = self::body($call('POST', 'ai/models', ['textModel' => 'gpt-5.5', 'textEffort' => 'high', 'imageModel' => 'gpt-image-1.5', 'imageQuality' => 'high']))['ai'];
+        $this->assertSame(['gpt-5.5', 'high', 'gpt-image-1.5', 'high', 2],
+            [$saved['textModel'], $saved['textEffort'], $saved['imageModel'], $saved['imageQuality'], $saved['batchBooks']]);
+        $this->answers[] = ['status' => 200, 'body' => self::answer(self::emptyMetadata())];
+        $fill();
+        $request = $this->sent[array_key_last($this->sent)]['body'];
+        $this->assertSame(['gpt-5.5', ['effort' => 'high']], [$request['model'], $request['reasoning']]);
+        $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(400, 600, [10, 20, 30]))]]])];
+        $this->assertSame(200, $call('POST', 'ai/generate-cover', ['id' => $bookId, 'metadata' => ['title' => 'Book'], 'prompt' => 'Draw.', 'style' => 'Quiet.'])->status);
+        $image = $this->sent[array_key_last($this->sent)]['body'];
+        $this->assertSame(['gpt-image-1.5', 'high'], [$image['model'], $image['quality']]);
+
+        // A model without a reasoning effort gets none.
+        $this->assertSame(200, $call('POST', 'ai/models', ['textModel' => 'gpt-4.1'])->status);
+        $this->answers[] = ['status' => 200, 'body' => self::answer(self::emptyMetadata())];
+        $fill();
+        $request = $this->sent[array_key_last($this->sent)]['body'];
+        $this->assertSame('gpt-4.1', $request['model']);
+        $this->assertFalse(isset($request['reasoning']));
+
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/models', ['textEffort' => 'extreme'])));
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/models', ['textModel' => 'gpt 6; drop'])));
+
+        // Back to the newest; a key that can't list its models uses the last list, or what Foliore knows.
+        $this->assertSame(null, self::body($call('POST', 'ai/models', ['textModel' => '', 'imageModel' => null]))['ai']['textModel']);
+        $this->listed = 403;
+        $this->now += 2 * 86400;
+        $this->answers[] = ['status' => 200, 'body' => self::answer(self::emptyMetadata())];
+        $fill();
+        $this->assertSame('gpt-6', $this->sent[array_key_last($this->sent)]['body']['model']);
+        $this->assertSame('ai_request_failed', self::errorCode($call('GET', 'ai/models')));
+        $call('POST', 'ai/key', ['apiKey' => 'sk-other-0123456789']);
+        $this->answers[] = ['status' => 200, 'body' => self::answer(self::emptyMetadata())];
+        $fill();
+        $this->assertSame('gpt-5.5', $this->sent[array_key_last($this->sent)]['body']['model'], 'the fallback');
+    }
+
+    public function testAboutTextHearsTheBooksVoice(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $voice = str_repeat('The river kept its own counsel, and the town learned to keep it too. ', 12);
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub(['text' => $voice]));
+        $this->answers[] = ['status' => 200, 'body' => self::answer(self::emptyMetadata())];
+        $this->assertSame(200, $call('POST', 'ai/metadata', ['id' => $bookId, 'metadata' => ['title' => 'Book'], 'prompt' => 'Fill.'])->status);
+        $request = $this->sent[0]['body'];
+        $text = $request['input'][0]['content'][0]['text'];
+        $this->assertTrue(str_contains($text, "Passage from the middle of the book, only as a sample of the author's voice"));
+        $this->assertTrue(str_contains($text, 'The river kept its own counsel'));
+        $instructions = $request['instructions'];
+        $this->assertTrue(str_contains($instructions, "written as if by the book's own author"));
+        $this->assertTrue(str_contains($instructions, 'spoiler-free'));
+        $this->assertTrue(str_contains($instructions, 'Never tell, quote or hint at its events'));
+
+        // A book with too little text sends none.
+        $short = $this->upload($app, $cookies, $csrf, $this->makeEpub(['file' => 'short.epub', 'identifier' => 'urn:uuid:22222222-1234-4123-8123-123456789abc']));
+        $this->answers[] = ['status' => 200, 'body' => self::answer(self::emptyMetadata())];
+        $call('POST', 'ai/metadata', ['id' => $short, 'metadata' => ['title' => 'Book'], 'prompt' => 'Fill.']);
+        $this->assertFalse(str_contains($this->sent[1]['body']['input'][0]['content'][0]['text'], 'Passage from the middle'));
+    }
+
+    private static function emptyMetadata(): array
+    {
+        return ['title' => 'Book', 'subtitle' => null, 'authors' => [], 'sortAuthor' => null, 'language' => null, 'publisher' => null,
+            'publishedDate' => null, 'description' => null, 'tags' => [], 'isbn' => null, 'seriesName' => null, 'seriesIndex' => null];
+    }
+
     /** @return array{0: App, 1: array<string, string>, 2: array<string, string>, 3: \Closure} */
     private function withKey(): array
     {
@@ -334,7 +431,16 @@ final class AiTest extends TestCase
         @mkdir($this->root . '/assets');
         symlink(dirname(__DIR__) . '/assets/i18n', $this->root . '/assets/i18n');
         $app = new App($this->root, fn (): int => $this->now);
-        $app->openAiPost = function (string $url, string $apiKey, string|array $body, int $maxBytes): array {
+        $this->listed = [['id' => 'gpt-5.5', 'created' => 1], ['id' => 'gpt-6', 'created' => 3], ['id' => 'gpt-6-mini', 'created' => 4],
+            ['id' => 'gpt-image-1.5', 'created' => 1], ['id' => 'gpt-image-2.6', 'created' => 2], ['id' => 'tts-1', 'created' => 5]];
+        $app->openAiPost = function (string $url, string $apiKey, string|array|null $body, int $maxBytes): array {
+            if ($body === null) {
+                // The Models API, asked apart from the requests a test prepares answers for.
+                $this->listings++;
+                return is_int($this->listed)
+                    ? ['status' => $this->listed, 'body' => '{"error":{"message":"Missing scope: api.model.read"}}']
+                    : ['status' => 200, 'body' => json_encode(['object' => 'list', 'data' => $this->listed])];
+            }
             // An image edit is a multipart form: its fields, with each file's bytes.
             $fields = is_array($body)
                 ? array_map(static fn (mixed $value): mixed => $value instanceof \CURLStringFile

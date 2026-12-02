@@ -4,6 +4,18 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-02
+
+### Added
+
+- **Choose the AI's models** in Settings, AI: the model that writes the text and how much it thinks (low, medium or high effort), and the model that draws the covers and their quality. The lists come from your OpenAI API key, so a model OpenAI releases later shows up without a new Foliore. "The newest" is the default for both and picks the latest model of each kind when the request is made; the key's list is asked again once a day. A key that can't list its models uses the last list it gave, or the models Foliore was tested with.
+- The AI's dialogs say which model they use, under "Uses your OpenAI API key".
+
+### Changed
+
+- **The About text is written as if by the book's own author**: original, in the author's voice and rhythm, and without spoilers. For that the AI also reads a passage from the middle of the book (not the beginning, which is often a foreword or someone else's introduction), only as a sample of the voice: it is told never to tell what happens in it. It no longer copies or paraphrases publisher blurbs or reviews from the web.
+- **The text is written with a medium effort** by default, instead of low, so it is better but a little slower. "Fill in with AI" for several books now sends three books per request with a medium effort and two with a high one (four with a low effort, as before), to finish within the server's time limit.
+
 ## [0.10.1] - 2026-12-02
 
 ### Changed

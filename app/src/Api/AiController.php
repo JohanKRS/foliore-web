@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Foliore\Api;
 
 use Foliore\Ai\AiFailure;
+use Foliore\Ai\AiModels;
 use Foliore\Ai\AiService;
 use Foliore\Ai\AiSettings;
 use Foliore\Ai\Candidates;
@@ -22,6 +23,8 @@ use Foliore\Metadata\Languages;
 use Foliore\Security\LibraryKey;
 use Foliore\Storage\BlobStore;
 use Foliore\Epub\EpubArchive;
+use Foliore\Epub\TextSample;
+use Foliore\Storage\TempFiles;
 
 /**
  * The optional AI features, with the person's own OpenAI API key, as in the
@@ -44,6 +47,8 @@ final class AiController
     public const BATCH_EXAMPLES = 6;
     /** Titles of the set a series cover is drawn for. */
     public const MAX_SET = 40;
+    /** The key's models are listed again after a day, for a new model to become the newest. */
+    private const MODEL_LIST_AGE = 24 * 3600 * 1000;
 
     public function __construct(private readonly App $app)
     {
@@ -82,18 +87,45 @@ final class AiController
         return $this->saved();
     }
 
+    /**
+     * The models the API key lists, for Settings to choose from, and the
+     * newest of each kind, which "Newest" means today.
+     */
+    public function models(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        $apiKey = $this->apiKey(Guard::libraryKey($this->app, $session));
+        $choices = $this->call(fn (): array => $this->modelList($apiKey, true));
+        return Response::json(['models' => $choices + [
+            'newest' => ['text' => AiModels::newest($choices['text']), 'image' => AiModels::newest($choices['image'])],
+        ], 'ai' => $this->settings()->status()]);
+    }
+
+    /** The text model and its effort, and the image model and its quality. */
+    public function saveModels(Request $request): Response
+    {
+        Guard::session($this->app, $request);
+        if (!$this->settings()->saveModels($request->json())) {
+            throw new HttpError(400, 'invalid_field', 'Unknown model, effort or quality.');
+        }
+        return $this->saved();
+    }
+
     /** The book's details as the AI fills and corrects them; the editor shows them before applying. */
     public function metadata(Request $request): Response
     {
         $session = Guard::session($this->app, $request);
         $data = $request->json();
-        $this->requireBook($data['id'] ?? null);
+        $bookId = $this->requireBook($data['id'] ?? null);
         $draft = $this->draft($data);
         $prompt = $this->prompt($data);
-        $service = $this->service(Guard::libraryKey($this->app, $session));
+        $key = Guard::libraryKey($this->app, $session);
+        $service = $this->service($key);
         $language = $this->textLanguage($data);
-        $tags = MetadataStandard::libraryTags(new Books($this->app->pdo()));
-        return Response::json(['preview' => $this->call(static fn (): array => $service->metadataPreview($draft, $prompt, $language, $tags))]);
+        $books = new Books($this->app->pdo());
+        $tags = MetadataStandard::libraryTags($books);
+        $sample = $this->sample($books->get($bookId), $key);
+        return Response::json(['preview' => $this->call(static fn (): array => $service->metadataPreview($draft, $prompt, $language, $tags, $sample))]);
     }
 
     /**
@@ -111,12 +143,14 @@ final class AiController
         }
         $books = new Books($this->app->pdo());
         $current = [];
+        $found = [];
         foreach ($ids as $id) {
             $book = is_string($id) && preg_match('/^[A-Za-z0-9._-]{1,64}$/', $id) === 1 ? $books->get($id) : null;
             if ($book === null || $book['book']['trashedAt'] !== null) {
                 throw new HttpError(404, 'book_not_found');
             }
             $current[$id] = Fields::sanitize($book['metadata']);
+            $found[$id] = $book;
         }
         $examples = [];
         foreach (is_array($data['examples'] ?? null) ? array_slice(array_values($data['examples']), 0, self::BATCH_EXAMPLES) : [] as $example) {
@@ -128,10 +162,18 @@ final class AiController
             }
         }
         $prompt = $this->prompt($data);
-        $service = $this->service(Guard::libraryKey($this->app, $session));
+        $key = Guard::libraryKey($this->app, $session);
+        $service = $this->service($key);
         $language = $this->textLanguage($data);
         $tags = MetadataStandard::libraryTags($books);
-        $previews = $this->call(static fn (): array => $service->metadataBatchPreview($current, $prompt, $language, $tags, $examples));
+        $samples = [];
+        foreach ($found as $id => $book) {
+            $sample = $this->sample($book, $key);
+            if ($sample !== null) {
+                $samples[$id] = $sample;
+            }
+        }
+        $previews = $this->call(static fn (): array => $service->metadataBatchPreview($current, $prompt, $language, $tags, $examples, $samples));
         $answer = [];
         foreach ($current as $id => $metadata) {
             $answer[] = ['id' => $id, 'current' => $metadata, 'preview' => $previews[$id] ?? null];
@@ -295,7 +337,22 @@ final class AiController
         return Response::json(['ai' => $this->settings()->status()]);
     }
 
+    /** The AI with the models chosen in Settings, or the newest the key lists. */
     private function service(LibraryKey $key): AiService
+    {
+        $apiKey = $this->apiKey($key);
+        $chosen = $this->settings()->models();
+        $text = $chosen['textModel'];
+        $image = $chosen['imageModel'];
+        if ($text === null || $image === null) {
+            $list = $this->modelList($apiKey, false);
+            $text ??= AiModels::newest($list['text'] ?? []) ?? AiModels::FALLBACK_TEXT;
+            $image ??= AiModels::newest($list['image'] ?? []) ?? AiModels::FALLBACK_IMAGE;
+        }
+        return new AiService(new OpenAi($apiKey, $this->app->openAiPost, $text, $chosen['textEffort'], $image, $chosen['imageQuality']));
+    }
+
+    private function apiKey(LibraryKey $key): string
     {
         $apiKey = $this->settings()->apiKey($key);
         if ($apiKey === null) {
@@ -304,7 +361,66 @@ final class AiController
         if ($this->app->openAiPost === null && !extension_loaded('curl')) {
             throw new HttpError(503, 'ai_needs_curl', 'The AI features need PHP\'s curl extension.');
         }
-        return new AiService(new OpenAi($apiKey, $this->app->openAiPost));
+        return $apiKey;
+    }
+
+    /**
+     * The key's models: listed again when $fresh or older than a day. When
+     * the list can't be had (a key restricted to some endpoints), the last
+     * one, or null, and the AI falls back to the models Foliore knows.
+     *
+     * @return array{text: list<array{id: string, reasoning: bool}>, image: list<array{id: string}>}|null
+     * @throws AiFailure when $fresh
+     */
+    private function modelList(string $apiKey, bool $fresh): ?array
+    {
+        $settings = $this->settings();
+        $now = $this->app->nowMillis();
+        if (!$fresh && ($cached = $settings->modelList(self::MODEL_LIST_AGE, $now)) !== null) {
+            return $cached;
+        }
+        try {
+            $choices = AiModels::choices((new OpenAi($apiKey, $this->app->openAiPost))->models());
+        } catch (AiFailure $failure) {
+            if ($fresh) {
+                throw $failure;
+            }
+            error_log('[Foliore] AI models could not be listed: ' . $failure->reason);
+            return $settings->modelList(PHP_INT_MAX, $now);
+        }
+        if ($choices['text'] !== [] || $choices['image'] !== []) {
+            $settings->saveModelList($choices, $now);
+        }
+        return $choices;
+    }
+
+    /**
+     * A passage from the middle of the book, for the AI to write the About
+     * text in the author's voice; null when the book can't be read or has
+     * too little text. The decrypted copy lives only during the request.
+     */
+    private function sample(?array $book, LibraryKey $key): ?string
+    {
+        $blob = $book['book']['originalFilePath'] ?? null;
+        if (!is_string($blob)) {
+            return null;
+        }
+        $temp = new TempFiles($this->app->libraryDir());
+        try {
+            $path = $temp->create('.epub');
+            (new BlobStore($this->app->pdo(), $this->app->libraryDir()))->readToFile($blob, $key, $path);
+            $archive = EpubArchive::open($path);
+            try {
+                return TextSample::middle($archive);
+            } finally {
+                $archive->close();
+            }
+        } catch (\Throwable $error) {
+            error_log('[Foliore] No text sample for the AI: ' . $error->getMessage());
+            return null;
+        } finally {
+            $temp->cleanUp();
+        }
     }
 
     /**

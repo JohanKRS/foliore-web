@@ -114,6 +114,8 @@ final class Router
             'POST ai/key' => $ai->saveKey($request),
             'POST ai/key-clear' => $ai->clearKey($request),
             'POST ai/text-language' => $ai->saveTextLanguage($request),
+            'GET ai/models' => $ai->models($request),
+            'POST ai/models' => $ai->saveModels($request),
             'POST ai/metadata' => $ai->metadata($request),
             'POST ai/metadata-batch' => $ai->metadataBatch($request),
             'POST ai/find-covers' => $ai->findCovers($request),

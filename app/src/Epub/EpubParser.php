@@ -197,6 +197,37 @@ final class EpubParser
         return self::cleanXmlText($match[1]);
     }
 
+    /**
+     * The book's text documents in reading order (the spine's XHTML and
+     * HTML), as paths inside the archive; empty when the package can't be read.
+     *
+     * @return list<string>
+     */
+    public static function spinePaths(EpubArchive $archive): array
+    {
+        $containerXml = $archive->readText(self::CONTAINER_PATH);
+        $opfPath = $containerXml === null ? null : self::findRootfilePath(self::utf8($containerXml));
+        $opfXml = $opfPath === null ? null : $archive->readText($opfPath);
+        if ($opfPath === null || $opfXml === null) {
+            return [];
+        }
+        $opfXml = self::xmlToUtf8($opfXml);
+        $byId = [];
+        foreach (self::parseManifestItems($opfXml, $opfPath) as $item) {
+            $byId[$item['id']] = $item;
+        }
+        $paths = [];
+        foreach (self::parseSpineIds($opfXml) as $id) {
+            $item = $byId[$id] ?? null;
+            $type = strtolower((string) ($item['mediaType'] ?? ''));
+            if ($item !== null && ($type === 'application/xhtml+xml' || $type === 'text/html' || preg_match('/\.x?html?$/i', $item['href']) === 1)
+                && $archive->has($item['resolvedHref'])) {
+                $paths[] = $item['resolvedHref'];
+            }
+        }
+        return array_values(array_unique($paths));
+    }
+
     public static function cleanXmlText(string $value): string
     {
         $text = (string) preg_replace('/<!\[CDATA\[(.*?)]]>/s', '$1', $value);
