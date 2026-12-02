@@ -1399,7 +1399,7 @@ button.ghost:hover {
 
 /* Settings › Updates › Installation: the server's PHP */
 .php-checks {
-  margin: 0 0 18px;
+  margin: 16px 0 18px;
 }
 
 .php-checks .php-title {
