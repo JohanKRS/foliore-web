@@ -3,14 +3,16 @@
 // table of contents, search, bookmarks and reading options. Positions and
 // bookmarks are kept on the server; the book itself is also kept in this
 // browser (assets/js/offline.js), so it opens again without a connection.
+// A book read further in another browser opens there, and a reader left open
+// moves there when its tab is shown again.
 // With an OpenAI key, a conversation about the book (reader-chat.js) opens
 // beside it, from the bar or from a passage selected.
 
 import { assetUrl, html, setThemeColor, useEffect, useMemo, useRef, useState } from '../lib.js';
 import { ApiError, api, apiKeepalive } from '../api.js';
-import { keepBook, keptBook, placeHere, rememberPlace, sendPending, touchBook, useOnline } from '../offline.js';
+import { keepBook, keptBook, placeHere, placeToOpen, rememberPlace, sendPending, touchBook, useOnline } from '../offline.js';
 import { errorText, t } from '../i18n.js';
-import { ChoiceGroup, Dialog, Notice } from './common.js';
+import { ChoiceGroup, Dialog, Notice, Snackbar } from './common.js';
 import { Publication, parseBookLink } from '../reader/publication.js';
 import { loadReading } from '../books.js';
 import { ReaderFrame } from '../reader/frame.js';
@@ -95,6 +97,8 @@ const offlineError = (error) => error instanceof ApiError && error.status === 0;
 let tokens = 0;
 const navigation = (section, locator, fragment = null, user = false) => ({ section, locator, fragment, user, token: (tokens += 1) });
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const samePlace = (a, b) => Boolean(a && b) && a.href === b.href && a.textOffset === b.textOffset
+  && Math.abs((a.progression || 0) - (b.progression || 0)) < 1e-6;
 
 export function ReaderView({ id, account: who }) {
   const account = who?.id || null;
@@ -122,6 +126,8 @@ export function ReaderView({ id, account: who }) {
   const [asked, setAsked] = useState(null);
   const [focusChat, setFocusChat] = useState(0);
   const [bars, setBars] = useState({ top: 0, bottom: 0 });
+  // Moved to where another browser left the book: where this one was, to go back.
+  const [moved, setMoved] = useState(null);
   const ai = useAiStatus();
   const beside = useChatBeside();
   const tools = useMemo(() => (publication ? new BookTools(publication) : null), [publication]);
@@ -133,6 +139,8 @@ export function ReaderView({ id, account: who }) {
   const frame = useRef(null);
   const latest = useRef({});
   const pending = useRef({ locator: null, fraction: null, timer: null });
+  // The server's place as this reader knows it: the newest clock seen, the last place it sent and when it last asked.
+  const known = useRef({ clock: 0, sent: null, asked: 0 });
   const scripts = useRef(null);
 
   latest.current = { publication, nav, locator, prefs, highlight, pageInfo };
@@ -201,10 +209,11 @@ export function ReaderView({ id, account: who }) {
           return;
         }
         opened = opening;
-        // The newer of the server's place and the one left in this browser.
-        const here = placeHere(account, id);
+        // The server's place, the latest from any browser, unless this one read further offline.
         const server = saved?.position;
-        const stored = here && (!server || here.at > (server.clock || 0)) ? here.locator : server?.locator;
+        const stored = placeToOpen(placeHere(account, id), server);
+        known.current = { clock: server?.clock || 0, sent: stored, asked: Date.now() };
+        setMoved(null);
         const section = Math.max(0, opening.sections.findIndex((item) => item.href === stored?.href));
         const start = stored && stored.href === opening.sections[section].href ? stored : startOf(opening.sections[section].href);
         furthest.current = null;
@@ -275,16 +284,70 @@ export function ReaderView({ id, account: who }) {
       if (!last && fraction === null) return;
       const away = navigator.onLine === false;
       rememberPlace(account, id, { locator: last, fraction }, away);
-      if (!away) apiKeepalive('reading/position', { id, ...(last && { locator: last }), ...(fraction !== null && { fraction }) });
+      if (!away) {
+        if (last) known.current.sent = last;
+        apiKeepalive('reading/position', { id, ...(last && { locator: last }), ...(fraction !== null && { fraction }) });
+      }
     };
-    const visibility = () => { if (document.visibilityState === 'hidden') leave(); };
+    const visibility = () => {
+      if (document.visibilityState === 'hidden') leave();
+      else catchUp();
+    };
     window.addEventListener('pagehide', leave);
     document.addEventListener('visibilitychange', visibility);
+    // Two windows side by side: coming back to this one is a focus, not a change of visibility.
+    window.addEventListener('focus', catchUp);
     return () => {
       window.removeEventListener('pagehide', leave);
       document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('focus', catchUp);
     };
   }, [id, account]);
+
+  /**
+   * Back to this tab: the book may have been read further in another browser
+   * meanwhile (a phone, another computer). The server keeps the latest place
+   * saved anywhere; when it is newer than any this reader saw and is not this
+   * reader's own, the book moves there, with a way back for a few seconds.
+   */
+  async function catchUp() {
+    const { publication: opened, nav: current, locator: here } = latest.current;
+    if (!opened || !current || navigator.onLine === false || pending.current.locator) return;
+    // The focus and the visibility come together; once is enough.
+    if (Date.now() - known.current.asked < 2000) return;
+    known.current.asked = Date.now();
+    let state;
+    try {
+      state = await api('reading', undefined, { id });
+    } catch {
+      return;
+    }
+    if (Array.isArray(state?.bookmarks)) setBookmarks(state.bookmarks);
+    const server = state?.position;
+    if (!server || !(server.clock > known.current.clock)) return;
+    known.current.clock = server.clock;
+    // This reader's own place (sent as the tab was hidden), or a move made while the answer came: stay.
+    if (samePlace(server.locator, known.current.sent) || pending.current.locator || latest.current.nav !== current) return;
+    const section = opened.sections.findIndex((item) => item.href === server.locator.href);
+    if (section < 0) return;
+    known.current.sent = server.locator;
+    setMoved({ section: current.section, locator: here || current.locator });
+    setLocator(server.locator);
+    setNav(navigation(section, server.locator));
+  }
+
+  /** Back to where this reader was before it moved to the other browser's place. */
+  function moveBack() {
+    const back = moved;
+    setMoved(null);
+    if (back) go(back.section, back.locator);
+  }
+
+  useEffect(() => {
+    if (!moved) return undefined;
+    const timer = setTimeout(() => setMoved(null), 8000);
+    return () => clearTimeout(timer);
+  }, [moved]);
 
   // Keys work when the page, not the frame, has the focus.
   useEffect(() => {
@@ -338,7 +401,11 @@ export function ReaderView({ id, account: who }) {
         return;
       }
       rememberPlace(account, id, { locator: last, fraction }, false);
-      api('reading/position', { id, ...(last && { locator: last }), ...(fraction !== null && { fraction }) }).then(() => setOffline(false), (error) => {
+      if (last) known.current.sent = last;
+      api('reading/position', { id, ...(last && { locator: last }), ...(fraction !== null && { fraction }) }).then((result) => {
+        setOffline(false);
+        if (typeof result?.clock === 'number') known.current.clock = Math.max(known.current.clock, result.clock);
+      }, (error) => {
         if (offlineError(error)) {
           // The connection went: the place waits in this browser.
           rememberPlace(account, id, { locator: last, fraction }, true);
@@ -504,6 +571,14 @@ export function ReaderView({ id, account: who }) {
             <${BarButton} icon="bookmarks" label=${t('reader.bookmarks')} onClick=${() => setDialog('bookmarks')} />
           </div>`}
       </footer>
+
+      ${moved && html`
+        <${Snackbar} onClose=${() => setMoved(null)}>
+          <p>${t('reader.movedHere')}</p>
+          <div class="snackbar-actions">
+            <button type="button" class="button small" onClick=${moveBack}>${t('reader.moveBack')}</button>
+          </div>
+        <//>`}
 
       ${canAsk && chatKept && html`
         <${ReaderChat} id=${id} tools=${tools} where=${where} attachment=${asked} onAttachment=${setAsked} onGo=${showPassage}

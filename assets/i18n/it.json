@@ -657,6 +657,8 @@
   "reader.loading": "Apertura del libro…",
   "reader.margins": "Margini",
   "reader.mode": "Navigazione",
+  "reader.movedHere": "Riprendi da dove avevi lasciato",
+  "reader.moveBack": "Annulla",
   "reader.next": "Successiva",
   "reader.noBookmarks": "Nessun segnalibro salvato.",
   "reader.noResults": "Nessun risultato.",

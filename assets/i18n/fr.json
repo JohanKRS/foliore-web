@@ -657,6 +657,8 @@
   "reader.loading": "Ouverture du livre…",
   "reader.margins": "Marges",
   "reader.mode": "Navigation",
+  "reader.movedHere": "Reprise là où vous vous êtes arrêté",
+  "reader.moveBack": "Annuler",
   "reader.next": "Suivante",
   "reader.noBookmarks": "Aucun signet enregistré.",
   "reader.noResults": "Aucun résultat.",

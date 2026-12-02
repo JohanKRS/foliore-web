@@ -657,6 +657,8 @@
   "reader.loading": "Opening the book…",
   "reader.margins": "Margins",
   "reader.mode": "Navigation",
+  "reader.movedHere": "Picked up where you left off",
+  "reader.moveBack": "Undo",
   "reader.next": "Next",
   "reader.noBookmarks": "No bookmarks yet.",
   "reader.noResults": "No results.",

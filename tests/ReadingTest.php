@@ -99,7 +99,11 @@ final class ReadingTest extends TestCase
         $this->assertSame([], $empty['bookmarks']);
 
         $locator = ['href' => 'OEBPS/text/chapter.xhtml', 'progression' => 0.5, 'textOffset' => 33, 'quote' => 'Hello'];
-        $this->assertSame(['saved' => true], self::body($this->request($app, 'POST', 'reading/position', ['id' => $id, 'locator' => $locator], $cookies, $csrf)));
+        $first = self::body($this->request($app, 'POST', 'reading/position', ['id' => $id, 'locator' => $locator], $cookies, $csrf));
+        $this->assertTrue($first['saved']);
+        // The answer carries the kept position's clock, as GET reading shows it, for an open reader to compare.
+        $this->assertSame(self::body($this->request($app, 'GET', 'reading', null, $cookies, [], '203.0.113.7', ['id' => $id]))['position']['clock'], $first['clock']);
+        $this->assertSame(['saved' => false, 'clock' => $first['clock']], self::body($this->request($app, 'POST', 'reading/position', ['id' => $id, 'locator' => $locator], $cookies, $csrf)), 'the same place again');
         $this->assertSame('invalid_field', self::errorCode($this->request($app, 'POST', 'reading/position', ['id' => $id, 'locator' => ['href' => '../../etc']], $cookies, $csrf)));
         $this->assertSame('book_not_found', self::errorCode($this->request($app, 'POST', 'reading/position', ['id' => 'nope', 'locator' => $locator], $cookies, $csrf)));
 
@@ -112,7 +116,7 @@ final class ReadingTest extends TestCase
 
         // The library learns how far the book was read and when, and the book page offers to continue.
         $this->assertSame(null, self::body($this->request($app, 'GET', 'books', null, $cookies))['books'][0]['reading']['fraction'], 'a position alone is not progress read here');
-        $this->assertSame(['saved' => false], self::body($this->request($app, 'POST', 'reading/position', ['id' => $id, 'fraction' => 0.375], $cookies, $csrf)));
+        $this->assertSame(['saved' => false, 'clock' => $first['clock']], self::body($this->request($app, 'POST', 'reading/position', ['id' => $id, 'fraction' => 0.375], $cookies, $csrf)));
         $listed = self::body($this->request($app, 'GET', 'books', null, $cookies))['books'][0]['reading'];
         $this->assertSame(0.375, $listed['fraction']);
         $this->assertSame(1_800_000_000_000, $listed['lastReadAt']);
@@ -122,10 +126,12 @@ final class ReadingTest extends TestCase
         }
 
         // Leaving the book sends the last place with the progress; a place read offline carries its time.
-        $this->assertSame(['saved' => true], self::body($this->request($app, 'POST', 'reading/position',
-            ['id' => $id, 'locator' => ['href' => 'OEBPS/text/chapter.xhtml', 'progression' => 0.75, 'textOffset' => 90, 'quote' => ''], 'fraction' => 0.5], $cookies, $csrf)));
+        $later = self::body($this->request($app, 'POST', 'reading/position',
+            ['id' => $id, 'locator' => ['href' => 'OEBPS/text/chapter.xhtml', 'progression' => 0.75, 'textOffset' => 90, 'quote' => ''], 'fraction' => 0.5], $cookies, $csrf));
+        $this->assertTrue($later['saved']);
+        $this->assertTrue($later['clock'] > $first['clock'], 'a newer clock');
         $this->assertSame(0.5, self::body($this->request($app, 'GET', 'books', null, $cookies))['books'][0]['reading']['fraction']);
-        $this->assertSame(['saved' => false], self::body($this->request($app, 'POST', 'reading/position',
+        $this->assertSame(['saved' => false, 'clock' => $later['clock']], self::body($this->request($app, 'POST', 'reading/position',
             ['id' => $id, 'locator' => ['href' => 'OEBPS/text/chapter.xhtml', 'progression' => 0.1, 'textOffset' => 5, 'quote' => ''], 'at' => 1_700_000_000_000], $cookies, $csrf)), 'a newer place was saved since');
         $this->assertSame(90, self::body($this->request($app, 'GET', 'reading', null, $cookies, [], '203.0.113.7', ['id' => $id]))['position']['locator']['textOffset']);
         $this->assertSame('invalid_field', self::errorCode($this->request($app, 'POST', 'reading/position', ['id' => $id, 'at' => 'yesterday'], $cookies, $csrf)));

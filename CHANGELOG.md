@@ -4,6 +4,14 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Added
+
+- **Continue reading on a computer.** The book you are reading now stands small in the header, beside Library, with how far you read along its foot, as the phone's bar shows it. One click opens it where you left it. It is there in the library, Settings, the Trash and the covers; on a book's page that book's own Read takes its place.
+
+### Changed
+
+- **Start reading in one browser and go on in another**, a phone and a computer or any two signed in to the same account. The book already opened at the latest place read anywhere; now a library left open in a tab or an installed app shows the book you read elsewhere, and its progress, when you come back to it, and a reader left open moves to where you read further in the other browser, with an Undo for a few seconds. The place this browser keeps is only used when it was read offline and has not reached the server yet, so a device's clock no longer decides which place wins.
+
 ### Removed
 
 - **The Status filter and the Select books button in "Organize library".** The statuses came from the Android app: "Prepared" only says that Foliore has already written the EPUB it sends and downloads, which it does on its own; "Review" and "Errors" are already marked on the book's cover. Books are still selected with the round marker on a cover, Ctrl-click or Space on a computer, and by holding a finger on a book on a phone or tablet.

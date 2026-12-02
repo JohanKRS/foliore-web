@@ -198,7 +198,7 @@ Kindle books in MOBI or AZW3 come in too. They are converted to EPUB in your bro
 
 **Read** on a book’s page opens the reader: pages or scrolling (the whole book as one scroll, with the chapters joined as you reach them), paper, light and dark themes (the dark one a little darker if you choose **Darker** under **Settings → Appearance**), the book’s own formatting or yours (font, size, spacing, margins), the table of contents, search, bookmarks, notes in a box, and fixed-layout books scaled to the window. The keyboard, the mouse wheel and taps on the page edges turn pages.
 
-Your place and your bookmarks are kept in the library, so any browser opens the book where you left it. The library shows under each cover how far you read, and can sort by **Recently read**.
+Your place and your bookmarks are kept in the library, so any browser opens the book where you left it: start on a phone and go on on a computer, or the other way round. A library or a book left open in another tab catches up when you come back to it. The library shows under each cover how far you read, and can sort by **Recently read**; the book you are reading now is one tap away in the phone's bottom bar and one click away in the computer's header (**Continue**).
 
 With an OpenAI key, you can also ask the AI about the book as you read, in writing or aloud (see [AI](#ai-optional)).
 
@@ -499,7 +499,7 @@ Livros do Kindle em MOBI ou AZW3 também entram. Eles são convertidos para EPUB
 
 **Ler**, na página do livro, abre o leitor: páginas ou rolagem (o livro inteiro numa rolagem só, com os capítulos se juntando conforme você chega neles), temas papel, claro e escuro (o escuro um pouco mais escuro se você escolher **Mais escuro** em **Configurações → Aparência**), a formatação do livro ou a sua (fonte, tamanho, espaçamento, margens), sumário, busca, marcadores, notas numa caixa e livros de layout fixo ajustados à janela. O teclado, a roda do mouse e toques nas bordas da página viram as páginas.
 
-O ponto de leitura e os marcadores ficam na biblioteca, então qualquer navegador abre o livro onde você parou. A biblioteca mostra sob cada capa quanto você já leu e pode ordenar por **Lidos recentemente**.
+O ponto de leitura e os marcadores ficam na biblioteca, então qualquer navegador abre o livro onde você parou: comece no celular e continue no computador, ou ao contrário. Uma biblioteca ou um livro deixado aberto em outra aba se atualiza quando você volta para ele. A biblioteca mostra sob cada capa quanto você já leu e pode ordenar por **Lidos recentemente**; o livro que você está lendo fica a um toque na barra de baixo do celular e a um clique no cabeçalho do computador (**Continuar**).
 
 Com uma chave da OpenAI, você também pode perguntar à IA sobre o livro enquanto lê, por escrito ou em voz alta (veja [IA](#ia-opcional)).
 

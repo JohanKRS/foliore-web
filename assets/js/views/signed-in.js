@@ -74,11 +74,13 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
   const [reviewing, setReviewing] = useState(false);
   const reloadTimer = useRef(null);
   const reloading = useRef(null);
+  const loadedAt = useRef(0);
 
   const loadBooks = useCallback(async (first = false) => {
     try {
       // The first list may already be on its way, asked for as the page started (see books.js).
       const result = await (first === true ? loadList() : api('books'));
+      loadedAt.current = Date.now();
       rememberSummaries(result.books);
       setBooks(result.books);
       setTrashCount(result.trash || 0);
@@ -138,6 +140,22 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
       resetAiStatus();
     };
   }, []);
+
+  // Back to this tab or app: the books may have been read, added or changed in another browser meanwhile.
+  useEffect(() => {
+    const back = () => {
+      if (document.visibilityState !== 'visible' || navigator.onLine === false) return;
+      if (Date.now() - loadedAt.current < 15000) return;
+      loadedAt.current = Date.now();
+      loadBooks();
+    };
+    document.addEventListener('visibilitychange', back);
+    window.addEventListener('focus', back);
+    return () => {
+      document.removeEventListener('visibilitychange', back);
+      window.removeEventListener('focus', back);
+    };
+  }, [loadBooks]);
 
   // The screen shown, for the hash listener (the library and a book slide into each other).
   const shown = useRef(route);

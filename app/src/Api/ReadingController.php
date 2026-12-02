@@ -35,6 +35,9 @@ final class ReadingController
      * The reader moved through the book (locator), or only measured where it
      * is after laying the chapter out (fraction, for the library's progress).
      * at: when a position read offline was taken, in epoch milliseconds.
+     * The answer has the clock of the position the server now keeps (null
+     * without one), so that an open reader can tell a place saved later by
+     * another browser from its own.
      */
     public function position(Request $request): Response
     {
@@ -42,7 +45,8 @@ final class ReadingController
         $data = $request->json();
         $book = $this->book($data['id'] ?? null);
         $saved = $this->save($book, $data);
-        return Response::json(['saved' => $saved]);
+        $kept = $this->reading()->position($book['id'], $book['originalHashSha256']);
+        return Response::json(['saved' => $saved, 'clock' => $kept === null ? null : (int) $kept->int('clock')]);
     }
 
     public function addBookmark(Request $request): Response

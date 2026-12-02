@@ -2150,6 +2150,55 @@ button.ghost:hover {
     font-weight: 700;
   }
 
+  /* The book being read, standing small beside Library, in the accent as on the phone's bar. */
+  .continue-tab,
+  .continue-tab:hover {
+    gap: 10px;
+    color: var(--accent);
+    font-weight: 700;
+  }
+
+  .continue-cover {
+    position: relative;
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 28px;
+    height: 40px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: var(--accent);
+    color: var(--on-accent);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 18%);
+    transition: transform 120ms var(--fast-out-slow-in), box-shadow 120ms var(--fast-out-slow-in);
+  }
+
+  .continue-tab:hover .continue-cover {
+    transform: translateY(-1px);
+    box-shadow: 0 2px 6px rgb(0 0 0 / 22%);
+  }
+
+  .continue-cover.has-cover {
+    background: var(--surface-variant);
+  }
+
+  .continue-cover img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .app-tab .continue-cover .icon {
+    width: 16px;
+    height: 16px;
+  }
+
+  .continue-cover .nav-read {
+    height: 2.5px;
+  }
+
   .chrome-text-button {
     color: var(--accent);
   }
@@ -7431,6 +7480,15 @@ a.tile.away .tile-text {
   gap: 0;
   border-top: 1px solid var(--reader-line);
   padding-bottom: max(0.15rem, env(safe-area-inset-bottom));
+}
+
+/* Moved to where another browser left the book: the note stands over the reader's bottom bar, or the page's foot without it. */
+.reader .snackbar {
+  bottom: calc(var(--reader-bottom, 0px) + 16px);
+}
+
+.reader.immersive .snackbar {
+  bottom: calc(16px + env(safe-area-inset-bottom));
 }
 
 .reader .icon-button {

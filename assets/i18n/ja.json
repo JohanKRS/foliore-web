@@ -657,6 +657,8 @@
   "reader.loading": "本を開いています…",
   "reader.margins": "余白",
   "reader.mode": "移動方法",
+  "reader.movedHere": "前回の続きから表示しています",
+  "reader.moveBack": "元に戻す",
   "reader.next": "次へ",
   "reader.noBookmarks": "しおりはまだありません。",
   "reader.noResults": "結果がありません。",

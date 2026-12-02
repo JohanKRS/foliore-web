@@ -657,6 +657,8 @@
   "reader.loading": "正在打开图书…",
   "reader.margins": "页边距",
   "reader.mode": "翻页方式",
+  "reader.movedHere": "已从上次停下的地方继续",
+  "reader.moveBack": "撤销",
   "reader.next": "下一页",
   "reader.noBookmarks": "尚无书签。",
   "reader.noResults": "无搜索结果。",
