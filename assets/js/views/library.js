@@ -18,7 +18,6 @@ import { prefetchDetails } from '../books.js';
 
 // The library's display options are kept in this browser, like the app keeps them on the phone.
 const STORE = 'foliore.library';
-const FILTERS = ['all', 'needsReview', 'prepared', 'errors'];
 const SERIES = ['all', 'with', 'without'];
 const SORTS = ['importedNewest', 'recentlyRead', 'titleAsc', 'titleDesc', 'authorAsc', 'authorDesc', 'yearDesc', 'yearAsc', 'series'];
 // How big the grid is. A phone (a screen whose short side is under 600 px,
@@ -31,7 +30,7 @@ const PHONE = Math.min(window.screen.width, window.screen.height) < 600;
 const COLUMNS = PHONE ? ['auto', '1', '2', '3', '4'] : ['small', 'medium', 'large', 'xlarge'];
 const COLUMNS_KEY = PHONE ? 'columnsPhone' : 'coverSize';
 const COVER_WIDTHS = { small: 110, medium: 150, large: 200, xlarge: 260 };
-const DEFAULTS = { filter: 'all', series: 'all', sort: 'importedNewest', columns: PHONE ? '2' : 'medium', showTitle: true, showAuthor: true, showSeries: true };
+const DEFAULTS = { series: 'all', sort: 'importedNewest', columns: PHONE ? '2' : 'medium', showTitle: true, showAuthor: true, showSeries: true };
 
 function savedOptions() {
   try {
@@ -46,7 +45,6 @@ function loadOptions() {
   const pick = (name, allowed) => (allowed.includes(saved[name]) ? saved[name] : DEFAULTS[name]);
   const flag = (name) => (typeof saved[name] === 'boolean' ? saved[name] : DEFAULTS[name]);
   return {
-    filter: pick('filter', FILTERS),
     series: pick('series', SERIES),
     sort: pick('sort', SORTS),
     columns: COLUMNS.includes(saved[COLUMNS_KEY]) ? saved[COLUMNS_KEY] : DEFAULTS.columns,
@@ -157,15 +155,6 @@ const year = (book) => {
   return match ? Number(match[0]) : null;
 };
 const authorKey = (book) => (book.sortAuthor || '').trim() || (book.authors || []).find((author) => author.trim()) || null;
-
-function matchesFilter(book, filter) {
-  switch (filter) {
-    case 'needsReview': return book.status === 'NEEDS_REVIEW';
-    case 'prepared': return book.status === 'PREPARED';
-    case 'errors': return book.status === 'ERROR';
-    default: return true;
-  }
-}
 
 function matchesSeries(book, series) {
   if (series === 'with') return hasSeries(book);
@@ -310,12 +299,10 @@ function gridLayout(columns) {
   return { className: 'auto', style: { '--cover-min': `${COVER_WIDTHS[columns] || 150}px` } };
 }
 
-function OrganizeDialog({ options, onChange, onSelect, onClose }) {
+function OrganizeDialog({ options, onChange, onClose }) {
   const set = (name) => (value) => onChange({ ...options, [name]: value });
   return html`
     <${Dialog} title=${t('organize.title')} onClose=${onClose} className="organize">
-      <${Choices} name="filter" legend=${t('organize.status')} values=${FILTERS} value=${options.filter}
-        labelKey=${(value) => t(`filter.${value}`)} onChange=${set('filter')} />
       <${Choices} name="series" legend=${t('organize.series')} values=${SERIES} value=${options.series} columns=${3}
         labelKey=${(value) => t(`seriesFilter.${value}`)} onChange=${set('series')} />
       <${Choices} name="sort" legend=${t('organize.sort')} values=${SORTS} value=${options.sort}
@@ -331,12 +318,6 @@ function OrganizeDialog({ options, onChange, onSelect, onClose }) {
               <span>${t(`organize.${name}`)}</span>
             </label>`)}
         </div>
-      </fieldset>
-      <fieldset class="option-group">
-        <legend>${t('library.selectBooks')}</legend>
-        <button type="button" class="button wide" onClick=${onSelect}>
-          <span class="icon icon-select" aria-hidden="true"></span>${t('library.selectBooks')}
-        </button>
       </fieldset>
       <div class="actions end">
         <button type="button" class="button" onClick=${() => onChange({ ...DEFAULTS })}>${t('organize.reset')}</button>
@@ -400,9 +381,9 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
   const words = useMemo(() => fold(query).split(/\s+/).filter(Boolean), [query]);
   const visible = useMemo(() => {
     if (!books) return [];
-    const filtered = books.filter((book) => matchesFilter(book, options.filter) && matchesSeries(book, options.series) && matchesQuery(book, words));
+    const filtered = books.filter((book) => matchesSeries(book, options.series) && matchesQuery(book, words));
     return sortBooks(filtered, options.sort);
-  }, [books, options.filter, options.series, options.sort, words]);
+  }, [books, options.series, options.sort, words]);
 
   // The list goes back where it was left, once: as the screen opens with the books or, when they arrive
   // later (the page was loaded here), only if the person has not moved it yet.
@@ -648,7 +629,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
     setSharing(selectedIds.map((id) => byId.get(id)).filter(Boolean).map((book) => ({ id: book.id, title: book.title, authors: book.authors })));
   }
 
-  const filtered = options.filter !== 'all' || options.series !== 'all';
+  const filtered = options.series !== 'all';
 
   const hasBooks = Boolean(books && books.length > 0);
   const headerActions = html`
@@ -706,18 +687,15 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
       ${hasBooks && html`
         ${filtered && html`
           <p class="filters-line">
-            ${t('library.filteredBy', {
-              filters: [options.filter !== 'all' ? t(`filter.${options.filter}`) : null, options.series !== 'all' ? t(`seriesFilter.${options.series}`) : null]
-                .filter(Boolean).join(' · '),
-            })}
-            <button type="button" class="link-button" onClick=${() => changeOptions({ ...options, filter: 'all', series: 'all' })}>
+            ${t('library.filteredBy', { filters: t(`seriesFilter.${options.series}`) })}
+            <button type="button" class="link-button" onClick=${() => changeOptions({ ...options, series: 'all' })}>
               ${t('library.clearFilters')}
             </button>
           </p>`}
         ${visible.length === 0
           ? html`<div class="no-results">
               <p>${t('library.noResults')}</p>
-              <button type="button" class="button" onClick=${() => { setQuery(''); changeOptions({ ...options, filter: 'all', series: 'all' }); }}>
+              <button type="button" class="button" onClick=${() => { setQuery(''); changeOptions({ ...options, series: 'all' }); }}>
                 ${t('library.showAll')}
               </button>
             </div>`
@@ -732,8 +710,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
             </ul>`}`}
 
       ${organizing && html`
-        <${OrganizeDialog} options=${options} onChange=${changeOptions} onClose=${() => setOrganizing(false)}
-          onSelect=${() => { setOrganizing(false); setBatch(true); }} />`}
+        <${OrganizeDialog} options=${options} onChange=${changeOptions} onClose=${() => setOrganizing(false)} />`}
       ${kindle && kindle.progress && html`<${KindleProgress} progress=${kindle.progress} />`}
       ${kindle && kindle.report && (kindle.report.items.length === 1 || !kindle.report.emailCount && kindle.report.failure && kindle.report.failure.error
         ? html`<${KindleResult} report=${kindle.report} onClose=${() => setKindle(null)} />`
