@@ -131,7 +131,8 @@ final class Importer
             $at = self::timestamp($this->now);
             $metadata = $parsed['metadata'];
             $authors = $incomingAuthors;
-            $result = Database::transaction($this->pdo, function () use ($sha256, $bookId, $at, $original, $kept, $sourceFormat, $coverBlob, $thumbBlob, $technical, $metadata, $authors, $displayName, $fingerprint): array {
+            $coverSize = $cover === null ? [0, 0] : CoverHistory::size($cover['cover']);
+            $result = Database::transaction($this->pdo, function () use ($sha256, $bookId, $at, $original, $kept, $sourceFormat, $coverBlob, $thumbBlob, $coverSize, $technical, $metadata, $authors, $displayName, $fingerprint): array {
                 // Checked again inside the write lock: two uploads of the same file can overlap.
                 $existing = $this->books->findIdByHash($sha256);
                 if ($existing !== null) {
@@ -180,6 +181,10 @@ final class Importer
                 $format = $sourceFormat ?? 'EPUB';
                 $this->books->addOriginal($bookId, Installer::uuid() . '.' . strtolower($format), self::originalName($displayName, $format), $format, $kept['id'], $kept['size'], $at);
                 $this->books->addChange($bookId, 'imported', $at);
+                if ($coverBlob !== null && $thumbBlob !== null) {
+                    // The EPUB's own cover starts the book's cover history.
+                    (new CoverHistory($this->pdo, $this->blobs))->add($bookId, 'original', $coverBlob, $thumbBlob, $coverSize[0], $coverSize[1], $at);
+                }
                 return ['status' => 'imported', 'bookId' => $bookId];
             });
             if ($result['status'] !== 'imported') {

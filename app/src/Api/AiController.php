@@ -21,6 +21,8 @@ use Foliore\Http\HttpError;
 use Foliore\Http\Request;
 use Foliore\Http\Response;
 use Foliore\Library\Books;
+use Foliore\Library\CoverHistory;
+use Foliore\Library\Importer;
 use Foliore\Metadata\Fields;
 use Foliore\Metadata\Languages;
 use Foliore\Security\LibraryKey;
@@ -334,8 +336,12 @@ final class AiController
             $cover = $service->reviewed($cover, $draw, $draft, $plan, $bookId, $compare, $shown ?? 'en');
             $review = $cover['review'];
         }
+        // Every cover drawn is kept in the book's cover history, used or not.
+        $version = is_string($data['version'] ?? null) && isset(CoverDesign::VERSIONS[$data['version']]) ? $data['version'] : null;
+        $kept = $this->history()->keep($bookId, 'generated', $cover['bytes'], $key->publicKey, $this->app->now(), Importer::timestamp($this->app->now()),
+            array_filter(['version' => $version, 'review' => $review, 'series' => $planLines !== [] || $references !== [] || $model !== null], static fn (mixed $value): bool => $value !== null && $value !== false));
         $id = $this->candidates()->put($bookId, $cover['bytes'], $key->publicKey, [
-            'kind' => 'generated', 'prompt' => $cover['prompt'], 'style' => $style, 'reference' => $reference,
+            'kind' => 'generated', 'prompt' => $cover['prompt'], 'style' => $style, 'reference' => $reference, 'history' => $kept['id'] ?? null,
         ]);
         // A sibling the image model could not draw from the model image is drawn from words, and says so.
         return Response::json(['candidate' => ['id' => $id, 'fromModel' => $cover['fromModel'], 'review' => $review] + self::size($cover['bytes'])]);
@@ -543,7 +549,8 @@ final class AiController
         if (!AiService::usableCover($cover['bytes'])) {
             throw new HttpError(502, 'ai_request_failed', 'The image is not a usable cover.');
         }
-        $id = $this->candidates()->put($bookId, $cover['bytes'], $key->publicKey, ['kind' => 'enhanced']);
+        $kept = $this->history()->keep($bookId, 'enhanced', $cover['bytes'], $key->publicKey, $this->app->now(), Importer::timestamp($this->app->now()), ['scale' => $scale]);
+        $id = $this->candidates()->put($bookId, $cover['bytes'], $key->publicKey, ['kind' => 'enhanced', 'history' => $kept['id'] ?? null]);
         return Response::json(['candidate' => ['id' => $id] + self::size($cover['bytes'])]);
     }
 
@@ -597,8 +604,17 @@ final class AiController
         if ($kept === null) {
             throw new HttpError(404, 'ai_cover_expired');
         }
-        $book = LibraryController::editorFor($this->app)->replaceCover($bookId, $kept['bytes'], $key);
         $meta = $kept['meta'];
+        $editor = LibraryController::editorFor($this->app);
+        // A cover the AI drew or improved is in the history already; a cover found on the web joins it when used.
+        $history = is_string($meta['history'] ?? null) ? $this->history()->get($meta['history']) : null;
+        $book = $history !== null && $history['bookId'] === $bookId
+            ? $editor->useHistoryCover($bookId, $history['id'])
+            : $editor->replaceCover($bookId, $kept['bytes'], $key, match ($meta['kind'] ?? null) {
+                'generated' => 'generated',
+                'enhanced' => 'enhanced',
+                default => 'found',
+            });
         if (($meta['kind'] ?? null) === 'generated' && is_string($meta['prompt'] ?? null) && is_string($meta['style'] ?? null)) {
             $metadata = $book['metadata'];
             $this->prompts()->add(
@@ -786,6 +802,12 @@ final class AiController
     private function prompts(): CoverPrompts
     {
         return new CoverPrompts($this->app->settings());
+    }
+
+    private function history(): CoverHistory
+    {
+        $pdo = $this->app->pdo();
+        return new CoverHistory($pdo, new BlobStore($pdo, $this->app->libraryDir()));
     }
 
     private function candidates(): Candidates

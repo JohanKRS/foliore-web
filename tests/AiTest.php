@@ -11,6 +11,7 @@ use Foliore\Ai\CoverDesign;
 use Foliore\Ai\CoverPrompts;
 use Foliore\Ai\ImageSizes;
 use Foliore\Ai\OpenAi;
+use Foliore\Library\Books;
 use Foliore\App;
 use Foliore\Background\Jobs;
 use Foliore\Background\Spawn;
@@ -672,6 +673,95 @@ final class AiTest extends TestCase
         $this->answers[] = $image([10, 20, 30]);
         $this->assertSame(null, self::body($call('POST', 'ai/generate-cover', $ask(['review' => false])))['candidate']['review']);
         $this->assertSame(1, count($this->sent));
+    }
+
+    public function testEveryCoverABookHadIsKept(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $get = fn (string $route, array $query = []) => $this->request($app, 'GET', $route, null, $cookies, [], '203.0.113.7', $query);
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
+        $other = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Other', 'identifier' => 'urn:uuid:other', 'text' => 'Other text.']));
+        $history = fn (?string $book = null): array => self::body($get('covers', $book === null ? [] : ['book' => $book]));
+        $sources = static fn (array $list): array => array_map(static fn (array $cover): array => [$cover['source'], $cover['current']], $list['covers']);
+        $blobs = static fn (): int => (int) $app->pdo()->query('SELECT COUNT(*) FROM blob')->fetchColumn();
+
+        // The EPUB's own cover starts the history, as the book's cover.
+        $first = $history($bookId);
+        $this->assertSame([['original', true]], $sources($first));
+        $this->assertSame([$bookId], array_column($first['books'], 'id'));
+        $this->assertSame([600, 900], [$first['covers'][0]['width'], $first['covers'][0]['height']]);
+        $this->assertTrue($first['covers'][0]['bytes'] > 0 && $first['bytes'] === $first['covers'][0]['bytes']);
+        $this->assertSame(2, count($history()['covers']), 'every book\'s, with the books they belong to');
+        $this->assertSame(2, count($history()['books']));
+        $original = $first['covers'][0]['id'];
+
+        // A cover sent from the computer joins it; the one before stays.
+        $this->now += 10;
+        $this->assertSame(200, $this->rawRequest($app, 'POST', ['api' => 'books/cover', 'id' => $bookId], self::jpeg(800, 1200, [200, 0, 0]), $cookies, $csrf)->status);
+        $this->assertSame([['uploaded', true], ['original', false]], $sources($history($bookId)));
+
+        // Every cover the AI draws is kept at once, used or not, and using one adds nothing.
+        $this->now += 10;
+        $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(1024, 1536, [10, 20, 30]))]]])];
+        $candidate = self::body($call('POST', 'ai/generate-cover', ['id' => $bookId, 'metadata' => ['title' => 'A Test Book'], 'version' => 'symbol']))['candidate'];
+        $list = $history($bookId);
+        $this->assertSame([['generated', false], ['uploaded', true], ['original', false]], $sources($list));
+        $this->assertSame(['version' => 'symbol'], $list['covers'][0]['details']);
+        $before = $blobs();
+        $book = self::body($call('POST', 'ai/use-cover', ['id' => $bookId, 'candidate' => $candidate['id']]))['book'];
+        $this->assertSame([['generated', true], ['uploaded', false], ['original', false]], $sources($history($bookId)));
+        $this->assertSame($before, $blobs(), 'the book\'s cover shares the history\'s blobs');
+        $generated = $list['covers'][0]['id'];
+
+        // A cover of the history is the book's cover again; the EPUB's own counts as recovered.
+        $used = self::body($call('POST', 'covers/use', ['id' => $original]))['book'];
+        $this->assertSame([['generated', false], ['uploaded', false], ['original', true]], $sources($history($bookId)));
+        $this->assertTrue($used['coverFull'] !== $book['coverFull']);
+        $changes = (new Books($app->pdo()))->changes($bookId);
+        $this->assertSame('{"type":"cover_recovered"', substr((string) end($changes), 0, 25));
+        $this->assertSame(404, $call('POST', 'covers/use', ['id' => str_repeat('0', 32)])->status);
+
+        // Its pictures, small or whole, and one to save.
+        $thumb = $get('covers/image', ['id' => $generated]);
+        $full = $get('covers/image', ['id' => $generated, 'size' => 'full']);
+        $this->assertSame(['image/jpeg', 'image/jpeg'], [$thumb->headers['Content-Type'], $full->headers['Content-Type']]);
+        $this->assertSame([1024, 1536], array_slice(getimagesizefromstring($full->body), 0, 2));
+        $this->assertTrue(strlen($thumb->body) < strlen($full->body));
+        $download = $get('covers/image', ['id' => $generated, 'download' => '1']);
+        $this->assertTrue(str_contains($download->headers['Content-Disposition'], "filename*=UTF-8''A%20Test%20Book%20-%20" . substr($generated, 0, 6) . '.jpg'), $download->headers['Content-Disposition']);
+        $this->assertSame(404, $get('covers/image', ['id' => 'nope'])->status);
+
+        // Deleting keeps the cover in use, and lets the others' files go.
+        $uploaded = $history($bookId)['covers'][1]['id'];
+        $before = $blobs();
+        $this->assertSame(['deleted' => 2, 'inUse' => 1], self::body($call('POST', 'covers/delete', ['ids' => [$generated, $uploaded, $original, 'nope', $generated]])));
+        $this->assertSame([['original', true]], $sources($history($bookId)));
+        $this->assertSame($before - 4, $blobs());
+        $this->assertSame(400, $call('POST', 'covers/delete', ['ids' => []])->status);
+
+        // A book whose EPUB cover is not in the history gets it back from the EPUB, once, without changing its cover.
+        $this->now += 10;
+        $this->assertSame(200, $this->rawRequest($app, 'POST', ['api' => 'books/cover', 'id' => $other], self::jpeg(800, 1200, [0, 200, 0]), $cookies, $csrf)->status);
+        $epubOwn = array_values(array_filter($history($other)['covers'], static fn (array $cover): bool => $cover['source'] === 'original'))[0]['id'];
+        $this->assertSame(['deleted' => 1, 'inUse' => 0], self::body($call('POST', 'covers/delete', ['ids' => [$epubOwn]])));
+        $kept = self::body($call('POST', 'covers/original', ['book' => $other]))['cover'];
+        $this->assertSame('original', $kept['source']);
+        $this->assertSame([['original', false], ['uploaded', true]], $sources($history($other)));
+        $this->assertSame($kept['id'], self::body($call('POST', 'covers/original', ['book' => $other]))['cover']['id']);
+        // "Cover from the EPUB" uses it.
+        $this->assertSame(200, $call('POST', 'books/recover-cover', ['id' => $other])->status);
+        $this->assertSame([['original', true], ['uploaded', false]], $sources($history($other)));
+
+        // A cover set before the history began joins it when the history is shown.
+        $app->pdo()->exec("DELETE FROM cover_history WHERE book_id = '$other'");
+        $this->assertSame([['library', true]], $sources($history($other)));
+
+        // A book in the Trash is left out of every book's history; one deleted for good takes its covers.
+        $this->assertSame(200, $call('POST', 'books/trash', ['ids' => [$other]])->status);
+        $this->assertSame([$bookId], array_column($history()['books'], 'id'));
+        $this->assertSame(200, $call('POST', 'trash/empty', [])->status);
+        $this->assertSame(0, (int) $app->pdo()->query("SELECT COUNT(*) FROM cover_history WHERE book_id = '$other'")->fetchColumn());
+        $this->assertSame('book_not_found', self::errorCode($get('covers', ['book' => $other])));
     }
 
     public function testACoverIsImprovedAtTheResolutionChosen(): void

@@ -202,7 +202,7 @@ final class LibraryController
         if (Enricher::coverSize($bytes) === null) {
             throw new HttpError(422, 'unreadable_image');
         }
-        $book = $this->editor()->replaceCover($bookId, $bytes, Guard::libraryKey($this->app, $session));
+        $book = $this->editor()->replaceCover($bookId, $bytes, Guard::libraryKey($this->app, $session), 'found', ['from' => (string) parse_url($url, PHP_URL_HOST)]);
         return Response::json(['book' => self::detail($book, new Books($this->app->pdo()))]);
     }
 

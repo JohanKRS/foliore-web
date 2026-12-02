@@ -180,6 +180,12 @@ final class Books
         foreach ($this->originals($id) as $original) {
             $blobs[] = $original['blobId'];
         }
+        $history = $this->pdo->prepare('SELECT cover_blob, thumb_blob FROM cover_history WHERE book_id = ?');
+        $history->execute([$id]);
+        foreach ($history->fetchAll() as $entry) {
+            array_push($blobs, (string) $entry['cover_blob'], (string) $entry['thumb_blob']);
+        }
+        $this->pdo->prepare('DELETE FROM cover_history WHERE book_id = ?')->execute([$id]);
         $this->pdo->prepare('DELETE FROM book_original WHERE book_id = ?')->execute([$id]);
         $this->pdo->prepare('DELETE FROM book_change WHERE book_id = ?')->execute([$id]);
         $this->pdo->prepare('DELETE FROM epub_technical_info WHERE book_id = ?')->execute([$id]);

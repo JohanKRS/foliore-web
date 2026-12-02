@@ -51,6 +51,7 @@ final class Router
         $profile = new ProfileController($this->app);
         $shares = new ShareController($this->app);
         $updates = new UpdatesController($this->app);
+        $covers = new CoversController($this->app);
 
         return match ($request->method . ' ' . $route) {
             'GET state' => $auth->state($request),
@@ -87,6 +88,11 @@ final class Router
             'POST trash/empty' => $library->emptyTrash($request),
             'POST books/cover' => $library->uploadCover($request),
             'POST books/recover-cover' => $library->recoverCover($request),
+            'GET covers' => $covers->list($request),
+            'GET covers/image' => $covers->image($request),
+            'POST covers/use' => $covers->use($request),
+            'POST covers/delete' => $covers->delete($request),
+            'POST covers/original' => $covers->original($request),
             'POST books/prepare' => $library->prepare($request),
             'POST books/export' => $library->export($request),
             'POST books/open' => $library->open($request),

@@ -118,21 +118,96 @@ final class Editor
         });
     }
 
-    /** Sets a new cover from an image file's bytes. */
-    public function replaceCover(string $bookId, string $imageBytes, LibraryKey $key): array
+    /**
+     * Sets a new cover from an image file's bytes, and keeps it in the
+     * book's cover history as coming from $source (CoverHistory::SOURCES).
+     */
+    public function replaceCover(string $bookId, string $imageBytes, LibraryKey $key, string $source = 'uploaded', array $details = []): array
     {
         $this->require($bookId);
         $rendered = CoverImage::render($imageBytes);
         if ($rendered === null) {
             throw new HttpError(422, 'unreadable_image');
         }
-        return $this->storeCover($bookId, $rendered, $key, 'cover_updated');
+        return $this->storeCover($bookId, $rendered, $key, 'cover_updated', $source, $details);
+    }
+
+    /**
+     * Makes a cover of the book's history its cover, sharing its blobs: the
+     * EPUB's own counts as read again from the EPUB.
+     */
+    public function useHistoryCover(string $bookId, string $entryId): array
+    {
+        $this->require($bookId);
+        $history = new CoverHistory($this->pdo, $this->blobs);
+        $entry = $history->get($entryId);
+        if ($entry === null || $entry['bookId'] !== $bookId) {
+            throw new HttpError(404, 'not_found');
+        }
+        $previous = [];
+        $result = Database::transaction($this->pdo, function () use ($bookId, $entry, &$previous): ?array {
+            $current = $this->books->get($bookId);
+            if ($current === null) {
+                return null;
+            }
+            $previous = [$current['book']['coverImagePath'], $current['book']['coverThumbPath']];
+            $book = array_replace($this->edited($current['book']), ['coverImagePath' => $entry['cover'], 'coverThumbPath' => $entry['thumb']]);
+            $this->books->saveBook($book);
+            $this->books->addChange($bookId, $entry['source'] === 'original' ? 'cover_recovered' : 'cover_updated', $book['updatedAt'], $book['revision']);
+            return $this->books->get($bookId);
+        });
+        if ($result === null) {
+            throw new HttpError(404, 'book_not_found');
+        }
+        $this->blobs->deleteUnused($previous);
+        return $result;
     }
 
     /** Reads the cover again from the book's EPUB, for books imported without one. */
     public function recoverCover(string $bookId, LibraryKey $key): array
     {
         $current = $this->require($bookId);
+        // The EPUB's own cover, when the history has it already.
+        foreach ((new CoverHistory($this->pdo, $this->blobs))->entries($bookId) as $entry) {
+            if ($entry['source'] === 'original') {
+                return $this->useHistoryCover($bookId, $entry['id']);
+            }
+        }
+        $bytes = $this->epubCover($current, $key);
+        $rendered = $bytes === null ? null : CoverImage::render($bytes);
+        if ($rendered === null) {
+            throw new HttpError(422, 'no_cover_in_epub');
+        }
+        return $this->storeCover($bookId, $rendered, $key, 'cover_recovered', 'original');
+    }
+
+    /**
+     * The EPUB's own cover in the book's history, read from the EPUB when
+     * the history doesn't have it yet (books whose cover changed before the
+     * history began), without making it the book's cover.
+     *
+     * @return array{id: string, bookId: string, source: string, cover: string, thumb: string, width: int, height: int, createdAt: string, details: array}
+     */
+    public function keepOriginalCover(string $bookId, LibraryKey $key): array
+    {
+        $current = $this->require($bookId);
+        $history = new CoverHistory($this->pdo, $this->blobs);
+        foreach ($history->entries($bookId) as $entry) {
+            if ($entry['source'] === 'original') {
+                return $entry;
+            }
+        }
+        $bytes = $this->epubCover($current, $key);
+        $kept = $bytes === null ? null : $history->keep($bookId, 'original', $bytes, $key->publicKey, $this->now, Importer::timestamp($this->now));
+        if ($kept === null) {
+            throw new HttpError(422, 'no_cover_in_epub');
+        }
+        return (array) $history->get($kept['id']);
+    }
+
+    /** The cover image inside the book's original EPUB, or null. */
+    private function epubCover(array $current, LibraryKey $key): ?string
+    {
         $path = $this->temp->create('.epub');
         try {
             $this->blobs->readToFile($current['book']['originalFilePath'], $key, $path);
@@ -148,11 +223,7 @@ final class Editor
         } finally {
             @unlink($path);
         }
-        $rendered = $bytes === null ? null : CoverImage::render($bytes);
-        if ($rendered === null) {
-            throw new HttpError(422, 'no_cover_in_epub');
-        }
-        return $this->storeCover($bookId, $rendered, $key, 'cover_recovered');
+        return $bytes;
     }
 
     /** Writes the prepared EPUB with the library's metadata and cover. */
@@ -418,13 +489,18 @@ final class Editor
         $this->blobs->deleteUnused([$blob]);
     }
 
-    /** @param array{cover: string, thumb: string} $rendered */
-    private function storeCover(string $bookId, array $rendered, LibraryKey $key, string $change): array
+    /**
+     * The book's new cover, kept in its cover history too (the same blobs).
+     *
+     * @param array{cover: string, thumb: string} $rendered
+     */
+    private function storeCover(string $bookId, array $rendered, LibraryKey $key, string $change, string $source, array $details = []): array
     {
         $cover = $this->blobs->putString($rendered['cover'], $key->publicKey, $this->now)['id'];
         $thumb = $this->blobs->putString($rendered['thumb'], $key->publicKey, $this->now)['id'];
+        $size = CoverHistory::size($rendered['cover']);
         $previous = [];
-        $result = Database::transaction($this->pdo, function () use ($bookId, $cover, $thumb, $change, &$previous): ?array {
+        $result = Database::transaction($this->pdo, function () use ($bookId, $cover, $thumb, $size, $change, $source, $details, &$previous): ?array {
             $current = $this->books->get($bookId);
             if ($current === null) {
                 return null;
@@ -433,6 +509,7 @@ final class Editor
             $book = array_replace($this->edited($current['book']), ['coverImagePath' => $cover, 'coverThumbPath' => $thumb]);
             $this->books->saveBook($book);
             $this->books->addChange($bookId, $change, $book['updatedAt'], $book['revision']);
+            (new CoverHistory($this->pdo, $this->blobs))->add($bookId, $source, $cover, $thumb, $size[0], $size[1], $book['updatedAt'], $details);
             return $this->books->get($bookId);
         });
         if ($result === null) {
