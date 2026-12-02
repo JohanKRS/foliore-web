@@ -47,6 +47,11 @@ final class OpenAi
     /**
      * A Responses API request with the chosen text model and effort, answered whole.
      *
+     * Requests of one kind (the schema's name) share a prompt_cache_key: they
+     * start alike (the instructions first, then what a set of covers shares),
+     * and OpenAI sends them to the same servers, which read that start from
+     * their prompt cache at a fraction of the price.
+     *
      * @throws AiFailure
      */
     public function response(array $body): array
@@ -54,6 +59,18 @@ final class OpenAi
         $request = $body + ['model' => $this->textModel];
         if ($this->effort !== null && AiModels::reasons($this->textModel)) {
             $request['reasoning'] = ['effort' => $this->effort];
+        }
+        $kind = $body['text']['format']['name'] ?? null;
+        if (is_string($kind) && !isset($request['prompt_cache_key'])) {
+            try {
+                return $this->post(self::RESPONSES, $request + ['prompt_cache_key' => $kind], self::MAX_BODY_BYTES);
+            } catch (AiFailure $failure) {
+                // A model or endpoint that does not know the parameter refuses it; the request goes again without.
+                if ($failure->reason !== 'request_failed' || !str_contains((string) $failure->detail, 'prompt_cache_key')) {
+                    throw $failure;
+                }
+                error_log('[Foliore] AI request again without prompt_cache_key: ' . $failure->detail);
+            }
         }
         return $this->post(self::RESPONSES, $request, self::MAX_BODY_BYTES);
     }

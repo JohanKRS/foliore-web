@@ -433,13 +433,18 @@ final class AiService
      * or a new drawing that fails keeps the cover as it is: it has been
      * paid for.
      *
+     * The review sends first what every cover of the set shares (the
+     * instructions, the note's language, the covers it compares with, the
+     * set's plan) and the book and its new cover last, so OpenAI reads the
+     * rest from its prompt cache for the set's other covers and new drawings.
+     *
      * @param array{bytes: string, prompt: string, fromModel: bool} $cover
      * @param callable(string): array{bytes: string, prompt: string, fromModel: bool} $redraw the same drawing again, with what to get right
-     * @param list<string> $planLines as CoverDesign::planLines gives them for this book
+     * @param array<string, mixed>|null $plan the set's plan, as CoverDesign::plan gives it
      * @param list<array{label: string, bytes: string}> $compare covers of the series the new one must look like
      * @return array{bytes: string, prompt: string, fromModel: bool, review: ?array{verdict: string, problems: list<string>, note: string, corrections: int}} verdict ok, fix or unchecked
      */
-    public function reviewed(array $cover, callable $redraw, array $draft, array $planLines, array $compare, string $noteLanguage): array
+    public function reviewed(array $cover, callable $redraw, array $draft, ?array $plan, string $bookId, array $compare, string $noteLanguage): array
     {
         $compare = array_slice($compare, 0, CoverDesign::MAX_REVIEW_COMPARE);
         $series = trim((string) ($draft['seriesName'] ?? ''));
@@ -449,13 +454,14 @@ final class AiService
             'Author(s): ' . implode(', ', $draft['authors']),
             'Series: ' . $series . (($draft['seriesIndex'] ?? null) === null ? '' : ' #' . self::seriesIndex($draft['seriesIndex'])),
         ];
-        $text = CoverDesign::reviewText($book, $series !== '', $planLines, array_column($compare, 'label'), $noteLanguage);
+        $shared = CoverDesign::reviewShared($plan === null ? [] : CoverDesign::planSetLines($plan), array_column($compare, 'label'), $noteLanguage);
+        $text = CoverDesign::reviewText($book, $series !== '', $plan === null ? [] : CoverDesign::planCoverLines($plan, $bookId));
         $others = array_column($compare, 'bytes');
         $corrections = 0;
         $review = null;
         while (true) {
             try {
-                $review = $this->reviewCover($cover['bytes'], $text, $others);
+                $review = $this->reviewCover($shared, $others, $text, $cover['bytes']);
             } catch (AiFailure $failure) {
                 error_log('[Foliore] AI cover review failed, the cover is shown unchecked: ' . $failure->getMessage());
                 // A cover drawn again whose review failed says only that it was drawn again.
@@ -482,16 +488,14 @@ final class AiService
     }
 
     /**
-     * @param list<string> $others
+     * @param list<string> $others the covers of the series it compares with
      * @return array{verdict: string, problems: list<string>, fix: string, note: string}
      * @throws AiFailure
      */
-    private function reviewCover(string $bytes, string $text, array $others): array
+    private function reviewCover(string $shared, array $others, string $text, string $bytes): array
     {
-        $content = [['type' => 'input_text', 'text' => $text]];
-        foreach ([$bytes, ...$others] as $image) {
-            $content[] = ['type' => 'input_image', 'image_url' => OpenAi::dataUrl($image), 'detail' => 'high'];
-        }
+        $image = static fn (string $bytes): array => ['type' => 'input_image', 'image_url' => OpenAi::dataUrl($bytes), 'detail' => 'high'];
+        $content = [['type' => 'input_text', 'text' => $shared], ...array_map($image, $others), ['type' => 'input_text', 'text' => $text], $image($bytes)];
         $payload = self::payload($this->openAi->response([
             'instructions' => CoverDesign::REVIEW_INSTRUCTIONS,
             'input' => [['role' => 'user', 'content' => $content]],
@@ -552,13 +556,15 @@ final class AiService
                 array_push($lines, 'Research brief: ' . trim($book['brief']));
             }
         }
-        if ($references !== []) {
-            array_push($lines, '', CoverDesign::planReferences($references));
-        }
         $instructions = CoverDesign::PLAN_INSTRUCTIONS . "\n\nThe standard every cover of the set meets:\n" . CoverDesign::INSTRUCTIONS . "\n" . CoverDesign::SERIES;
         $body = self::responsesBody($instructions, implode("\n", $lines) . "\n", 'foliore_cover_plan', CoverDesign::planSchema());
-        foreach ($references as $reference) {
-            $body['input'][0]['content'][] = ['type' => 'input_image', 'image_url' => OpenAi::dataUrl($reference['bytes']), 'detail' => 'high'];
+        if ($references !== []) {
+            // The covers chosen go before the set's books: the plans of the series' other sets start the same, which OpenAI reads from its prompt cache.
+            $chosen = [['type' => 'input_text', 'text' => CoverDesign::planReferences($references)]];
+            foreach ($references as $reference) {
+                $chosen[] = ['type' => 'input_image', 'image_url' => OpenAi::dataUrl($reference['bytes']), 'detail' => 'high'];
+            }
+            array_unshift($body['input'][0]['content'], ...$chosen);
         }
         // The books were researched already: the plan needs no search.
         unset($body['tools'], $body['tool_choice']);

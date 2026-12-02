@@ -433,8 +433,31 @@ final class AiTest extends TestCase
         $this->assertSame('foliore_cover_brief', $request['text']['format']['name']);
         $this->assertTrue(str_contains($request['instructions'], 'You research a book on the web for the designer who will draw its cover.'));
         $this->assertTrue(str_contains($request['instructions'], 'Never mention the ending'));
+        $this->assertSame('foliore_cover_brief', $request['prompt_cache_key'], 'requests of a kind share a cache key');
+
+        // It is kept with the book: more covers start from it without searching again, whatever else changed.
+        $this->sent = [];
+        $again = self::body($call('POST', 'ai/cover-brief', ['id' => $bookId, 'metadata' => ['title' => ' a test  BOOK', 'authors' => ['ada lovelace'], 'description' => 'New about.']]));
+        $this->assertSame(['brief' => "Gothic novel.\nFoggy Cornish coast, 1890s.", 'kept' => true], $again);
+        $this->assertSame([], $this->sent);
+        // Another title, author or series is another book to research.
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['brief' => 'Book two of a saga.'])];
+        $this->assertSame('Book two of a saga.', self::body($call('POST', 'ai/cover-brief', ['id' => $bookId,
+            'metadata' => ['title' => 'A Test Book', 'authors' => ['Ada Lovelace'], 'seriesName' => 'Saga', 'seriesIndex' => 2]]))['brief']);
+        $this->assertSame(1, count($this->sent));
         $this->answers[] = ['status' => 200, 'body' => self::answer(['brief' => '  '])];
         $this->assertSame('ai_request_failed', self::errorCode($call('POST', 'ai/cover-brief', ['id' => $bookId, 'metadata' => ['title' => 'A Test Book']])));
+
+        // A model that does not know the cache key gets the request again without it.
+        $this->sent = [];
+        array_push($this->answers, ['status' => 400, 'body' => '{"error":{"message":"Unknown parameter: \'prompt_cache_key\'.","code":"unknown_parameter"}}'],
+            ['status' => 200, 'body' => self::answer(['brief' => 'Short brief.'])]);
+        $this->assertSame('Short brief.', self::body($call('POST', 'ai/cover-brief', ['id' => $bookId, 'metadata' => ['title' => 'Another']]))['brief']);
+        $this->assertSame([true, false], array_map(static fn (array $sent): bool => isset($sent['body']['prompt_cache_key']), $this->sent));
+
+        // It goes with the book.
+        $this->assertSame(200, $call('POST', 'books/delete', ['ids' => [$bookId]])->status);
+        $this->assertSame(0, (int) $app->pdo()->query('SELECT COUNT(*) FROM ai_brief')->fetchColumn());
     }
 
     public function testACoverIsImprovedWithoutChanges(): void
@@ -489,12 +512,13 @@ final class AiTest extends TestCase
             'books' => [['id' => $ids['three'], 'metadata' => ['title' => 'Three', 'authors' => ['Ada Lovelace'], 'seriesName' => 'The Saga', 'seriesIndex' => 3]]]]))['plan'];
         $this->assertSame($planned, $plan);
         $content = $this->sent[0]['body']['input'][0]['content'];
-        $this->assertSame(['input_text', 'input_image', 'input_image'], array_column($content, 'type'));
+        // The covers chosen come first, as the series' other sets start: OpenAI reads them from its cache.
+        $this->assertSame(['input_text', 'input_image', 'input_image', 'input_text'], array_column($content, 'type'));
         $this->assertTrue(str_starts_with($content[1]['image_url'], 'data:image/jpeg;base64,'));
         $this->assertSame([1024, 1536], array_slice(getimagesizefromstring(base64_decode(substr($content[1]['image_url'], 23))), 0, 2), 'fitted to the size the AI draws');
-        $this->assertTrue(str_contains($content[0]['text'], "covers the reader already has for other books of this series, chosen as the look every new cover must keep, in this order:\n1. One (#1)\n2. Two (#2)\n"));
+        $this->assertTrue(str_starts_with($content[0]['text'], "The attached images are covers the reader already has for other books of this series, chosen as the look every new cover must keep, in this order:\n1. One (#1)\n2. Two (#2)\n"));
         $this->assertTrue(str_contains($content[0]['text'], 'Continue their numbering for the new books'));
-        $this->assertTrue(str_contains($content[0]['text'], 'Direction for this set: an idea built on one central symbol or object from the book\'s world, given an unexpected treatment, in the style asked for.'));
+        $this->assertTrue(str_contains($content[3]['text'], 'Direction for this set: an idea built on one central symbol or object from the book\'s world, given an unexpected treatment, in the style asked for.'));
 
         // Each cover is drawn from them, as one more volume; a model of the set is then not used.
         $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(1024, 1536, [20, 20, 20]))]]])];
@@ -599,14 +623,16 @@ final class AiTest extends TestCase
         $this->assertTrue(str_contains($look['instructions'], 'every word on the cover against the words it must carry, letter by letter'));
         $this->assertTrue(str_contains($look['instructions'], 'it is redrawn, never edited'));
         $content = $look['input'][0]['content'];
-        $this->assertSame(['input_text', 'input_image'], array_column($content, 'type'));
-        $this->assertSame(OpenAi::dataUrl($drawn), $content[1]['image_url']);
-        $this->assertTrue(str_starts_with($content[0]['text'], "Check this cover of:\nTitle: O Mapa\nSubtitle: \nAuthor(s): Ada Lovelace\nSeries: \n\nThe words it must carry: the title and the author's name exactly as given above; nothing else."), $content[0]['text']);
-        $this->assertTrue(str_contains($content[0]['text'], 'Write the note in this language: pt-BR.'));
+        $this->assertSame(['input_text', 'input_text', 'input_image'], array_column($content, 'type'));
+        $this->assertSame("Write the note in this language: pt-BR.\n", $content[0]['text']);
+        $this->assertSame(OpenAi::dataUrl($drawn), $content[2]['image_url'], 'the new cover comes last');
+        $this->assertTrue(str_starts_with($content[1]['text'], "Check the last attached image, the new cover of:\nTitle: O Mapa\nSubtitle: \nAuthor(s): Ada Lovelace\nSeries: \n\nThe words it must carry: the title and the author's name exactly as given above; nothing else."), $content[1]['text']);
+        $this->assertTrue(str_contains($look['instructions'], 'Look at the last attached image, the new cover'));
         [$first, $second] = [$this->sent[0]['body']['prompt'], $this->sent[2]['body']['prompt']];
         $this->assertFalse(str_contains($first, 'An earlier attempt'));
         $this->assertSame($first . "\nAn earlier attempt at this cover had problems. Draw it again from the start and get these right:\nThe author line must read \"Ada Lovelace\", letter by letter.\n", $second);
-        $this->assertSame(OpenAi::dataUrl($again), $this->sent[3]['body']['input'][0]['content'][1]['image_url'], 'the new drawing is looked at again');
+        $this->assertSame(OpenAi::dataUrl($again), $this->sent[3]['body']['input'][0]['content'][2]['image_url'], 'the new drawing is looked at again');
+        $this->assertSame(array_slice($content, 0, 2), array_slice($this->sent[3]['body']['input'][0]['content'], 0, 2), 'what comes before it is the same, for the cache');
 
         // Two new drawings at most; then the cover is shown with what is still wrong.
         $this->sent = [];
@@ -634,10 +660,12 @@ final class AiTest extends TestCase
         self::body($call('POST', 'ai/generate-cover', $ask(['references' => [$other], 'plan' => $plan,
             'metadata' => ['title' => 'O Mapa', 'authors' => ['Ada Lovelace'], 'seriesName' => 'Saga', 'seriesIndex' => 2]])));
         $content = $this->sent[1]['body']['input'][0]['content'];
-        $this->assertSame(['input_text', 'input_image', 'input_image'], array_column($content, 'type'));
-        $this->assertTrue(str_contains($content[0]['text'], "Series: Saga #2\n\nThe plan of this set's covers"), $content[0]['text']);
-        $this->assertTrue(str_contains($content[0]['text'], "Title as set: O MAPA\n"));
-        $this->assertTrue(str_contains($content[0]['text'], "covers of the same series, for its visual system only (do not expect their words or motifs):\n2. One (#1), a cover the reader chose from the library as the series' look\n"));
+        // What the set's covers share comes first: the cover it looks like and the plan; the book and its new cover last.
+        $this->assertSame(['input_text', 'input_image', 'input_text', 'input_image'], array_column($content, 'type'));
+        $this->assertTrue(str_contains($content[0]['text'], "The next attached image is a cover of the same series, for its visual system only (do not expect their words or motifs):\n1. One (#1), a cover the reader chose from the library as the series' look\n\nThe plan of this set's covers"), $content[0]['text']);
+        $this->assertTrue(str_contains($content[0]['text'], "Typography, identical on every cover: Didot caps.\n"));
+        $this->assertFalse(str_contains($content[0]['text'], 'O MAPA'), 'this cover\'s words are not shared');
+        $this->assertTrue(str_contains($content[2]['text'], "Series: Saga #2\n\nThis cover, exactly as planned:\nTitle as set: O MAPA\n"), $content[2]['text']);
 
         // Without being asked, as from an older page, nothing looks at it.
         $this->sent = [];

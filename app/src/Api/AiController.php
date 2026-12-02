@@ -9,6 +9,7 @@ use Foliore\Ai\AiModels;
 use Foliore\Ai\AiService;
 use Foliore\Ai\AiSettings;
 use Foliore\Ai\Candidates;
+use Foliore\Ai\CoverBriefs;
 use Foliore\Ai\CoverDesign;
 use Foliore\Ai\CoverDownload;
 use Foliore\Ai\CoverPrompts;
@@ -193,16 +194,25 @@ final class AiController
 
     /**
      * What the AI learned about the book on the web for its covers; the page
-     * asks once per book and sends it with each cover it draws.
+     * asks once per book and sends it with each cover it draws. It is kept
+     * with the book, and searched again only when the title, authors or
+     * series change.
      */
     public function coverBrief(Request $request): Response
     {
         $session = Guard::session($this->app, $request);
         $data = $request->json();
-        $this->requireBook($data['id'] ?? null);
+        $bookId = $this->requireBook($data['id'] ?? null);
         $draft = $this->draft($data);
+        $briefs = new CoverBriefs($this->app->pdo());
+        $kept = $briefs->get($bookId, $draft);
+        if ($kept !== null) {
+            return Response::json(['brief' => $kept, 'kept' => true]);
+        }
         $service = $this->service(Guard::libraryKey($this->app, $session));
-        return Response::json(['brief' => $this->call(static fn (): string => $service->coverBrief($draft))]);
+        $brief = $this->call(static fn (): string => $service->coverBrief($draft));
+        $briefs->put($bookId, $draft, $brief, gmdate('Y-m-d\TH:i:s\Z', $this->app->now()));
+        return Response::json(['brief' => $brief, 'kept' => false]);
     }
 
     /**
@@ -321,7 +331,7 @@ final class AiController
                 $compare[] = ['label' => 'the first cover of this set, the model every other cover of the set follows', 'bytes' => $model];
             }
             $shown = is_string($data['uiLanguage'] ?? null) ? Languages::code(mb_substr($data['uiLanguage'], 0, 32)) : null;
-            $cover = $service->reviewed($cover, $draw, $draft, $planLines, $compare, $shown ?? 'en');
+            $cover = $service->reviewed($cover, $draw, $draft, $plan, $bookId, $compare, $shown ?? 'en');
             $review = $cover['review'];
         }
         $id = $this->candidates()->put($bookId, $cover['bytes'], $key->publicKey, [

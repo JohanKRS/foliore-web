@@ -10,6 +10,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 - **Every AI cover is checked before you see it.** Once a cover is drawn, the text model looks at it: every word against the title, author and volume mark it must carry, letter by letter, with no stray text; the typography; defects such as artifacts, malformed hands or a mock-up instead of a flat cover; and, for a series, the set's plan and the look of the covers it must match (the set's first cover, or the library covers you ticked). A cover it finds wrong is drawn again from the start with what to get right, never edited (an edit loses quality), and checked again, at most twice. Under each cover a short note says what was checked, how many times it was drawn again, or the problem that is left.
 - **The first cover of a set can be redone** in "AI covers", not only the others. The set's other covers, drawn from the earlier first one, stay and are marked, with a button to draw them again from the new one; nothing is redrawn without asking, since every cover costs on your key.
 
+### Changed
+
+- **AI covers cost less.** What the AI finds on the web about a book before drawing its covers is kept with the book, so more covers, another set or a cover drawn again start from it without searching again; it is searched again only when the book's title, authors or series change, and it goes with the book when the book is deleted. Requests to the text model now carry a prompt cache key and put first what they share (the instructions, the covers a set must look like, the set's plan), so OpenAI reads that part from its prompt cache, at a fraction of the price, for every cover of a set and every check of a cover drawn again.
+
 ## [0.14.0] - 2026-12-02
 
 ### Added

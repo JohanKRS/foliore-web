@@ -234,7 +234,18 @@ final class CoverDesign
      */
     public static function planLines(array $plan, string $bookId): array
     {
-        $lines = ['', 'The plan of this set\'s covers, made before any of them was drawn; every cover follows it exactly:',
+        return [...self::planSetLines($plan), ...self::planCoverLines($plan, $bookId)];
+    }
+
+    /**
+     * The plan's part every cover of the set shares.
+     *
+     * @param array<string, mixed> $plan as plan() gives it
+     * @return list<string>
+     */
+    public static function planSetLines(array $plan): array
+    {
+        return ['', 'The plan of this set\'s covers, made before any of them was drawn; every cover follows it exactly:',
             'Concept: ' . $plan['concept'],
             'Typography, identical on every cover: ' . $plan['typography'],
             'Layout: ' . $plan['layout'],
@@ -243,6 +254,17 @@ final class CoverDesign
             'Recurring element: ' . $plan['recurringElement'],
             'Volume mark: ' . $plan['volumeMark'],
         ];
+    }
+
+    /**
+     * The plan's part for this book's cover.
+     *
+     * @param array<string, mixed> $plan as plan() gives it
+     * @return list<string>
+     */
+    public static function planCoverLines(array $plan, string $bookId): array
+    {
+        $lines = [];
         foreach ($plan['covers'] as $cover) {
             if ($cover['bookId'] === $bookId) {
                 array_push($lines, '', 'This cover, exactly as planned:',
@@ -278,7 +300,7 @@ final class CoverDesign
 
     /** How the text model looks at a cover the image model has just drawn, before the reader sees it. */
     public const REVIEW_INSTRUCTIONS = <<<'TEXT'
-        You are the art director of a publishing house, checking a book cover the image model has just drawn, before the reader sees it. Look at the first attached image closely, as at print size.
+        You are the art director of a publishing house, checking a book cover the image model has just drawn, before the reader sees it. Look at the last attached image, the new cover, closely, as at print size.
         Check:
         - Words: every word on the cover against the words it must carry, letter by letter. The title, subtitle, author's name and volume mark read exactly as given and are correctly spelled, with no missing, doubled, swapped, garbled or invented letters or accents, and there is no other text: no stray letters, captions, taglines, publisher names, barcodes or prices.
         - Typography: readable at a glance and well set; nothing cut off by the edges, crowded, badly overlapping the image or too small to read on a shelf.
@@ -293,30 +315,44 @@ final class CoverDesign
         TEXT;
 
     /**
-     * What the review reads about the book: its details, the words its
-     * cover carries (the plan's, or the title and author), and the plan.
+     * What the review reads before the covers of the series it compares
+     * with: the same for every cover of a set and every new drawing of one,
+     * so it comes first and OpenAI can reuse it from its prompt cache.
+     *
+     * @param list<string> $planSet as planSetLines() gives them, or empty
+     * @param list<string> $compare what each attached cover of the series is, in order
+     */
+    public static function reviewShared(array $planSet, array $compare, string $noteLanguage): string
+    {
+        $lines = ['Write the note in this language: ' . $noteLanguage . '.'];
+        if ($compare !== []) {
+            array_push($lines, '', 'The ' . (count($compare) === 1 ? 'next attached image is a cover' : count($compare) . ' next attached images are covers')
+                . ' of the same series, for its visual system only (do not expect their words or motifs):');
+            foreach ($compare as $index => $label) {
+                $lines[] = ($index + 1) . '. ' . $label;
+            }
+        }
+        array_push($lines, ...$planSet);
+        return implode("\n", $lines) . "\n";
+    }
+
+    /**
+     * What the review reads about the cover it checks, just before it: the
+     * book's details and the words its cover carries (the plan's, or the
+     * title and author).
      *
      * @param list<string> $book the book's lines (title, subtitle, authors, series)
-     * @param list<string> $planLines as planLines() gives them, or empty
-     * @param list<string> $compare what each other attached image is
+     * @param list<string> $planCover as planCoverLines() gives them, or empty without a plan
      */
-    public static function reviewText(array $book, bool $series, array $planLines, array $compare, string $noteLanguage): string
+    public static function reviewText(array $book, bool $series, array $planCover): string
     {
-        $lines = ['Check this cover of:', ...$book];
-        if ($planLines === []) {
+        $lines = ['Check the last attached image, the new cover of:', ...$book];
+        if ($planCover === []) {
             array_push($lines, '', 'The words it must carry: the title and the author\'s name exactly as given above'
                 . ($series ? ', and optionally the volume\'s number or mark' : '') . '; nothing else. A subtitle may be left out.');
         } else {
-            array_push($lines, ...$planLines);
+            array_push($lines, ...$planCover);
         }
-        if ($compare !== []) {
-            $lines[] = '';
-            $lines[] = 'The other attached images, in order, are covers of the same series, for its visual system only (do not expect their words or motifs):';
-            foreach ($compare as $index => $label) {
-                $lines[] = ($index + 2) . '. ' . $label;
-            }
-        }
-        array_push($lines, '', 'Write the note in this language: ' . $noteLanguage . '.');
         return implode("\n", $lines) . "\n";
     }
 
