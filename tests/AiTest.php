@@ -5,6 +5,10 @@ declare(strict_types=1);
 namespace Foliore\Tests;
 
 use Foliore\Ai\AboutHtml;
+use Foliore\Ai\Conversations;
+use Foliore\Ai\Work\Work;
+use Foliore\Api\Guard;
+use Foliore\Http\Request;
 use Foliore\Ai\AiModels;
 use Foliore\Ai\CoverDownload;
 use Foliore\Ai\CoverDesign;
@@ -1606,6 +1610,105 @@ final class AiTest extends TestCase
             usleep(100_000);
         }
         $this->assertSame([$direct->status, $direct->body], [$result->status, $result->body]);
+    }
+
+    public function testCoversDrawnInAConversationGoOnOnTheServer(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
+        $image = static fn (array $color): array => ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(1024, 1536, $color))]]])];
+        $ok = ['status' => 200, 'body' => self::answer(['verdict' => 'ok', 'problems' => [], 'fix' => '', 'note' => 'Tudo certo.'])];
+        $metadata = ['title' => 'O Mapa Secreto', 'authors' => ['Ada Lovelace']];
+        // The work runs in a process of its own, which here runs at once; it starts no other.
+        $worker = new App($this->root, fn (): int => $this->now);
+        $worker->openAiPost = $app->openAiPost;
+        $worker->jobProcess = static fn (string $id, string $token): bool => false;
+        $app->jobProcess = fn (string $id, string $token): bool => (new Jobs($worker))->work($id, $token);
+        array_push($this->answers,
+            ['status' => 200, 'body' => self::answer(['brief' => 'Sea fantasy.', 'summary' => 'Fantasia marítima.'])],
+            ['status' => 200, 'body' => self::answer(['themes' => [['name' => 'A bússola', 'idea' => 'A compass rose.'], ['name' => 'O fim do mar', 'idea' => 'The edge of the sea.']]])],
+            $image([10, 60, 40]), $ok, $image([10, 40, 60]), $ok);
+        $started = self::body($call('POST', 'ai/conversations/act', ['kind' => 'covers', 'bookIds' => [$bookId], 'action' => 'generate', 'metadata' => $metadata,
+            'uiLanguage' => 'pt-BR', 'versions' => 2, 'tags' => ['retro', 'nothing'], 'notes' => ' Azul. ']));
+        $conversation = $started['conversation'];
+        $this->assertSame(['covers', [$bookId], 'idle'], [$conversation['kind'], $conversation['bookIds'], $conversation['status']]);
+        $view = $conversation['view'];
+        $this->assertSame([[1, 'done', 'A bússola'], [2, 'done', 'O fim do mar']], array_map(static fn (array $option): array => [$option['number'], $option['state'], $option['theme']['name']], $view['options']));
+        $this->assertSame(['tags' => ['retro'], 'notes' => 'Azul.', 'images' => null], $view['options'][0]['style']);
+        $this->assertSame('ok', $view['options'][0]['candidate']['review']['verdict']);
+        $this->assertSame(['brief' => 'Sea fantasy.', 'summary' => 'Fantasia marítima.'], $view['chat']['research']);
+        $this->assertSame([['kind' => 'covers', 'key' => 'r1', 'keys' => ['r1-0', 'r1-1'], 'first' => true]], $view['chat']['log']);
+        $this->assertSame([null, null, null], [$view['busy'], $view['error'], $view['chatError']]);
+        $this->assertSame([], $this->answers, 'research, themes, and two covers each looked at');
+        $this->assertTrue(str_contains($this->sent[1]['body']['input'][0]['content'][0]['text'], 'Research brief: Sea fantasy.'), 'the themes start from the research');
+        $this->assertTrue(str_contains($this->sent[2]['body']['prompt'], 'A compass rose.'), 'each version is drawn with its theme');
+        // Sealed: the server holds no title, no theme and no answer in the clear.
+        $stored = (string) $app->pdo()->query('SELECT state || summary FROM ai_conversation')->fetchColumn();
+        $this->assertFalse(str_contains($stored, 'Mapa') || str_contains($stored, 'bússola'));
+
+        // The list says what was last said, and the page that opens the book's covers goes on with the conversation.
+        $listed = self::body($call('GET', 'ai/conversations'))['conversations'];
+        $this->assertSame([$conversation['id'], 'idle', 2, 2], [$listed[0]['id'], $listed[0]['status'], $listed[0]['summary']['drawn'], count($listed[0]['summary']['covers'])]);
+        $found = self::body($call('POST', 'ai/conversations/find', ['kind' => 'covers', 'bookIds' => [$bookId]]))['conversation'];
+        $this->assertSame($conversation['id'], $found['id']);
+        $this->assertSame(null, self::body($call('POST', 'ai/conversations/find', ['kind' => 'metadata', 'bookIds' => [$bookId]]))['conversation']);
+
+        // A message: the answer, and what it asks to draw again, drawn from the version it names.
+        array_push($this->answers, ['status' => 200, 'body' => self::answer(['reply' => 'Redesenho a versão 1.', 'redraw' => [
+            ['from' => 1, 'keep' => 'The compass.', 'change' => 'Bigger title.', 'label' => 'título maior'],
+        ]])], $image([10, 60, 90]), $ok);
+        $this->sent = [];
+        $view = self::body($call('POST', 'ai/conversations/act', ['id' => $conversation['id'], 'action' => 'ask', 'text' => 'Título maior na 1.']))['conversation']['view'];
+        $this->assertSame(['covers', 'user', 'assistant', 'covers'], array_column($view['chat']['log'], 'kind'));
+        $this->assertSame(['Título maior na 1.', 'Redesenho a versão 1.'], [$view['chat']['log'][1]['text'], $view['chat']['log'][2]['text']]);
+        $this->assertSame([3, 1, 'título maior', 'done', ['tags' => ['retro'], 'notes' => 'Azul.', 'images' => null]],
+            [$view['options'][0]['number'], $view['options'][0]['from'], $view['options'][0]['label'], $view['options'][0]['state'], $view['options'][0]['style']]);
+        $chat = $this->sent[0]['body']['input'];
+        $this->assertTrue(str_contains($chat[1]['content'][0]['text'], 'Version 1'), 'the covers drawn go with the message');
+        $this->assertSame([['type' => 'input_text', 'text' => 'Título maior na 1.']], end($chat)['content']);
+        $this->assertTrue(str_contains($this->sent[1]['body']['prompt'], 'Change, which comes first: Bigger title.'));
+
+        // A failure the message meets puts it back for the page's box; one every request would meet stops the rest.
+        $this->answers[] = ['status' => 401, 'body' => '{"error":{"code":"invalid_api_key","message":"Incorrect API key provided."}}'];
+        $view = self::body($call('POST', 'ai/conversations/act', ['id' => $conversation['id'], 'action' => 'ask', 'text' => 'Outra?']))['conversation']['view'];
+        $this->assertSame(['ai_key_rejected', 'Outra?'], [$view['chatError']['code'], $view['returned']['text']]);
+        $this->assertSame(4, count($view['chat']['log']));
+
+        // Without a process of its own, the page starts the work, which then runs as any background request.
+        $app->jobProcess = static fn (string $id, string $token): bool => false;
+        array_push($this->answers, ['status' => 200, 'body' => self::answer(['themes' => [['name' => 'Ilha', 'idea' => 'An island.']]])], $image([90, 60, 10]), $ok);
+        $waiting = self::body($call('POST', 'ai/conversations/act', ['id' => $conversation['id'], 'action' => 'generate', 'versions' => 1]));
+        $this->assertSame(['working', [$conversation['id'] => 1], 'brief'], [$waiting['conversation']['status'], $waiting['kick'], $waiting['conversation']['view']['busy']]);
+        $this->assertSame(['what' => 'brief'], $waiting['conversation']['progress']);
+        $run = $this->request($app, 'POST', 'ai/conversation-run', ['id' => $conversation['id']], $cookies, $csrf + [Jobs::HEADER => '1']);
+        $this->assertSame([200, ['background' => true]], [$run->status, array_map('is_array', json_decode(trim($run->output()), true))]);
+        $done = self::body($call('POST', 'ai/conversations/get', ['id' => $conversation['id'], 'seen' => true]))['conversation'];
+        $this->assertSame(['idle', 'Ilha', 'done'], [$done['status'], $done['view']['options'][0]['theme']['name'], $done['view']['options'][0]['state']]);
+        $this->assertSame($done['updatedAt'], $done['seenAt']);
+        $this->assertSame([], $this->answers, 'the research was kept with the book');
+
+        // A process the server stopped: what it took is given back and taken up again.
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['themes' => [['name' => 'Farol', 'idea' => 'A lighthouse.']]])];
+        $this->request($app, 'POST', 'ai/conversations/act', ['id' => $conversation['id'], 'action' => 'generate', 'versions' => 1], $cookies, $csrf);
+        $conversations = new Conversations($app->pdo());
+        $key = (new \ReflectionMethod(Guard::class, 'libraryKey'))->invoke(null, $app, Guard::session($app, new Request('GET', [], [], $cookies, '')));
+        $conversations->beat('gone', $conversation['id'], $this->now, null);
+        $conversations->change($conversation['id'], $key, static function (array $state): array {
+            [$state] = Work::for('covers')->claim($state, 'gone');
+            return $state;
+        }, $this->now);
+        $this->assertSame('working', self::body($call('POST', 'ai/conversations/get', ['id' => $conversation['id']]))['conversation']['status']);
+        $this->now += Conversations::RUNNER_GONE + 1;
+        $app->jobProcess = fn (string $id, string $token): bool => (new Jobs($worker))->work($id, $token);
+        array_push($this->answers, $image([20, 20, 20]), $ok);
+        $revived = self::body($call('POST', 'ai/conversations/get', ['id' => $conversation['id']]))['conversation'];
+        $this->assertSame(['idle', 'Farol', 'done'], [$revived['status'], $revived['view']['options'][0]['theme']['name'], $revived['view']['options'][0]['state']]);
+
+        // Stopping leaves what was not started; deleting ends the conversation.
+        $this->assertSame('idle', self::body($call('POST', 'ai/conversations/act', ['id' => $conversation['id'], 'action' => 'stop']))['conversation']['status']);
+        $this->assertSame(200, $call('POST', 'ai/conversations/delete', ['id' => $conversation['id']])->status);
+        $this->assertSame([], self::body($call('GET', 'ai/conversations'))['conversations']);
+        $this->assertSame('conversation_not_found', self::errorCode($call('POST', 'ai/conversations/get', ['id' => $conversation['id']])));
     }
 
     /** @return array{0: App, 1: array<string, string>, 2: array<string, string>, 3: \Closure} */

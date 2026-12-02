@@ -186,7 +186,12 @@ final class AiController
     public function metadata(Request $request): Response
     {
         $session = Guard::session($this->app, $request);
-        $data = $request->json();
+        return Response::json($this->metadataAnswer($request->json(), $session));
+    }
+
+    /** What metadata answers, also for a conversation's work on the server. */
+    private function metadataAnswer(array $data, array $session): array
+    {
         $bookId = $this->requireBook($data['id'] ?? null);
         $draft = $this->draft($data);
         $prompt = $this->prompt($data);
@@ -202,7 +207,7 @@ final class AiController
         $preview = $this->call(static fn (): array => $service->metadataPreview($draft, $prompt, $language, $tags, $sample, $references, $noteLanguage));
         $note = $preview['note'] ?? null;
         unset($preview['note']);
-        return Response::json(['preview' => $preview, 'note' => $note !== '' ? $note : null]);
+        return (['preview' => $preview, 'note' => $note !== '' ? $note : null]);
     }
 
     /**
@@ -216,7 +221,12 @@ final class AiController
     public function metadataChat(Request $request): Response
     {
         $session = Guard::session($this->app, $request);
-        $data = $request->json();
+        return Response::json($this->metadataChatAnswer($request->json(), $session));
+    }
+
+    /** What metadataChat answers, also for a conversation's work on the server. */
+    private function metadataChatAnswer(array $data, array $session): array
+    {
         $bookId = $this->requireBook($data['id'] ?? null);
         $draft = $this->draft($data);
         $prompt = $this->prompt($data);
@@ -248,7 +258,7 @@ final class AiController
         $sample = $this->sample($books->get($bookId), $key);
         $references = $this->styleReferences($data['references'] ?? null, [$bookId]);
         $shown = $this->uiLanguage($data);
-        return Response::json(['answer' => $this->call(static fn (): array => $service->metadataChat($draft, $prompt, $language, $tags, $sample, $references, $log, $shown))]);
+        return (['answer' => $this->call(static fn (): array => $service->metadataChat($draft, $prompt, $language, $tags, $sample, $references, $log, $shown))]);
     }
 
     /**
@@ -388,7 +398,12 @@ final class AiController
     public function metadataBatch(Request $request): Response
     {
         $session = Guard::session($this->app, $request);
-        $data = $request->json();
+        return Response::json($this->metadataBatchAnswer($request->json(), $session));
+    }
+
+    /** What metadataBatch answers, also for a conversation's work on the server. */
+    private function metadataBatchAnswer(array $data, array $session): array
+    {
         $ids = $data['ids'] ?? null;
         if (!is_array($ids) || $ids === [] || count($ids) > self::BATCH_BOOKS || !array_is_list($ids)) {
             throw new HttpError(400, 'invalid_field', 'ids must list 1 to ' . self::BATCH_BOOKS . ' books.', ['field' => 'ids']);
@@ -431,7 +446,7 @@ final class AiController
         foreach ($current as $id => $metadata) {
             $answer[] = ['id' => $id, 'current' => $metadata, 'preview' => $previews[$id] ?? null];
         }
-        return Response::json(['books' => $answer]);
+        return (['books' => $answer]);
     }
 
     /**
@@ -445,7 +460,12 @@ final class AiController
     public function metadataBatchChat(Request $request): Response
     {
         $session = Guard::session($this->app, $request);
-        $data = $request->json();
+        return Response::json($this->metadataBatchChatAnswer($request->json(), $session));
+    }
+
+    /** What metadataBatchChat answers, also for a conversation's work on the server. */
+    private function metadataBatchChatAnswer(array $data, array $session): array
+    {
         $ids = $data['ids'] ?? null;
         if (!is_array($ids) || $ids === [] || count($ids) > self::MAX_SET || !array_is_list($ids)) {
             throw new HttpError(400, 'invalid_field', 'ids must list 1 to ' . self::MAX_SET . ' books.', ['field' => 'ids']);
@@ -501,7 +521,7 @@ final class AiController
         foreach ($answer['books'] as $id => $preview) {
             $changed[] = ['id' => $id, 'preview' => $preview];
         }
-        return Response::json(['answer' => ['reply' => $answer['reply'], 'books' => $changed]]);
+        return (['answer' => ['reply' => $answer['reply'], 'books' => $changed]]);
     }
 
     /**
@@ -514,19 +534,24 @@ final class AiController
     public function coverBrief(Request $request): Response
     {
         $session = Guard::session($this->app, $request);
-        $data = $request->json();
+        return Response::json($this->coverBriefAnswer($request->json(), $session));
+    }
+
+    /** What coverBrief answers, also for a conversation's work on the server. */
+    private function coverBriefAnswer(array $data, array $session): array
+    {
         $bookId = $this->requireBook($data['id'] ?? null);
         $draft = $this->draft($data);
         $language = $this->uiLanguage($data);
         $briefs = new CoverBriefs($this->app->pdo());
         $kept = $briefs->get($bookId, $draft, $language);
         if ($kept !== null) {
-            return Response::json($kept + ['kept' => true]);
+            return ($kept + ['kept' => true]);
         }
         $service = $this->service(Guard::libraryKey($this->app, $session));
         $research = $this->call(static fn (): array => $service->coverBrief($draft, $language));
         $briefs->put($bookId, $draft, $research['brief'], $research['summary'], $language, gmdate('Y-m-d\TH:i:s\Z', $this->app->now()));
-        return Response::json(['brief' => $research['brief'], 'summary' => $research['summary'] !== '' ? $research['summary'] : null, 'kept' => false]);
+        return (['brief' => $research['brief'], 'summary' => $research['summary'] !== '' ? $research['summary'] : null, 'kept' => false]);
     }
 
     /**
@@ -540,7 +565,12 @@ final class AiController
     public function coverChat(Request $request): Response
     {
         $session = Guard::session($this->app, $request);
-        $data = $request->json();
+        return Response::json($this->coverChatAnswer($request->json(), $session));
+    }
+
+    /** What coverChat answers, also for a conversation's work on the server. */
+    private function coverChatAnswer(array $data, array $session): array
+    {
         $bookId = $this->requireBook($data['id'] ?? null);
         $draft = $this->draft($data);
         $key = Guard::libraryKey($this->app, $session);
@@ -563,7 +593,7 @@ final class AiController
             is_string($data['notes'] ?? null) ? mb_substr($data['notes'], 0, CoverDesign::MAX_NOTES) : null,
             $plan === null ? [] : CoverDesign::planLines($plan, $bookId), $chosen, $this->uiLanguage($data));
         $service = $this->service($key);
-        return Response::json(['answer' => $this->call(static fn (): array => $service->coverChat($context, $log, $versions, $pasted))]);
+        return (['answer' => $this->call(static fn (): array => $service->coverChat($context, $log, $versions, $pasted))]);
     }
 
     /**
@@ -638,6 +668,30 @@ final class AiController
         return [$log, array_values(array_unique($versions))];
     }
 
+    /**
+     * What a route of the AI answers, for the work of a conversation that
+     * runs on the server (AiConversationController): the same answer the
+     * page would get from the route, with the same session.
+     *
+     * @param array{idHash: string, userId: string, csrf: string, token: string, vault: ?string, account: \Foliore\Accounts\Account} $session
+     */
+    public function answer(string $route, array $data, array $session): array
+    {
+        return match ($route) {
+            'ai/metadata' => $this->metadataAnswer($data, $session),
+            'ai/metadata-chat' => $this->metadataChatAnswer($data, $session),
+            'ai/metadata-batch' => $this->metadataBatchAnswer($data, $session),
+            'ai/metadata-batch-chat' => $this->metadataBatchChatAnswer($data, $session),
+            'ai/cover-brief' => $this->coverBriefAnswer($data, $session),
+            'ai/cover-chat' => $this->coverChatAnswer($data, $session),
+            'ai/series-cover-chat' => $this->seriesCoverChatAnswer($data, $session),
+            'ai/cover-plan' => $this->coverPlanAnswer($data, $session),
+            'ai/cover-themes' => $this->coverThemesAnswer($data, $session),
+            'ai/generate-cover' => $this->generateCoverAnswer($data, $session),
+            default => throw new \LogicException('No such AI route: ' . $route),
+        };
+    }
+
     /** The images the person pasted in their messages go with them, the newest MAX_CHAT_PASTED only. */
     private function messageImages(array $log, LibraryKey $key): array
     {
@@ -678,7 +732,12 @@ final class AiController
     public function seriesCoverChat(Request $request): Response
     {
         $session = Guard::session($this->app, $request);
-        $data = $request->json();
+        return Response::json($this->seriesCoverChatAnswer($request->json(), $session));
+    }
+
+    /** What seriesCoverChat answers, also for a conversation's work on the server. */
+    private function seriesCoverChatAnswer(array $data, array $session): array
+    {
         $list = $data['books'] ?? null;
         if (!is_array($list) || $list === [] || !array_is_list($list) || count($list) > self::MAX_SET) {
             throw new HttpError(400, 'invalid_field', 'books must list 1 to ' . self::MAX_SET . ' books.', ['field' => 'books']);
@@ -697,7 +756,7 @@ final class AiController
             $this->referenceTitles($data['references'] ?? null), $this->uiLanguage($data));
         $service = $this->service($key);
         $count = count($ids);
-        return Response::json(['answer' => $this->call(static fn (): array => $service->seriesCoverChat($context, $log, $sets, $count, $pasted))]);
+        return (['answer' => $this->call(static fn (): array => $service->seriesCoverChat($context, $log, $sets, $count, $pasted))]);
     }
 
     /**
@@ -794,7 +853,12 @@ final class AiController
     public function coverPlan(Request $request): Response
     {
         $session = Guard::session($this->app, $request);
-        $data = $request->json();
+        return Response::json($this->coverPlanAnswer($request->json(), $session));
+    }
+
+    /** What coverPlan answers, also for a conversation's work on the server. */
+    private function coverPlanAnswer(array $data, array $session): array
+    {
         $books = $this->setBooks($data);
         $tags = CoverDesign::tags($data['tags'] ?? null);
         // The set's theme, which the AI chose from the books; an older page sends its own words.
@@ -806,7 +870,7 @@ final class AiController
         $references = $this->references($data['references'] ?? null, $key);
         $pasted = $this->pasted($data['images'] ?? null, $key);
         $service = $this->service($key);
-        return Response::json(['plan' => $this->call(static fn (): array => $service->coverPlan($books, $direction, $tags, $notes, $references, $pasted, $changes))]);
+        return (['plan' => $this->call(static fn (): array => $service->coverPlan($books, $direction, $tags, $notes, $references, $pasted, $changes))]);
     }
 
     /**
@@ -818,7 +882,12 @@ final class AiController
     public function coverThemes(Request $request): Response
     {
         $session = Guard::session($this->app, $request);
-        $data = $request->json();
+        return Response::json($this->coverThemesAnswer($request->json(), $session));
+    }
+
+    /** What coverThemes answers, also for a conversation's work on the server. */
+    private function coverThemesAnswer(array $data, array $session): array
+    {
         $books = $this->setBooks($data);
         $count = is_int($data['count'] ?? null) ? max(1, min(CoverDesign::MAX_VERSIONS, $data['count'])) : 1;
         $drawn = [];
@@ -836,7 +905,7 @@ final class AiController
         $key = Guard::libraryKey($this->app, $session);
         $pasted = $this->pasted($data['images'] ?? null, $key);
         $service = $this->service($key);
-        return Response::json(['themes' => $this->call(static fn (): array => $service->coverThemes($books, $count, $sets, $tags, $notes, $references, $pasted,
+        return (['themes' => $this->call(static fn (): array => $service->coverThemes($books, $count, $sets, $tags, $notes, $references, $pasted,
             array_values(array_unique($drawn)), $language))]);
     }
 
@@ -900,7 +969,12 @@ final class AiController
     public function generateCover(Request $request): Response
     {
         $session = Guard::session($this->app, $request);
-        $data = $request->json();
+        return Response::json($this->generateCoverAnswer($request->json(), $session));
+    }
+
+    /** What generateCover answers, also for a conversation's work on the server. */
+    private function generateCoverAnswer(array $data, array $session): array
+    {
         $bookId = $this->requireBook($data['id'] ?? null);
         $draft = $this->draft($data);
         // The editable prompt is gone from the page; an older page may still send one.
@@ -962,7 +1036,7 @@ final class AiController
             'kind' => 'generated', 'prompt' => $cover['prompt'], 'style' => $style, 'reference' => $reference, 'history' => $kept['id'] ?? null,
         ]);
         // A sibling the image model could not draw from the model image is drawn from words, and says so.
-        return Response::json(['candidate' => ['id' => $id, 'history' => $kept['id'] ?? null, 'fromModel' => $cover['fromModel'], 'review' => $review] + self::size($cover['bytes'])]);
+        return (['candidate' => ['id' => $id, 'history' => $kept['id'] ?? null, 'fromModel' => $cover['fromModel'], 'review' => $review] + self::size($cover['bytes'])]);
     }
 
     /**
@@ -1258,7 +1332,13 @@ final class AiController
         $key = Guard::libraryKey($this->app, $session);
         $kept = $this->candidates()->get(Guard::string($data, 'candidate', 64), $bookId, $key);
         if ($kept === null) {
-            throw new HttpError(404, 'ai_cover_expired');
+            // Gone from the temporary folder after a few hours: a cover the AI drew is still in the book's history.
+            $history = is_string($data['history'] ?? null) ? $this->history()->get($data['history']) : null;
+            if ($history === null || $history['bookId'] !== $bookId) {
+                throw new HttpError(404, 'ai_cover_expired');
+            }
+            $book = LibraryController::editorFor($this->app)->useHistoryCover($bookId, $history['id']);
+            return Response::json(['book' => LibraryController::detail($book, new Books($this->app->pdo()))]);
         }
         $meta = $kept['meta'];
         $editor = LibraryController::editorFor($this->app);

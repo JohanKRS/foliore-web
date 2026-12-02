@@ -36,7 +36,7 @@ final class Jobs
 {
     public const HEADER = 'X-Foliore-Background';
     /** The routes that run in the background when the page asks: each waits for OpenAI. */
-    public const ROUTES = ['ai/metadata', 'ai/metadata-batch', 'ai/find-covers', 'ai/cover-brief', 'ai/cover-plan', 'ai/cover-themes', 'ai/generate-cover', 'ai/enhance-cover', 'ai/cover-chat', 'ai/metadata-chat', 'ai/metadata-batch-chat', 'ai/series-cover-chat', 'ai/book-chat'];
+    public const ROUTES = ['ai/metadata', 'ai/metadata-batch', 'ai/find-covers', 'ai/cover-brief', 'ai/cover-plan', 'ai/cover-themes', 'ai/generate-cover', 'ai/enhance-cover', 'ai/cover-chat', 'ai/metadata-chat', 'ai/metadata-batch-chat', 'ai/series-cover-chat', 'ai/book-chat', 'ai/conversation-run'];
     /** How long the request waits for its separate process to take the job before doing it itself. */
     private const CLAIM_SECONDS = 6.0;
     /** A running job whose process is gone and has not beaten for this long was stopped by the server. */
@@ -104,6 +104,35 @@ final class Jobs
         $response->headers['Cache-Control'] = 'no-store, no-transform';
         $response->headers['X-Accel-Buffering'] = 'no';
         return $response;
+    }
+
+    /**
+     * A request of the server's own for the session of $from (the process
+     * that works on a conversation with the AI), started in a separate
+     * process only, as nothing waits for its answer. False when this server
+     * has none: the page then starts it as any background request.
+     */
+    public function launch(Request $from, string $route, array $body): bool
+    {
+        if ($this->app->jobProcess === null) {
+            $dataDir = $this->app->config()->dataDir();
+            if ($this->app->config()->get('separate_process', true) === false || Spawn::failedRecently($dataDir) || Spawn::unavailable() !== null) {
+                return false;
+            }
+        }
+        $session = Guard::session($this->app, $from);
+        $pdo = $this->app->instancePdo();
+        $id = bin2hex(random_bytes(16));
+        $server = array_intersect_key($from->server, array_flip(self::SERVER));
+        $saved = self::box($id, $session['token'])->seal(json_encode(['server' => $server, 'body' => json_encode($body, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)],
+            JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+        $pdo->prepare('INSERT INTO background_job (id, session_hash, route, request, state, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+            ->execute([$id, $session['idHash'], $route, $saved, 'waiting', $this->app->now()]);
+        if ($this->separately($id, $session['token'])) {
+            return true;
+        }
+        $pdo->prepare('DELETE FROM background_job WHERE id = ? AND state = ?')->execute([$id, 'waiting']);
+        return false;
     }
 
     /**

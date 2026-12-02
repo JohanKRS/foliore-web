@@ -52,6 +52,7 @@ final class Router
         $shares = new ShareController($this->app);
         $updates = new UpdatesController($this->app);
         $covers = new CoversController($this->app);
+        $conversations = new AiConversationController($this->app);
 
         return match ($request->method . ' ' . $route) {
             'GET state' => $auth->state($request),
@@ -168,6 +169,12 @@ final class Router
             'POST ai/series-books' => $ai->seriesBooks($request),
             'GET ai/candidate' => $ai->candidate($request),
             'POST ai/use-cover' => $ai->useCover($request),
+            'GET ai/conversations' => $conversations->list($request),
+            'POST ai/conversations/get' => $conversations->get($request),
+            'POST ai/conversations/find' => $conversations->find($request),
+            'POST ai/conversations/act' => $conversations->act($request),
+            'POST ai/conversations/delete' => $conversations->delete($request),
+            'POST ai/conversation-run' => $conversations->run($request),
             'POST jobs/result' => (new Jobs($this->app))->result($request),
             default => throw new HttpError(404, 'not_found', 'Unknown API route.'),
         };

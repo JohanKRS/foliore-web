@@ -123,6 +123,17 @@ export async function api(route, body, params = {}) {
 }
 
 /**
+ * Starts a background request whose answer nothing waits for (the work of a
+ * conversation with the AI): done once the server took it, which goes on
+ * with it when the page closes.
+ */
+export async function apiDetached(route, body) {
+  const headers = { ...postHeaders('application/json'), [BACKGROUND_HEADER]: '1' };
+  const response = await fetch(apiUrl(route), { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers, body: JSON.stringify(body) });
+  return response.status;
+}
+
+/**
  * A step of the update this page started: only the update's token, which no
  * other page has, in X-Foliore-Update. The server may be between two versions
  * then, so the session is not part of it.
