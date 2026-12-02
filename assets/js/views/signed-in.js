@@ -1,20 +1,22 @@
-import { html, useCallback, useEffect, useRef, useState } from '../lib.js';
+import { html, useCallback, useEffect, useMemo, useRef, useState } from '../lib.js';
 import { DATA_PROBE_TEXT, api, isPubliclyReadable, onSignedOut as whenSignedOut } from '../api.js';
 import { t } from '../i18n.js';
 import { useUploads } from '../uploads.js';
 import { ebookFormat } from '../convert.js';
 import { navigate, routeDirection } from '../transition.js';
+import { shortcut } from '../keys.js';
 import { coverUrl } from '../format.js';
 import { forgetBooks, forgetDetails, loadList, rememberSummaries } from '../books.js';
 import { resetAiStatus } from './ai.js';
 import { Notice, PhpMissingNotice, Snackbar } from './common.js';
 import { ChromeContext, openSettingsAt } from './chrome.js';
 import { BookView } from './book.js';
-import { LibraryView, forgetLibraryPlace } from './library.js';
+import { LibraryView, forgetLibraryPlace, libraryNeighbours, returningFrom } from './library.js';
 import { SettingsView } from './settings.js';
 import { TrashView } from './trash.js';
 import { CoversView } from './covers.js';
 import { DuplicatesDialog, UploadPanel } from './import.js';
+import { useShortcutsList } from './shortcuts.js';
 
 const PAGES = ['library', 'settings', 'trash', 'covers'];
 
@@ -72,6 +74,8 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
   const [booksError, setBooksError] = useState(null);
   const [dragging, setDragging] = useState(false);
   const [reviewing, setReviewing] = useState(false);
+  // "?" lists the keyboard shortcuts.
+  const [shortcutsList] = useShortcutsList();
   const reloadTimer = useRef(null);
   const reloading = useRef(null);
 
@@ -146,11 +150,25 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
   useEffect(() => {
     const update = () => {
       const next = routeFromHash();
+      if (shown.current.page === 'book' && next.page === 'library') returningFrom(shown.current.id);
       navigate(routeDirection(shown.current, next), () => setRoute(next));
     };
     window.addEventListener('hashchange', update);
     return () => window.removeEventListener('hashchange', update);
   }, []);
+
+  // Esc goes back a step from the Trash and the covers: to the book whose covers they are, or to the library.
+  // A book's page has its own keys (book.js), Settings none: its forms would lose what was typed.
+  useEffect(() => {
+    if (route.page !== 'trash' && route.page !== 'covers') return undefined;
+    const key = (event) => {
+      if (event.key !== 'Escape' || !shortcut(event)) return;
+      event.preventDefault();
+      location.hash = route.page === 'covers' && route.id ? `#/book/${encodeURIComponent(route.id)}` : '#/library';
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [route.page, route.id]);
 
   useEffect(() => {
     // Re-checked on every visit: a server move or a new web server can expose the data folder.
@@ -224,6 +242,9 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
         <${Notice} tone="warning" title=${t('security.httpTitle')}>${t('security.httpPublic')}<//>`}
     </div>`;
 
+  // The books before and after the one shown, in the library's order, for its arrow keys.
+  const neighbours = useMemo(() => (route.page === 'book' ? libraryNeighbours(books, route.id) : null), [books, route.page, route.id]);
+
   // For the header and the bottom bar or strip: the account's menu, the Trash's count, the version and the book being read.
   const chrome = {
     account, trashCount, version: state.version, update, onUpdate: setUpdate, onSignedOut, reading: bookBeingRead(books),
@@ -237,7 +258,7 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
         <${LibraryView} books=${books} error=${booksError} onReload=${changed} onImport=${uploads.add} banner=${banner}
           trashCount=${trashCount} onTrash=${moveToTrash} />`}
       ${route.page === 'book' && html`
-        <${BookView} key=${route.id} id=${route.id} onChanged=${changed} onTrash=${moveToTrash} banner=${banner} />`}
+        <${BookView} key=${route.id} id=${route.id} neighbours=${neighbours} onChanged=${changed} onTrash=${moveToTrash} banner=${banner} />`}
       ${route.page === 'trash' && html`<${TrashView} books=${books} onChanged=${changed} banner=${banner} />`}
       ${route.page === 'covers' && html`
         <${CoversView} key=${route.id || ''} bookId=${route.id || null} books=${books} onChanged=${changed} banner=${banner} />`}
@@ -252,6 +273,7 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
             ${route.page !== 'trash' && html`<a class="button small quiet" href="#/trash" onClick=${() => setTrashed(null)}>${t('trash.open')}</a>`}
           </div>
         <//>`}
+      ${shortcutsList}
       <${UploadPanel} uploads=${uploads} onReview=${() => setReviewing(true)} />
       ${reviewing && uploads.reviews.length > 0 && html`
         <${DuplicatesDialog} reviews=${uploads.reviews} onResolve=${uploads.resolve} onClose=${() => setReviewing(false)} />`}

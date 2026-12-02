@@ -1264,5 +1264,21 @@
   "installation.deleteAll": "全部删除",
   "installation.deleteAllTitle.one": "要永久删除隔离区中的 1 项吗？",
   "installation.deleteAllTitle.other": "要永久删除隔离区中的全部 {count} 项吗？",
-  "installation.deleteAllBody": "删除后都无法放回。"
+  "installation.deleteAllBody": "删除后都无法放回。",
+  "shortcuts.title": "键盘快捷键",
+  "shortcuts.book": "图书",
+  "shortcuts.covers": "在封面之间移动",
+  "shortcuts.openBook": "打开图书",
+  "shortcuts.search": "搜索",
+  "shortcuts.selectShown": "选择显示的图书",
+  "shortcuts.leave": "退出选择或搜索",
+  "shortcuts.otherBook": "上一本或下一本",
+  "shortcuts.backToLibrary": "返回书库",
+  "shortcuts.turnPage": "翻页",
+  "shortcuts.nextPage": "下一页",
+  "shortcuts.bars": "隐藏或显示工具栏",
+  "shortcuts.searchBook": "在书中搜索",
+  "shortcuts.back": "返回",
+  "shortcuts.space": "空格",
+  "shortcuts.ctrl": "Ctrl"
 }

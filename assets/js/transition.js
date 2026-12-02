@@ -21,10 +21,24 @@ export function pageReady() {
   if (waiting) waiting();
 }
 
-/** 'forward' from the library to a book, 'back' from a book to the library, otherwise null. */
+// From one book to the next or the previous one (the arrow keys on a book's page), the page slides the same way.
+let sideways = null;
+
+/** Called just before a book's page moves to the book after it ('next') or before it ('previous'). */
+export function slideTo(direction) {
+  sideways = direction;
+}
+
+/**
+ * 'forward' from the library to a book, 'back' from a book to the library,
+ * 'next' or 'previous' from a book to another (see slideTo), otherwise null.
+ */
 export function routeDirection(from, to) {
+  const side = sideways;
+  sideways = null;
   if (from.page === 'library' && to.page === 'book') return 'forward';
   if (from.page === 'book' && to.page === 'library') return 'back';
+  if (from.page === 'book' && to.page === 'book' && from.id !== to.id) return side;
   return null;
 }
 

@@ -11,7 +11,7 @@ export class ReaderFrame {
   /**
    * @param {HTMLElement} host where the frame goes
    * @param {object} events onPosition(locator, page, pages, user, token), onChapter(direction), onToggleChrome(),
-   *   onLink(href), onImage(src, alt), onEscape(), onError(error), onSelection(passage or null)
+   *   onLink(href), onImage(src, alt), onKey(event) for the keys the book leaves alone, onError(error), onSelection(passage or null)
    */
   constructor(host, publication, scripts, events, { title = '', imageOpenLabel = '' } = {}) {
     this.host = host;
@@ -98,8 +98,9 @@ export class ReaderFrame {
     }
     win.FolioreBridge = { message: (value) => this.receive(value) };
     const doc = this.frame.contentDocument;
+    // The keys the reader script did not use go to the page around the frame (Esc, F, /).
     doc.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') this.events.onEscape();
+      if (!event.defaultPrevented) this.events.onKey(event);
     });
     doc.addEventListener('wheel', (event) => this.wheel(event), { passive: false });
     // A passage selected, once the selection settles: a touch shows its handles as it goes.
