@@ -52,10 +52,10 @@ export function t(key, params = {}) {
   return text.replace(/\{(\w+)\}/g, (match, name) => (name in params ? String(params[name]) : match));
 }
 
-/** Text for an API error: its translated code, else what the server said. */
+/** Text for an API error: its translated code (with the server's details, such as {list}), else what the server said. */
 export function errorText(error) {
   const key = `error.${error.code}`;
-  const translated = t(key);
+  const translated = t(key, error.details || {});
   if (translated !== key) return translated;
   return error.message && error.message !== error.code ? error.message : t('error.unknown');
 }

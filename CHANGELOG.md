@@ -4,7 +4,14 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Added
+
+- **The server's PHP in Settings › Updates › Installation**: its version and the checks of the installer again (the extensions Foliore needs and the ones it uses, the limits on memory, time and request size), plus the command line PHP that runs AI requests in the background. Hosts change PHP after Foliore is installed, and choosing another PHP version often turns extensions off: Foliore notes what changed (for example "8.3.14 → 8.4.28 · sodium turned off") and shows it there for 30 days.
+- **A banner when PHP is missing an extension Foliore needs**, on every screen and on the sign-in page, saying which one and where to turn it on; and, for administrators, one when a change of PHP turned off an extension Foliore uses, until one of them opens Settings › Updates. An update doesn't start while an extension Foliore needs is off.
+
 ### Fixed
+
+- **"Something went wrong on the server" when PHP lacks an extension.** After a host moved to PHP 8.4 with `sodium` turned off, large covers showed the generic cover and no EPUB downloaded, with only "The details are in the PHP error log". Errors now name the extension to turn on ("This server's PHP is missing its sodium extension…"). Nothing was lost: the books open again as soon as it is on.
 
 - **AI requests cut short by the host.** "Fill in with AI" in "Edit in batch" could end with "The server sent an unexpected answer" and books without a preview. Hostinger's LiteSpeed stops every PHP process of the web server at 120 seconds, whatever `max_execution_time` says, and a request with a web search on a recent model at medium effort takes longer. AI requests now run in the background: the server answers the page at once and does the work in a command line PHP process of its own, which the web server doesn't stop, and the page follows it until it ends. Where that process can't start (no `proc_open` or command line PHP), the work goes on after the answer in the web server, and on LiteSpeed the included `.htaccess` keeps it going (`noabort`). See "Hosting notes" in the README.
 - A request the server or a CDN stopped now says so ("The server ended the request without an answer…", "The server stopped this request before it ended…") instead of "unexpected answer".

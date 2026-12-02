@@ -16,6 +16,16 @@ export function Notice({ tone = 'info', title, children }) {
     </div>`;
 }
 
+/**
+ * Extensions Foliore needs that the server's PHP lacks: without sodium no
+ * book, cover or sign-in opens. Hosts often turn some off when another PHP
+ * version is chosen.
+ */
+export function PhpMissingNotice({ missing }) {
+  const params = { list: missing.join(', '), count: missing.length };
+  return html`<${Notice} tone="danger" title=${t('php.missingTitle', params)}>${t('php.missing', params)}<//>`;
+}
+
 export function PasswordField({ id, label, value, onInput, autocomplete, autofocus, hint, required = true, maxLength = 256 }) {
   const [visible, setVisible] = useState(false);
   return html`

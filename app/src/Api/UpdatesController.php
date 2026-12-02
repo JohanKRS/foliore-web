@@ -8,6 +8,7 @@ use Foliore\App;
 use Foliore\Http\HttpError;
 use Foliore\Http\Request;
 use Foliore\Http\Response;
+use Foliore\Install\PhpEnvironment;
 use Foliore\Update\Backups;
 use Foliore\Update\GitHub;
 use Foliore\Update\Inspection;
@@ -240,6 +241,12 @@ final class UpdatesController
             $inspection->keep($checked);
         }
 
+        // The server's PHP, and what changed in it: seen now, so the banner about it goes away.
+        $instance = $this->app->instanceSettings();
+        $php = PhpEnvironment::report($this->app->root, $this->app->config()->dataDir(), $this->app->config()->get('separate_process', true) !== false,
+            $instance, $this->app->now());
+        PhpEnvironment::seen($instance);
+
         $list = array_map(static fn (array $release): array => [
             'version' => $release['version'],
             'publishedAt' => $release['publishedAt'],
@@ -260,6 +267,8 @@ final class UpdatesController
             $needed = $backupSize + 3 * (int) ($newest['server']['size'] ?? 0) + $installation->codeSize() + 20 * 1024 * 1024;
             $missing = $this->app->updateFetch === null ? Installation::missingExtensions()
                 : array_values(array_diff(Installation::missingExtensions(), ['curl']));
+            // Nor while Foliore itself lacks one: the copy, the new version's checks and the books need them.
+            $missing = array_values(array_unique([...$missing, ...PhpEnvironment::missing()]));
             $ready = [
                 'writable' => $mode === 'files',
                 'space' => $free === null || $free >= $needed,
@@ -295,6 +304,7 @@ final class UpdatesController
             'job' => $job === null ? null : Updater::public($job),
             'last' => $updater->last(),
             'inspection' => $checked,
+            'php' => $php,
             'quarantine' => array_map(static fn (array $entry): array => [
                 'id' => $entry['id'],
                 'path' => $entry['path'],

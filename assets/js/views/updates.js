@@ -663,6 +663,7 @@ function InstallationSection({ status, busy, inspecting, onInspect, onRepair, on
           ${inspecting ? t('installation.checking') : t('installation.checkAgain')}
         </button>
       </p>
+      ${status.php && html`<${PhpChecks} php=${status.php} />`}
       ${!inspection.manifest && html`<${Notice} tone="info">${t('installation.noManifest')}<//>`}
       ${count === 0 ? html`
         <div class="update-card done">
@@ -734,6 +735,47 @@ function InstallationSection({ status, busy, inspecting, onInspect, onRepair, on
       ${status.quarantine.length > 0 && html`
         <${QuarantineList} entries=${status.quarantine} busy=${busy} onPutBack=${onPutBack} onDelete=${onDelete} />`}
     </section>`;
+}
+
+// A change of PHP stays in sight this long after it was noticed.
+const PHP_CHANGE_SHOWN = 30 * 24 * 3600;
+
+/**
+ * The server's PHP: what the installer checked, checked again (hosts change
+ * PHP's version and extensions after Foliore is installed), and the last
+ * change noticed. What is fine folds away.
+ */
+function PhpChecks({ php }) {
+  const problems = php.items.filter((item) => !item.ok);
+  const change = php.change && Date.now() / 1000 - php.change.at < PHP_CHANGE_SHOWN ? php.change : null;
+  const row = (item) => html`
+    <li key=${item.id} class=${item.ok ? 'ok' : item.required ? 'fail' : 'warn'}>
+      <span class="mark" aria-hidden="true">${item.ok ? '✓' : item.required ? '✕' : '!'}</span>
+      <span class="label">${t(`requirement.${item.id}`, item)}</span>
+      ${!item.ok && html`<span class="detail">${t(`requirement.${item.id}.missing`, item)}</span>`}
+    </li>`;
+  const changes = change && [
+    change.from !== change.to && `${change.from} → ${change.to}`,
+    change.off.length > 0 && t('installation.phpOff', { list: change.off.join(', '), count: change.off.length }),
+    change.on.length > 0 && t('installation.phpOn', { list: change.on.join(', '), count: change.on.length }),
+  ].filter(Boolean);
+  const required = problems.some((item) => item.required);
+  return html`
+    <div class="php-checks">
+      <h3 class="php-title">${t('installation.phpTitle', { version: php.version })}</h3>
+      ${change && changes.length > 0 && html`
+        <${Notice} tone=${change.off.length > 0 ? 'warning' : 'info'}>
+          ${t('installation.phpChanged', { time: formatDateTime(change.at * 1000), changes: changes.join(' · ') })}
+        <//>`}
+      ${problems.length === 0 ? html`
+        <p class="php-ok"><span class="icon icon-check" aria-hidden="true"></span>${t('installation.phpAllGood')}</p>` : html`
+        <ul class="checks">${problems.map(row)}</ul>
+        <p class="hint">${t(required ? 'installation.phpHelpRequired' : 'installation.phpHelp')}</p>`}
+      <details class="install-details">
+        <summary>${t('installation.phpShowAll')}</summary>
+        <ul class="checks">${php.items.map(row)}</ul>
+      </details>
+    </div>`;
 }
 
 /** What fixes took out of Foliore's folders: each can go back where it was, or be deleted. */
