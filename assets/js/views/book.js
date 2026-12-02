@@ -376,9 +376,10 @@ export function BookView({ id, onChanged, onTrash, banner }) {
     updated(result.book, t('book.coverUpdated'));
   });
 
-  const recoverCover = () => run('recover', async () => {
-    updated((await api('books/recover-cover', { id })).book, t('book.coverRecovered'));
-  });
+  // Every cover the book has had or could have, the EPUB's own among them: on a page of its own.
+  const coverHistory = (event) => {
+    if (leave(event.currentTarget.getAttribute('href'))) event.preventDefault();
+  };
 
   const back = (event) => {
     if (leave('#/library')) event.preventDefault();
@@ -539,9 +540,9 @@ export function BookView({ id, onChanged, onTrash, banner }) {
               <button type="button" class="button" disabled=${working || draft.title.trim() === ''} onClick=${() => setDialog('covers')}>
                 <span class="icon icon-auto-awesome" aria-hidden="true"></span>${t('ai.coverButton')}
               </button>`}
-            <button type="button" class="button quiet" disabled=${working} onClick=${recoverCover} title=${t('book.recoverCoverHint')}>
-              <span class="icon icon-restore" aria-hidden="true"></span>${busy === 'recover' ? t('status.saving') : t('book.recoverCover')}
-            </button>
+            <a class="button quiet" href=${`#/covers/${encodeURIComponent(id)}`} onClick=${coverHistory} title=${t('book.coverHistoryHint')}>
+              <span class="icon icon-image" aria-hidden="true"></span>${t('book.coverHistory')}
+            </a>
           </div>`}
           <div class=${`meta-rows ${editing ? 'editing' : 'reading'}`}>
             <${MetaRow} ...${row('title')} icon="read" label=${t('edit.field.title')}>

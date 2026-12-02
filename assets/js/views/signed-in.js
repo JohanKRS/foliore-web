@@ -13,14 +13,16 @@ import { BookView } from './book.js';
 import { LibraryView, forgetLibraryPlace } from './library.js';
 import { SettingsView } from './settings.js';
 import { TrashView } from './trash.js';
+import { CoversView } from './covers.js';
 import { DuplicatesDialog, UploadPanel } from './import.js';
 
-const PAGES = ['library', 'settings', 'trash'];
+const PAGES = ['library', 'settings', 'trash', 'covers'];
 
-/** #/library, #/settings, #/trash and #/book/<id>. */
+/** #/library, #/settings, #/trash, #/covers, #/covers/<id> and #/book/<id>. */
 function routeFromHash() {
   const path = location.hash.replace(/^#\/?/, '');
   if (path.startsWith('book/')) return { page: 'book', id: decodeURIComponent(path.slice(5)) };
+  if (path.startsWith('covers/')) return { page: 'covers', id: decodeURIComponent(path.slice(7)) };
   return { page: PAGES.includes(path) ? path : 'library' };
 }
 
@@ -237,6 +239,8 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
       ${route.page === 'book' && html`
         <${BookView} key=${route.id} id=${route.id} onChanged=${changed} onTrash=${moveToTrash} banner=${banner} />`}
       ${route.page === 'trash' && html`<${TrashView} books=${books} onChanged=${changed} banner=${banner} />`}
+      ${route.page === 'covers' && html`
+        <${CoversView} key=${route.id || ''} bookId=${route.id || null} books=${books} onChanged=${changed} banner=${banner} />`}
       ${route.page === 'settings' && html`
         <${SettingsView} banner=${banner} bookCount=${books ? books.length : 0} trashCount=${trashCount}
           onSignedOut=${onSignedOut} onLanguage=${onLanguage} />`}

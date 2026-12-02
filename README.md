@@ -239,9 +239,9 @@ A link works for 7 days and holds up to 50 books. **Settings → Sharing** lists
 
 ### On a tablet or a computer
 
-On a computer, or a tablet turned sideways, 840 pixels wide or more, the header holds the navigation: Foliore and the page’s name on the left; **Library**, the page’s own buttons and your account on the right. The account’s menu opens **Settings**, installs the app (when the browser offers it) and signs out. A thin strip at the bottom shows the version and the **Trash**, with the number of books in it, and says when there is no connection.
+On a computer, or a tablet turned sideways, 840 pixels wide or more, the header holds the navigation: Foliore and the page’s name on the left; **Library**, the page’s own buttons and your account on the right. The account’s menu opens **All covers** and **Settings**, installs the app (when the browser offers it) and signs out. A thin strip at the bottom shows the version and the **Trash**, with the number of books in it, and says when there is no connection.
 
-On a tablet held upright, the bar at the bottom holds **Library** at one end and your account at the other, and the book’s page shows the cover on the left and its details on the right. On a phone, the bar at the bottom holds the same. Between the two stands the cover of the book you are reading, with the bar rising around it: tapping it goes on with the book (**Continue**), and the line along its foot shows how far you are. On a book’s page the middle holds the book’s actions: **Kindle**, **Read** (or **Save**, while there are changes) and **Share**; **Export** is with the file’s details. Your account, with your photo or initial and your name, opens **Settings**, the **Trash** (with the number of books in it), installs the app (when the browser offers it) and signs out.
+On a tablet held upright, the bar at the bottom holds **Library** at one end and your account at the other, and the book’s page shows the cover on the left and its details on the right. On a phone, the bar at the bottom holds the same. Between the two stands the cover of the book you are reading, with the bar rising around it: tapping it goes on with the book (**Continue**), and the line along its foot shows how far you are. On a book’s page the middle holds the book’s actions: **Kindle**, **Read** (or **Save**, while there are changes) and **Share**; **Export** is with the file’s details. Your account, with your photo or initial and your name, opens **All covers**, **Settings**, the **Trash** (with the number of books in it), installs the app (when the browser offers it) and signs out.
 
 ### Select several books
 
@@ -250,6 +250,10 @@ In the library, point at a cover and click the round marker that appears on it, 
 ### Trash
 
 Deleting books, from the library or from a book’s page, moves them to the **Trash**, with **Undo** right after. They stay there for 30 days and are then deleted for good. In the Trash, **Restore** brings a book back, and **Delete permanently** and **Empty Trash** delete at once. The format is in [docs/trash.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/trash.md).
+
+### Cover history
+
+Every cover a book gets is kept: the one its EPUB came with, one sent from your computer or found in a catalog or on the web, and every cover the AI draws or improves, also the ones you don’t use. **All covers**, in your account’s menu, shows them by series and book, with where each came from, when, its size and the AI’s check of it; **Cover history** on a book’s page shows that book’s. Search by book, author or series, or show only one kind. Choose a cover to see it larger, **Use as cover** again, **Download** it or **Delete** it; the cover a book uses can’t be deleted. A book whose cover was changed before the history began can bring its EPUB’s own cover back into it. The book’s cover and the history share the same files, so nothing is kept twice, and a book deleted for good takes its covers with it.
 
 ### Install as an app
 
@@ -528,9 +532,9 @@ Um link funciona por 7 dias e leva até 50 livros. **Configurações → Compart
 
 #### No tablet e no computador
 
-No computador, ou no tablet deitado, com 840 pixels de largura ou mais, o cabeçalho reúne a navegação: o Foliore e o nome da página à esquerda; a **Biblioteca**, os botões da própria página e a sua conta à direita. O menu da conta abre as **Configurações**, instala o app (quando o navegador oferece) e sai da conta. Uma faixa fina embaixo mostra a versão e a **Lixeira**, com o número de livros nela, e avisa quando não há conexão.
+No computador, ou no tablet deitado, com 840 pixels de largura ou mais, o cabeçalho reúne a navegação: o Foliore e o nome da página à esquerda; a **Biblioteca**, os botões da própria página e a sua conta à direita. O menu da conta abre **Todas as capas** e as **Configurações**, instala o app (quando o navegador oferece) e sai da conta. Uma faixa fina embaixo mostra a versão e a **Lixeira**, com o número de livros nela, e avisa quando não há conexão.
 
-No tablet em pé, a barra de baixo tem a **Biblioteca** numa ponta e a sua conta na outra, e a página do livro mostra a capa à esquerda e os detalhes à direita. No celular, a barra de baixo tem o mesmo. Entre as duas fica a capa do livro que você está lendo, com a barra subindo em volta dela: tocar nela retoma a leitura (**Continuar**), e a linha no pé da capa mostra o quanto você já leu. Na página de um livro, o meio tem as ações dele: **Kindle**, **Ler** (ou **Salvar**, enquanto houver mudanças) e **Compartilhar**; **Exportar** fica junto dos dados do arquivo. A sua conta, com a sua foto ou inicial e o seu nome, abre as **Configurações**, a **Lixeira** (com o número de livros nela), instala o app (quando o navegador oferece) e sai da conta.
+No tablet em pé, a barra de baixo tem a **Biblioteca** numa ponta e a sua conta na outra, e a página do livro mostra a capa à esquerda e os detalhes à direita. No celular, a barra de baixo tem o mesmo. Entre as duas fica a capa do livro que você está lendo, com a barra subindo em volta dela: tocar nela retoma a leitura (**Continuar**), e a linha no pé da capa mostra o quanto você já leu. Na página de um livro, o meio tem as ações dele: **Kindle**, **Ler** (ou **Salvar**, enquanto houver mudanças) e **Compartilhar**; **Exportar** fica junto dos dados do arquivo. A sua conta, com a sua foto ou inicial e o seu nome, abre **Todas as capas**, as **Configurações**, a **Lixeira** (com o número de livros nela), instala o app (quando o navegador oferece) e sai da conta.
 
 #### Selecionar vários livros
 
@@ -539,6 +543,10 @@ Na biblioteca, passe o mouse sobre uma capa e clique no círculo que aparece nel
 #### Lixeira
 
 Excluir livros, na biblioteca ou na página de um livro, leva os livros para a **Lixeira**, com **Desfazer** logo em seguida. Eles ficam lá por 30 dias e depois são excluídos de vez. Na Lixeira, **Restaurar** traz um livro de volta, e **Excluir de vez** e **Esvaziar a Lixeira** apagam na hora. O formato está em [docs/trash.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/trash.md).
+
+#### Histórico de capas
+
+Toda capa que um livro recebe fica guardada: a que veio no EPUB, uma enviada do computador ou encontrada num catálogo ou na web, e toda capa que a IA desenha ou melhora, inclusive as que você não usa. **Todas as capas**, no menu da conta, mostra as capas por série e por livro, com a origem de cada uma, a data, o tamanho e a revisão da IA; **Histórico de capas**, na página do livro, mostra as daquele livro. Dá para buscar por livro, autor ou série, ou mostrar só um tipo. Escolha uma capa para ver maior, **Usar como capa** de novo, **Baixar** ou **Apagar**; a capa que o livro usa não pode ser apagada. Um livro cuja capa mudou antes de o histórico existir pode trazer de volta para ele a capa original do EPUB. A capa do livro e o histórico usam os mesmos arquivos, então nada é guardado duas vezes, e um livro excluído de vez leva as capas junto.
 
 #### Instalar como app
 
