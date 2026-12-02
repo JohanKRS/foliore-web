@@ -37,6 +37,21 @@ final class AiService
 
     private const FIELDS = 'title, subtitle, authors, sortAuthor, language, publisher, publishedDate, description, tags, isbn, seriesName, seriesIndex';
 
+    /** What one book's preview adds for the conversation beside it, to start it: a word on where the details came from. */
+    private const METADATA_NOTE = 'note is for the reader, in this language: %s. One or two short sentences, in plain words: where the details came from, and anything that could not be verified or was left as it was.';
+
+    /**
+     * How the conversation beside a book's preview answers the reader: a
+     * change comes back as the whole preview again, and a question or an
+     * unclear request as a reply alone.
+     */
+    private const METADATA_CHAT_INSTRUCTIONS = <<<'TEXT'
+        You filled in this book's details for the reader, and now talk with them about it in a conversation beside the preview. Answer in the reader's language, given below, briefly and plainly: one to three short sentences, no lists unless asked.
+        When the reader asks for a change, or what they say shows a field is wrong, return in preview every field as it should now be: the whole object, with the fields you did not change exactly as in your last preview. Say in reply what you changed.
+        When the reader only asks something, answer it and return preview as null. When a request is ambiguous, ask one short question and return preview as null.
+        Every field still follows the standard above. Search the web only to check a fact the reader asks about or a change depends on.
+        TEXT;
+
     /**
      * How several books filled in one request stay alike: one voice, one way
      * of writing what they share, and no spoilers from one volume in another.
@@ -46,6 +61,18 @@ final class AiService
         Treat them as one set. Books of the same series, or by the same author in the same edition line, must be written the same way: the identical series name and author spelling, consecutive series numbers, the same title pattern, the same publisher form, a shared tag vocabulary (the same genre tags across a series; subject tags only differ when a book's central topic does), and About texts with the same voice, person, tense and length (2 to 4 sentences).
         The About of a later volume must not reveal how earlier volumes end.
         One web search about a series can serve all of its books; search again only for what is still unverified.
+        TEXT;
+
+    /**
+     * How the conversation beside a batch's previews answers the reader: the
+     * books a change touches come back whole, by their number, and a
+     * question or an unclear request gets a reply alone.
+     */
+    private const BATCH_CHAT_INSTRUCTIONS = <<<'TEXT'
+        You filled in these books' details for the reader, and now talk with them about it in a conversation beside the previews. Answer in the reader's language, given below, briefly and plainly: one to three short sentences, no lists unless asked.
+        When the reader asks for a change, or what they say shows a field is wrong, return in books every book whose preview changes, by its number, with every field as it should now be: the whole object, with the fields you did not change exactly as in that book's last preview. Leave out the books that do not change. Say in reply what you changed.
+        When the reader only asks something, answer it and return books as an empty list. When a request is ambiguous, ask one short question and return books as an empty list.
+        Every field still follows the standard above, and the books stay alike as above. Search the web only to check a fact the reader asks about or a change depends on.
         TEXT;
     public function __construct(private readonly OpenAi $openAi)
     {
@@ -59,17 +86,108 @@ final class AiService
      * @param list<string> $libraryTags
      * @throws AiFailure
      */
-    public function metadataPreview(array $draft, string $prompt, ?string $textLanguage = null, array $libraryTags = [], ?string $sample = null, array $references = []): array
+    public function metadataPreview(array $draft, string $prompt, ?string $textLanguage = null, array $libraryTags = [], ?string $sample = null, array $references = [],
+        ?string $noteLanguage = null): array
     {
         $instructions = self::METADATA_INSTRUCTIONS . "\n" . MetadataStandard::instructions($textLanguage, $libraryTags)
-            . "\nAnswer with a single JSON object with these keys: " . self::FIELDS . '.';
-        $user = $prompt . "\n\nCurrent EPUB metadata:\n" . self::describe($draft) . self::sample($sample) . self::styleReferences($references);
-        $answer = $this->openAi->response(self::responsesBody($instructions, $user, 'foliore_metadata', self::metadataSchema()));
+            . "\nAnswer with a single JSON object with these keys: " . self::FIELDS . ($noteLanguage === null ? '' : ', note') . '.'
+            . ($noteLanguage === null ? '' : "\n" . sprintf(self::METADATA_NOTE, $noteLanguage));
+        $user = self::metadataUser($draft, $prompt, $sample, $references);
+        $schema = self::metadataSchema();
+        if ($noteLanguage !== null) {
+            $schema['properties']['note'] = ['type' => 'string'];
+            $schema['required'][] = 'note';
+        }
+        $answer = $this->openAi->response(self::responsesBody($instructions, $user, 'foliore_metadata', $schema));
         $payload = self::payload($answer);
         if ($payload === null || !is_string($payload['title'] ?? null)) {
             throw new AiFailure('request_failed', 'Empty metadata response');
         }
-        return MetadataStandard::standardize(self::preview($payload, $draft), $libraryTags);
+        $preview = MetadataStandard::standardize(self::preview($payload, $draft), $libraryTags);
+        if ($noteLanguage !== null) {
+            $preview['note'] = is_string($payload['note'] ?? null) ? trim(mb_substr($payload['note'], 0, 600)) : '';
+        }
+        return $preview;
+    }
+
+    /** What a book's details are filled in from: the request, the book as the editor has it, a passage of it and the books chosen as its style. */
+    private static function metadataUser(array $draft, string $prompt, ?string $sample, array $references): string
+    {
+        return $prompt . "\n\nCurrent EPUB metadata:\n" . self::describe($draft) . self::sample($sample) . self::styleReferences($references);
+    }
+
+    /**
+     * The conversation beside a book's preview: the reader's newest message,
+     * answered with the book as the editor has it and every preview, message
+     * and answer so far, in the order they came. Each request starts as the
+     * one before it did, so OpenAI reads all of it but the newest part from
+     * its prompt cache. Nothing is saved: a new preview is shown, and the
+     * reader applies it.
+     *
+     * @param list<array{kind: string, text?: string, preview?: ?array, note?: string}> $log preview (the AI's, with its note), user and assistant entries, ending with the reader's message
+     * @return array{reply: string, preview: ?array}
+     * @throws AiFailure
+     */
+    public function metadataChat(array $draft, string $prompt, ?string $textLanguage, array $libraryTags, ?string $sample, array $references, array $log, string $language): array
+    {
+        $instructions = self::METADATA_INSTRUCTIONS . "\n" . MetadataStandard::instructions($textLanguage, $libraryTags) . "\n" . self::METADATA_CHAT_INSTRUCTIONS;
+        $input = [['role' => 'user', 'content' => [['type' => 'input_text',
+            'text' => self::metadataUser($draft, $prompt, $sample, $references) . "\nThe reader's language: " . $language . ".\n"]]]];
+        $said = static fn (string $reply, ?array $preview): string => json_encode(['reply' => $reply, 'preview' => $preview === null ? null : self::chatPreview($preview)],
+            JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        foreach ($log as $index => $entry) {
+            if ($entry['kind'] === 'preview') {
+                if ($index > 0) {
+                    $input[] = ['role' => 'user', 'content' => [['type' => 'input_text', 'text' => 'The reader asked for a new preview from the start.']]];
+                }
+                $input[] = ['role' => 'assistant', 'content' => $said($entry['note'], $entry['preview'])];
+            } elseif ($entry['kind'] === 'assistant') {
+                $input[] = ['role' => 'assistant', 'content' => $said($entry['text'], $entry['preview'])];
+            } else {
+                $input[] = ['role' => 'user', 'content' => [['type' => 'input_text', 'text' => $entry['text']]]];
+            }
+        }
+        $body = self::responsesBody($instructions, '', 'foliore_metadata_chat', [
+            'type' => 'object',
+            'additionalProperties' => false,
+            'properties' => ['reply' => ['type' => 'string'], 'preview' => ['anyOf' => [self::metadataSchema(), ['type' => 'null']]]],
+            'required' => ['reply', 'preview'],
+        ]);
+        $body['input'] = $input;
+        $payload = self::payload($this->openAi->response($body));
+        $reply = is_string($payload['reply'] ?? null) ? trim(mb_substr($payload['reply'], 0, 2000)) : '';
+        $changed = is_array($payload['preview'] ?? null) && is_string($payload['preview']['title'] ?? null)
+            ? MetadataStandard::standardize(self::preview($payload['preview'], $draft), $libraryTags) : null;
+        if ($reply === '' && $changed === null) {
+            throw new AiFailure('request_failed', 'Empty answer in the conversation');
+        }
+        return ['reply' => $reply, 'preview' => $changed];
+    }
+
+    /**
+     * One step of the conversation about a book in the reader (BookChat):
+     * the calls of tools the browser runs, or the answer.
+     *
+     * @param array{title: string, authors: list<string>, language: ?string, series: ?string} $book
+     * @param list<array> $history the conversation so far, ending with the new message or the tools' answers
+     */
+    public function bookChat(array $book, int $sections, array $history, string $cacheKey): array
+    {
+        $body = BookChat::body($book, $sections, $history, BookChat::callsSinceMessage($history) >= BookChat::MAX_CALLS,
+            AiModels::reasons($this->openAi->textModel));
+        return BookChat::answer($this->openAi->response($body + ['prompt_cache_key' => $cacheKey]));
+    }
+
+    /** A preview as the conversation sends it back: the answer's fields, in the schema's order. */
+    private static function chatPreview(array $preview): array
+    {
+        $clean = Fields::sanitize($preview);
+        return [
+            'title' => $clean['title'], 'subtitle' => $clean['subtitle'], 'authors' => $clean['authors'], 'sortAuthor' => $clean['sortAuthor'],
+            'language' => $clean['language'], 'publisher' => $clean['publisher'], 'publishedDate' => $clean['publishedDate'],
+            'description' => $clean['description'], 'tags' => $clean['tags'], 'isbn' => $clean['isbn'],
+            'seriesName' => $clean['seriesName'], 'seriesIndex' => $clean['seriesIndex'],
+        ];
     }
 
     /**
@@ -126,6 +244,89 @@ final class AiService
             throw new AiFailure('request_failed', 'Empty metadata response');
         }
         return $previews;
+    }
+
+    /**
+     * The conversation beside a batch's previews: the reader's newest
+     * message, answered with every book as it is now and every round of
+     * previews, message and answer so far, in the order they came. Each
+     * request starts as the one before it did, so OpenAI reads all of it but
+     * the newest part from its prompt cache. Nothing is saved.
+     *
+     * @param array<string, array> $drafts the books' current metadata by id, in the batch's order
+     * @param list<array{kind: string, text?: string, books?: array<string, array>}> $log previews (a round the app filled in), user and assistant entries, ending with the reader's message
+     * @return array{reply: string, books: array<string, array>} the preview of each book the answer changed, by id
+     * @throws AiFailure
+     */
+    public function metadataBatchChat(array $drafts, string $prompt, ?string $textLanguage, array $libraryTags, array $references, array $log, string $language): array
+    {
+        $instructions = self::METADATA_INSTRUCTIONS . "\n" . MetadataStandard::instructions($textLanguage, $libraryTags)
+            . "\n" . self::BATCH_INSTRUCTIONS . "\n" . self::BATCH_CHAT_INSTRUCTIONS;
+        $numbers = array_flip(array_keys($drafts));
+        $parts = [$prompt, '', 'The ' . count($drafts) . ' books of this batch, as they are now:'];
+        foreach (array_keys($drafts) as $index => $id) {
+            $parts[] = '';
+            $parts[] = 'Book ' . ($index + 1);
+            $parts[] = rtrim(self::describe($drafts[$id]));
+        }
+        if ($references !== []) {
+            $parts[] = rtrim(self::styleReferences($references));
+        }
+        $parts[] = '';
+        $parts[] = "The reader's language: " . $language . '.';
+        $input = [['role' => 'user', 'content' => [['type' => 'input_text', 'text' => implode("\n", $parts) . "\n"]]]];
+        $said = static function (string $reply, array $books) use ($numbers): string {
+            $list = [];
+            foreach ($books as $id => $preview) {
+                if (isset($numbers[$id])) {
+                    $list[] = ['book' => $numbers[$id] + 1, 'preview' => self::chatPreview($preview)];
+                }
+            }
+            return json_encode(['reply' => $reply, 'books' => $list], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        };
+        foreach ($log as $index => $entry) {
+            if ($entry['kind'] === 'previews') {
+                if ($index > 0) {
+                    $input[] = ['role' => 'user', 'content' => [['type' => 'input_text', 'text' => 'The reader asked for these books to be filled in again from the start.']]];
+                }
+                $input[] = ['role' => 'assistant', 'content' => $said('', $entry['books'])];
+            } elseif ($entry['kind'] === 'assistant') {
+                $input[] = ['role' => 'assistant', 'content' => $said($entry['text'], $entry['books'])];
+            } else {
+                $input[] = ['role' => 'user', 'content' => [['type' => 'input_text', 'text' => $entry['text']]]];
+            }
+        }
+        $body = self::responsesBody($instructions, '', 'foliore_metadata_batch_chat', [
+            'type' => 'object',
+            'additionalProperties' => false,
+            'properties' => [
+                'reply' => ['type' => 'string'],
+                'books' => ['type' => 'array', 'items' => [
+                    'type' => 'object',
+                    'additionalProperties' => false,
+                    'properties' => ['book' => ['type' => 'integer'], 'preview' => self::metadataSchema()],
+                    'required' => ['book', 'preview'],
+                ]],
+            ],
+            'required' => ['reply', 'books'],
+        ]);
+        $body['input'] = $input;
+        $payload = self::payload($this->openAi->response($body));
+        $reply = is_string($payload['reply'] ?? null) ? trim(mb_substr($payload['reply'], 0, 2000)) : '';
+        $ids = array_keys($drafts);
+        $changed = [];
+        foreach (is_array($payload['books'] ?? null) ? $payload['books'] : [] as $entry) {
+            $number = is_array($entry) && is_int($entry['book'] ?? null) ? $entry['book'] : 0;
+            $id = $ids[$number - 1] ?? null;
+            if ($id === null || isset($changed[$id]) || !is_array($entry['preview'] ?? null) || !is_string($entry['preview']['title'] ?? null)) {
+                continue;
+            }
+            $changed[$id] = MetadataStandard::standardize(self::preview($entry['preview'], $drafts[$id]), $libraryTags);
+        }
+        if ($reply === '' && $changed === []) {
+            throw new AiFailure('request_failed', 'Empty answer in the conversation');
+        }
+        return ['reply' => $reply, 'books' => $changed];
     }
 
     /** The passage of the book for the author's voice, after its metadata. */
@@ -222,17 +423,121 @@ final class AiService
      * web before its covers are drawn: genre, setting, tone, motifs, how its
      * genre's covers usually look, and a typographic direction.
      *
+     * With it, a sentence or two about it for the reader, in their language,
+     * which the conversation beside the covers starts with.
+     *
+     * @return array{brief: string, summary: string}
      * @throws AiFailure
      */
-    public function coverBrief(array $draft): string
+    public function coverBrief(array $draft, string $summaryLanguage = 'en'): array
     {
-        $user = "Research this book for its cover.\n" . self::describe($draft);
+        $user = "Research this book for its cover.\n" . self::describe($draft) . 'Write the summary in this language: ' . $summaryLanguage . ".\n";
         $payload = self::payload($this->openAi->response(self::responsesBody(CoverDesign::BRIEF_INSTRUCTIONS, $user, 'foliore_cover_brief', CoverDesign::briefSchema())));
         $brief = is_string($payload['brief'] ?? null) ? trim($payload['brief']) : '';
         if ($brief === '') {
             throw new AiFailure('request_failed', 'Empty cover brief');
         }
-        return mb_substr($brief, 0, CoverDesign::MAX_BRIEF);
+        $summary = is_string($payload['summary'] ?? null) ? trim(mb_substr($payload['summary'], 0, 600)) : '';
+        return ['brief' => mb_substr($brief, 0, CoverDesign::MAX_BRIEF), 'summary' => $summary];
+    }
+
+    /**
+     * The conversation beside the covers: the reader's newest message,
+     * answered with the book, the research, their choices and every message
+     * and cover so far, in the order they came. Each request starts as the
+     * one before it did, so OpenAI reads all of it but the newest part from
+     * its prompt cache; the covers go as small previews. Nothing is searched
+     * on the web: the research is there already.
+     *
+     * @param list<array{kind: string, text?: string, answer?: array, covers?: list<array>}> $log user (text), assistant (answer) and covers (with each one's preview bytes or null), ending with the reader's message
+     * @param list<int> $versions the numbers of the versions drawn so far
+     * @return array{reply: string, redraw: list<array{from: int, keep: string, change: string, label: string}>}
+     * @throws AiFailure
+     */
+    public function coverChat(string $context, array $log, array $versions, array $pasted = []): array
+    {
+        return $this->designChat(CoverDesign::CHAT_INSTRUCTIONS, 'foliore_cover_chat', CoverDesign::chatSchema(), $context, $log, $pasted,
+            static fn (array $entry): array => [CoverDesign::chatCovers(array_map(static fn (array $cover): array => ['image' => $cover['preview'] !== null] + $cover,
+                $entry['covers'])), array_column($entry['covers'], 'preview')],
+            static fn (mixed $answer): ?array => CoverDesign::chatAnswer($answer, $versions));
+    }
+
+    /**
+     * The conversation beside a series' covers: the same as a book's, with
+     * the sets drawn so far as previews, set by set.
+     *
+     * @param list<int> $sets the numbers of the sets in the log
+     */
+    public function seriesCoverChat(string $context, array $log, array $sets, int $books, array $pasted = []): array
+    {
+        return $this->designChat(CoverDesign::SERIES_CHAT_INSTRUCTIONS, 'foliore_series_cover_chat', CoverDesign::seriesChatSchema(), $context, $log, $pasted,
+            static function (array $entry): array {
+                $described = array_map(static fn (array $set): array => ['covers' => array_map(
+                    static fn (array $cover): array => ['image' => $cover['preview'] !== null] + $cover, $set['covers'])] + $set, $entry['sets']);
+                $previews = [];
+                foreach ($entry['sets'] as $set) {
+                    array_push($previews, ...array_column($set['covers'], 'preview'));
+                }
+                return [CoverDesign::chatSets($described), $previews];
+            },
+            static fn (mixed $answer): ?array => CoverDesign::seriesChatAnswer($answer, $sets, $books));
+    }
+
+    /**
+     * A conversation beside covers: the context first, then the log in
+     * order (the reader's messages with their images, the answers as they
+     * were given, and the covers drawn as previews), answered as JSON.
+     *
+     * @param callable(array): array{0: string, 1: list<?string>} $describe a log entry of covers: its words, and its previews in order
+     * @param callable(mixed): ?array $check the answer as it may be, or null
+     */
+    private function designChat(string $instructions, string $name, array $schema, string $context, array $log, array $pasted, callable $describe, callable $check): array
+    {
+        $input = [['role' => 'user', 'content' => [['type' => 'input_text', 'text' => $context], ...self::pastedParts($pasted)]]];
+        foreach ($log as $entry) {
+            if ($entry['kind'] === 'user') {
+                $input[] = ['role' => 'user', 'content' => [['type' => 'input_text', 'text' => $entry['text']], ...self::pastedParts($entry['images'] ?? [])]];
+            } elseif ($entry['kind'] === 'assistant') {
+                // What it answered, as it answered it, for the conversation to stay one.
+                $input[] = ['role' => 'assistant', 'content' => json_encode($entry['answer'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)];
+            } else {
+                [$words, $previews] = $describe($entry);
+                $content = [['type' => 'input_text', 'text' => $words]];
+                foreach ($previews as $preview) {
+                    if ($preview !== null) {
+                        $content[] = ['type' => 'input_image', 'image_url' => OpenAi::dataUrl($preview), 'detail' => 'low'];
+                    }
+                }
+                $input[] = ['role' => 'user', 'content' => $content];
+            }
+        }
+        $answer = $check(self::payload($this->openAi->response([
+            'instructions' => $instructions,
+            'input' => $input,
+            'text' => ['format' => ['type' => 'json_schema', 'name' => $name, 'strict' => true, 'schema' => $schema]],
+        ])));
+        if ($answer === null) {
+            throw new AiFailure('request_failed', 'Empty answer in the conversation');
+        }
+        return $answer;
+    }
+
+    /**
+     * The images the reader pasted as references, for the conversation: a
+     * line that says what they are, then the images.
+     *
+     * @param list<string> $images
+     */
+    private static function pastedParts(array $images): array
+    {
+        if ($images === []) {
+            return [];
+        }
+        $parts = [['type' => 'input_text', 'text' => CoverDesign::pastedNote(count($images), false)]];
+        foreach ($images as $image) {
+            $parts[] = ['type' => 'input_image', 'image_url' => OpenAi::dataUrl($image), 'detail' => 'auto'];
+        }
+        return $parts;
     }
 
     /** A book already filled in, in one line, as an example of the batch's style. */
@@ -328,11 +633,14 @@ final class AiService
      * @param array{title: string, style: string, prompt: string}|null $reference
      * @param list<string> $set
      * @param list<array{title: string, seriesIndex: ?float, bytes: string}> $references
+     * @param ?string $corrections what the review found wrong in an earlier attempt, for this one to get right
+     * @param ?array{from: int, keep: string, change: string, label: string} $changes a change the reader asked for in the conversation (CoverDesign::changes)
      * @return array{bytes: string, prompt: string, fromModel: bool}
      * @throws AiFailure
      */
     public function generateCover(array $draft, string $prompt, string $style, ?array $reference, ?string $model = null, array $set = [],
-        ?string $brief = null, array $tags = [], ?string $notes = null, array $planLines = [], array $references = []): array
+        ?string $brief = null, array $tags = [], ?string $notes = null, array $planLines = [], array $references = [], ?string $corrections = null,
+        ?array $changes = null, array $pasted = []): array
     {
         $series = trim((string) ($draft['seriesName'] ?? ''));
         // The instructions are the same for every cover; what is kept with a cover (and followed by the next ones) is the rest.
@@ -353,6 +661,10 @@ final class AiService
         } else {
             array_push($lines, '', 'Direction for this version: ' . $style);
         }
+        if ($changes !== null) {
+            // A change asked for in the conversation is part of this cover, also for the covers that follow it.
+            array_push($lines, ...CoverDesign::asked($changes));
+        }
         if (count($set) > 1 || $series !== '') {
             array_push($lines, '', CoverDesign::SERIES);
         }
@@ -369,19 +681,21 @@ final class AiService
         }
         array_push($lines, '', 'A strict 2:3 vertical ratio, the cover filling the whole image.');
         $kept = implode("\n", $lines) . "\n";
-        $final = CoverDesign::INSTRUCTIONS . "\n\n" . $kept;
+        // What the review found wrong in an earlier attempt goes to this drawing only.
+        $final = CoverDesign::INSTRUCTIONS . "\n\n" . $kept . ($corrections === null || trim($corrections) === '' ? '' : CoverDesign::corrections($corrections));
         if ($references !== []) {
-            return $this->fromReferences($final, $kept, $references);
+            return $this->fromReferences($final, $kept, $references, $pasted);
         }
         if ($model === null) {
-            return ['bytes' => $this->openAi->image($final), 'prompt' => $kept, 'fromModel' => false];
+            return $pasted === [] ? ['bytes' => $this->openAi->image($final), 'prompt' => $kept, 'fromModel' => false] : $this->fromPasted($final, $kept, $pasted);
         }
-        $sibling = $final . "\nThe attached image is the first cover of this set, the model every other cover of the set is drawn from. Draw this book's cover as its sibling: "
+        $sibling = $final . "\nThe " . ($pasted === [] ? '' : 'first ') . "attached image is the first cover of this set, the model every other cover of the set is drawn from. Draw this book's cover as its sibling: "
             . "set this cover's words in exactly the same typefaces, weights, sizes, case, letter-spacing, colours and places as the attached cover's words, line for line; "
             . 'keep the same layout grid, palette family, illustration technique, recurring graphic element, framing and level of detail; '
-            . "change only the motif so it fits this book's own story, the words, and the volume's number or mark if the attached cover shows one. Do not copy the attached book's title.\n";
+            . "change only the motif so it fits this book's own story, the words, and the volume's number or mark if the attached cover shows one. Do not copy the attached book's title.\n"
+            . ($pasted === [] ? '' : CoverDesign::drawPasted(count($pasted), 1));
         try {
-            return ['bytes' => $this->siblingOf($sibling, $model), 'prompt' => $kept, 'fromModel' => true];
+            return ['bytes' => $this->siblingOf($sibling, $model, $pasted), 'prompt' => $kept, 'fromModel' => true];
         } catch (AiFailure $failure) {
             if ($failure->reason !== 'request_failed') {
                 throw $failure;
@@ -399,10 +713,11 @@ final class AiService
      * @param list<array{title: string, seriesIndex: ?float, bytes: string}> $references
      * @return array{bytes: string, prompt: string, fromModel: bool}
      */
-    private function fromReferences(string $final, string $kept, array $references): array
+    private function fromReferences(string $final, string $kept, array $references, array $pasted = []): array
     {
-        $prompt = $final . CoverDesign::drawReferences($references);
-        $images = array_map(static fn (array $reference): string => $reference['bytes'], $references);
+        $prompt = $final . CoverDesign::drawReferences($references, count($pasted))
+            . ($pasted === [] ? '' : CoverDesign::drawPasted(count($pasted), count($references)));
+        $images = [...array_map(static fn (array $reference): string => $reference['bytes'], $references), ...$pasted];
         try {
             try {
                 return ['bytes' => $this->openAi->editImages($prompt, $images, ['input_fidelity' => 'high']), 'prompt' => $kept, 'fromModel' => true];
@@ -422,17 +737,132 @@ final class AiService
         }
     }
 
-    /** The model image edited into a sibling, keeping its details as closely as the image model can. */
-    private function siblingOf(string $prompt, string $model): string
+    /**
+     * The cover as the text model sees it before the reader does: its words
+     * letter by letter, its type, defects, and the plan and the series'
+     * look. A cover found wrong is drawn again from the start with what to
+     * get right (never edited, which loses quality) and looked at again, at
+     * most MAX_CORRECTIONS times; the last one is kept either way. A review
+     * or a new drawing that fails keeps the cover as it is: it has been
+     * paid for.
+     *
+     * The review sends first what every cover of the set shares (the
+     * instructions, the note's language, the covers it compares with, the
+     * set's plan) and the book and its new cover last, so OpenAI reads the
+     * rest from its prompt cache for the set's other covers and new drawings.
+     *
+     * @param array{bytes: string, prompt: string, fromModel: bool} $cover
+     * @param callable(string): array{bytes: string, prompt: string, fromModel: bool} $redraw the same drawing again, with what to get right
+     * @param array<string, mixed>|null $plan the set's plan, as CoverDesign::plan gives it
+     * @param list<array{label: string, bytes: string}> $compare covers of the series the new one must look like
+     * @param ?string $asked a change the reader asked for in the conversation, which the cover must show
+     * @return array{bytes: string, prompt: string, fromModel: bool, review: ?array{verdict: string, problems: list<string>, note: string, corrections: int}} verdict ok, fix or unchecked
+     */
+    public function reviewed(array $cover, callable $redraw, array $draft, ?array $plan, string $bookId, array $compare, string $noteLanguage, ?string $asked = null): array
     {
+        $compare = array_slice($compare, 0, CoverDesign::MAX_REVIEW_COMPARE);
+        $series = trim((string) ($draft['seriesName'] ?? ''));
+        $book = [
+            'Title: ' . $draft['title'],
+            'Subtitle: ' . ($draft['subtitle'] ?? ''),
+            'Author(s): ' . implode(', ', $draft['authors']),
+            'Series: ' . $series . (($draft['seriesIndex'] ?? null) === null ? '' : ' #' . self::seriesIndex($draft['seriesIndex'])),
+        ];
+        $shared = CoverDesign::reviewShared($plan === null ? [] : CoverDesign::planSetLines($plan), array_column($compare, 'label'), $noteLanguage);
+        $text = CoverDesign::reviewText($book, $series !== '', $plan === null ? [] : CoverDesign::planCoverLines($plan, $bookId), $asked);
+        $others = array_column($compare, 'bytes');
+        $corrections = 0;
+        $review = null;
+        while (true) {
+            try {
+                $review = $this->reviewCover($shared, $others, $text, $cover['bytes']);
+            } catch (AiFailure $failure) {
+                error_log('[Foliore] AI cover review failed, the cover is shown unchecked: ' . $failure->getMessage());
+                // A cover drawn again whose review failed says only that it was drawn again.
+                return $cover + ['review' => $corrections === 0 ? null
+                    : ['verdict' => 'unchecked', 'problems' => [], 'note' => '', 'corrections' => $corrections]];
+            }
+            if ($review['verdict'] === 'ok' || $review['fix'] === '' || $corrections >= CoverDesign::MAX_CORRECTIONS) {
+                break;
+            }
+            try {
+                $again = $redraw($review['fix']);
+            } catch (AiFailure $failure) {
+                error_log('[Foliore] AI cover drawn again after its review failed, the first one is kept: ' . $failure->getMessage());
+                break;
+            }
+            if (!self::usableCover($again['bytes'])) {
+                break;
+            }
+            $cover = $again;
+            $corrections++;
+        }
+        unset($review['fix']);
+        return $cover + ['review' => $review + ['corrections' => $corrections]];
+    }
+
+    /**
+     * @param list<string> $others the covers of the series it compares with
+     * @return array{verdict: string, problems: list<string>, fix: string, note: string}
+     * @throws AiFailure
+     */
+    private function reviewCover(string $shared, array $others, string $text, string $bytes): array
+    {
+        $image = static fn (string $bytes): array => ['type' => 'input_image', 'image_url' => OpenAi::dataUrl($bytes), 'detail' => 'high'];
+        $content = [['type' => 'input_text', 'text' => $shared], ...array_map($image, $others), ['type' => 'input_text', 'text' => $text], $image($bytes)];
+        $payload = self::payload($this->openAi->response([
+            'instructions' => CoverDesign::REVIEW_INSTRUCTIONS,
+            'input' => [['role' => 'user', 'content' => $content]],
+            'text' => ['format' => ['type' => 'json_schema', 'name' => 'foliore_cover_review', 'strict' => true, 'schema' => CoverDesign::reviewSchema()]],
+        ]));
+        if ($payload === null || !in_array($payload['verdict'] ?? null, ['ok', 'fix'], true)) {
+            throw new AiFailure('request_failed', 'Empty cover review');
+        }
+        $problems = array_values(array_filter(array_map(
+            static fn (mixed $problem): string => is_string($problem) ? trim(mb_substr($problem, 0, 300)) : '',
+            is_array($payload['problems'] ?? null) ? array_slice($payload['problems'], 0, 8) : [],
+        ), static fn (string $problem): bool => $problem !== ''));
+        return [
+            'verdict' => $payload['verdict'],
+            'problems' => $problems,
+            'fix' => is_string($payload['fix'] ?? null) ? trim(mb_substr($payload['fix'], 0, 2000)) : '',
+            'note' => is_string($payload['note'] ?? null) ? trim(mb_substr($payload['note'], 0, 400)) : '',
+        ];
+    }
+
+    /** The model image edited into a sibling, keeping its details as closely as the image model can. */
+    private function siblingOf(string $prompt, string $model, array $pasted = []): string
+    {
+        $draw = fn (array $options): string => $pasted === [] ? $this->openAi->editImage($prompt, $model, $options)
+            : $this->openAi->editImages($prompt, [$model, ...$pasted], $options);
         try {
-            return $this->openAi->editImage($prompt, $model, ['input_fidelity' => 'high']);
+            return $draw(['input_fidelity' => 'high']);
         } catch (AiFailure $failure) {
             if ($failure->reason !== 'request_failed') {
                 throw $failure;
             }
             // An image model without input_fidelity refuses the parameter.
-            return $this->openAi->editImage($prompt, $model);
+            return $draw([]);
+        }
+    }
+
+    /**
+     * A cover drawn with the images the reader pasted as references; from
+     * words alone when the image model can't take them.
+     *
+     * @param list<string> $pasted
+     * @return array{bytes: string, prompt: string, fromModel: bool}
+     */
+    private function fromPasted(string $final, string $kept, array $pasted): array
+    {
+        try {
+            return ['bytes' => $this->openAi->editImages($final . CoverDesign::drawPasted(count($pasted)), $pasted), 'prompt' => $kept, 'fromModel' => false];
+        } catch (AiFailure $failure) {
+            if ($failure->reason !== 'request_failed') {
+                throw $failure;
+            }
+            error_log('[Foliore] AI cover with the reader\'s images failed, drawing from words: ' . ($failure->detail ?? ''));
+            return ['bytes' => $this->openAi->image($final), 'prompt' => $kept, 'fromModel' => false];
         }
     }
 
@@ -445,7 +875,7 @@ final class AiService
      * @param list<string> $tags as CoverDesign::tags() gives them
      * @param list<array{title: string, seriesIndex: ?float, bytes: string}> $references covers the reader chose from the library as the series' look
      */
-    public function coverPlan(array $books, string $direction, array $tags, ?string $notes, array $references = []): array
+    public function coverPlan(array $books, string $direction, array $tags, ?string $notes, array $references = [], array $pasted = []): array
     {
         $lines = ['Plan the covers of this set of ' . count($books) . ' books, in this order.', 'Direction for this set: ' . $direction];
         array_push($lines, ...CoverDesign::direction(null, $tags, $notes));
@@ -462,13 +892,21 @@ final class AiService
                 array_push($lines, 'Research brief: ' . trim($book['brief']));
             }
         }
-        if ($references !== []) {
-            array_push($lines, '', CoverDesign::planReferences($references));
-        }
         $instructions = CoverDesign::PLAN_INSTRUCTIONS . "\n\nThe standard every cover of the set meets:\n" . CoverDesign::INSTRUCTIONS . "\n" . CoverDesign::SERIES;
         $body = self::responsesBody($instructions, implode("\n", $lines) . "\n", 'foliore_cover_plan', CoverDesign::planSchema());
-        foreach ($references as $reference) {
-            $body['input'][0]['content'][] = ['type' => 'input_image', 'image_url' => OpenAi::dataUrl($reference['bytes']), 'detail' => 'high'];
+        if ($references !== []) {
+            // The covers chosen go before the set's books: the plans of the series' other sets start the same, which OpenAI reads from its prompt cache.
+            $chosen = [['type' => 'input_text', 'text' => CoverDesign::planReferences($references)]];
+            foreach ($references as $reference) {
+                $chosen[] = ['type' => 'input_image', 'image_url' => OpenAi::dataUrl($reference['bytes']), 'detail' => 'high'];
+            }
+            array_unshift($body['input'][0]['content'], ...$chosen);
+        }
+        if ($pasted !== []) {
+            $body['input'][0]['content'][] = ['type' => 'input_text', 'text' => CoverDesign::pastedNote(count($pasted), true)];
+            foreach ($pasted as $image) {
+                $body['input'][0]['content'][] = ['type' => 'input_image', 'image_url' => OpenAi::dataUrl($image), 'detail' => 'auto'];
+            }
         }
         // The books were researched already: the plan needs no search.
         unset($body['tools'], $body['tool_choice']);

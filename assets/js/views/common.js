@@ -142,9 +142,10 @@ export function InsecureNotice({ state }) {
 
 /**
  * A modal dialog, open while it is rendered. Escape, the close button and,
- * when dismissable, a click outside call onClose.
+ * when dismissable, a click outside call onClose. An aside (the conversation
+ * with the AI) goes beside the body.
  */
-export function Dialog({ title, onClose, children, className = '', dismissable = true }) {
+export function Dialog({ title, onClose, children, className = '', dismissable = true, aside = null }) {
   const ref = useRef(null);
   const titleId = useId();
   useEffect(() => {
@@ -169,6 +170,7 @@ export function Dialog({ title, onClose, children, className = '', dismissable =
         </header>
         ${children}
       </div>
+      ${aside}
     </dialog>`;
 }
 

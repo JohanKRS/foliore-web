@@ -337,6 +337,21 @@
     }
   }
   window.FolioreReader = {configure, step, attach, report:() => report(false), position:locator, flush:() => {if(timer){clearTimeout(timer);timer=0;report(true, true)}}, seek:(value) => goPosition({progression:value}, null, true), go:(loc, fragment) => goPosition(loc, fragment, true),
+    // The passage selected, for the host's "Ask the AI": its text, its chapter, where it starts in the chapter's text, and its lines on screen.
+    selection() {
+      const chosen = getSelection();
+      if (!ready || !chosen || chosen.isCollapsed || !chosen.rangeCount) return null;
+      const range = chosen.getRangeAt(0), text = chosen.toString().replace(/\s+/g, ' ').trim();
+      const start = range.startContainer, element = start.nodeType === Node.TEXT_NODE ? start.parentElement : start;
+      const block = element?.closest?.('.foliore-chapter');
+      if (!text || !block) return null;
+      let offset = 0;
+      for (const n of nodes(block)) { if (n === start) { offset += range.startOffset; break; } if (start.nodeType !== Node.TEXT_NODE && start.contains(n)) break; offset += n.length; }
+      const lines = [...range.getClientRects()].filter(r => r.width > 1 && r.height > 1);
+      const box = range.getBoundingClientRect(), first = lines[0] || box, last = lines[lines.length - 1] || box;
+      return {href:block.dataset.href, offset, text:text.slice(0, 2000), first:{left:first.left, right:first.right, top:first.top}, last:{bottom:last.bottom}};
+    },
+    clearSelection() { getSelection()?.removeAllRanges(); },
     highlight(value) {
       document.querySelectorAll('mark.foliore-match').forEach(n => n.replaceWith(document.createTextNode(n.textContent))); content.normalize();
       query = value || '';

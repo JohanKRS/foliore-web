@@ -36,7 +36,7 @@ final class Jobs
 {
     public const HEADER = 'X-Foliore-Background';
     /** The routes that run in the background when the page asks: each waits for OpenAI. */
-    public const ROUTES = ['ai/metadata', 'ai/metadata-batch', 'ai/find-covers', 'ai/cover-brief', 'ai/cover-plan', 'ai/generate-cover', 'ai/enhance-cover'];
+    public const ROUTES = ['ai/metadata', 'ai/metadata-batch', 'ai/find-covers', 'ai/cover-brief', 'ai/cover-plan', 'ai/generate-cover', 'ai/enhance-cover', 'ai/cover-chat', 'ai/metadata-chat', 'ai/metadata-batch-chat', 'ai/series-cover-chat', 'ai/book-chat'];
     /** How long the request waits for its separate process to take the job before doing it itself. */
     private const CLAIM_SECONDS = 6.0;
     /** A running job whose process is gone and has not beaten for this long was stopped by the server. */

@@ -19,6 +19,13 @@ final class OpenAi
     public const IMAGES = 'https://api.openai.com/v1/images/generations';
     public const IMAGE_EDITS = 'https://api.openai.com/v1/images/edits';
     public const MODELS = 'https://api.openai.com/v1/models';
+    public const SPEECH = 'https://api.openai.com/v1/audio/speech';
+    public const REALTIME_CALLS = 'https://api.openai.com/v1/realtime/calls';
+    /** Only when the key lists no transcription model: the one Foliore was tested with. */
+    public const FALLBACK_TRANSCRIBE = 'gpt-4o-mini-transcribe';
+    /** Only when the key lists no speech model: the one Foliore was tested with. */
+    public const FALLBACK_SPEECH = 'gpt-4o-mini-tts';
+    private const MAX_SPEECH_BYTES = 2 * 1024 * 1024;
     public const IMAGE_SIZE = '1024x1536';
     public const MAX_BODY_BYTES = 4 * 1024 * 1024;
     /** A 1024 x 1536 PNG can take over 8 MiB once base64-encoded in JSON. */
@@ -47,6 +54,11 @@ final class OpenAi
     /**
      * A Responses API request with the chosen text model and effort, answered whole.
      *
+     * Requests of one kind (the schema's name) share a prompt_cache_key: they
+     * start alike (the instructions first, then what a set of covers shares),
+     * and OpenAI sends them to the same servers, which read that start from
+     * their prompt cache at a fraction of the price.
+     *
      * @throws AiFailure
      */
     public function response(array $body): array
@@ -55,7 +67,58 @@ final class OpenAi
         if ($this->effort !== null && AiModels::reasons($this->textModel)) {
             $request['reasoning'] = ['effort' => $this->effort];
         }
+        // A key given with the request (one conversation's), or else the schema's name.
+        $kind = $request['prompt_cache_key'] ?? $body['text']['format']['name'] ?? null;
+        unset($request['prompt_cache_key']);
+        if (is_string($kind)) {
+            try {
+                return $this->post(self::RESPONSES, $request + ['prompt_cache_key' => $kind], self::MAX_BODY_BYTES);
+            } catch (AiFailure $failure) {
+                // A model or endpoint that does not know the parameter refuses it; the request goes again without.
+                if ($failure->reason !== 'request_failed' || !str_contains((string) $failure->detail, 'prompt_cache_key')) {
+                    throw $failure;
+                }
+                error_log('[Foliore] AI request again without prompt_cache_key: ' . $failure->detail);
+            }
+        }
         return $this->post(self::RESPONSES, $request, self::MAX_BODY_BYTES);
+    }
+
+    /**
+     * A short text spoken in one of the voices, as MP3: the samples of the
+     * voices in Settings.
+     *
+     * @throws AiFailure
+     */
+    public function speech(string $model, string $voice, string $input, string $instructions): string
+    {
+        $bytes = $this->send(self::SPEECH, ['model' => $model, 'voice' => $voice, 'input' => $input, 'instructions' => $instructions, 'response_format' => 'mp3'],
+            self::MAX_SPEECH_BYTES, 'audio/mpeg');
+        if (strlen($bytes) < 64) {
+            throw new AiFailure('request_failed', 'Empty speech response');
+        }
+        return $bytes;
+    }
+
+    /**
+     * A voice conversation started: the browser's offer (SDP) and the
+     * session, sent with the key, which stays on the server; OpenAI's answer
+     * (SDP) goes back to the browser, whose sound and events then go
+     * straight to OpenAI.
+     *
+     * @throws AiFailure
+     */
+    public function realtimeCall(string $offer, array $session): string
+    {
+        // A form of two fields, as OpenAI's own example sends it.
+        $answer = $this->send(self::REALTIME_CALLS, [
+            'sdp' => $offer,
+            'session' => json_encode($session, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+        ], 64 * 1024, 'application/sdp', true);
+        if (!str_starts_with(ltrim($answer), 'v=0')) {
+            throw new AiFailure('request_failed', 'No SDP answer for the voice conversation');
+        }
+        return $answer;
     }
 
     /**
@@ -192,25 +255,31 @@ final class OpenAi
      */
     private function post(string $url, ?array $body, int $maxBytes): array
     {
-        $multipart = $body !== null && array_filter($body, static fn (mixed $value): bool => $value instanceof \CURLStringFile) !== [];
-        $payload = $body === null || $multipart ? $body : json_encode($body, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        Heartbeat::tick();
-        ['status' => $status, 'body' => $text] = $this->post !== null
-            ? ($this->post)($url, $this->apiKey, $payload, $maxBytes)
-            : self::curl($url, $this->apiKey, $payload, $maxBytes);
-        Heartbeat::tick();
-        if ($status < 200 || $status > 299) {
-            throw AiFailure::fromResponse($status, $text);
-        }
-        $decoded = json_decode($text, true);
+        $decoded = json_decode($this->send($url, $body, $maxBytes), true);
         if (!is_array($decoded)) {
             throw new AiFailure('request_failed', 'Unreadable answer from OpenAI');
         }
         return $decoded;
     }
 
+    /** The answer's body as it came, for a request that went through. */
+    private function send(string $url, ?array $body, int $maxBytes, string $accept = 'application/json', bool $form = false): string
+    {
+        $multipart = $body !== null && ($form || array_filter($body, static fn (mixed $value): bool => $value instanceof \CURLStringFile) !== []);
+        $payload = $body === null || $multipart ? $body : json_encode($body, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        Heartbeat::tick();
+        ['status' => $status, 'body' => $text] = $this->post !== null
+            ? ($this->post)($url, $this->apiKey, $payload, $maxBytes)
+            : self::curl($url, $this->apiKey, $payload, $maxBytes, $accept);
+        Heartbeat::tick();
+        if ($status < 200 || $status > 299) {
+            throw AiFailure::fromResponse($status, $text);
+        }
+        return $text;
+    }
+
     /** @return array{status: int, body: string} */
-    private static function curl(string $url, string $apiKey, string|array|null $payload, int $maxBytes): array
+    private static function curl(string $url, string $apiKey, string|array|null $payload, int $maxBytes, string $accept = 'application/json'): array
     {
         if (!extension_loaded('curl')) {
             throw new AiFailure('request_failed', 'PHP\'s curl extension is not available.');
@@ -229,7 +298,7 @@ final class OpenAi
         }
         curl_setopt_array($handle, [
             CURLOPT_HTTPHEADER => array_merge(
-                ['Authorization: Bearer ' . $apiKey, 'Accept: application/json'],
+                ['Authorization: Bearer ' . $apiKey, 'Accept: ' . $accept],
                 is_string($payload) ? ['Content-Type: application/json'] : [],
             ),
             CURLOPT_USERAGENT => Fetcher::userAgent(),

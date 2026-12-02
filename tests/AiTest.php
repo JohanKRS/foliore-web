@@ -10,6 +10,8 @@ use Foliore\Ai\CoverDownload;
 use Foliore\Ai\CoverDesign;
 use Foliore\Ai\CoverPrompts;
 use Foliore\Ai\ImageSizes;
+use Foliore\Ai\OpenAi;
+use Foliore\Library\Books;
 use Foliore\App;
 use Foliore\Background\Jobs;
 use Foliore\Background\Spawn;
@@ -109,6 +111,330 @@ final class AiTest extends TestCase
             $this->assertSame($code, self::errorCode($response));
         }
         $this->assertSame('Unsupported parameter: reasoning.effort.', self::body($response)['error']['detail']);
+    }
+
+    public function testTheConversationBesideAPreviewChangesWhatIsAsked(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
+        $draft = ['title' => 'O Mapa', 'authors' => ['Ada Lovelace'], 'language' => 'pt-BR', 'seriesName' => 'Saga', 'seriesIndex' => 4];
+        $fields = ['title' => 'O Último Mapa', 'subtitle' => null, 'authors' => ['Ada Lovelace'], 'sortAuthor' => 'Lovelace, Ada', 'language' => 'pt-BR',
+            'publisher' => 'Editora Exemplo', 'publishedDate' => '2022', 'description' => '<p>Um mapa que aponta para onde o mar termina, e a tripulação.</p>',
+            'tags' => ['Fantasia'], 'isbn' => null, 'seriesName' => 'A Saga dos Mapas', 'seriesIndex' => 4];
+
+        // The preview comes with a word for the person, in the page's language, which the conversation starts with.
+        $this->answers[] = ['status' => 200, 'body' => self::answer($fields + ['note' => 'Preenchi pela ficha da editora; não achei o ISBN.'])];
+        $first = self::body($call('POST', 'ai/metadata', ['id' => $bookId, 'metadata' => $draft, 'prompt' => 'Fill in the details.', 'uiLanguage' => 'pt-BR']));
+        $this->assertSame('Preenchi pela ficha da editora; não achei o ISBN.', $first['note']);
+        $this->assertFalse(isset($first['preview']['note']));
+        $this->assertTrue(in_array('note', $this->sent[0]['body']['text']['format']['schema']['required'], true));
+        $this->assertTrue(str_contains($this->sent[0]['body']['instructions'], 'note is for the reader, in this language: pt-BR.'));
+
+        // A change comes back as the whole preview again, with the reply.
+        $changed = ['seriesIndex' => 5, 'description' => '<p>Um mapa que aponta para onde o mar termina.</p>'] + $fields;
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'Corrigi o número e encurtei a descrição.', 'preview' => $changed])];
+        $log = [['kind' => 'preview', 'preview' => $first['preview'], 'note' => $first['note']], ['kind' => 'user', 'text' => 'É o volume 5. E a descrição sem a tripulação.']];
+        $ask = static fn (array $log): array => ['id' => $bookId, 'metadata' => $draft, 'prompt' => 'Fill in the details.', 'uiLanguage' => 'pt-BR', 'log' => $log];
+        $answer = self::body($call('POST', 'ai/metadata-chat', $ask($log)))['answer'];
+        $this->assertSame('Corrigi o número e encurtei a descrição.', $answer['reply']);
+        $this->assertSame([5, '<p>Um mapa que aponta para onde o mar termina.</p>', 'O Último Mapa'],
+            [$answer['preview']['seriesIndex'], $answer['preview']['description'], $answer['preview']['title']]);
+        $request = $this->sent[1]['body'];
+        $this->assertSame('foliore_metadata_chat', $request['text']['format']['name']);
+        $this->assertSame('foliore_metadata_chat', $request['prompt_cache_key']);
+        $this->assertTrue(str_contains($request['instructions'], 'Rewrite every field to this standard'), 'the same standard');
+        $this->assertTrue(str_contains($request['instructions'], 'return in preview every field as it should now be'));
+        $this->assertTrue(str_starts_with($request['input'][0]['content'][0]['text'], "Fill in the details.\n\nCurrent EPUB metadata:\nTitle: O Mapa\n"));
+        $this->assertTrue(str_ends_with($request['input'][0]['content'][0]['text'], "The reader's language: pt-BR.\n"));
+        $this->assertSame('assistant', $request['input'][1]['role']);
+        $this->assertSame(['reply' => 'Preenchi pela ficha da editora; não achei o ISBN.', 'preview' => ['title' => 'O Último Mapa', 'subtitle' => null,
+            'authors' => ['Ada Lovelace'], 'sortAuthor' => 'Lovelace, Ada', 'language' => 'pt-BR', 'publisher' => 'Editora Exemplo', 'publishedDate' => '2022',
+            'description' => '<p>Um mapa que aponta para onde o mar termina, e a tripulação.</p>', 'tags' => ['Fantasia'], 'isbn' => null,
+            'seriesName' => 'A Saga dos Mapas', 'seriesIndex' => 4]], json_decode($request['input'][1]['content'], true));
+        $this->assertSame(['role' => 'user', 'content' => [['type' => 'input_text', 'text' => 'É o volume 5. E a descrição sem a tripulação.']]], $request['input'][2]);
+
+        // A question gets an answer alone; what was said before goes first, unchanged, for the cache.
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'É como a editora escreve.', 'preview' => null])];
+        $next = [...$log, ['kind' => 'assistant', 'text' => $answer['reply'], 'preview' => $answer['preview']], ['kind' => 'user', 'text' => 'Por que "A Saga"?']];
+        $this->assertSame(['reply' => 'É como a editora escreve.', 'preview' => null], self::body($call('POST', 'ai/metadata-chat', $ask($next)))['answer']);
+        $this->assertSame($request['input'], array_slice($this->sent[2]['body']['input'], 0, 3));
+        $this->assertSame('Corrigi o número e encurtei a descrição.', json_decode($this->sent[2]['body']['input'][3]['content'], true)['reply']);
+
+        // A new preview from the start, in the middle of the conversation, says so.
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'Ok.', 'preview' => null])];
+        self::body($call('POST', 'ai/metadata-chat', $ask([...$next, ['kind' => 'preview', 'preview' => $changed, 'note' => ''], ['kind' => 'user', 'text' => 'E agora?']])));
+        $this->assertSame('The reader asked for a new preview from the start.', $this->sent[3]['body']['input'][5]['content'][0]['text']);
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/metadata-chat', $ask(array_slice($next, 0, 3)))));
+    }
+
+    public function testTheConversationInTheReaderLooksInTheBookThroughTheBrowser(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
+        $message = ['text' => 'O que ele quer dizer com isso?', 'quote' => "Olhos de  ressaca?\n Vá, de ressaca.", 'quoteSection' => 3,
+            'at' => ['section' => 3, 'title' => 'XXXII — Olhos de ressaca', 'percent' => 21], 'wholeBook' => false];
+
+        // The model asks to search the book: the call goes to the browser, with the items the conversation keeps.
+        $this->answers[] = ['status' => 200, 'body' => (string) json_encode(['output' => [
+            ['type' => 'reasoning', 'id' => 'rs_1', 'summary' => [], 'encrypted_content' => 'secret-1'],
+            ['type' => 'function_call', 'id' => 'fc_1', 'call_id' => 'call_1', 'name' => 'search_book', 'arguments' => '{"query":"olhos","section":null}'],
+        ]])];
+        $first = self::body($call('POST', 'ai/book-chat', ['id' => $bookId, 'sections' => 5, 'items' => [], 'message' => $message]))['answer'];
+        $this->assertSame([['callId' => 'call_1', 'name' => 'search_book', 'arguments' => ['query' => 'olhos', 'section' => null]]], $first['calls']);
+        $this->assertSame(null, $first['reply']);
+        $said = "[Reading section 3, \"XXXII — Olhos de ressaca\", 21% into the book. Look only up to where I have read.]\n"
+            . "[The passage I selected, in section 3: \"Olhos de ressaca? Vá, de ressaca.\"]\n\nO que ele quer dizer com isso?";
+        $this->assertSame([['role' => 'user', 'content' => $said], ['type' => 'reasoning', 'summary' => [], 'encrypted_content' => 'secret-1'],
+            ['type' => 'function_call', 'call_id' => 'call_1', 'name' => 'search_book', 'arguments' => '{"query":"olhos","section":null}']], $first['items']);
+        $request = $this->sent[0]['body'];
+        $this->assertFalse($request['store']);
+        $this->assertSame('auto', $request['tool_choice']);
+        $this->assertSame(['reasoning.encrypted_content'], $request['include']);
+        $this->assertSame(['search_book', 'read_section', 'table_of_contents'], array_column($request['tools'], 'name'));
+        $this->assertSame('foliore_book_chat', $request['text']['format']['name']);
+        $this->assertSame(1, preg_match('/^foliore_book_chat_[0-9a-f]{16}$/', $request['prompt_cache_key']));
+        $this->assertTrue(str_contains($request['instructions'], 'not even from your own knowledge of it'), 'no spoilers');
+        $this->assertTrue(str_contains($request['input'][0]['content'][0]['text'], 'It has 5 sections, numbered from 1'));
+        $this->assertSame(['role' => 'user', 'content' => [['type' => 'input_text', 'text' => $said]]], $request['input'][1]);
+
+        // The browser sends what it found; the answer points to passages. What was sent before goes first, unchanged, for the cache.
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'Ressaca é o mar agitado.', 'passages' => [
+            ['section' => 2, 'quote' => ' olhos de cigana oblíqua e dissimulada ', 'label' => 'Capítulo XXV'], ['section' => 2, 'quote' => ' ', 'label' => 'x']]])];
+        $second = self::body($call('POST', 'ai/book-chat', ['id' => $bookId, 'sections' => 5, 'items' => $first['items'],
+            'outputs' => [['callId' => 'call_1', 'output' => '{"matches":9}']]]))['answer'];
+        $this->assertSame('Ressaca é o mar agitado.', $second['reply']);
+        $this->assertSame([['section' => 2, 'quote' => 'olhos de cigana oblíqua e dissimulada', 'label' => 'Capítulo XXV']], $second['passages']);
+        $this->assertSame([], $second['calls']);
+        $next = $this->sent[1]['body'];
+        $this->assertSame([...$request['input'], ...array_slice($first['items'], 1)], array_slice($next['input'], 0, 4));
+        $this->assertSame(['type' => 'function_call_output', 'call_id' => 'call_1', 'output' => '{"matches":9}'], $next['input'][4]);
+        $this->assertSame(['type' => 'function_call_output', 'call_id' => 'call_1', 'output' => '{"matches":9}'], $second['items'][0]);
+        $this->assertSame('assistant', end($second['items'])['role']);
+
+        // The whole book when the reader says so; after too many calls the model answers with what it has.
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'Pronto.', 'passages' => []])];
+        $calls = [];
+        for ($i = 0; $i < 16; $i++) {
+            $calls[] = ['type' => 'function_call', 'call_id' => "c$i", 'name' => 'read_section', 'arguments' => '{"section":1,"start":null}'];
+            $calls[] = ['type' => 'function_call_output', 'call_id' => "c$i", 'output' => 'texto'];
+        }
+        $whole = ['wholeBook' => true, 'quote' => null, 'quoteSection' => null] + $message;
+        self::body($call('POST', 'ai/book-chat', ['id' => $bookId, 'sections' => 5, 'items' => [...$first['items'], ...$second['items']], 'message' => $whole]));
+        $this->assertTrue(str_contains($this->sent[2]['body']['input'][6]['content'][0]['text'], 'You may look at the whole book.]'));
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'Pronto.', 'passages' => []])];
+        self::body($call('POST', 'ai/book-chat', ['id' => $bookId, 'sections' => 5, 'items' => [['role' => 'user', 'content' => 'Oi'], ...array_slice($calls, 0, 31)],
+            'outputs' => [['callId' => 'c15', 'output' => 'texto']]]));
+        $this->assertSame('none', $this->sent[3]['body']['tool_choice']);
+
+        // Gone back to a passage read before, the limit stays where the reader had got to.
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'Ok.', 'passages' => []])];
+        self::body($call('POST', 'ai/book-chat', ['id' => $bookId, 'sections' => 5, 'items' => [],
+            'message' => ['at' => ['section' => 3, 'title' => '', 'percent' => 21, 'readTo' => 4]] + $message]));
+        $this->assertTrue(str_starts_with($this->sent[4]['body']['input'][1]['content'][0]['text'],
+            '[Reading section 3, 21% into the book. I went back here: I have read up to section 4. Look only up to there.]'));
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/book-chat', ['id' => $bookId, 'sections' => 5, 'items' => [],
+            'message' => ['at' => ['section' => 3, 'title' => '', 'percent' => 21, 'readTo' => 2]] + $message])));
+
+        // Only what this conversation makes is sent.
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/book-chat', ['id' => $bookId, 'sections' => 5, 'items' => [['type' => 'web_search_call']], 'message' => $message])));
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/book-chat', ['id' => $bookId, 'sections' => 5, 'items' => [],
+            'message' => ['text' => ' ', 'quote' => null] + $message])));
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/book-chat', ['id' => $bookId, 'sections' => 5, 'items' => [],
+            'message' => ['at' => ['section' => 9, 'title' => '', 'percent' => 50]] + $message])));
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/book-chat', ['id' => $bookId, 'sections' => 5, 'items' => [], 'outputs' => [['callId' => 'c1', 'output' => 'x']]])));
+        $this->assertSame(404, $call('POST', 'ai/book-chat', ['id' => 'missing', 'sections' => 5, 'items' => [], 'message' => $message])->status);
+        $this->assertSame(5, count($this->sent));
+    }
+
+    public function testAVoiceConversationStartsWithTheKeyOnTheServer(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
+        $offer = "v=0\r\no=- 4611731400430051336 2 IN IP4 127.0.0.1\r\ns=-\r\n";
+        $ask = static fn (array $extra = []): array => $extra + ['id' => $bookId, 'sdp' => $offer, 'sections' => 5,
+            'at' => ['section' => 2, 'title' => 'XXV — No Passeio Público', 'percent' => 16, 'readTo' => 3], 'uiLanguage' => 'en'];
+
+        // A key that lists no voice model has no voice conversation.
+        self::body($call('GET', 'ai/models'));
+        $this->assertSame('ai_no_voice_model', self::errorCode($call('POST', 'ai/voice-call', $ask())));
+
+        // The offer goes to OpenAI with the session; the answer comes back. The key never leaves the server.
+        array_push($this->listed, ['id' => 'gpt-realtime', 'created' => 7], ['id' => 'gpt-realtime-mini', 'created' => 8],
+            ['id' => 'gpt-4o-mini-transcribe', 'created' => 5], ['id' => 'gpt-4o-transcribe-diarize', 'created' => 9], ['id' => 'gpt-4o-transcribe', 'created' => 4]);
+        self::body($call('GET', 'ai/models'));
+        self::body($call('POST', 'ai/models', ['voiceLanguage' => 'pt-BR', 'voice' => 'cedar']));
+        $this->answers[] = ['status' => 201, 'body' => "v=0\r\no=OpenAI 1 1 IN IP4 0.0.0.0\r\n"];
+        $answer = self::body($call('POST', 'ai/voice-call', $ask(['quote' => "Olhos de\n ressaca", 'recent' => [
+            ['who' => 'me', 'text' => 'Quem é José Dias?'], ['who' => 'ai', 'text' => 'O agregado da casa.'], ['who' => 'someone', 'text' => 'no']]])));
+        $this->assertSame(['sdp' => "v=0\r\no=OpenAI 1 1 IN IP4 0.0.0.0\r\n", 'model' => 'gpt-realtime', 'voice' => 'cedar'], $answer);
+        $sent = end($this->sent);
+        $this->assertSame([OpenAi::REALTIME_CALLS, $offer], [$sent['url'], $sent['body']['sdp']]);
+        $session = json_decode($sent['body']['session'], true);
+        $this->assertSame(['realtime', 'gpt-realtime', 'cedar', 'gpt-4o-transcribe', 'semantic_vad'], [$session['type'], $session['model'],
+            $session['audio']['output']['voice'], $session['audio']['input']['transcription']['model'], $session['audio']['input']['turn_detection']['type']]);
+        foreach (['Speak Brazilian Portuguese', 'The reader is in section 2, "XXV — No Passeio Público", 16% into the book.',
+            'They have read up to section 3 and the tools see only that far.', 'not even from your own knowledge of it',
+            'They selected this passage to ask about: "Olhos de ressaca"', "Reader: Quem é José Dias?\nYou: O agregado da casa."] as $part) {
+            $this->assertTrue(str_contains($session['instructions'], $part), $part);
+        }
+        $this->assertFalse(str_contains($session['instructions'], 'no'."\n"), 'only the reader\'s and the AI\'s lines');
+        $this->assertSame(['search_book', 'read_section', 'table_of_contents'], array_column($session['tools'], 'name'));
+        $this->assertSame([['query'], 'integer'], [$session['tools'][0]['parameters']['required'], $session['tools'][0]['parameters']['properties']['section']['type']]);
+
+        // The book's language when the voice speaks it, and the whole book when the reader wants it.
+        self::body($call('POST', 'ai/models', ['voiceLanguage' => 'book']));
+        $this->answers[] = ['status' => 201, 'body' => "v=0\r\n"];
+        self::body($call('POST', 'ai/voice-call', $ask(['wholeBook' => true])));
+        $session = json_decode(end($this->sent)['body']['session'], true);
+        $this->assertTrue(str_contains($session['instructions'], 'Speak American English'));
+        $this->assertTrue(str_contains($session['instructions'], 'you may look at all of it'));
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/voice-call', $ask(['sdp' => 'hello']))));
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/voice-call', $ask(['at' => ['section' => 6, 'title' => '', 'percent' => 1]]))));
+    }
+
+    public function testImagesPastedAsReferencesGoWithTheCovers(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
+        $paste = fn (string $bytes) => $this->rawRequest($app, 'POST', ['api' => 'ai/reference-image'], $bytes, $cookies, $csrf);
+        $image = static fn (array $color): array => ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(1024, 1536, $color))]]])];
+        $metadata = ['title' => 'O Mapa', 'authors' => ['Ada Lovelace']];
+
+        // An image the person pastes is kept, sealed, and named by an id; what isn't an image is refused.
+        $pasted = self::jpeg(640, 480, [200, 120, 40]);
+        $response = $paste($pasted);
+        $this->assertSame(200, $response->status, $response->body);
+        $kept = self::body($response)['image'];
+        $this->assertSame([640, 480], [$kept['width'], $kept['height']]);
+        $this->assertSame(1, preg_match('/^[0-9a-f]{32}$/', $kept['id']));
+        $this->assertSame('unreadable_image', self::errorCode($paste('not an image')));
+        $this->assertSame([], $this->sent, 'keeping it asks OpenAI nothing');
+
+        // A cover is drawn with it attached, and told what to take from it; an id it doesn't have is left out.
+        $this->answers[] = $image([10, 60, 40]);
+        $candidate = self::body($call('POST', 'ai/generate-cover', ['id' => $bookId, 'metadata' => $metadata, 'version' => 'symbol', 'notes' => 'The palette of the photo.',
+            'images' => [$kept['id'], str_repeat('a', 32), 7]]))['candidate'];
+        $this->assertFalse($candidate['fromModel']);
+        $edit = $this->sent[0];
+        $this->assertSame('https://api.openai.com/v1/images/edits', $edit['url']);
+        $this->assertSame([OpenAi::dataUrl($pasted)], array_column($edit['body']['images'], 'image_url'));
+        $this->assertFalse(isset($edit['body']['input_fidelity']), 'a reference, not a picture to keep');
+        $this->assertTrue(str_contains($edit['body']['prompt'], "\nThe attached image is a reference the reader gave for this cover. Take from them what the reader's notes or request say to take"));
+        $this->assertTrue(str_contains($edit['body']['prompt'], 'Never copy their words, logos or signatures'));
+
+        // An image model that refuses it draws from the words.
+        $this->sent = [];
+        array_push($this->answers, ['status' => 400, 'body' => '{"error":{"message":"Invalid image."}}'], $image([10, 60, 40]));
+        self::body($call('POST', 'ai/generate-cover', ['id' => $bookId, 'metadata' => $metadata, 'version' => 'symbol', 'images' => [$kept['id']]]));
+        $this->assertSame(['images/edits', 'images/generations'], array_map(static fn (array $sent): string => substr($sent['url'], strlen('https://api.openai.com/v1/')), $this->sent));
+
+        // The plan of a set sees it after the books, and says in words what the covers take from it.
+        $this->sent = [];
+        $planned = ['concept' => 'C.', 'typography' => 'T.', 'layout' => 'L.', 'palette' => 'Ochre from the photo.', 'technique' => 'T.', 'recurringElement' => 'R.', 'volumeMark' => 'V.',
+            'covers' => [['bookId' => $bookId, 'titleText' => 'O Mapa', 'subtitleText' => '', 'authorText' => 'Ada Lovelace', 'volumeText' => '', 'motif' => 'M.']]];
+        $this->answers[] = ['status' => 200, 'body' => self::answer($planned)];
+        self::body($call('POST', 'ai/cover-plan', ['version' => 'symbol', 'images' => [$kept['id']], 'books' => [['id' => $bookId, 'metadata' => $metadata]]]));
+        $content = $this->sent[0]['body']['input'][0]['content'];
+        $this->assertSame(['input_text', 'input_text', 'input_image'], array_column($content, 'type'));
+        $this->assertTrue(str_starts_with($content[1]['text'], 'The reader attached this image as a reference for the covers.'));
+        $this->assertTrue(str_ends_with($content[1]['text'], 'but write in the plan, in words, what the covers take from it.'));
+        $this->assertSame(OpenAi::dataUrl($pasted), $content[2]['image_url']);
+
+        // The conversation sees the request's images after what it knows, and a message's with the message.
+        $this->sent = [];
+        $other = self::body($paste(self::jpeg(300, 300, [0, 0, 200])))['image'];
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'Uso o azul da foto.', 'redraw' => []])];
+        self::body($call('POST', 'ai/cover-chat', ['id' => $bookId, 'metadata' => $metadata, 'images' => [$kept['id']], 'uiLanguage' => 'pt-BR',
+            'log' => [['kind' => 'user', 'text' => 'Este azul.', 'images' => [$other['id']]]]]));
+        $input = $this->sent[0]['body']['input'];
+        $this->assertSame(['input_text', 'input_text', 'input_image'], array_column($input[0]['content'], 'type'));
+        $this->assertSame(OpenAi::dataUrl($pasted), $input[0]['content'][2]['image_url']);
+        $this->assertSame(['input_text', 'input_text', 'input_image'], array_column($input[1]['content'], 'type'));
+        $this->assertSame('Este azul.', $input[1]['content'][0]['text']);
+        $this->assertSame(OpenAi::dataUrl(self::jpeg(300, 300, [0, 0, 200])), $input[1]['content'][2]['image_url']);
+        $this->assertTrue(str_contains($this->sent[0]['body']['instructions'], 'The reader may attach images to the request or to a message as references.'));
+    }
+
+    public function testEachVoiceHasASampleInTheLanguageItSpeaks(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $get = fn (array $query) => $this->request($app, 'GET', 'ai/voice-sample', null, $cookies, [], '203.0.113.7', $query);
+        $this->listed[] = ['id' => 'gpt-4o-mini-tts', 'created' => 8];
+        $this->listed[] = ['id' => 'gpt-5-mini-tts', 'created' => 9];
+        $mp3 = 'ID3' . str_repeat("\x00\xff", 200);
+
+        // Spoken by the newest speech model the key lists, in the language asked for, with the voice's name.
+        $this->answers[] = ['status' => 200, 'body' => $mp3];
+        $response = $get(['voice' => 'cedar', 'language' => 'pt-BR']);
+        $this->assertSame(200, $response->status, $response->body);
+        $this->assertSame($mp3, $response->body);
+        $this->assertSame('audio/mpeg', $response->headers['Content-Type']);
+        $sent = $this->sent[array_key_last($this->sent)];
+        $this->assertSame('https://api.openai.com/v1/audio/speech', $sent['url']);
+        $this->assertSame(['gpt-5-mini-tts', 'cedar', 'mp3'], [$sent['body']['model'], $sent['body']['voice'], $sent['body']['response_format']]);
+        $this->assertSame('Olá! Eu sou Cedar. Pode me perguntar o que quiser sobre o livro que você está lendo.', $sent['body']['input']);
+        $this->assertTrue(str_starts_with($sent['body']['instructions'], 'Speak in Brazilian Portuguese,'));
+
+        // Kept: the same voice and language again asks OpenAI nothing.
+        $count = count($this->sent);
+        $this->assertSame($mp3, $get(['voice' => 'cedar', 'language' => 'pt-br'])->body);
+        $this->assertSame($count, count($this->sent));
+
+        // A language without its region is the usual one; one Foliore has no sentence for is English.
+        $this->answers[] = ['status' => 200, 'body' => $mp3];
+        $get(['voice' => 'marin', 'language' => 'pt']);
+        $this->assertTrue(str_starts_with($this->sent[array_key_last($this->sent)]['body']['input'], 'Olá! Eu sou Marin.'));
+        $this->answers[] = ['status' => 200, 'body' => $mp3];
+        $get(['voice' => 'marin', 'language' => 'xx-YY']);
+        $this->assertSame("Hi! I'm Marin. Ask me anything about the book you're reading.", $this->sent[array_key_last($this->sent)]['body']['input']);
+
+        $this->assertSame('invalid_field', self::errorCode($get(['voice' => 'robot', 'language' => 'en'])));
+        $this->answers[] = ['status' => 400, 'body' => '{"error":{"message":"Invalid voice."}}'];
+        $this->assertSame('ai_request_failed', self::errorCode($get(['voice' => 'ash', 'language' => 'de'])));
+    }
+
+    public function testTheConversationBesideABatchChangesTheBooksAsked(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $first = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'O Mapa', 'identifier' => 'urn:uuid:batch-1']));
+        $second = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'O Outro Mapa', 'identifier' => 'urn:uuid:batch-2', 'text' => 'Outro texto.']));
+        $preview = static fn (string $title, int $index): array => ['title' => $title, 'subtitle' => null, 'authors' => ['Ada Lovelace'], 'sortAuthor' => 'Lovelace, Ada',
+            'language' => 'pt-BR', 'publisher' => null, 'publishedDate' => null, 'description' => null, 'tags' => ['Fantasia'], 'isbn' => null,
+            'seriesName' => 'Saga dos Mapas', 'seriesIndex' => $index];
+        $previews = ['kind' => 'previews', 'books' => [['id' => $first, 'preview' => $preview('O Mapa', 1)], ['id' => $second, 'preview' => $preview('O Outro Mapa', 2)]]];
+        $ask = static fn (array $log): array => ['ids' => [$first, $second], 'prompt' => 'Fill in the details.', 'uiLanguage' => 'pt-BR', 'log' => $log];
+
+        // A change brings back only the books it touches, by their number in the batch.
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'Troquei a série nos dois.', 'books' => [
+            ['book' => 2, 'preview' => ['seriesName' => 'A Saga dos Mapas'] + $preview('O Outro Mapa', 2)],
+            ['book' => 9, 'preview' => $preview('Nenhum', 1)],
+        ]])];
+        $log = [$previews, ['kind' => 'user', 'text' => 'Use "A Saga dos Mapas" no segundo.']];
+        $answer = self::body($call('POST', 'ai/metadata-batch-chat', $ask($log)))['answer'];
+        $this->assertSame('Troquei a série nos dois.', $answer['reply']);
+        $this->assertSame([$second], array_column($answer['books'], 'id'), 'a number outside the batch is left out');
+        $this->assertSame('A Saga dos Mapas', $answer['books'][0]['preview']['seriesName']);
+        $request = $this->sent[0]['body'];
+        $this->assertSame('foliore_metadata_batch_chat', $request['prompt_cache_key']);
+        $this->assertTrue(str_contains($request['instructions'], 'return in books every book whose preview changes, by its number'));
+        $this->assertTrue(str_contains($request['input'][0]['content'][0]['text'], "The 2 books of this batch, as they are now:\n\nBook 1\nTitle: O Mapa\n"));
+        $this->assertTrue(str_contains($request['input'][0]['content'][0]['text'], "\nBook 2\nTitle: O Outro Mapa\n"));
+        $said = json_decode($request['input'][1]['content'], true);
+        $this->assertSame(['', [1, 2]], [$said['reply'], array_column($said['books'], 'book')]);
+
+        // A question gets a reply alone; what was said before goes first, unchanged, for the cache.
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'É como a editora escreve.', 'books' => []])];
+        $next = [...$log, ['kind' => 'assistant', 'text' => $answer['reply'], 'books' => $answer['books']], ['kind' => 'user', 'text' => 'Por que "A Saga"?']];
+        $this->assertSame(['reply' => 'É como a editora escreve.', 'books' => []], self::body($call('POST', 'ai/metadata-batch-chat', $ask($next)))['answer']);
+        $this->assertSame($request['input'], array_slice($this->sent[1]['body']['input'], 0, 3));
+        $this->assertSame([2], array_column(json_decode($this->sent[1]['body']['input'][3]['content'], true)['books'], 'book'));
+
+        // Books filled in again from the start, in the middle of the conversation, say so.
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'Ok.', 'books' => []])];
+        self::body($call('POST', 'ai/metadata-batch-chat', $ask([...$next, $previews, ['kind' => 'user', 'text' => 'E agora?']])));
+        $this->assertSame('The reader asked for these books to be filled in again from the start.', $this->sent[2]['body']['input'][5]['content'][0]['text']);
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/metadata-batch-chat', $ask(array_slice($next, 0, 3)))));
+        $this->assertSame(404, $call('POST', 'ai/metadata-batch-chat', ['ids' => [$first, 'missing'], 'log' => $log])->status);
     }
 
     public function testFoundCoversAreCheckedBeforeUse(): void
@@ -424,16 +750,197 @@ final class AiTest extends TestCase
     {
         [$app, $cookies, $csrf, $call] = $this->withKey();
         $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
-        $this->answers[] = ['status' => 200, 'body' => self::answer(['brief' => "Gothic novel.\nFoggy Cornish coast, 1890s."])];
-        $brief = self::body($call('POST', 'ai/cover-brief', ['id' => $bookId, 'metadata' => ['title' => 'A Test Book', 'authors' => ['Ada Lovelace']]]))['brief'];
-        $this->assertSame("Gothic novel.\nFoggy Cornish coast, 1890s.", $brief);
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['brief' => "Gothic novel.\nFoggy Cornish coast, 1890s.", 'summary' => 'Romance gótico na costa da Cornualha.'])];
+        $first = self::body($call('POST', 'ai/cover-brief', ['id' => $bookId, 'metadata' => ['title' => 'A Test Book', 'authors' => ['Ada Lovelace']], 'uiLanguage' => 'pt-BR']));
+        $this->assertSame(['brief' => "Gothic novel.\nFoggy Cornish coast, 1890s.", 'summary' => 'Romance gótico na costa da Cornualha.', 'kept' => false], $first);
         $request = $this->sent[0]['body'];
+        // With it, a sentence or two for the person, in the page's language.
+        $this->assertTrue(str_ends_with($request['input'][0]['content'][0]['text'], "Write the summary in this language: pt-BR.\n"));
+        $this->assertTrue(str_contains($request['instructions'], 'summary is for the reader, in the language asked for'));
         $this->assertSame([['type' => 'web_search']], $request['tools']);
         $this->assertSame('foliore_cover_brief', $request['text']['format']['name']);
         $this->assertTrue(str_contains($request['instructions'], 'You research a book on the web for the designer who will draw its cover.'));
         $this->assertTrue(str_contains($request['instructions'], 'Never mention the ending'));
+        $this->assertSame('foliore_cover_brief', $request['prompt_cache_key'], 'requests of a kind share a cache key');
+
+        // It is kept with the book: more covers start from it without searching again, whatever else changed.
+        $this->sent = [];
+        $again = self::body($call('POST', 'ai/cover-brief', ['id' => $bookId, 'metadata' => ['title' => ' a test  BOOK', 'authors' => ['ada lovelace'], 'description' => 'New about.'],
+            'uiLanguage' => 'pt-BR']));
+        $this->assertSame(['brief' => "Gothic novel.\nFoggy Cornish coast, 1890s.", 'summary' => 'Romance gótico na costa da Cornualha.', 'kept' => true], $again);
+        // A page in another language gets the research without it.
+        $this->assertSame(['brief' => "Gothic novel.\nFoggy Cornish coast, 1890s.", 'summary' => null, 'kept' => true],
+            self::body($call('POST', 'ai/cover-brief', ['id' => $bookId, 'metadata' => ['title' => 'A Test Book', 'authors' => ['Ada Lovelace']], 'uiLanguage' => 'de'])));
+        $this->assertSame([], $this->sent);
+        // Another title, author or series is another book to research.
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['brief' => 'Book two of a saga.'])];
+        $this->assertSame('Book two of a saga.', self::body($call('POST', 'ai/cover-brief', ['id' => $bookId,
+            'metadata' => ['title' => 'A Test Book', 'authors' => ['Ada Lovelace'], 'seriesName' => 'Saga', 'seriesIndex' => 2]]))['brief']);
+        $this->assertSame(1, count($this->sent));
         $this->answers[] = ['status' => 200, 'body' => self::answer(['brief' => '  '])];
         $this->assertSame('ai_request_failed', self::errorCode($call('POST', 'ai/cover-brief', ['id' => $bookId, 'metadata' => ['title' => 'A Test Book']])));
+
+        // A model that does not know the cache key gets the request again without it.
+        $this->sent = [];
+        array_push($this->answers, ['status' => 400, 'body' => '{"error":{"message":"Unknown parameter: \'prompt_cache_key\'.","code":"unknown_parameter"}}'],
+            ['status' => 200, 'body' => self::answer(['brief' => 'Short brief.'])]);
+        $this->assertSame('Short brief.', self::body($call('POST', 'ai/cover-brief', ['id' => $bookId, 'metadata' => ['title' => 'Another']]))['brief']);
+        $this->assertSame([true, false], array_map(static fn (array $sent): bool => isset($sent['body']['prompt_cache_key']), $this->sent));
+
+        // It goes with the book.
+        $this->assertSame(200, $call('POST', 'books/delete', ['ids' => [$bookId]])->status);
+        $this->assertSame(0, (int) $app->pdo()->query('SELECT COUNT(*) FROM ai_brief')->fetchColumn());
+    }
+
+    public function testTheConversationBesideTheCoversDrawsWhatIsAskedAgain(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $get = fn (string $route, array $query = []) => $this->request($app, 'GET', $route, null, $cookies, [], '203.0.113.7', $query);
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
+        $image = static fn (array $color): array => ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(1024, 1536, $color))]]])];
+        $metadata = ['title' => 'O Mapa', 'authors' => ['Ada Lovelace'], 'seriesName' => 'Saga', 'seriesIndex' => 5];
+        $this->answers[] = $image([10, 60, 40]);
+        $drawn = self::body($call('POST', 'ai/generate-cover', ['id' => $bookId, 'metadata' => $metadata, 'version' => 'symbol']))['candidate'];
+        $this->assertTrue(is_string($drawn['history']), 'a cover says which entry of the history it is');
+        $ask = static fn (array $log): array => ['id' => $bookId, 'metadata' => $metadata, 'brief' => 'Sea fantasy.', 'tags' => ['minimal'], 'notes' => 'Dark green.',
+            'uiLanguage' => 'pt-BR', 'log' => $log];
+        $log = [
+            ['kind' => 'covers', 'covers' => [['number' => 1, 'history' => $drawn['history'], 'review' => ['verdict' => 'fix', 'note' => 'Faltou o volume.']]]],
+            ['kind' => 'user', 'text' => 'Põe "VOLUME 5" no rodapé.'],
+        ];
+
+        // A clear request is drawn again: the answer says which version, what to keep and what to change; a version it doesn't have is a new cover.
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'Redesenho a versão 1 com o volume.', 'redraw' => [
+            ['from' => 1, 'keep' => 'Dark green field, concentric circles, serif title.', 'change' => 'Set "VOLUME 5" large at the foot.', 'label' => 'volume maior'],
+            ['from' => 7, 'keep' => 'Something.', 'change' => 'A new one in blue.', 'label' => 'azul'],
+            ['from' => 1, 'keep' => '', 'change' => '  ', 'label' => 'nada'],
+        ]])];
+        $answer = self::body($call('POST', 'ai/cover-chat', $ask($log)))['answer'];
+        $this->assertSame(['reply' => 'Redesenho a versão 1 com o volume.', 'redraw' => [
+            ['from' => 1, 'keep' => 'Dark green field, concentric circles, serif title.', 'change' => 'Set "VOLUME 5" large at the foot.', 'label' => 'volume maior'],
+            ['from' => 0, 'keep' => '', 'change' => 'A new one in blue.', 'label' => 'azul'],
+        ]], $answer);
+        $request = $this->sent[1]['body'];
+        $this->assertSame(CoverDesign::CHAT_INSTRUCTIONS, $request['instructions']);
+        $this->assertSame('foliore_cover_chat', $request['text']['format']['name']);
+        $this->assertSame('foliore_cover_chat', $request['prompt_cache_key']);
+        $this->assertFalse(isset($request['tools']), 'the research is there already: no web search');
+        $this->assertTrue(str_starts_with($request['input'][0]['content'][0]['text'], "The reader's language: pt-BR.\n\nBook:\nTitle: O Mapa\n"));
+        foreach (["Series: Saga #5\n", "Research brief about the book:\nSea fantasy.\n", "Style asked for, mixed into one coherent look: minimalist", "Notes from the reader, which come first: Dark green."] as $part) {
+            $this->assertTrue(str_contains($request['input'][0]['content'][0]['text'], $part), $part);
+        }
+        $covers = $request['input'][1]['content'];
+        $this->assertSame(['input_text', 'input_image'], array_column($covers, 'type'));
+        $this->assertSame("The app drew this cover and showed it to the reader, in this order:\nVersion 1: checked, a problem remains: Faltou o volume.\n", $covers[0]['text']);
+        $this->assertSame('low', $covers[1]['detail'], 'the covers go as small previews');
+        $preview = (string) base64_decode(substr($covers[1]['image_url'], strlen('data:image/jpeg;base64,')), true);
+        $this->assertSame(420, getimagesizefromstring($preview)[0], 'the history\'s thumbnail');
+        $this->assertSame(['role' => 'user', 'content' => [['type' => 'input_text', 'text' => 'Põe "VOLUME 5" no rodapé.']]], $request['input'][2]);
+
+        // The cover is drawn again from the start with what to keep and what to change, and the review checks the change.
+        $this->sent = [];
+        array_push($this->answers, $image([10, 60, 40]), ['status' => 200, 'body' => self::answer(['verdict' => 'ok', 'problems' => [], 'fix' => '', 'note' => 'Volume conferido.'])]);
+        $again = self::body($call('POST', 'ai/generate-cover', ['id' => $bookId, 'metadata' => $metadata, 'version' => 'symbol', 'review' => true, 'uiLanguage' => 'pt-BR',
+            'changes' => $answer['redraw'][0]]))['candidate'];
+        $this->assertSame('images/generations', substr($this->sent[0]['url'], strlen('https://api.openai.com/v1/')), 'drawn, never edited');
+        $this->assertTrue(str_contains($this->sent[0]['body']['prompt'], "The reader saw an earlier drawing of this cover and asked for a change. This is a new drawing from the start.\n"
+            . "Keep from the earlier drawing: Dark green field, concentric circles, serif title.\nChange, which comes first: Set \"VOLUME 5\" large at the foot.\n"), $this->sent[0]['body']['prompt']);
+        $this->assertTrue(str_contains($this->sent[1]['body']['input'][0]['content'][1]['text'], 'The reader asked for this change, which the cover must show, and which comes before the rules above: Set "VOLUME 5" large at the foot.'));
+        $entry = self::body($get('covers', ['book' => $bookId]))['covers'][0];
+        $this->assertSame([$again['history'], 'volume maior'], [$entry['id'], $entry['details']['change']]);
+        $this->answers[] = $image([10, 60, 200]);
+        self::body($call('POST', 'ai/generate-cover', ['id' => $bookId, 'metadata' => $metadata, 'version' => 'symbol', 'changes' => $answer['redraw'][1]]));
+        $this->assertTrue(str_contains($this->sent[2]['body']['prompt'], "The reader asked for this cover in the conversation, which comes first: A new one in blue.\n"));
+
+        // The next message is sent after everything before it, unchanged: OpenAI reads it from its prompt cache.
+        $this->sent = [];
+        $next = [...$log, ['kind' => 'assistant', 'text' => $answer['reply'], 'redraw' => $answer['redraw']],
+            ['kind' => 'covers', 'covers' => [['number' => 2, 'from' => 1, 'label' => 'volume maior', 'history' => $again['history'], 'review' => $again['review']]]],
+            ['kind' => 'user', 'text' => 'Por que serifa?']];
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'Combina com o período do livro.', 'redraw' => []])];
+        $this->assertSame(['reply' => 'Combina com o período do livro.', 'redraw' => []], self::body($call('POST', 'ai/cover-chat', $ask($next)))['answer']);
+        $input = $this->sent[0]['body']['input'];
+        $this->assertSame($request['input'], array_slice($input, 0, 3));
+        $this->assertSame('assistant', $input[3]['role']);
+        $this->assertSame($answer, json_decode($input[3]['content'], true), 'its answer, as it gave it');
+        $this->assertTrue(str_contains($input[4]['content'][0]['text'], 'Version 2, drawn again from version 1 (volume maior): checked, nothing wrong found: Volume conferido.'));
+
+        // A conversation ends with the person's message, and a cover of another book is not shown.
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/cover-chat', $ask(array_slice($next, 0, 3)))));
+        $other = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Other', 'identifier' => 'urn:uuid:other', 'text' => 'Other text.']));
+        $this->sent = [];
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'Ok.', 'redraw' => []])];
+        self::body($call('POST', 'ai/cover-chat', ['id' => $other] + $ask($log)));
+        $this->assertSame(['input_text'], array_column($this->sent[0]['body']['input'][1]['content'], 'type'));
+        $this->assertTrue(str_contains($this->sent[0]['body']['input'][1]['content'][0]['text'], '(no preview)'));
+        $this->assertTrue(in_array('ai/cover-chat', Jobs::ROUTES, true), 'it waits for OpenAI in the background');
+    }
+
+    public function testTheConversationBesideASeriesCoversDrawsSetsOrSomeOfTheirCovers(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $first = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Volume One', 'identifier' => 'urn:uuid:one']));
+        $second = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Volume Two', 'identifier' => 'urn:uuid:two', 'text' => 'Another text.']));
+        $image = static fn (array $color): array => ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(1024, 1536, $color))]]])];
+        $one = ['title' => 'Volume One', 'authors' => ['Ada Lovelace'], 'seriesName' => 'The Saga', 'seriesIndex' => 1, 'description' => '<p>A map is found.</p>'];
+        $two = ['title' => 'Volume Two', 'authors' => ['Ada Lovelace'], 'seriesName' => 'The Saga', 'seriesIndex' => 2];
+        $this->answers[] = $image([10, 60, 40]);
+        $model = self::body($call('POST', 'ai/generate-cover', ['id' => $first, 'metadata' => $one, 'version' => 'symbol']))['candidate'];
+        $this->answers[] = $image([10, 60, 90]);
+        $sibling = self::body($call('POST', 'ai/generate-cover', ['id' => $second, 'metadata' => $two, 'version' => 'symbol',
+            'model' => ['book' => $first, 'candidate' => $model['id']]]))['candidate'];
+        $ask = static fn (array $log): array => ['books' => [['id' => $first, 'metadata' => $one], ['id' => $second, 'metadata' => $two]],
+            'tags' => ['minimal'], 'notes' => 'Dark green.', 'uiLanguage' => 'pt-BR', 'log' => $log];
+        $log = [
+            ['kind' => 'sets', 'sets' => [['number' => 1, 'covers' => [
+                ['book' => 1, 'history' => $model['history'], 'review' => ['verdict' => 'ok', 'note' => 'Tudo certo.']],
+                // A cover of another book than the one it says is not shown.
+                ['book' => 2, 'history' => $model['history']],
+            ]]]],
+            ['kind' => 'user', 'text' => 'Conjunto 1 em azul, e no livro 2 o volume maior.'],
+        ];
+
+        // A new set for the look, the covers asked for in their set; a set it doesn't have is a new one, and a third new set is too many.
+        $this->sent = [];
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'Faço um conjunto azul e refaço o livro 2.', 'redraw' => [
+            ['set' => 1, 'books' => [], 'keep' => 'Concentric circles, serif title.', 'change' => 'Make the field dark blue.', 'label' => 'azul'],
+            ['set' => 1, 'books' => [2, 9, 2], 'keep' => 'The cover as it is.', 'change' => 'Set "VOLUME 2" larger.', 'label' => 'volume maior'],
+            ['set' => 5, 'books' => [1], 'keep' => 'Something.', 'change' => 'A new set in red.', 'label' => 'vermelho'],
+            ['set' => 0, 'books' => [], 'keep' => '', 'change' => 'A third new set.', 'label' => 'demais'],
+        ]])];
+        $answer = self::body($call('POST', 'ai/series-cover-chat', $ask($log)))['answer'];
+        $this->assertSame(['reply' => 'Faço um conjunto azul e refaço o livro 2.', 'redraw' => [
+            ['set' => 1, 'books' => [], 'keep' => 'Concentric circles, serif title.', 'change' => 'Make the field dark blue.', 'label' => 'azul'],
+            ['set' => 1, 'books' => [2], 'keep' => 'The cover as it is.', 'change' => 'Set "VOLUME 2" larger.', 'label' => 'volume maior'],
+            ['set' => 0, 'books' => [], 'keep' => '', 'change' => 'A new set in red.', 'label' => 'vermelho'],
+        ]], $answer);
+        $request = $this->sent[0]['body'];
+        $this->assertSame(CoverDesign::SERIES_CHAT_INSTRUCTIONS, $request['instructions']);
+        $this->assertSame('foliore_series_cover_chat', $request['prompt_cache_key']);
+        $context = $request['input'][0]['content'][0]['text'];
+        $this->assertTrue(str_starts_with($context, "The reader's language: pt-BR.\n\nThe books of the series, in reading order:\n"
+            . "Book 1: Volume One, by Ada Lovelace. Series: The Saga #1. About, spoiler-free: A map is found.\nBook 2: Volume Two, by Ada Lovelace. Series: The Saga #2.\n"), $context);
+        $this->assertTrue(str_contains($context, 'Notes from the reader, which come first: Dark green.'));
+        $sets = $request['input'][1]['content'];
+        $this->assertSame(['input_text', 'input_image'], array_column($sets, 'type'));
+        $this->assertSame("The app drew this set and showed it to the reader, with the covers in this order:\nSet 1:\n"
+            . "- Book 1: checked, nothing wrong found: Tudo certo.\n- Book 2: not checked. (no preview)\n", $sets[0]['text']);
+
+        // The next message keeps everything before it; the sets drawn again say where they came from.
+        $this->sent = [];
+        $next = [...$log, ['kind' => 'assistant', 'text' => $answer['reply'], 'redraw' => $answer['redraw']],
+            ['kind' => 'sets', 'sets' => [['number' => 2, 'from' => 1, 'label' => 'azul', 'covers' => [
+                ['book' => 1, 'history' => $model['history']], ['book' => 2, 'history' => $sibling['history']]]]]],
+            ['kind' => 'user', 'text' => 'Gostei.']];
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'Que bom.', 'redraw' => []])];
+        self::body($call('POST', 'ai/series-cover-chat', $ask($next)));
+        $input = $this->sent[0]['body']['input'];
+        $this->assertSame($request['input'], array_slice($input, 0, 3));
+        $this->assertSame($answer, json_decode($input[3]['content'], true));
+        $this->assertTrue(str_starts_with(substr($input[4]['content'][0]['text'], strpos($input[4]['content'][0]['text'], "\n") + 1), "Set 2, drawn again from set 1 (azul):\n"));
+        $this->assertSame(['input_text', 'input_image', 'input_image'], array_column($input[4]['content'], 'type'));
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/series-cover-chat', $ask(array_slice($next, 0, 3)))));
+        $this->assertTrue(in_array('ai/series-cover-chat', Jobs::ROUTES, true));
     }
 
     public function testACoverIsImprovedWithoutChanges(): void
@@ -488,12 +995,13 @@ final class AiTest extends TestCase
             'books' => [['id' => $ids['three'], 'metadata' => ['title' => 'Three', 'authors' => ['Ada Lovelace'], 'seriesName' => 'The Saga', 'seriesIndex' => 3]]]]))['plan'];
         $this->assertSame($planned, $plan);
         $content = $this->sent[0]['body']['input'][0]['content'];
-        $this->assertSame(['input_text', 'input_image', 'input_image'], array_column($content, 'type'));
+        // The covers chosen come first, as the series' other sets start: OpenAI reads them from its cache.
+        $this->assertSame(['input_text', 'input_image', 'input_image', 'input_text'], array_column($content, 'type'));
         $this->assertTrue(str_starts_with($content[1]['image_url'], 'data:image/jpeg;base64,'));
         $this->assertSame([1024, 1536], array_slice(getimagesizefromstring(base64_decode(substr($content[1]['image_url'], 23))), 0, 2), 'fitted to the size the AI draws');
-        $this->assertTrue(str_contains($content[0]['text'], "covers the reader already has for other books of this series, chosen as the look every new cover must keep, in this order:\n1. One (#1)\n2. Two (#2)\n"));
+        $this->assertTrue(str_starts_with($content[0]['text'], "The attached images are covers the reader already has for other books of this series, chosen as the look every new cover must keep, in this order:\n1. One (#1)\n2. Two (#2)\n"));
         $this->assertTrue(str_contains($content[0]['text'], 'Continue their numbering for the new books'));
-        $this->assertTrue(str_contains($content[0]['text'], 'Direction for this set: an idea built on one central symbol or object from the book\'s world, given an unexpected treatment, in the style asked for.'));
+        $this->assertTrue(str_contains($content[3]['text'], 'Direction for this set: an idea built on one central symbol or object from the book\'s world, given an unexpected treatment, in the style asked for.'));
 
         // Each cover is drawn from them, as one more volume; a model of the set is then not used.
         $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(1024, 1536, [20, 20, 20]))]]])];
@@ -573,6 +1081,171 @@ final class AiTest extends TestCase
         $this->assertFalse(str_contains($this->sent[2]['body']['input'][0]['content'][0]['text'], 'style to keep'));
     }
 
+    public function testACoverIsLookedAtBeforeItIsShown(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
+        $image = static fn (array $color): array => ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(1024, 1536, $color))]]])];
+        $review = fn (string $verdict, string $fix = '', array $problems = []): array => ['status' => 200, 'body' => self::answer(
+            ['verdict' => $verdict, 'problems' => $problems, 'fix' => $fix, 'note' => $verdict === 'ok' ? 'Título e autor conferidos.' : 'O nome da autora está errado.'])];
+        $ask = static fn (array $extra = []): array => $extra + ['id' => $bookId, 'metadata' => ['title' => 'O Mapa', 'authors' => ['Ada Lovelace']], 'version' => 'symbol',
+            'review' => true, 'uiLanguage' => 'pt-BR'];
+
+        // A cover with a wrong word is drawn again from the start, never edited, with what to get right; and looked at again.
+        [$drawn, $again] = [self::jpeg(1024, 1536, [10, 20, 30]), self::jpeg(1024, 1536, [200, 20, 30])];
+        array_push($this->answers, ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode($drawn)]]])],
+            $review('fix', 'The author line must read "Ada Lovelace", letter by letter.', ['Author reads "Ada Lovelase".']),
+            ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode($again)]]])], $review('ok'));
+        $candidate = self::body($call('POST', 'ai/generate-cover', $ask()))['candidate'];
+        $this->assertSame(['verdict' => 'ok', 'problems' => [], 'note' => 'Título e autor conferidos.', 'corrections' => 1], $candidate['review']);
+        $this->assertSame(['images/generations', 'responses', 'images/generations', 'responses'],
+            array_map(static fn (array $sent): string => substr($sent['url'], strlen('https://api.openai.com/v1/')), $this->sent));
+        $look = $this->sent[1]['body'];
+        $this->assertSame('foliore_cover_review', $look['text']['format']['name']);
+        $this->assertFalse(isset($look['tools']), 'no web search to look at a picture');
+        $this->assertTrue(str_contains($look['instructions'], 'every word on the cover against the words it must carry, letter by letter'));
+        $this->assertTrue(str_contains($look['instructions'], 'it is redrawn, never edited'));
+        $content = $look['input'][0]['content'];
+        $this->assertSame(['input_text', 'input_text', 'input_image'], array_column($content, 'type'));
+        $this->assertSame("Write the note in this language: pt-BR.\n", $content[0]['text']);
+        $this->assertSame(OpenAi::dataUrl($drawn), $content[2]['image_url'], 'the new cover comes last');
+        $this->assertTrue(str_starts_with($content[1]['text'], "Check the last attached image, the new cover of:\nTitle: O Mapa\nSubtitle: \nAuthor(s): Ada Lovelace\nSeries: \n\nThe words it must carry: the title and the author's name exactly as given above; nothing else."), $content[1]['text']);
+        $this->assertTrue(str_contains($look['instructions'], 'Look at the last attached image, the new cover'));
+        [$first, $second] = [$this->sent[0]['body']['prompt'], $this->sent[2]['body']['prompt']];
+        $this->assertFalse(str_contains($first, 'An earlier attempt'));
+        $this->assertSame($first . "\nAn earlier attempt at this cover had problems. Draw it again from the start and get these right:\nThe author line must read \"Ada Lovelace\", letter by letter.\n", $second);
+        $this->assertSame(OpenAi::dataUrl($again), $this->sent[3]['body']['input'][0]['content'][2]['image_url'], 'the new drawing is looked at again');
+        $this->assertSame(array_slice($content, 0, 2), array_slice($this->sent[3]['body']['input'][0]['content'], 0, 2), 'what comes before it is the same, for the cache');
+
+        // Two new drawings at most; then the cover is shown with what is still wrong.
+        $this->sent = [];
+        array_push($this->answers, $image([10, 20, 30]), $review('fix', 'Fix the author.'), $image([20, 20, 30]), $review('fix', 'Fix the author.'),
+            $image([30, 20, 30]), $review('fix', 'Fix the author.', ['Author still misspelled.']));
+        $candidate = self::body($call('POST', 'ai/generate-cover', $ask()))['candidate'];
+        $this->assertSame(['fix', ['Author still misspelled.'], 'O nome da autora está errado.', 2],
+            [$candidate['review']['verdict'], $candidate['review']['problems'], $candidate['review']['note'], $candidate['review']['corrections']]);
+        $this->assertSame(6, count($this->sent));
+
+        // A review that fails shows the cover unchecked; one after a new drawing says only that it was drawn again.
+        $this->sent = [];
+        array_push($this->answers, $image([10, 20, 30]), ['status' => 500, 'body' => '{"error":{"message":"Busy."}}']);
+        $this->assertSame(null, self::body($call('POST', 'ai/generate-cover', $ask()))['candidate']['review']);
+        array_push($this->answers, $image([10, 20, 30]), $review('fix', 'Fix the author.'), $image([20, 20, 30]), ['status' => 500, 'body' => '{"error":{"message":"Busy."}}']);
+        $this->assertSame(['verdict' => 'unchecked', 'problems' => [], 'note' => '', 'corrections' => 1], self::body($call('POST', 'ai/generate-cover', $ask()))['candidate']['review']);
+
+        // A set's cover is looked at beside the covers it must look like, and with the words of the plan.
+        $other = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'One', 'identifier' => 'urn:uuid:one', 'text' => 'Text one.', 'cover' => self::jpeg(600, 900, [1, 2, 3])]));
+        $this->assertSame(200, $call('POST', 'books/update', ['id' => $other, 'metadata' => ['title' => 'One', 'authors' => ['Ada Lovelace'], 'seriesName' => 'Saga', 'seriesIndex' => '1']])->status);
+        $plan = ['concept' => 'C.', 'typography' => 'Didot caps.', 'layout' => 'L.', 'palette' => 'P.', 'technique' => 'T.', 'recurringElement' => 'R.', 'volumeMark' => 'II',
+            'covers' => [['bookId' => $bookId, 'titleText' => 'O MAPA', 'subtitleText' => '', 'authorText' => 'ADA LOVELACE', 'volumeText' => 'II', 'motif' => 'M.']]];
+        $this->sent = [];
+        array_push($this->answers, $image([10, 20, 30]), $review('ok'));
+        self::body($call('POST', 'ai/generate-cover', $ask(['references' => [$other], 'plan' => $plan,
+            'metadata' => ['title' => 'O Mapa', 'authors' => ['Ada Lovelace'], 'seriesName' => 'Saga', 'seriesIndex' => 2]])));
+        $content = $this->sent[1]['body']['input'][0]['content'];
+        // What the set's covers share comes first: the cover it looks like and the plan; the book and its new cover last.
+        $this->assertSame(['input_text', 'input_image', 'input_text', 'input_image'], array_column($content, 'type'));
+        $this->assertTrue(str_contains($content[0]['text'], "The next attached image is a cover of the same series, for its visual system only (do not expect their words or motifs):\n1. One (#1), a cover the reader chose from the library as the series' look\n\nThe plan of this set's covers"), $content[0]['text']);
+        $this->assertTrue(str_contains($content[0]['text'], "Typography, identical on every cover: Didot caps.\n"));
+        $this->assertFalse(str_contains($content[0]['text'], 'O MAPA'), 'this cover\'s words are not shared');
+        $this->assertTrue(str_contains($content[2]['text'], "Series: Saga #2\n\nThis cover, exactly as planned:\nTitle as set: O MAPA\n"), $content[2]['text']);
+
+        // Without being asked, as from an older page, nothing looks at it.
+        $this->sent = [];
+        $this->answers[] = $image([10, 20, 30]);
+        $this->assertSame(null, self::body($call('POST', 'ai/generate-cover', $ask(['review' => false])))['candidate']['review']);
+        $this->assertSame(1, count($this->sent));
+    }
+
+    public function testEveryCoverABookHadIsKept(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $get = fn (string $route, array $query = []) => $this->request($app, 'GET', $route, null, $cookies, [], '203.0.113.7', $query);
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
+        $other = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Other', 'identifier' => 'urn:uuid:other', 'text' => 'Other text.']));
+        $history = fn (?string $book = null): array => self::body($get('covers', $book === null ? [] : ['book' => $book]));
+        $sources = static fn (array $list): array => array_map(static fn (array $cover): array => [$cover['source'], $cover['current']], $list['covers']);
+        $blobs = static fn (): int => (int) $app->pdo()->query('SELECT COUNT(*) FROM blob')->fetchColumn();
+
+        // The EPUB's own cover starts the history, as the book's cover.
+        $first = $history($bookId);
+        $this->assertSame([['original', true]], $sources($first));
+        $this->assertSame([$bookId], array_column($first['books'], 'id'));
+        $this->assertSame([600, 900], [$first['covers'][0]['width'], $first['covers'][0]['height']]);
+        $this->assertTrue($first['covers'][0]['bytes'] > 0 && $first['bytes'] === $first['covers'][0]['bytes']);
+        $this->assertSame(2, count($history()['covers']), 'every book\'s, with the books they belong to');
+        $this->assertSame(2, count($history()['books']));
+        $original = $first['covers'][0]['id'];
+
+        // A cover sent from the computer joins it; the one before stays.
+        $this->now += 10;
+        $this->assertSame(200, $this->rawRequest($app, 'POST', ['api' => 'books/cover', 'id' => $bookId], self::jpeg(800, 1200, [200, 0, 0]), $cookies, $csrf)->status);
+        $this->assertSame([['uploaded', true], ['original', false]], $sources($history($bookId)));
+
+        // Every cover the AI draws is kept at once, used or not, and using one adds nothing.
+        $this->now += 10;
+        $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(1024, 1536, [10, 20, 30]))]]])];
+        $candidate = self::body($call('POST', 'ai/generate-cover', ['id' => $bookId, 'metadata' => ['title' => 'A Test Book'], 'version' => 'symbol']))['candidate'];
+        $list = $history($bookId);
+        $this->assertSame([['generated', false], ['uploaded', true], ['original', false]], $sources($list));
+        $this->assertSame(['version' => 'symbol'], $list['covers'][0]['details']);
+        $before = $blobs();
+        $book = self::body($call('POST', 'ai/use-cover', ['id' => $bookId, 'candidate' => $candidate['id']]))['book'];
+        $this->assertSame([['generated', true], ['uploaded', false], ['original', false]], $sources($history($bookId)));
+        $this->assertSame($before, $blobs(), 'the book\'s cover shares the history\'s blobs');
+        $generated = $list['covers'][0]['id'];
+
+        // A cover of the history is the book's cover again; the EPUB's own counts as recovered.
+        $used = self::body($call('POST', 'covers/use', ['id' => $original]))['book'];
+        $this->assertSame([['generated', false], ['uploaded', false], ['original', true]], $sources($history($bookId)));
+        $this->assertTrue($used['coverFull'] !== $book['coverFull']);
+        $changes = (new Books($app->pdo()))->changes($bookId);
+        $this->assertSame('{"type":"cover_recovered"', substr((string) end($changes), 0, 25));
+        $this->assertSame(404, $call('POST', 'covers/use', ['id' => str_repeat('0', 32)])->status);
+
+        // Its pictures, small or whole, and one to save.
+        $thumb = $get('covers/image', ['id' => $generated]);
+        $full = $get('covers/image', ['id' => $generated, 'size' => 'full']);
+        $this->assertSame(['image/jpeg', 'image/jpeg'], [$thumb->headers['Content-Type'], $full->headers['Content-Type']]);
+        $this->assertSame([1024, 1536], array_slice(getimagesizefromstring($full->body), 0, 2));
+        $this->assertTrue(strlen($thumb->body) < strlen($full->body));
+        $download = $get('covers/image', ['id' => $generated, 'download' => '1']);
+        $this->assertTrue(str_contains($download->headers['Content-Disposition'], "filename*=UTF-8''A%20Test%20Book%20-%20" . substr($generated, 0, 6) . '.jpg'), $download->headers['Content-Disposition']);
+        $this->assertSame(404, $get('covers/image', ['id' => 'nope'])->status);
+
+        // Deleting keeps the cover in use, and lets the others' files go.
+        $uploaded = $history($bookId)['covers'][1]['id'];
+        $before = $blobs();
+        $this->assertSame(['deleted' => 2, 'inUse' => 1], self::body($call('POST', 'covers/delete', ['ids' => [$generated, $uploaded, $original, 'nope', $generated]])));
+        $this->assertSame([['original', true]], $sources($history($bookId)));
+        $this->assertSame($before - 4, $blobs());
+        $this->assertSame(400, $call('POST', 'covers/delete', ['ids' => []])->status);
+
+        // A book whose EPUB cover is not in the history gets it back from the EPUB, once, without changing its cover.
+        $this->now += 10;
+        $this->assertSame(200, $this->rawRequest($app, 'POST', ['api' => 'books/cover', 'id' => $other], self::jpeg(800, 1200, [0, 200, 0]), $cookies, $csrf)->status);
+        $epubOwn = array_values(array_filter($history($other)['covers'], static fn (array $cover): bool => $cover['source'] === 'original'))[0]['id'];
+        $this->assertSame(['deleted' => 1, 'inUse' => 0], self::body($call('POST', 'covers/delete', ['ids' => [$epubOwn]])));
+        $kept = self::body($call('POST', 'covers/original', ['book' => $other]))['cover'];
+        $this->assertSame('original', $kept['source']);
+        $this->assertSame([['original', false], ['uploaded', true]], $sources($history($other)));
+        $this->assertSame($kept['id'], self::body($call('POST', 'covers/original', ['book' => $other]))['cover']['id']);
+        // "Cover from the EPUB" uses it.
+        $this->assertSame(200, $call('POST', 'books/recover-cover', ['id' => $other])->status);
+        $this->assertSame([['original', true], ['uploaded', false]], $sources($history($other)));
+
+        // A cover set before the history began joins it when the history is shown.
+        $app->pdo()->exec("DELETE FROM cover_history WHERE book_id = '$other'");
+        $this->assertSame([['library', true]], $sources($history($other)));
+
+        // A book in the Trash is left out of every book's history; one deleted for good takes its covers.
+        $this->assertSame(200, $call('POST', 'books/trash', ['ids' => [$other]])->status);
+        $this->assertSame([$bookId], array_column($history()['books'], 'id'));
+        $this->assertSame(200, $call('POST', 'trash/empty', [])->status);
+        $this->assertSame(0, (int) $app->pdo()->query("SELECT COUNT(*) FROM cover_history WHERE book_id = '$other'")->fetchColumn());
+        $this->assertSame('book_not_found', self::errorCode($get('covers', ['book' => $other])));
+    }
+
     public function testACoverIsImprovedAtTheResolutionChosen(): void
     {
         [$app, $cookies, $csrf, $call] = $this->withKey();
@@ -644,8 +1317,12 @@ final class AiTest extends TestCase
         $this->assertSame(['gpt-6', 'gpt-6-mini', 'gpt-5.5', 'gpt-4.1'], array_column($listed['models']['text'], 'id'));
         $this->assertSame([true, true, true, false], array_column($listed['models']['text'], 'reasoning'));
         $this->assertSame(['gpt-image-2.6', 'gpt-image-1.5'], array_column($listed['models']['image'], 'id'));
-        $this->assertSame(['text' => 'gpt-6', 'image' => 'gpt-image-2.6'], $listed['models']['newest']);
-        $this->assertSame(['text' => 'gpt-6', 'image' => 'gpt-image-2.6', 'reasoning' => true], $listed['ai']['inUse']);
+        $this->assertSame(['gpt-realtime'], array_column($listed['models']['voice'], 'id'), 'the voice conversation\'s models');
+        $this->assertSame(['text' => 'gpt-6', 'image' => 'gpt-image-2.6', 'voice' => 'gpt-realtime'], $listed['models']['newest']);
+        $this->assertSame(['text' => 'gpt-6', 'image' => 'gpt-image-2.6', 'reasoning' => true, 'metadata' => 'gpt-6', 'metadataReasoning' => true,
+            'chat' => 'gpt-6', 'chatReasoning' => true, 'voice' => 'gpt-realtime'], $listed['ai']['inUse']);
+        $this->assertSame(['medium', 'medium', 'low', '', 'marin'],
+            [$listed['ai']['textEffort'], $listed['ai']['metadataEffort'], $listed['ai']['chatEffort'], $listed['ai']['voiceLanguage'], $listed['ai']['voice']]);
 
         // A request uses the list kept for a day, without asking for it again.
         $listings = $this->listings;
@@ -677,6 +1354,35 @@ final class AiTest extends TestCase
 
         $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/models', ['textEffort' => 'extreme'])));
         $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/models', ['textModel' => 'gpt 6; drop'])));
+
+        // Each use has its own model and effort: the book's details keep the covers' choice until they have one of their own.
+        $saved = self::body($call('POST', 'ai/models', ['textModel' => 'gpt-5.5']))['ai'];
+        $this->assertSame(['gpt-5.5', 'high'], [$saved['metadataModel'], $saved['metadataEffort']]);
+        $saved = self::body($call('POST', 'ai/models', ['metadataModel' => 'gpt-6-mini', 'metadataEffort' => 'low', 'chatModel' => 'gpt-5.5', 'chatEffort' => 'medium']))['ai'];
+        $this->assertSame(['gpt-5.5', 'high', 'gpt-6-mini', 'low', 'gpt-5.5', 'medium'],
+            [$saved['textModel'], $saved['textEffort'], $saved['metadataModel'], $saved['metadataEffort'], $saved['chatModel'], $saved['chatEffort']]);
+        $this->answers[] = ['status' => 200, 'body' => self::answer(self::emptyMetadata())];
+        $fill();
+        $request = $this->sent[array_key_last($this->sent)]['body'];
+        $this->assertSame(['gpt-6-mini', ['effort' => 'low']], [$request['model'], $request['reasoning']], 'the details\' own');
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['brief' => 'A brief.'])];
+        $this->assertSame(200, $call('POST', 'ai/cover-brief', ['id' => $bookId, 'metadata' => ['title' => 'Book']])->status);
+        $request = $this->sent[array_key_last($this->sent)]['body'];
+        $this->assertSame(['gpt-5.5', ['effort' => 'high']], [$request['model'], $request['reasoning']], 'the covers\'');
+        // "The newest" for the details stays the newest, not the covers' choice.
+        $this->assertSame(null, self::body($call('POST', 'ai/models', ['metadataModel' => '']))['ai']['metadataModel']);
+        $this->answers[] = ['status' => 200, 'body' => self::answer(self::emptyMetadata())];
+        $fill();
+        $this->assertSame('gpt-6', $this->sent[array_key_last($this->sent)]['body']['model']);
+
+        // The voice conversation: its model, the language it speaks (the page's by default, the book's, or another) and its voice.
+        $saved = self::body($call('POST', 'ai/models', ['voiceModel' => 'gpt-realtime', 'voiceLanguage' => 'pt-BR', 'voice' => 'cedar']))['ai'];
+        $this->assertSame(['gpt-realtime', 'pt-BR', 'cedar'], [$saved['voiceModel'], $saved['voiceLanguage'], $saved['voice']]);
+        $this->assertSame('book', self::body($call('POST', 'ai/models', ['voiceLanguage' => 'book']))['ai']['voiceLanguage']);
+        $this->assertSame('', self::body($call('POST', 'ai/models', ['voiceLanguage' => '']))['ai']['voiceLanguage']);
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/models', ['voice' => 'robot'])));
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/models', ['voiceLanguage' => 'português'])));
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/models', ['chatEffort' => 'max'])));
 
         // Back to the newest; a key that can't list its models uses the last list, or what Foliore knows.
         $this->assertSame(null, self::body($call('POST', 'ai/models', ['textModel' => '', 'imageModel' => null]))['ai']['textModel']);

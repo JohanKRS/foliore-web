@@ -4,7 +4,8 @@ import { errorText, t } from '../i18n.js';
 import { languageName } from '../languages.js';
 import { authorsLabel, displayDescription, formatSeriesIndex } from '../format.js';
 import { Dialog, Notice, Progress } from './common.js';
-import { AiMetadataPanel, SourceSwitch } from './ai.js';
+import { SourceSwitch } from './ai.js';
+import { AiMetadataDialog } from './ai-metadata.js';
 
 // The app's MetadataField, in its order. The cover is only taken when ticked.
 export const LOOKUP_FIELDS = ['title', 'subtitle', 'authors', 'sortAuthor', 'series', 'seriesIndex', 'language', 'publisher',
@@ -183,10 +184,8 @@ export function MetadataLookupDialog({ bookId, draft, aiReady = false, onApply, 
     ]} />`;
   if (source === 'ai') {
     return html`
-      <${Dialog} title=${t('ai.metadataTitle')} onClose=${onClose} className="lookup-dialog">
-        ${sources}
-        <${AiMetadataPanel} bookId=${bookId} draft=${draft} onApply=${(preview) => { onApplyPreview(preview); onClose(); }} />
-      <//>`;
+      <${AiMetadataDialog} title=${t('ai.metadataTitle')} header=${sources} bookId=${bookId} draft=${draft} onClose=${onClose}
+        onApply=${(preview) => { onApplyPreview(preview); onClose(); }} />`;
   }
   return html`
     <${Dialog} title=${aiReady ? t('ai.metadataTitle') : t('lookup.button')} onClose=${onClose} className="lookup-dialog">

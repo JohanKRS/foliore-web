@@ -3,16 +3,16 @@
 // On a phone it is the app's (ui/TopChromeContent.kt and the bottom bar of
 // navigation/FolioreNavHost.kt): the screen's title in Cormorant at the top
 // with its actions on the right and the ornament under it, and at the bottom
-// the bar with Library and the account (whose menu has Settings, the Trash,
-// Install and Sign out) at its ends and, between them, the book being read
-// or, on a book's page, its actions. A tablet held upright (840 px and wider)
-// keeps it, with the app's tablet bar.
+// the bar with Library and the account (whose menu has All covers, Settings,
+// the Trash, Install and Sign out) at its ends and, between them, the book
+// being read or, on a book's page, its actions. A tablet held upright (840 px
+// and wider) keeps it, with the app's tablet bar.
 //
 // On a computer, or a tablet turned sideways, the navigation is at the top, as
 // desktop apps have it: Foliore and the screen's name on the left; Library, the
-// screen's own actions and the account's menu (Settings, Install and Sign out)
-// on the right. A thin strip at the bottom shows the connection, the version
-// and the Trash. Both edges line up with the library's grid.
+// screen's own actions and the account's menu (All covers, Settings, Install
+// and Sign out) on the right. A thin strip at the bottom shows the connection,
+// the version and the Trash. Both edges line up with the library's grid.
 
 import { assetUrl, createContext, html, useContext, useEffect, useRef, useState } from '../lib.js';
 import { api } from '../api.js';
@@ -186,7 +186,8 @@ export async function signOutHere(onSignedOut) {
 
 /**
  * The account at the header's right: its initial and name, and a menu with
- * who is signed in, Settings, Install (when the browser offers it) and Sign out.
+ * who is signed in, All covers, Settings, Install (when the browser offers
+ * it) and Sign out.
  */
 function AccountMenu({ chrome, page, onLeave }) {
   const [open, setOpen] = useState(false);
@@ -246,7 +247,7 @@ function AccountMenu({ chrome, page, onLeave }) {
 
   return html`
     <div class="account-menu" ref=${root}>
-      <button type="button" class=${`account-button ${page === 'settings' ? 'current' : ''}`} aria-haspopup="menu" aria-expanded=${open}
+      <button type="button" class=${`account-button ${page === 'settings' || page === 'covers' ? 'current' : ''}`} aria-haspopup="menu" aria-expanded=${open}
         title=${t('nav.account', { name })} onClick=${() => setOpen(!open)}>
         <${Avatar} account=${account} />
         <span class="account-name">${name}</span>
@@ -261,6 +262,10 @@ function AccountMenu({ chrome, page, onLeave }) {
               <span>${account.role ? roleLabel(account.role) : ''}</span>
             </span>
           </div>
+          <a role="menuitem" class=${`menu-item ${page === 'covers' ? 'current' : ''}`} href="#/covers"
+            onClick=${(event) => { event.preventDefault(); go('#/covers'); }}>
+            <span class="icon icon-image" aria-hidden="true"></span>${t('nav.covers')}
+          </a>
           <a role="menuitem" class=${`menu-item ${page === 'settings' ? 'current' : ''}`} href="#/settings"
             onClick=${(event) => { event.preventDefault(); go('#/settings'); }}>
             <span class="icon icon-settings" aria-hidden="true"></span>${t('nav.settings')}
@@ -373,8 +378,8 @@ export function BottomBar({ active, actions = null, selection = null, onLeave })
   const account = (chrome && chrome.account) || {};
   const name = account.username || '';
   const library = active === 'library' && !actions;
-  // Settings and the Trash are the account's own screens.
-  const mine = active === 'settings' || active === 'trash';
+  // Settings, the Trash and the covers are the account's own screens.
+  const mine = active === 'settings' || active === 'trash' || active === 'covers';
   const status = !online && html`
     <p class="bar-status" role="status"><span class="icon icon-cloud-off" aria-hidden="true"></span>${t('offline.bar')}</p>`;
 
@@ -422,8 +427,8 @@ export function BottomBar({ active, actions = null, selection = null, onLeave })
 }
 
 /**
- * The account's menu from the bottom bar: who is signed in, Settings, the
- * Trash with its count, Install (when the browser offers it) and Sign out. On
+ * The account's menu from the bottom bar: who is signed in, All covers,
+ * Settings, the Trash with its count, Install (when the browser offers it) and Sign out. On
  * a phone it is a sheet that rises from the bottom; on a tablet, a small menu
  * over the account's tab. The phone's Back closes it, as in an app.
  */
@@ -511,6 +516,7 @@ function AccountSheet({ chrome, active, from, onClose, onLeave }) {
             <span>${account.role ? roleLabel(account.role) : ''}</span>
           </span>
         </div>
+        ${link('covers', 'image', t('nav.covers'))}
         ${link('settings', 'settings', t('nav.settings'))}
         ${chrome.update && html`
           <a role="menuitem" class="menu-item menu-update" href="#/settings"

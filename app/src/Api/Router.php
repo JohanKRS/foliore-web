@@ -24,7 +24,7 @@ final class Router
     }
 
     /** Routes that take a raw file body instead of JSON. */
-    private const BINARY = ['uploads/part', 'books/cover', 'profile/avatar'];
+    private const BINARY = ['uploads/part', 'books/cover', 'profile/avatar', 'ai/reference-image'];
 
     public function dispatch(Request $request, string $route): Response
     {
@@ -51,6 +51,7 @@ final class Router
         $profile = new ProfileController($this->app);
         $shares = new ShareController($this->app);
         $updates = new UpdatesController($this->app);
+        $covers = new CoversController($this->app);
 
         return match ($request->method . ' ' . $route) {
             'GET state' => $auth->state($request),
@@ -87,6 +88,11 @@ final class Router
             'POST trash/empty' => $library->emptyTrash($request),
             'POST books/cover' => $library->uploadCover($request),
             'POST books/recover-cover' => $library->recoverCover($request),
+            'GET covers' => $covers->list($request),
+            'GET covers/image' => $covers->image($request),
+            'POST covers/use' => $covers->use($request),
+            'POST covers/delete' => $covers->delete($request),
+            'POST covers/original' => $covers->original($request),
             'POST books/prepare' => $library->prepare($request),
             'POST books/export' => $library->export($request),
             'POST books/open' => $library->open($request),
@@ -138,6 +144,7 @@ final class Router
             'POST ai/key-clear' => $ai->clearKey($request),
             'POST ai/text-language' => $ai->saveTextLanguage($request),
             'GET ai/models' => $ai->models($request),
+            'GET ai/voice-sample' => $ai->voiceSample($request),
             'POST ai/models' => $ai->saveModels($request),
             'POST ai/metadata' => $ai->metadata($request),
             'POST ai/metadata-batch' => $ai->metadataBatch($request),
@@ -146,6 +153,13 @@ final class Router
             'POST ai/cover-brief' => $ai->coverBrief($request),
             'POST ai/cover-plan' => $ai->coverPlan($request),
             'POST ai/generate-cover' => $ai->generateCover($request),
+            'POST ai/cover-chat' => $ai->coverChat($request),
+            'POST ai/reference-image' => $ai->referenceImage($request),
+            'POST ai/metadata-chat' => $ai->metadataChat($request),
+            'POST ai/metadata-batch-chat' => $ai->metadataBatchChat($request),
+            'POST ai/series-cover-chat' => $ai->seriesCoverChat($request),
+            'POST ai/book-chat' => $ai->bookChat($request),
+            'POST ai/voice-call' => $ai->voiceCall($request),
             'POST ai/enhance-sizes' => $ai->enhanceSizes($request),
             'POST ai/enhance-cover' => $ai->enhanceCover($request),
             'POST ai/reference' => $ai->reference($request),
