@@ -23,13 +23,14 @@ final class PwaTest extends TestCase
         return new App($root);
     }
 
-    private function get(App $app, array $query): \Foliore\Http\Response
+    private function get(App $app, array $query, string $userAgent = ''): \Foliore\Http\Response
     {
         return $app->handle(new Request('GET', $query, [
             'REQUEST_METHOD' => 'GET',
             'HTTP_HOST' => 'books.example.org',
             'SCRIPT_NAME' => '/library/index.php',
             'HTTPS' => 'on',
+            'HTTP_USER_AGENT' => $userAgent,
         ], []));
     }
 
@@ -45,7 +46,9 @@ final class PwaTest extends TestCase
         $this->assertSame('./', $manifest['scope']);
         $this->assertSame('./index.php', $manifest['start_url']);
         $this->assertSame('standalone', $manifest['display']);
-        $this->assertSame(Pwa::LIGHT, $manifest['theme_color']);
+        // Android's status bar for the installed app, where the browser paints it: black.
+        $this->assertSame('#000000', $manifest['theme_color']);
+        $this->assertSame(Pwa::LIGHT, $manifest['background_color']);
         $sizes = [];
         foreach ($manifest['icons'] as $icon) {
             $file = $root . '/' . explode('?', $icon['src'])[0];
@@ -108,5 +111,16 @@ final class PwaTest extends TestCase
         $this->assertTrue(str_contains($response->body, '<link rel="manifest" href="index.php?pwa=manifest">'));
         $this->assertTrue(str_contains($response->body, '<meta name="theme-color" content="' . Pwa::LIGHT . '" media="(prefers-color-scheme: light)">'));
         $this->assertTrue(str_contains($response->body, 'apple-touch-icon'));
+    }
+
+    public function testInstalledAppOnAndroidStartsWithABlackStatusBar(): void
+    {
+        $black = '<meta name="theme-color" content="#000000" media="(display-mode: standalone)">';
+        $android = $this->get($this->site(), [], 'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36');
+        // Before the page's own colours: the first one that applies is the one used.
+        $this->assertTrue(str_contains($android->body, $black . "\n" . '<meta name="theme-color" content="' . Pwa::LIGHT . '" media="(prefers-color-scheme: light)">'));
+        foreach (['', 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1', 'Mozilla/5.0 (X11; Linux x86_64; rv:158.0) Gecko/20100101 Firefox/158.0'] as $other) {
+            $this->assertFalse(str_contains($this->get($this->site(), [], $other)->body, $black));
+        }
     }
 }

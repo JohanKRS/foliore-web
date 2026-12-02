@@ -4,6 +4,13 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-01
+
+### Changed
+
+- **The status bar of the app installed on Android** is black where the browser paints it itself, which is Firefox and, for now, Chrome. Until now it took the paper colour from the app's manifest, which Firefox kept under the dark theme too. The strip under the app that those browsers paint the same way is black as well.
+- Where the browser draws the installed app under the status bar, **the header's glass reaches the top of the screen** and the books pass behind the clock; in the reader the clock stays on plain paper. Chrome on Android does this today only with `chrome://flags/#web-app-short-edges-cutout-mode` set to the option that includes standalone apps.
+
 ## [0.9.0] - 2026-12-01
 
 ### Added

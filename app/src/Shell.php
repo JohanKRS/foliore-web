@@ -45,6 +45,8 @@ final class Shell
             'importMap' => json_encode($assets->importMap($stamp), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_THROW_ON_ERROR),
             'nonce' => $nonce,
             'page' => $reader ? 'reader' : 'app',
+            // Android paints the installed app's status bar in the page's theme colour (see Pwa::STATUS_BAR).
+            'android' => stripos($request->userAgent(), 'Android') !== false,
         ]);
         $response = Response::html($html);
         $response->headers['Cache-Control'] = 'no-store';
