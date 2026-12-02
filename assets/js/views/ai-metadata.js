@@ -4,99 +4,86 @@
 // field into the editor; saving keeps them.
 
 import { html, useEffect, useRef, useState } from '../lib.js';
-import { api } from '../api.js';
-import { language, t } from '../i18n.js';
+import { t } from '../i18n.js';
 import { Dialog } from './common.js';
 import { AiDataNotice, AiError, AiWorking, MetadataNotes, PreviewRows, StylePicks, changedFields, useLibraryPicks, useMetadataNotes } from './ai.js';
 import { AiChat, ChatTabs, useChatBeside } from './ai-chat.js';
+import { asError, useConversation } from '../conversations.js';
 
-/** What the conversation sends of each entry: the same each time, so OpenAI reads what was said before from its cache. */
-const sent = (entry) => (entry.kind === 'user' ? { kind: 'user', text: entry.text }
-  : entry.kind === 'assistant' ? { kind: 'assistant', text: entry.text, preview: entry.preview || undefined }
-    : { kind: 'preview', preview: entry.preview, note: entry.note || undefined });
+/** The fields an answer changed, from the preview before it. */
+const fieldsOf = (entry) => (entry.preview && entry.before ? changedFields(entry.before, entry.preview) : []);
 
-export function AiMetadataDialog({ title, header, bookId, draft, onApply, onClose }) {
+export function AiMetadataDialog({ title, header, bookId, draft, conversationId = null, onApply, onClose }) {
   const [notes, setNotes] = useMetadataNotes();
   const styles = useLibraryPicks('books', [bookId], draft.seriesName, draft.authors);
-  const [preview, setPreview] = useState(null);
-  const [changed, setChanged] = useState(null);
-  const [running, setRunning] = useState(false);
   const [error, setError] = useState(null);
-  // The conversation: the previews, the person's messages and the AI's answers, in order.
-  const [chat, setChat] = useState(null);
   const [message, setMessage] = useState('');
-  const [asking, setAsking] = useState(false);
-  const [chatError, setChatError] = useState(null);
+  const [sendError, setSendError] = useState(null);
   const [tab, setTab] = useState('main');
   const [unread, setUnread] = useState(0);
   const beside = useChatBeside();
   const alive = useRef(true);
-  const counter = useRef(0);
-  const latest = useRef({});
-  latest.current = { chat, preview, tab, beside };
   useEffect(() => () => { alive.current = false; }, []);
+  // The preview and the conversation are kept on the server, which fills and answers while the dialog is closed.
+  const { view, act, loading } = useConversation('metadata', [bookId], { id: conversationId });
+  const preview = view ? view.preview : null;
+  const chat = view ? view.chat : null;
+  const running = Boolean(view && view.busy === 'preview');
+  const asking = Boolean(view && view.busy === 'chat');
+  // The fields the last answer changed, marked in the preview until the next one.
+  const last = chat ? [...chat.log].reverse().find((entry) => entry.kind === 'preview' || (entry.kind === 'assistant' && entry.preview)) : null;
+  const changed = last && last.kind === 'assistant' ? new Set(changedFields(last.before, last.preview)) : null;
 
-  const tell = () => {
-    if (!latest.current.beside && latest.current.tab !== 'chat') setUnread((count) => count + 1);
-  };
   const showTab = (key) => {
     setTab(key);
     if (key === 'chat') setUnread(0);
   };
 
+  // An answer that came while the preview was in sight is counted on the conversation's tab.
+  const said = useRef(null);
+  useEffect(() => {
+    const count = chat ? chat.log.filter((entry) => entry.kind !== 'user').length : 0;
+    if (said.current !== null && count > said.current && !beside && tab !== 'chat') setUnread((now) => now + count - said.current);
+    said.current = count;
+  }, [chat]);
+
+  // A message the AI could not answer goes back to the box.
+  const returned = view ? view.returned : null;
+  const putBack = useRef(null);
+  useEffect(() => {
+    if (!returned || putBack.current === returned.key) return;
+    putBack.current = returned.key;
+    setMessage((now) => now || returned.text);
+  }, [returned && returned.key]);
+
   async function generate() {
-    setRunning(true);
     setError(null);
-    const context = { notes, references: styles.chosen };
     try {
-      const result = await api('ai/metadata', {
-        id: bookId, metadata: draft, prompt: t('ai.metadataDefaultPrompt'), notes, uiLanguage: language(),
-        references: styles.chosen.length ? styles.chosen : undefined,
-      });
-      if (!alive.current) return;
-      setPreview(result.preview);
-      setChanged(null);
-      const entry = { kind: 'preview', key: `m${++counter.current}`, preview: result.preview, note: result.note || '' };
-      setChat((current) => (current ? { ...current, log: [...current.log, entry] } : { context, log: [entry] }));
-      tell();
+      await act('generate', { metadata: draft, prompt: t('ai.metadataDefaultPrompt'), notes, references: styles.chosen });
     } catch (failure) {
       if (alive.current) setError(failure);
-    } finally {
-      if (alive.current) setRunning(false);
     }
   }
 
-  /** A message to the AI; an answer that changes something brings the whole preview again, with the changes marked. */
-  async function ask(text) {
-    const current = latest.current.chat;
-    if (!current) return;
-    const mine = { kind: 'user', key: `m${++counter.current}`, text };
-    const log = [...current.log, mine];
-    setChat({ ...current, log });
-    setMessage('');
-    setChatError(null);
-    setAsking(true);
+  /** Stops what the AI is doing: its answer, when it comes, is left. */
+  async function stop() {
     try {
-      const { answer } = await api('ai/metadata-chat', {
-        id: bookId, metadata: draft, prompt: t('ai.metadataDefaultPrompt'), notes: current.context.notes, uiLanguage: language(),
-        references: current.context.references.length ? current.context.references : undefined, log: log.map(sent),
-      });
-      if (!alive.current) return;
-      const fields = answer.preview ? changedFields(latest.current.preview, answer.preview) : [];
-      if (answer.preview) {
-        setPreview(answer.preview);
-        setChanged(new Set(fields));
-      }
-      setChat((now) => ({ ...now, log: [...now.log, { kind: 'assistant', key: `m${++counter.current}`, text: answer.reply, preview: answer.preview, fields }] }));
-      tell();
+      await act('stop');
+    } catch (failure) {
+      if (alive.current) setError(failure);
+    }
+  }
+
+  /** A message to the AI; an answer that changes something brings the whole preview again, with the changes marked. Sent while the AI works, it steers it. */
+  async function ask(text) {
+    setMessage('');
+    setSendError(null);
+    try {
+      await act('ask', { text, metadata: draft, prompt: t('ai.metadataDefaultPrompt') });
     } catch (failure) {
       if (!alive.current) return;
-      // The message goes back to the box, to send again.
-      setChat((now) => ({ ...now, log: now.log.filter((entry) => entry !== mine) }));
       setMessage(text);
-      setChatError(failure);
-    } finally {
-      if (alive.current) setAsking(false);
+      setSendError(failure);
     }
   }
 
@@ -114,13 +101,13 @@ export function AiMetadataDialog({ title, header, bookId, draft, onApply, onClos
     }
     return { who: 'ai', key: entry.key, content: [
       entry.text && html`<p>${entry.text}</p>`,
-      entry.fields.length > 0 && html`<p>${t('ai.chatChanged', { count: entry.fields.length })}</p>`,
-      entry.fields.length > 0 && html`<p class="chat-fields">${entry.fields.map((field) => html`<span key=${field}>${t(`edit.field.${field}`)}</span>`)}</p>`] };
+      fieldsOf(entry).length > 0 && html`<p>${t('ai.chatChanged', { count: fieldsOf(entry).length })}</p>`,
+      fieldsOf(entry).length > 0 && html`<p class="chat-fields">${fieldsOf(entry).map((field) => html`<span key=${field}>${t(`edit.field.${field}`)}</span>`)}</p>`] };
   });
   const conversation = withChat && html`
     <${AiChat} beside=${beside} empty=${t('ai.chatMetaEmpty')} messages=${messages} sending=${asking}
-      canSend=${chat !== null && !working} placeholder=${t('ai.chatMetaPlaceholder')} error=${chatError}
-      draft=${message} onDraft=${setMessage} onSend=${ask} onClose=${onClose} open=${chat !== null} />`;
+      canSend=${chat !== null} placeholder=${t('ai.chatMetaPlaceholder')} error=${sendError || asError(view && view.chatError)}
+      draft=${message} onDraft=${setMessage} onSend=${ask} onClose=${onClose} open=${chat !== null} busy=${working} onStop=${stop} />`;
 
   return html`
     <${Dialog} title=${title} onClose=${onClose}
@@ -130,8 +117,8 @@ export function AiMetadataDialog({ title, header, bookId, draft, onApply, onClos
       ${onChatTab ? conversation : html`
         ${header}
         <h3 class="lookup-label">${t('ai.previewLabel')}</h3>
-        ${running && html`<${AiWorking} label=${t('ai.progressMetadata')} hint=${t('ai.metadataHint')} />`}
-        ${!running && error && html`<${AiError} error=${error} />`}
+        ${running && html`<${AiWorking} label=${t('ai.progressMetadata')} />`}
+        ${!running && (error || (view && view.error)) && html`<${AiError} error=${error || asError(view.error)} />`}
         ${!running && html`<${PreviewRows} preview=${preview} changed=${changed} />`}
         <${StylePicks} picks=${styles} disabled=${working} />
         <${MetadataNotes} id=${`${bookId}-ai-notes`} value=${notes} onChange=${setNotes} disabled=${working} />
@@ -147,7 +134,7 @@ export function AiMetadataDialog({ title, header, bookId, draft, onApply, onClos
                 <span class="icon icon-check" aria-hidden="true"></span>${t('ai.applyPreview')}
               </button>`
             : html`
-              <button type="button" class="button primary" disabled=${working} onClick=${generate}>
+              <button type="button" class="button primary" disabled=${working || loading} onClick=${generate}>
                 <span class="icon icon-auto-awesome" aria-hidden="true"></span>${running ? t('ai.generating') : t('ai.generatePreview')}
               </button>`}
         </div>`}

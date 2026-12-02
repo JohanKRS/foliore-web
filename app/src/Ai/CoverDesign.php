@@ -28,39 +28,45 @@ final class CoverDesign
     public const TAGS = [
         'classic' => 'classic, timeless literary design with refined serif typography',
         'retro' => 'retro, mid-century print look with period typefaces and a few flat ink colours',
-        'typographic' => 'typographic, the lettering itself is the main image',
-        'minimal' => 'minimalist, one strong idea and generous empty space',
-        'illustrated' => 'hand-made illustration, such as ink, gouache or pencil',
-        'photographic' => 'art-directed photography or photographic montage',
-        'painterly' => 'painterly, fine-art painting with visible brushwork',
-        'collage' => 'collage of cut paper, found images and textures',
-        'modernist' => 'modernist, Swiss-style grid, geometric shapes and bold sans-serif type',
+        'victorian' => 'Victorian, engraved ornament, decorative frames and period type',
+        'artnouveau' => 'Art Nouveau, flowing organic lines and ornamental borders',
         'artdeco' => 'Art Deco, symmetry, ornament and metallic accents',
+        'bauhaus' => 'Bauhaus, primary colours, circles and squares, and bold geometric type',
+        'constructivist' => 'Constructivist poster, diagonal compositions, red and black, and bold block type',
+        'modernist' => 'modernist, Swiss-style grid, geometric shapes and bold sans-serif type',
+        'retrofuturist' => 'retro-futurist, space-age optimism, chrome and atomic shapes',
+        'popart' => 'pop art, halftone dots, bold outlines and saturated colours',
+        'psychedelic' => 'psychedelic, swirling forms and vivid clashing colours',
+        'brutalist' => 'brutalist graphic design, raw grids and oversized type',
         'pulp' => 'vintage pulp paperback, bold painted illustration and punchy colours',
         'gothic' => 'gothic, dark and ornate with engraved textures',
+        'noir' => 'noir, hard shadows and a moody, cinematic darkness',
+        'typographic' => 'typographic, the lettering itself is the main image',
+        'illustrated' => 'hand-made illustration, such as ink, gouache or pencil',
+        'painterly' => 'painterly, fine-art painting with visible brushwork',
+        'watercolour' => 'watercolour washes, soft edges and the texture of the paper',
+        'lineart' => 'fine line art, ink drawing with few or no fills',
         'printmaking' => 'printmaking, woodcut, linocut or etching textures in limited colours',
-        'surreal' => 'surreal, dreamlike juxtapositions',
+        'woodblock' => 'Japanese woodblock print, flat areas of colour and fine outlines',
+        'risograph' => 'risograph print, grainy textures and overprinted spot colours',
+        'collage' => 'collage of cut paper, found images and textures',
+        'papercut' => 'layered paper cut-out with soft shadows',
+        'photographic' => 'art-directed photography or photographic montage',
+        'cinematic' => 'cinematic, like a film still or poster with dramatic light',
+        'botanical' => 'botanical or natural-history illustration, precise and delicate',
+        'cartographic' => 'maps, charts and diagrams as the image',
+        'minimal' => 'minimalist, one strong idea and generous empty space',
         'abstract' => 'abstract shapes and fields of colour',
+        'surreal' => 'surreal, dreamlike juxtapositions',
         'playful' => 'playful and whimsical',
+        'pastel' => 'a soft pastel palette, light and airy',
+        'monochrome' => 'monochrome, one colour or black and white',
+        'neon' => 'neon glow and synthwave colours',
     ];
     public const MAX_NOTES = 1000;
     public const MAX_BRIEF = 4000;
 
-    /**
-     * The versions of one cover, or the sets of a series, drawn at the same
-     * time: each from its own kind of idea, and with no style tags, its own
-     * family of techniques, so they differ from each other. The page names
-     * them by key and takes turns through them.
-     */
-    public const VERSIONS = [
-        'symbol' => ['one central symbol or object from the book\'s world, given an unexpected treatment', 'a flat, graphic technique with a few bold colours'],
-        'lettering' => ['the lettering itself: the title shaped by, or woven into, an element of the book\'s world', 'a typographic or hand-lettered technique'],
-        'place' => ['a place or atmosphere of the book, seen from an unexpected angle, distance or scale', 'painterly or art-directed photographic image-making'],
-        'pattern' => ['a pattern, texture or abstract composition made from the book\'s motifs', 'printmaking or collage textures'],
-        'metaphor' => ['two motifs of the book fused into one clever image, a visual metaphor', 'a hand-made illustration technique'],
-        'detail' => ['a fragment or close-up detail that suggests the story without showing it', 'a clean modernist graphic technique'],
-    ];
-    /** How many versions, or series sets, one request of the page asks for at most. */
+    /** How many versions, or series sets, one request of the page asks for at most: as many themes. */
     public const MAX_VERSIONS = 4;
     /** How many covers of the library the person can choose as the series' look. */
     public const MAX_REFERENCES = 4;
@@ -193,16 +199,76 @@ final class CoverDesign
     }
 
     /**
-     * The direction of one version: its kind of idea, and its family of
-     * techniques when the person chose no style; null for an unknown key.
+     * How the covers drawn at the same time get their themes: chosen by the
+     * AI from the books, each its own idea, before any of them is drawn.
+     * The kinds of idea are examples only, never a menu.
      */
-    public static function version(mixed $key, bool $styled): ?string
+    public const THEMES_INSTRUCTIONS = <<<'TEXT'
+        You are the art director of these book covers. Before any cover is drawn, choose the themes of the covers the app is about to draw at the same time, one theme per cover; for a series, one theme per set of covers, which every book of the set shares, each book getting its own motif from it.
+        A theme is the idea a cover is built on, found in the book itself: its world, its motifs, its tone, what it is about. Build each one from the research and the book's details, never from a formula, and avoid the commonplace: no generic genre clichés unless they are reinvented, no spoilers.
+        The themes must be clearly different from each other and from the themes already drawn, if any are listed: a different idea, not the same idea in other colours. Some kinds of idea, only as examples and never as a menu: one object or symbol of the book's world given an unexpected treatment; the lettering itself shaped by the book's world; a place or atmosphere seen from an unexpected angle or scale; a pattern made from the book's motifs; two motifs fused into a visual metaphor; a telling fragment or close-up. Find the ones these books ask for, which may be none of these.
+        The reader's notes come first; then the images they attached, the style they chose and the covers they chose from the library. When they chose a style, attached images or chose covers, the look and the technique come from those: the themes are then only about the idea and the image, and say nothing of technique or palette. Otherwise, give each theme the image-making technique and the palette that suit it best, different from the other themes'.
+        Return only JSON matching the schema, with exactly the number of themes asked for:
+        - name: two to five words naming the theme, in the reader's language, shown to the reader under the covers.
+        - idea: in English, for the designer and the image model, two or three sentences: the idea, what the cover shows and how it is composed; and, only when no style, image or cover was chosen, the technique and the palette.
+        TEXT;
+    public const MAX_THEME_NAME = 80;
+    public const MAX_THEME_IDEA = 1200;
+    /** The names of the themes drawn before, which new ones must not repeat, the newest this many. */
+    public const MAX_THEMES_DRAWN = 24;
+
+    /**
+     * A theme as the AI chose it, or as the page sends it back with a cover,
+     * cut to size; null when it is not one.
+     *
+     * @return array{name: string, idea: string}|null
+     */
+    public static function theme(mixed $theme): ?array
     {
-        if (!is_string($key) || !isset(self::VERSIONS[$key])) {
+        if (!is_array($theme)) {
             return null;
         }
-        [$idea, $technique] = self::VERSIONS[$key];
-        return 'an idea built on ' . $idea . ($styled ? ', in the style asked for.' : '; technique: ' . $technique . ', unless another suits this book much better.');
+        $idea = is_string($theme['idea'] ?? null) ? trim(mb_substr($theme['idea'], 0, self::MAX_THEME_IDEA)) : '';
+        if ($idea === '') {
+            return null;
+        }
+        $name = is_string($theme['name'] ?? null) ? trim(mb_substr($theme['name'], 0, self::MAX_THEME_NAME)) : '';
+        return ['name' => $name, 'idea' => $idea];
+    }
+
+    /**
+     * The themes of an answer, as many as were asked for at most; null
+     * when there are none.
+     *
+     * @return list<array{name: string, idea: string}>|null
+     */
+    public static function themes(mixed $answer, int $count): ?array
+    {
+        $themes = [];
+        foreach (is_array($answer) && is_array($answer['themes'] ?? null) ? array_values($answer['themes']) : [] as $theme) {
+            $theme = self::theme($theme);
+            if ($theme !== null && count($themes) < $count) {
+                $themes[] = $theme;
+            }
+        }
+        return $themes === [] ? null : $themes;
+    }
+
+    public static function themesSchema(): array
+    {
+        return [
+            'type' => 'object',
+            'additionalProperties' => false,
+            'properties' => [
+                'themes' => ['type' => 'array', 'items' => [
+                    'type' => 'object',
+                    'additionalProperties' => false,
+                    'properties' => ['name' => ['type' => 'string'], 'idea' => ['type' => 'string']],
+                    'required' => ['name', 'idea'],
+                ]],
+            ],
+            'required' => ['themes'],
+        ];
     }
 
     /** Instructions for the plan of a set's covers, made before any of them is drawn. */
@@ -331,15 +397,15 @@ final class CoverDesign
     /** How the text model looks at a cover the image model has just drawn, before the reader sees it. */
     public const REVIEW_INSTRUCTIONS = <<<'TEXT'
         You are the art director of a publishing house, checking a book cover the image model has just drawn, before the reader sees it. Look at the last attached image, the new cover, closely, as at print size.
-        Check:
+        Look only for problems a reader would notice at once and that make the cover wrong:
         - Words: every word on the cover against the words it must carry, letter by letter. The title, subtitle, author's name and volume mark read exactly as given and are correctly spelled, with no missing, doubled, swapped, garbled or invented letters or accents, and there is no other text: no stray letters, captions, taglines, publisher names, barcodes or prices.
-        - Typography: readable at a glance and well set; nothing cut off by the edges, crowded, badly overlapping the image or too small to read on a shelf.
-        - Defects: artifacts, malformed hands, faces, bodies or objects, broken or melted lines, smudges, seams, an unintended border or frame, a mock-up or 3D book instead of a flat cover, or an image that does not fill the frame.
-        - The plan and the set: when a plan is given, its typography, layout, palette, technique, recurring element and volume mark; when other covers of the series are attached, the same visual system as theirs (the type, its sizes and places, the grid, the palette logic, the technique, the recurring element), with this book's own motif and words.
-        Be strict on the words and on real defects, and lenient on taste: a choice you would have made differently is not a problem.
+        - Typography: text cut off by the edges, unreadable, or lost in the image.
+        - Gross defects: obvious artifacts, malformed hands, faces or bodies, melted or broken shapes, smudges, seams, an unintended border or frame, a mock-up or 3D book instead of a flat cover, or an image that does not fill the frame.
+        - The series: when a plan is given or other covers of the series are attached, a cover that plainly breaks their system: another typeface or type style, the title, author or volume mark in another place, a missing or wrong volume mark, or a clearly different technique or palette.
+        Everything else is the artist's choice and never a problem: the motif and how it is drawn, its shapes, sizes, proportions and details, how true to life or to science anything is, the exact colours of things, the composition and the mood. Do not ask for refinements. When in doubt, it is ok.
         Return only JSON matching the schema:
-        - verdict: "ok" when the cover can be shown as it is, "fix" when it has a problem worth correcting.
-        - problems: each problem found, short and concrete, in English; empty when ok.
+        - verdict: "ok" when the cover can be shown as it is, "fix" only for a problem of the kinds above.
+        - problems: each such problem, short and concrete, in English; empty when ok.
         - fix: for "fix", what the image model must get right when it draws this cover again from the start (it is redrawn, never edited), in English: what each wrong word must read, letter by letter, and what to avoid or do differently. An empty string when ok.
         - note: one or two short sentences for the reader, in the language asked for, saying what you checked and, if a problem remains, which one. Plain words, no jargon.
         TEXT;
@@ -385,7 +451,7 @@ final class CoverDesign
         }
         if ($asked !== null && $asked !== '') {
             // A change the reader asked for may bring words of its own, which the cover then carries too.
-            array_push($lines, '', 'The reader asked for this change, which the cover must show, and which comes before the rules above: ' . $asked);
+            array_push($lines, '', 'The reader asked for this change, which comes before the rules above; it is a problem only when the cover clearly does not show it: ' . $asked);
         }
         return implode("\n", $lines) . "\n";
     }
@@ -479,7 +545,7 @@ final class CoverDesign
     {
         $lines = ['The app drew ' . (count($covers) === 1 ? 'this cover' : 'these covers') . ' and showed ' . (count($covers) === 1 ? 'it' : 'them') . ' to the reader, in this order:'];
         foreach ($covers as $cover) {
-            $made = $cover['from'] > 0 ? ', drawn again from version ' . $cover['from'] . ($cover['label'] !== '' ? ' (' . $cover['label'] . ')' : '') : '';
+            $made = ($cover['from'] > 0 ? ', drawn again from version ' . $cover['from'] : '') . ($cover['label'] !== '' ? ' (' . $cover['label'] . ')' : '');
             $checked = match ($cover['verdict']) {
                 'ok' => 'checked, nothing wrong found',
                 'fix' => 'checked, a problem remains',

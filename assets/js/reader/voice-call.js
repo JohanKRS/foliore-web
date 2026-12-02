@@ -267,3 +267,105 @@ export class VoiceCall {
     }
   }
 }
+
+// The samples heard while the page is open, by voice and language: playing one again costs nothing.
+const samples = new Map();
+
+/**
+ * A voice's sample in Settings › AI, said by the voice conversation's own
+ * model, so it sounds as it will in the reader: a short conversation that
+ * only listens (ai/voice-sample starts it with the key), in which the model
+ * says one sentence in the language chosen. What it said is recorded, where
+ * the browser can, for the next time. Answers stop() and done, which ends
+ * when the sample has been heard or stopped, or fails.
+ */
+export function playSample(voice, language) {
+  const key = `${voice}/${language}`;
+  let finish;
+  let over = false;
+  const done = new Promise((resolve, reject) => {
+    finish = (error = null) => {
+      if (over) return;
+      over = true;
+      if (error) reject(error);
+      else resolve();
+    };
+  });
+  const kept = samples.get(key);
+  if (kept) {
+    const audio = new Audio(kept);
+    audio.onended = () => finish();
+    audio.onerror = () => finish(voiceError('voice_dropped'));
+    audio.play().catch((error) => finish(error));
+    return { done, stop: () => { audio.pause(); finish(); } };
+  }
+  const peer = new RTCPeerConnection();
+  // Nothing is sent: the offer only needs a way for the voice to come back.
+  peer.addTransceiver('audio', { direction: 'sendrecv' });
+  const channel = peer.createDataChannel('oai-events');
+  const audio = new Audio();
+  audio.autoplay = true;
+  const chunks = [];
+  let recorder = null;
+  let heard = false;
+  const close = () => {
+    clearTimeout(timer);
+    if (recorder?.state === 'recording') recorder.stop();
+    try {
+      channel.close();
+      peer.close();
+    } catch {
+      // Already closed.
+    }
+    audio.srcObject = null;
+  };
+  const end = (error = null) => {
+    close();
+    finish(error);
+  };
+  // A sample is a sentence: one that never ends is over anyway.
+  const timer = setTimeout(() => end(heard ? null : voiceError('voice_dropped')), 30000);
+  peer.ontrack = (event) => {
+    audio.srcObject = event.streams[0];
+    audio.play?.()?.catch?.(() => {});
+    try {
+      recorder = new MediaRecorder(event.streams[0]);
+      recorder.ondataavailable = (data) => { if (data.data.size) chunks.push(data.data); };
+      recorder.onstop = () => {
+        if (heard && chunks.length) samples.set(key, URL.createObjectURL(new Blob(chunks, { type: recorder.mimeType || 'audio/webm' })));
+      };
+      recorder.start();
+    } catch {
+      recorder = null;
+    }
+  };
+  peer.onconnectionstatechange = () => {
+    if (peer.connectionState === 'failed') end(voiceError('voice_dropped'));
+  };
+  channel.onopen = () => channel.send(JSON.stringify({ type: 'response.create' }));
+  channel.onmessage = (message) => {
+    let event;
+    try {
+      event = JSON.parse(message.data);
+    } catch {
+      return;
+    }
+    if (event.type === 'output_audio_buffer.stopped') {
+      heard = true;
+      // What is still on its way to the speaker plays out first.
+      setTimeout(() => end(), 600);
+    } else if (event.type === 'response.done' && event.response?.status === 'failed') {
+      end({ code: 'ai_request_failed', details: { detail: String(event.response?.status_details?.error?.message || '') } });
+    } else if (event.type === 'error' && !HARMLESS.has(event.error?.code)) {
+      end({ code: 'ai_request_failed', details: { detail: String(event.error?.message || '') } });
+    }
+  };
+  (async () => {
+    const offer = await peer.createOffer();
+    await peer.setLocalDescription(offer);
+    const answer = await api('ai/voice-sample', { voice, language, sdp: offer.sdp });
+    if (over) return;
+    await peer.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
+  })().catch((error) => end(error));
+  return { done, stop: () => end() };
+}

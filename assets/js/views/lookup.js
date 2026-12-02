@@ -80,7 +80,7 @@ function ResultCard({ candidate }) {
  * first, as its own tab, and the open sources are searched only when their
  * tab is shown.
  */
-export function MetadataLookupDialog({ bookId, draft, aiReady = false, onApply, onApplyPreview, onCoverChanged, onClose }) {
+export function MetadataLookupDialog({ bookId, draft, aiReady = false, conversationId = null, onApply, onApplyPreview, onCoverChanged, onClose }) {
   const [source, setSource] = useState(aiReady ? 'ai' : 'open');
   const [searching, setSearching] = useState(!aiReady);
   const [result, setResult] = useState(null);
@@ -184,7 +184,7 @@ export function MetadataLookupDialog({ bookId, draft, aiReady = false, onApply, 
     ]} />`;
   if (source === 'ai') {
     return html`
-      <${AiMetadataDialog} title=${t('ai.metadataTitle')} header=${sources} bookId=${bookId} draft=${draft} onClose=${onClose}
+      <${AiMetadataDialog} title=${t('ai.metadataTitle')} header=${sources} bookId=${bookId} draft=${draft} conversationId=${conversationId} onClose=${onClose}
         onApply=${(preview) => { onApplyPreview(preview); onClose(); }} />`;
   }
   return html`

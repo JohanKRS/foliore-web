@@ -19,13 +19,9 @@ final class OpenAi
     public const IMAGES = 'https://api.openai.com/v1/images/generations';
     public const IMAGE_EDITS = 'https://api.openai.com/v1/images/edits';
     public const MODELS = 'https://api.openai.com/v1/models';
-    public const SPEECH = 'https://api.openai.com/v1/audio/speech';
     public const REALTIME_CALLS = 'https://api.openai.com/v1/realtime/calls';
     /** Only when the key lists no transcription model: the one Foliore was tested with. */
     public const FALLBACK_TRANSCRIBE = 'gpt-4o-mini-transcribe';
-    /** Only when the key lists no speech model: the one Foliore was tested with. */
-    public const FALLBACK_SPEECH = 'gpt-4o-mini-tts';
-    private const MAX_SPEECH_BYTES = 2 * 1024 * 1024;
     public const IMAGE_SIZE = '1024x1536';
     public const MAX_BODY_BYTES = 4 * 1024 * 1024;
     /** A 1024 x 1536 PNG can take over 8 MiB once base64-encoded in JSON. */
@@ -82,22 +78,6 @@ final class OpenAi
             }
         }
         return $this->post(self::RESPONSES, $request, self::MAX_BODY_BYTES);
-    }
-
-    /**
-     * A short text spoken in one of the voices, as MP3: the samples of the
-     * voices in Settings.
-     *
-     * @throws AiFailure
-     */
-    public function speech(string $model, string $voice, string $input, string $instructions): string
-    {
-        $bytes = $this->send(self::SPEECH, ['model' => $model, 'voice' => $voice, 'input' => $input, 'instructions' => $instructions, 'response_format' => 'mp3'],
-            self::MAX_SPEECH_BYTES, 'audio/mpeg');
-        if (strlen($bytes) < 64) {
-            throw new AiFailure('request_failed', 'Empty speech response');
-        }
-        return $bytes;
     }
 
     /**

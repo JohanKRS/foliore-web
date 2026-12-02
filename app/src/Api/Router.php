@@ -52,6 +52,7 @@ final class Router
         $shares = new ShareController($this->app);
         $updates = new UpdatesController($this->app);
         $covers = new CoversController($this->app);
+        $conversations = new AiConversationController($this->app);
 
         return match ($request->method . ' ' . $route) {
             'GET state' => $auth->state($request),
@@ -145,7 +146,7 @@ final class Router
             'POST ai/key-clear' => $ai->clearKey($request),
             'POST ai/text-language' => $ai->saveTextLanguage($request),
             'GET ai/models' => $ai->models($request),
-            'GET ai/voice-sample' => $ai->voiceSample($request),
+            'POST ai/voice-sample' => $ai->voiceSample($request),
             'POST ai/models' => $ai->saveModels($request),
             'POST ai/metadata' => $ai->metadata($request),
             'POST ai/metadata-batch' => $ai->metadataBatch($request),
@@ -153,6 +154,7 @@ final class Router
             'POST ai/fetch-cover' => $ai->fetchCover($request),
             'POST ai/cover-brief' => $ai->coverBrief($request),
             'POST ai/cover-plan' => $ai->coverPlan($request),
+            'POST ai/cover-themes' => $ai->coverThemes($request),
             'POST ai/generate-cover' => $ai->generateCover($request),
             'POST ai/cover-chat' => $ai->coverChat($request),
             'POST ai/reference-image' => $ai->referenceImage($request),
@@ -168,6 +170,13 @@ final class Router
             'POST ai/series-books' => $ai->seriesBooks($request),
             'GET ai/candidate' => $ai->candidate($request),
             'POST ai/use-cover' => $ai->useCover($request),
+            'GET ai/conversations' => $conversations->list($request),
+            'POST ai/conversations/get' => $conversations->get($request),
+            'POST ai/conversations/find' => $conversations->find($request),
+            'POST ai/conversations/act' => $conversations->act($request),
+            'POST ai/conversations/delete' => $conversations->delete($request),
+            'POST ai/conversations/seen' => $conversations->seen($request),
+            'POST ai/conversation-run' => $conversations->run($request),
             'POST jobs/result' => (new Jobs($this->app))->result($request),
             default => throw new HttpError(404, 'not_found', 'Unknown API route.'),
         };
