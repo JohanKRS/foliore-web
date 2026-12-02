@@ -14,6 +14,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ### Fixed
 
+- **The bottom bar's glass blurred nothing behind it** on phones whenever a book stood in its middle (Continue in the library, Read on a book's page): the glass around the book was drawn inside the bar, which the page transition's name cut off from the page behind it. The bar is now named only while the screen changes, and its glass blurs exactly like the header's.
 - **"Something went wrong on the server" when PHP lacks an extension.** After a host moved to PHP 8.4 with `sodium` turned off, large covers showed the generic cover and no EPUB downloaded, with only "The details are in the PHP error log". Errors now name the extension to turn on ("This server's PHP is missing its sodium extension…"). Nothing was lost: the books open again as soon as it is on.
 - **AI requests cut short by the host.** "Fill in with AI" in "Edit in batch" could end with "The server sent an unexpected answer" and books without a preview. Hostinger's LiteSpeed stops every PHP process of the web server at 120 seconds, whatever `max_execution_time` says, and a request with a web search on a recent model at medium effort takes longer. AI requests now run in the background: the server answers the page at once and does the work in a command line PHP process of its own, which the web server doesn't stop, and the page follows it until it ends. Where that process can't start (no `proc_open` or command line PHP), the work goes on after the answer in the web server, and on LiteSpeed the included `.htaccess` keeps it going (`noabort`). See "Hosting notes" in the README.
 - A request the server or a CDN stopped now says so ("The server ended the request without an answer…", "The server stopped this request before it ended…") instead of "unexpected answer".
@@ -27,6 +28,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 - **The result of an update, a going back or a fix closes by itself.** Once it has been on screen for a moment it stays while the page is open, and the next visit doesn't show it again. A failure stays until it is closed.
 - **Password fields have an eye inside them** that shows or hides the password, instead of a "Show" button beside them, and they are as wide as the other fields. The eye leaves the focus in the field, so a phone's keyboard stays open.
 - The sign-in help no longer says that 0.1.0's user name was "admin".
+- **The header and the bottom bar stay put at the ends of the page** on phones and tablets: the page no longer stretches or bounces past its top or bottom (which also turns off pull-to-refresh in a browser tab).
 - **Covers are kept up to 2560 × 3840** instead of 1400 × 2100, so an improved cover keeps its resolution. This applies to covers set from now on, imported or uploaded; the thumbnails in the grid stay as they were.
 
 ## [0.13.2] - 2026-12-02
