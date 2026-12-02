@@ -138,7 +138,58 @@ final class AiController
         $tags = MetadataStandard::libraryTags($books);
         $sample = $this->sample($books->get($bookId), $key);
         $references = $this->styleReferences($data['references'] ?? null, [$bookId]);
-        return Response::json(['preview' => $this->call(static fn (): array => $service->metadataPreview($draft, $prompt, $language, $tags, $sample, $references))]);
+        // With it, a word for the person on where the details came from, which the conversation beside the preview starts with.
+        $noteLanguage = isset($data['uiLanguage']) ? $this->uiLanguage($data) : null;
+        $preview = $this->call(static fn (): array => $service->metadataPreview($draft, $prompt, $language, $tags, $sample, $references, $noteLanguage));
+        $note = $preview['note'] ?? null;
+        unset($preview['note']);
+        return Response::json(['preview' => $preview, 'note' => $note !== '' ? $note : null]);
+    }
+
+    /**
+     * The conversation beside a book's preview: the person's newest message,
+     * answered with the book as the editor has it, their notes and the books
+     * chosen as its style, and every preview, message and answer so far,
+     * which the page keeps and sends each time in the same order. An answer
+     * that changes something brings the whole preview again; nothing is
+     * saved until the person applies it.
+     */
+    public function metadataChat(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        $data = $request->json();
+        $bookId = $this->requireBook($data['id'] ?? null);
+        $draft = $this->draft($data);
+        $prompt = $this->prompt($data);
+        $entries = $data['log'] ?? null;
+        if (!is_array($entries) || $entries === [] || !array_is_list($entries) || count($entries) > self::MAX_CHAT_ENTRIES) {
+            throw new HttpError(400, 'invalid_field', 'log must list the conversation.', ['field' => 'log']);
+        }
+        $text = static fn (mixed $value): string => is_string($value) ? trim(mb_substr($value, 0, CoverDesign::MAX_CHAT_TEXT)) : '';
+        $log = [];
+        foreach ($entries as $entry) {
+            $kind = is_array($entry) ? ($entry['kind'] ?? null) : null;
+            $preview = is_array($entry['preview'] ?? null) && is_string($entry['preview']['title'] ?? null) ? $entry['preview'] : null;
+            if ($kind === 'user' && $text($entry['text'] ?? null) !== '') {
+                $log[] = ['kind' => 'user', 'text' => $text($entry['text'])];
+            } elseif ($kind === 'assistant') {
+                $log[] = ['kind' => 'assistant', 'text' => $text($entry['text'] ?? null), 'preview' => $preview];
+            } elseif ($kind === 'preview' && $preview !== null) {
+                $log[] = ['kind' => 'preview', 'note' => $text($entry['note'] ?? null), 'preview' => $preview];
+            }
+        }
+        if ($log === [] || end($log)['kind'] !== 'user') {
+            throw new HttpError(400, 'invalid_field', 'The conversation must end with a message.', ['field' => 'log']);
+        }
+        $key = Guard::libraryKey($this->app, $session);
+        $service = $this->service($key);
+        $language = $this->textLanguage($data);
+        $books = new Books($this->app->pdo());
+        $tags = MetadataStandard::libraryTags($books);
+        $sample = $this->sample($books->get($bookId), $key);
+        $references = $this->styleReferences($data['references'] ?? null, [$bookId]);
+        $shown = $this->uiLanguage($data);
+        return Response::json(['answer' => $this->call(static fn (): array => $service->metadataChat($draft, $prompt, $language, $tags, $sample, $references, $log, $shown))]);
     }
 
     /**

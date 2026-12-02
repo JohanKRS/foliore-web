@@ -113,6 +113,60 @@ final class AiTest extends TestCase
         $this->assertSame('Unsupported parameter: reasoning.effort.', self::body($response)['error']['detail']);
     }
 
+    public function testTheConversationBesideAPreviewChangesWhatIsAsked(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
+        $draft = ['title' => 'O Mapa', 'authors' => ['Ada Lovelace'], 'language' => 'pt-BR', 'seriesName' => 'Saga', 'seriesIndex' => 4];
+        $fields = ['title' => 'O Último Mapa', 'subtitle' => null, 'authors' => ['Ada Lovelace'], 'sortAuthor' => 'Lovelace, Ada', 'language' => 'pt-BR',
+            'publisher' => 'Editora Exemplo', 'publishedDate' => '2022', 'description' => '<p>Um mapa que aponta para onde o mar termina, e a tripulação.</p>',
+            'tags' => ['Fantasia'], 'isbn' => null, 'seriesName' => 'A Saga dos Mapas', 'seriesIndex' => 4];
+
+        // The preview comes with a word for the person, in the page's language, which the conversation starts with.
+        $this->answers[] = ['status' => 200, 'body' => self::answer($fields + ['note' => 'Preenchi pela ficha da editora; não achei o ISBN.'])];
+        $first = self::body($call('POST', 'ai/metadata', ['id' => $bookId, 'metadata' => $draft, 'prompt' => 'Fill in the details.', 'uiLanguage' => 'pt-BR']));
+        $this->assertSame('Preenchi pela ficha da editora; não achei o ISBN.', $first['note']);
+        $this->assertFalse(isset($first['preview']['note']));
+        $this->assertTrue(in_array('note', $this->sent[0]['body']['text']['format']['schema']['required'], true));
+        $this->assertTrue(str_contains($this->sent[0]['body']['instructions'], 'note is for the reader, in this language: pt-BR.'));
+
+        // A change comes back as the whole preview again, with the reply.
+        $changed = ['seriesIndex' => 5, 'description' => '<p>Um mapa que aponta para onde o mar termina.</p>'] + $fields;
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'Corrigi o número e encurtei a descrição.', 'preview' => $changed])];
+        $log = [['kind' => 'preview', 'preview' => $first['preview'], 'note' => $first['note']], ['kind' => 'user', 'text' => 'É o volume 5. E a descrição sem a tripulação.']];
+        $ask = static fn (array $log): array => ['id' => $bookId, 'metadata' => $draft, 'prompt' => 'Fill in the details.', 'uiLanguage' => 'pt-BR', 'log' => $log];
+        $answer = self::body($call('POST', 'ai/metadata-chat', $ask($log)))['answer'];
+        $this->assertSame('Corrigi o número e encurtei a descrição.', $answer['reply']);
+        $this->assertSame([5, '<p>Um mapa que aponta para onde o mar termina.</p>', 'O Último Mapa'],
+            [$answer['preview']['seriesIndex'], $answer['preview']['description'], $answer['preview']['title']]);
+        $request = $this->sent[1]['body'];
+        $this->assertSame('foliore_metadata_chat', $request['text']['format']['name']);
+        $this->assertSame('foliore_metadata_chat', $request['prompt_cache_key']);
+        $this->assertTrue(str_contains($request['instructions'], 'Rewrite every field to this standard'), 'the same standard');
+        $this->assertTrue(str_contains($request['instructions'], 'return in preview every field as it should now be'));
+        $this->assertTrue(str_starts_with($request['input'][0]['content'][0]['text'], "Fill in the details.\n\nCurrent EPUB metadata:\nTitle: O Mapa\n"));
+        $this->assertTrue(str_ends_with($request['input'][0]['content'][0]['text'], "The reader's language: pt-BR.\n"));
+        $this->assertSame('assistant', $request['input'][1]['role']);
+        $this->assertSame(['reply' => 'Preenchi pela ficha da editora; não achei o ISBN.', 'preview' => ['title' => 'O Último Mapa', 'subtitle' => null,
+            'authors' => ['Ada Lovelace'], 'sortAuthor' => 'Lovelace, Ada', 'language' => 'pt-BR', 'publisher' => 'Editora Exemplo', 'publishedDate' => '2022',
+            'description' => '<p>Um mapa que aponta para onde o mar termina, e a tripulação.</p>', 'tags' => ['Fantasia'], 'isbn' => null,
+            'seriesName' => 'A Saga dos Mapas', 'seriesIndex' => 4]], json_decode($request['input'][1]['content'], true));
+        $this->assertSame(['role' => 'user', 'content' => [['type' => 'input_text', 'text' => 'É o volume 5. E a descrição sem a tripulação.']]], $request['input'][2]);
+
+        // A question gets an answer alone; what was said before goes first, unchanged, for the cache.
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'É como a editora escreve.', 'preview' => null])];
+        $next = [...$log, ['kind' => 'assistant', 'text' => $answer['reply'], 'preview' => $answer['preview']], ['kind' => 'user', 'text' => 'Por que "A Saga"?']];
+        $this->assertSame(['reply' => 'É como a editora escreve.', 'preview' => null], self::body($call('POST', 'ai/metadata-chat', $ask($next)))['answer']);
+        $this->assertSame($request['input'], array_slice($this->sent[2]['body']['input'], 0, 3));
+        $this->assertSame('Corrigi o número e encurtei a descrição.', json_decode($this->sent[2]['body']['input'][3]['content'], true)['reply']);
+
+        // A new preview from the start, in the middle of the conversation, says so.
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'Ok.', 'preview' => null])];
+        self::body($call('POST', 'ai/metadata-chat', $ask([...$next, ['kind' => 'preview', 'preview' => $changed, 'note' => ''], ['kind' => 'user', 'text' => 'E agora?']])));
+        $this->assertSame('The reader asked for a new preview from the start.', $this->sent[3]['body']['input'][5]['content'][0]['text']);
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/metadata-chat', $ask(array_slice($next, 0, 3)))));
+    }
+
     public function testFoundCoversAreCheckedBeforeUse(): void
     {
         [$app, $cookies, $csrf, $call] = $this->withKey();

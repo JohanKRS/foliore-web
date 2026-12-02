@@ -6644,6 +6644,37 @@ a.tile.away .tile-text {
   color: var(--muted);
 }
 
+/* The fields the conversation just changed, in the preview and in its answer. */
+.ai-preview div.changed dt {
+  color: var(--brass-ink);
+  font-weight: 600;
+}
+
+.ai-preview div.changed dd {
+  border-radius: 4px;
+  background: var(--warning-bg);
+  box-shadow: -5px 0 0 var(--warning-bg), 5px 0 0 var(--warning-bg);
+}
+
+.chat-text p.chat-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chat-fields span {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--warning-bg);
+  color: var(--brass-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.dialog.lookup-dialog.with-chat {
+  width: min(70rem, calc(100vw - 2rem));
+}
+
 /* On a phone: the covers (or the preview) and the conversation, as two tabs that stay at the top. */
 .chat-tabs {
   position: sticky;

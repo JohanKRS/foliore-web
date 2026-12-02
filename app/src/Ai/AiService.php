@@ -37,6 +37,21 @@ final class AiService
 
     private const FIELDS = 'title, subtitle, authors, sortAuthor, language, publisher, publishedDate, description, tags, isbn, seriesName, seriesIndex';
 
+    /** What one book's preview adds for the conversation beside it, to start it: a word on where the details came from. */
+    private const METADATA_NOTE = 'note is for the reader, in this language: %s. One or two short sentences, in plain words: where the details came from, and anything that could not be verified or was left as it was.';
+
+    /**
+     * How the conversation beside a book's preview answers the reader: a
+     * change comes back as the whole preview again, and a question or an
+     * unclear request as a reply alone.
+     */
+    private const METADATA_CHAT_INSTRUCTIONS = <<<'TEXT'
+        You filled in this book's details for the reader, and now talk with them about it in a conversation beside the preview. Answer in the reader's language, given below, briefly and plainly: one to three short sentences, no lists unless asked.
+        When the reader asks for a change, or what they say shows a field is wrong, return in preview every field as it should now be: the whole object, with the fields you did not change exactly as in your last preview. Say in reply what you changed.
+        When the reader only asks something, answer it and return preview as null. When a request is ambiguous, ask one short question and return preview as null.
+        Every field still follows the standard above. Search the web only to check a fact the reader asks about or a change depends on.
+        TEXT;
+
     /**
      * How several books filled in one request stay alike: one voice, one way
      * of writing what they share, and no spoilers from one volume in another.
@@ -59,17 +74,94 @@ final class AiService
      * @param list<string> $libraryTags
      * @throws AiFailure
      */
-    public function metadataPreview(array $draft, string $prompt, ?string $textLanguage = null, array $libraryTags = [], ?string $sample = null, array $references = []): array
+    public function metadataPreview(array $draft, string $prompt, ?string $textLanguage = null, array $libraryTags = [], ?string $sample = null, array $references = [],
+        ?string $noteLanguage = null): array
     {
         $instructions = self::METADATA_INSTRUCTIONS . "\n" . MetadataStandard::instructions($textLanguage, $libraryTags)
-            . "\nAnswer with a single JSON object with these keys: " . self::FIELDS . '.';
-        $user = $prompt . "\n\nCurrent EPUB metadata:\n" . self::describe($draft) . self::sample($sample) . self::styleReferences($references);
-        $answer = $this->openAi->response(self::responsesBody($instructions, $user, 'foliore_metadata', self::metadataSchema()));
+            . "\nAnswer with a single JSON object with these keys: " . self::FIELDS . ($noteLanguage === null ? '' : ', note') . '.'
+            . ($noteLanguage === null ? '' : "\n" . sprintf(self::METADATA_NOTE, $noteLanguage));
+        $user = self::metadataUser($draft, $prompt, $sample, $references);
+        $schema = self::metadataSchema();
+        if ($noteLanguage !== null) {
+            $schema['properties']['note'] = ['type' => 'string'];
+            $schema['required'][] = 'note';
+        }
+        $answer = $this->openAi->response(self::responsesBody($instructions, $user, 'foliore_metadata', $schema));
         $payload = self::payload($answer);
         if ($payload === null || !is_string($payload['title'] ?? null)) {
             throw new AiFailure('request_failed', 'Empty metadata response');
         }
-        return MetadataStandard::standardize(self::preview($payload, $draft), $libraryTags);
+        $preview = MetadataStandard::standardize(self::preview($payload, $draft), $libraryTags);
+        if ($noteLanguage !== null) {
+            $preview['note'] = is_string($payload['note'] ?? null) ? trim(mb_substr($payload['note'], 0, 600)) : '';
+        }
+        return $preview;
+    }
+
+    /** What a book's details are filled in from: the request, the book as the editor has it, a passage of it and the books chosen as its style. */
+    private static function metadataUser(array $draft, string $prompt, ?string $sample, array $references): string
+    {
+        return $prompt . "\n\nCurrent EPUB metadata:\n" . self::describe($draft) . self::sample($sample) . self::styleReferences($references);
+    }
+
+    /**
+     * The conversation beside a book's preview: the reader's newest message,
+     * answered with the book as the editor has it and every preview, message
+     * and answer so far, in the order they came. Each request starts as the
+     * one before it did, so OpenAI reads all of it but the newest part from
+     * its prompt cache. Nothing is saved: a new preview is shown, and the
+     * reader applies it.
+     *
+     * @param list<array{kind: string, text?: string, preview?: ?array, note?: string}> $log preview (the AI's, with its note), user and assistant entries, ending with the reader's message
+     * @return array{reply: string, preview: ?array}
+     * @throws AiFailure
+     */
+    public function metadataChat(array $draft, string $prompt, ?string $textLanguage, array $libraryTags, ?string $sample, array $references, array $log, string $language): array
+    {
+        $instructions = self::METADATA_INSTRUCTIONS . "\n" . MetadataStandard::instructions($textLanguage, $libraryTags) . "\n" . self::METADATA_CHAT_INSTRUCTIONS;
+        $input = [['role' => 'user', 'content' => [['type' => 'input_text',
+            'text' => self::metadataUser($draft, $prompt, $sample, $references) . "\nThe reader's language: " . $language . ".\n"]]]];
+        $said = static fn (string $reply, ?array $preview): string => json_encode(['reply' => $reply, 'preview' => $preview === null ? null : self::chatPreview($preview)],
+            JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        foreach ($log as $index => $entry) {
+            if ($entry['kind'] === 'preview') {
+                if ($index > 0) {
+                    $input[] = ['role' => 'user', 'content' => [['type' => 'input_text', 'text' => 'The reader asked for a new preview from the start.']]];
+                }
+                $input[] = ['role' => 'assistant', 'content' => $said($entry['note'], $entry['preview'])];
+            } elseif ($entry['kind'] === 'assistant') {
+                $input[] = ['role' => 'assistant', 'content' => $said($entry['text'], $entry['preview'])];
+            } else {
+                $input[] = ['role' => 'user', 'content' => [['type' => 'input_text', 'text' => $entry['text']]]];
+            }
+        }
+        $body = self::responsesBody($instructions, '', 'foliore_metadata_chat', [
+            'type' => 'object',
+            'additionalProperties' => false,
+            'properties' => ['reply' => ['type' => 'string'], 'preview' => ['anyOf' => [self::metadataSchema(), ['type' => 'null']]]],
+            'required' => ['reply', 'preview'],
+        ]);
+        $body['input'] = $input;
+        $payload = self::payload($this->openAi->response($body));
+        $reply = is_string($payload['reply'] ?? null) ? trim(mb_substr($payload['reply'], 0, 2000)) : '';
+        $changed = is_array($payload['preview'] ?? null) && is_string($payload['preview']['title'] ?? null)
+            ? MetadataStandard::standardize(self::preview($payload['preview'], $draft), $libraryTags) : null;
+        if ($reply === '' && $changed === null) {
+            throw new AiFailure('request_failed', 'Empty answer in the conversation');
+        }
+        return ['reply' => $reply, 'preview' => $changed];
+    }
+
+    /** A preview as the conversation sends it back: the answer's fields, in the schema's order. */
+    private static function chatPreview(array $preview): array
+    {
+        $clean = Fields::sanitize($preview);
+        return [
+            'title' => $clean['title'], 'subtitle' => $clean['subtitle'], 'authors' => $clean['authors'], 'sortAuthor' => $clean['sortAuthor'],
+            'language' => $clean['language'], 'publisher' => $clean['publisher'], 'publishedDate' => $clean['publishedDate'],
+            'description' => $clean['description'], 'tags' => $clean['tags'], 'isbn' => $clean['isbn'],
+            'seriesName' => $clean['seriesName'], 'seriesIndex' => $clean['seriesIndex'],
+        ];
     }
 
     /**

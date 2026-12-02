@@ -1,11 +1,11 @@
 // The AI features with the person's own OpenAI API key (the app's
-// OpenAiApiService): the key in Settings, the AI tab of the metadata dialog,
-// and the pieces the cover dialog shares with it. Nothing changes in a book
+// OpenAiApiService): the key in Settings, and the pieces the metadata dialog
+// (ai-metadata.js) and the cover dialog share. Nothing changes in a book
 // until the person applies a preview (and saves) or uses a cover.
 
-import { html, useEffect, useRef, useState } from '../lib.js';
+import { html, useEffect, useState } from '../lib.js';
 import { api } from '../api.js';
-import { errorText, language, t } from '../i18n.js';
+import { errorText, t } from '../i18n.js';
 import { languageName } from '../languages.js';
 import { coverUrl, displayDescription, formatSeriesIndex, placeholderTone } from '../format.js';
 import { ChoiceGroup, Notice, PasswordField, Progress } from './common.js';
@@ -383,15 +383,15 @@ export const PREVIEW_ROWS = [
   ['description', (p) => displayDescription(p.description)],
 ];
 
-/** MetadataPreviewContent: every field as the preview would set it. */
-function PreviewRows({ preview }) {
+/** MetadataPreviewContent: every field as the preview would set it; the ones the conversation just changed are marked. */
+export function PreviewRows({ preview, changed = null }) {
   if (!preview) return html`<p class="muted">${t('ai.previewEmpty')}</p>`;
   return html`
     <dl class="ai-preview">
       ${PREVIEW_ROWS.map(([field, value]) => {
         const text = value(preview);
         return html`
-          <div class=${field === 'description' ? 'wide' : ''}>
+          <div class=${`${field === 'description' ? 'wide' : ''} ${changed && changed.has(field) ? 'changed' : ''}`}>
             <dt>${t(`edit.field.${field}`)}</dt>
             <dd class=${`${text ? '' : 'muted'} ${field === 'description' ? 'clamp' : ''}`}>${text || '-'}</dd>
           </div>`;
@@ -399,62 +399,9 @@ function PreviewRows({ preview }) {
     </dl>`;
 }
 
-/**
- * The AI tab of the metadata dialog: a preview of the book's details, filled
- * and checked on the web from what is in the editor. Applying it puts every
- * field into the editor; saving keeps them.
- */
-export function AiMetadataPanel({ bookId, draft, onApply }) {
-  const [notes, setNotes] = useMetadataNotes();
-  const styles = useLibraryPicks('books', [bookId], draft.seriesName, draft.authors);
-  const [preview, setPreview] = useState(null);
-  const [running, setRunning] = useState(false);
-  const [error, setError] = useState(null);
-  const alive = useRef(true);
-  useEffect(() => () => { alive.current = false; }, []);
-
-  async function generate() {
-    setRunning(true);
-    setError(null);
-    try {
-      const result = await api('ai/metadata', {
-        id: bookId, metadata: draft, prompt: t('ai.metadataDefaultPrompt'), notes, uiLanguage: language(),
-        references: styles.chosen.length ? styles.chosen : undefined,
-      });
-      if (alive.current) setPreview(result.preview);
-    } catch (failure) {
-      if (alive.current) setError(failure);
-    } finally {
-      if (alive.current) setRunning(false);
-    }
-  }
-
-  const ready = preview && !running;
-
-  return html`
-    <h3 class="lookup-label">${t('ai.previewLabel')}</h3>
-    ${running && html`<${AiWorking} label=${t('ai.progressMetadata')} hint=${t('ai.metadataHint')} />`}
-    ${!running && error && html`<${AiError} error=${error} />`}
-    ${!running && html`<${PreviewRows} preview=${preview} />`}
-    <${StylePicks} picks=${styles} disabled=${running} />
-    <${MetadataNotes} id=${`${bookId}-ai-notes`} value=${notes} onChange=${setNotes} disabled=${running} />
-    <${AiDataNotice} />
-    <div class="actions">
-      ${ready && html`
-        <button type="button" class="button" onClick=${generate}>
-          <span class="icon icon-auto-awesome" aria-hidden="true"></span>${t('ai.regeneratePreview')}
-        </button>`}
-      ${ready
-        ? html`
-          <button type="button" class="button primary" onClick=${() => onApply(preview)}>
-            <span class="icon icon-check" aria-hidden="true"></span>${t('ai.applyPreview')}
-          </button>`
-        : html`
-          <button type="button" class="button primary" disabled=${running} onClick=${generate}>
-            <span class="icon icon-auto-awesome" aria-hidden="true"></span>${running ? t('ai.generating') : t('ai.generatePreview')}
-          </button>`}
-    </div>`;
-}
+/** The fields whose shown value differs between two previews. */
+export const changedFields = (before, after) => PREVIEW_ROWS
+  .filter(([, value]) => (before ? value(before) || '' : '') !== (value(after) || '')).map(([field]) => field);
 
 /** applyMetadataPreview in the app: the preview replaces the editor's fields; identifiers stay as they are. */
 export function applyPreview(draft, preview) {
