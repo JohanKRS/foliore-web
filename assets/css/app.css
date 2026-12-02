@@ -3861,16 +3861,15 @@ a.tile.away .tile-text {
   min-height: 60px;
 }
 
-/* Opens the metadata's boxes, and closes them again (Done). */
+/* Opens the metadata's boxes, and closes them again (Done): an icon and a word, with no box around them. */
 .edit-toggle {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 34px;
-  padding: 0 14px 0 11px;
-  border: 1px solid color-mix(in srgb, var(--brass) 62%, transparent);
-  border-radius: 17px;
-  background: transparent;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--accent);
   font: inherit;
   font-size: 14px;
@@ -3883,18 +3882,8 @@ a.tile.away .tile-text {
 }
 
 .edit-toggle:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--brass) 8%, transparent);
-}
-
-.edit-toggle.on {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--on-accent);
-}
-
-.edit-toggle.on:hover:not(:disabled) {
-  background: var(--accent);
-  filter: brightness(1.12);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
 }
 
 .edit-toggle:disabled {

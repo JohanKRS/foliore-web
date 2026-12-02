@@ -513,7 +513,7 @@ export function BookView({ id, onChanged, onTrash, banner }) {
         <form id=${formId} class="book-section metadata" onSubmit=${save} novalidate>
           <div class="section-head">
             <h2 class="section-heading">${t('book.metadata')}</h2>
-            <button type="button" class=${`edit-toggle ${editing ? 'on' : ''}`} aria-pressed=${editing} disabled=${partial}
+            <button type="button" class="edit-toggle" aria-pressed=${editing} disabled=${partial}
               onClick=${() => setEditing((value) => !value)}>
               <span class=${`icon icon-${editing ? 'check' : 'edit'}`} aria-hidden="true"></span>${editing ? t('action.done') : t('action.edit')}
             </button>
