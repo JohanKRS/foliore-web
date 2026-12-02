@@ -311,6 +311,23 @@ export class Publication {
     for (const image of doc.querySelectorAll('img[src]')) {
       if (this.coverImages.has(resolve(path, image.getAttribute('src'))?.[0])) image.setAttribute('data-foliore-cover', 'true');
     }
+    // Calibre's cover page draws the cover image in an svg.
+    for (const image of doc.querySelectorAll('svg image')) {
+      const href = image.getAttribute('href') || image.getAttribute('xlink:href');
+      if (this.coverImages.has(resolve(path, href)?.[0])) image.closest('svg')?.setAttribute('data-foliore-cover', 'true');
+    }
+    // A page with nothing but one picture, the book's cover image or the book's first page, is the cover page.
+    if (!fixed && !doc.body.hasAttribute('data-foliore-cover')) {
+      const pictures = doc.body.querySelectorAll('img, svg');
+      const text = (doc.body.textContent || '').replace(/\s+/g, '').length;
+      if (pictures.length === 1 && text <= 120 && (pictures[0].hasAttribute('data-foliore-cover') || this.sections[0]?.href === path)) {
+        doc.body.setAttribute('data-foliore-cover', 'true');
+      }
+    }
+    // A cover is shown whole: its svg keeps the picture's proportions in whatever box the page gives it.
+    for (const svg of doc.querySelectorAll('body[data-foliore-cover] svg, [data-foliore-cover] svg, svg[data-foliore-cover]')) {
+      svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+    }
     doc.body.setAttribute('data-foliore-fixed', String(fixed));
     // The chapter runtime.js names in its positions; the scroll joins its neighbours to it.
     doc.body.setAttribute('data-foliore-href', path);
