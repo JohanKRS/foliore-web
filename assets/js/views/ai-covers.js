@@ -7,7 +7,7 @@
 
 import { html, useEffect, useRef, useState } from '../lib.js';
 import { api, apiUrl } from '../api.js';
-import { t } from '../i18n.js';
+import { language, t } from '../i18n.js';
 import { ChoiceGroup, Dialog } from './common.js';
 import { AiDataNotice, AiError, AiWorking, FINAL_FAILURES, LibraryPicks, SourceSwitch, useLibraryPicks } from './ai.js';
 
@@ -174,6 +174,24 @@ function EnhanceSize({ name, cover, sizes, value, onChange, disabled }) {
     </div>`;
 }
 
+/**
+ * What the text model found when it looked at a cover before the person:
+ * checked (and how many times corrected), a problem it could not correct,
+ * or corrected without a last look; nothing for a cover not looked at.
+ */
+export function ReviewLine({ review }) {
+  if (!review) return null;
+  const { verdict, corrections, note } = review;
+  const label = verdict === 'unchecked' ? t('ai.reviewUnchecked', { count: corrections })
+    : verdict === 'fix' ? t('ai.reviewIssue')
+      : corrections ? t('ai.reviewCorrected', { count: corrections }) : t('ai.reviewOk');
+  return html`
+    <span class=${`cover-review ${verdict === 'ok' ? 'ok' : 'issue'}`} title=${note || label}>
+      <span class=${`icon ${verdict === 'ok' ? 'icon-check' : 'icon-info'}`} aria-hidden="true"></span>
+      <span><strong>${label}</strong>${note ? html`<span class="cover-review-note"> · ${note}</span>` : ''}</span>
+    </span>`;
+}
+
 function CoverOption({ bookId, label, note, candidate, src, selected, onSelect }) {
   const image = candidate ? apiUrl('ai/candidate', { book: bookId, id: candidate.id }) : src;
   return html`
@@ -187,11 +205,12 @@ function CoverOption({ bookId, label, note, candidate, src, selected, onSelect }
       </span>
       <span class="cover-option-label">${label}</span>
       ${note && html`<span class="cover-option-note">${note}</span>`}
+      <${ReviewLine} review=${candidate?.review} />
     </button>`;
 }
 
 const optionNote = (option) => (option.state === 'pending' ? t('ai.optionPending')
-  : option.state === 'running' ? t('ai.optionGenerating')
+  : option.state === 'running' ? t('ai.optionDrawing')
     : option.state === 'failed' ? t('aiBatch.failed')
       : option.references && option.candidate?.fromModel === false ? t('ai.offReferences') : t(`ai.version.${option.version}`));
 
@@ -260,7 +279,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
       update(option.key, { state: 'running' });
       try {
         const { candidate } = await api('ai/generate-cover', {
-          id: bookId, metadata: draft, version: option.version, brief, ...styleOf(choices),
+          id: bookId, metadata: draft, version: option.version, brief, ...styleOf(choices), review: true, uiLanguage: language(),
           references: picked.length ? picked : undefined,
           followReference: (follow && !picked.length) || undefined,
         });
@@ -360,7 +379,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
 
       ${busy === 'brief' && html`<${AiWorking} label=${t('ai.researching')} hint=${t('ai.researchingHint')} />`}
       ${busy === 'generate' && html`
-        <${AiWorking} label=${t('aiBatch.progressSeries', { done: ready, total: options.length })} hint=${t('aiBatch.progressSeriesHint')} />`}
+        <${AiWorking} label=${t('aiBatch.progressSeries', { done: ready, total: options.length })} hint=${t('ai.drawingHint')} />`}
       ${busy === 'enhance' && html`<${AiWorking} label=${t('ai.enhancing')} hint=${t('aiBatch.progressSeriesHint')} />`}
       ${busy === 'find' && html`
         <${AiWorking} label=${checking ? t('ai.checkingCovers', { done: checking.done, total: checking.total }) : t('ai.progressFinding')} />`}

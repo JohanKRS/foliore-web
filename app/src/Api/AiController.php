@@ -303,15 +303,32 @@ final class AiController
             }
         }
         $service = $this->service($key);
-        $cover = $this->call(static fn (): array => $service->generateCover($draft, $prompt, $style, $reference, $model, $set, $brief, $tags, $notes, $planLines, $references));
+        $draw = static fn (?string $corrections = null): array => $service->generateCover($draft, $prompt, $style, $reference, $model, $set, $brief, $tags, $notes,
+            $planLines, $references, $corrections);
+        $cover = $this->call(static fn (): array => $draw());
         if (!AiService::usableCover($cover['bytes'])) {
             throw new HttpError(502, 'ai_request_failed', 'The image is not a usable cover.');
+        }
+        $review = null;
+        if (($data['review'] ?? false) === true) {
+            // The text model looks at the cover before the person does, beside the covers it must look like.
+            $compare = [];
+            foreach ($references as $chosen) {
+                $number = $chosen['seriesIndex'] === null ? '' : ' (#' . rtrim(rtrim(sprintf('%.2F', (float) $chosen['seriesIndex']), '0'), '.') . ')';
+                $compare[] = ['label' => $chosen['title'] . $number . ', a cover the reader chose from the library as the series\' look', 'bytes' => $chosen['bytes']];
+            }
+            if ($compare === [] && $model !== null) {
+                $compare[] = ['label' => 'the first cover of this set, the model every other cover of the set follows', 'bytes' => $model];
+            }
+            $shown = is_string($data['uiLanguage'] ?? null) ? Languages::code(mb_substr($data['uiLanguage'], 0, 32)) : null;
+            $cover = $service->reviewed($cover, $draw, $draft, $planLines, $compare, $shown ?? 'en');
+            $review = $cover['review'];
         }
         $id = $this->candidates()->put($bookId, $cover['bytes'], $key->publicKey, [
             'kind' => 'generated', 'prompt' => $cover['prompt'], 'style' => $style, 'reference' => $reference,
         ]);
         // A sibling the image model could not draw from the model image is drawn from words, and says so.
-        return Response::json(['candidate' => ['id' => $id, 'fromModel' => $cover['fromModel']] + self::size($cover['bytes'])]);
+        return Response::json(['candidate' => ['id' => $id, 'fromModel' => $cover['fromModel'], 'review' => $review] + self::size($cover['bytes'])]);
     }
 
     /**

@@ -271,6 +271,76 @@ final class CoverDesign
         ];
     }
 
+    /** How many times a cover the review finds wrong is drawn again before it is shown as it is. */
+    public const MAX_CORRECTIONS = 2;
+    /** Covers of the series shown to the review beside the new one, for the set's look. */
+    public const MAX_REVIEW_COMPARE = 2;
+
+    /** How the text model looks at a cover the image model has just drawn, before the reader sees it. */
+    public const REVIEW_INSTRUCTIONS = <<<'TEXT'
+        You are the art director of a publishing house, checking a book cover the image model has just drawn, before the reader sees it. Look at the first attached image closely, as at print size.
+        Check:
+        - Words: every word on the cover against the words it must carry, letter by letter. The title, subtitle, author's name and volume mark read exactly as given and are correctly spelled, with no missing, doubled, swapped, garbled or invented letters or accents, and there is no other text: no stray letters, captions, taglines, publisher names, barcodes or prices.
+        - Typography: readable at a glance and well set; nothing cut off by the edges, crowded, badly overlapping the image or too small to read on a shelf.
+        - Defects: artifacts, malformed hands, faces, bodies or objects, broken or melted lines, smudges, seams, an unintended border or frame, a mock-up or 3D book instead of a flat cover, or an image that does not fill the frame.
+        - The plan and the set: when a plan is given, its typography, layout, palette, technique, recurring element and volume mark; when other covers of the series are attached, the same visual system as theirs (the type, its sizes and places, the grid, the palette logic, the technique, the recurring element), with this book's own motif and words.
+        Be strict on the words and on real defects, and lenient on taste: a choice you would have made differently is not a problem.
+        Return only JSON matching the schema:
+        - verdict: "ok" when the cover can be shown as it is, "fix" when it has a problem worth correcting.
+        - problems: each problem found, short and concrete, in English; empty when ok.
+        - fix: for "fix", what the image model must get right when it draws this cover again from the start (it is redrawn, never edited), in English: what each wrong word must read, letter by letter, and what to avoid or do differently. An empty string when ok.
+        - note: one or two short sentences for the reader, in the language asked for, saying what you checked and, if a problem remains, which one. Plain words, no jargon.
+        TEXT;
+
+    /**
+     * What the review reads about the book: its details, the words its
+     * cover carries (the plan's, or the title and author), and the plan.
+     *
+     * @param list<string> $book the book's lines (title, subtitle, authors, series)
+     * @param list<string> $planLines as planLines() gives them, or empty
+     * @param list<string> $compare what each other attached image is
+     */
+    public static function reviewText(array $book, bool $series, array $planLines, array $compare, string $noteLanguage): string
+    {
+        $lines = ['Check this cover of:', ...$book];
+        if ($planLines === []) {
+            array_push($lines, '', 'The words it must carry: the title and the author\'s name exactly as given above'
+                . ($series ? ', and optionally the volume\'s number or mark' : '') . '; nothing else. A subtitle may be left out.');
+        } else {
+            array_push($lines, ...$planLines);
+        }
+        if ($compare !== []) {
+            $lines[] = '';
+            $lines[] = 'The other attached images, in order, are covers of the same series, for its visual system only (do not expect their words or motifs):';
+            foreach ($compare as $index => $label) {
+                $lines[] = ($index + 2) . '. ' . $label;
+            }
+        }
+        array_push($lines, '', 'Write the note in this language: ' . $noteLanguage . '.');
+        return implode("\n", $lines) . "\n";
+    }
+
+    /** What the image prompt adds when the review found the earlier attempt wrong: the cover is drawn again from the start. */
+    public static function corrections(string $fix): string
+    {
+        return "\nAn earlier attempt at this cover had problems. Draw it again from the start and get these right:\n" . trim($fix) . "\n";
+    }
+
+    public static function reviewSchema(): array
+    {
+        return [
+            'type' => 'object',
+            'additionalProperties' => false,
+            'properties' => [
+                'verdict' => ['type' => 'string', 'enum' => ['ok', 'fix']],
+                'problems' => ['type' => 'array', 'items' => ['type' => 'string']],
+                'fix' => ['type' => 'string'],
+                'note' => ['type' => 'string'],
+            ],
+            'required' => ['verdict', 'problems', 'fix', 'note'],
+        ];
+    }
+
     public static function briefSchema(): array
     {
         return [

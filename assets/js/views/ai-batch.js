@@ -14,7 +14,8 @@ import {
   AiDataNotice, AiError, AiWorking, FINAL_FAILURES, MetadataNotes, PREVIEW_ROWS, StylePicks, useLibraryPicks, useMetadataNotes,
 } from './ai.js';
 import {
-  COVERS_AT_ONCE, CountPicker, CoverStyle, SeriesReferences, coverBrief, inTurns, nextVersions, styleOf, useCoverChoices, useSeriesReferences,
+  COVERS_AT_ONCE, CountPicker, CoverStyle, ReviewLine, SeriesReferences, coverBrief, inTurns, nextVersions, styleOf, useCoverChoices,
+  useSeriesReferences,
 } from './ai-covers.js';
 
 /** Books already filled in that each request gets as examples of the batch's style. */
@@ -344,6 +345,7 @@ function CoverTile({ book, tile, label, note, status, selected, disabled, onSele
         </span>
         <span class="cover-option-label">${label}</span>
         ${note && html`<span class="cover-option-note">${note}</span>`}
+        <${ReviewLine} review=${candidate?.review} />
       </button>
       ${onRedo && html`
         <button type="button" class="link-button series-cover-redo" disabled=${disabled} onClick=${onRedo}>
@@ -354,11 +356,12 @@ function CoverTile({ book, tile, label, note, status, selected, disabled, onSele
 
 const finished = (tile) => tile && ['done', 'failed'].includes(tile.state);
 const tileStatus = (tile) => (!tile || tile.state === 'pending' ? t('ai.optionPending')
-  : tile.state === 'running' ? t('ai.optionGenerating') : tile.state === 'failed' ? t('aiBatch.failed') : null);
+  : tile.state === 'running' ? t('ai.optionDrawing') : tile.state === 'failed' ? t('aiBatch.failed') : null);
 /** A cover the image model drew from words, because it could not start from the set's first cover or the covers chosen. */
 const offModel = (tile) => tile?.candidate?.fromModel === false;
 const coverNote = (tile, isModel, book) => (offModel(tile) && tile.references ? t('ai.offReferences')
-  : offModel(tile) && !isModel ? t('aiBatch.offModel') : seriesLabel(book) || authorsLabel(book.authors));
+  : tile?.stale ? t('aiBatch.staleModel')
+    : offModel(tile) && !isModel ? t('aiBatch.offModel') : seriesLabel(book) || authorsLabel(book.authors));
 
 /**
  * Covers for a series, in one to four sets: each set has its own theme.
@@ -414,7 +417,7 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
       const metadata = await draftOf(book);
       const brief = await coverBrief(book.id, metadata);
       const { candidate } = await api('ai/generate-cover', {
-        id: book.id, metadata, version: entry.version, brief, ...styleOf(choices), set: titles,
+        id: book.id, metadata, version: entry.version, brief, ...styleOf(choices), set: titles, review: true, uiLanguage: language(),
         plan: plans.current.get(entry.key), model: model ? { book: first.id, candidate: model } : undefined,
         references: picked.length ? picked : undefined,
       });
@@ -520,6 +523,26 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
     run(fresh);
   }
 
+  /**
+   * The set's first cover drawn again with the same plan. The covers drawn
+   * from the earlier one stay, marked, until the person has them drawn
+   * again from the new one (each cover costs on their key); covers drawn
+   * from the library's covers don't depend on it.
+   */
+  async function redoModel(entry) {
+    setError(null);
+    setBusy('drawing');
+    const drawn = await draw(entry, first);
+    if (!alive.current) return;
+    if (drawn && !usedReferences.current.length) {
+      setTiles(new Set([entry.key]), (id, tile) => (id !== first.id && tile?.state === 'done' ? { ...tile, stale: true } : tile));
+    }
+    setBusy(null);
+  }
+
+  /** The covers drawn from an earlier first cover, drawn again from the new one. */
+  const redoStale = (entry) => run([], others.filter((book) => entry.tiles[book.id]?.stale).map((book) => ({ entry, book })));
+
   /** Every cover that failed: a set whose model failed is drawn again whole. */
   function retryFailed() {
     const whole = sets.filter((entry) => entry.tiles[first.id]?.state === 'failed');
@@ -604,14 +627,20 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
                   ${ordered.map((book) => {
                     const tile = entry.tiles[book.id];
                     const isModel = book.id === first.id;
-                    const redo = finished(tile) && (!isModel || tile.state === 'failed');
+                    const redo = !isModel ? () => run([], [{ entry, book }]) : tile?.state === 'failed' ? () => run([entry]) : () => redoModel(entry);
                     return html`
                       <${CoverTile} key=${book.id} book=${book} tile=${tile} label=${book.title} disabled=${working}
                         note=${coverNote(tile, isModel, book)} status=${tileStatus(tile)}
                         selected=${isChosen && Boolean(tile?.candidate) && !left.has(book.id)} onSelect=${() => pick(entry, book)}
-                        onRedo=${redo ? () => (isModel ? run([entry]) : run([], [{ entry, book }])) : null} />`;
+                        onRedo=${finished(tile) ? redo : null} />`;
                   })}
                 </div>
+                ${others.some((book) => entry.tiles[book.id]?.stale) && html`
+                  <div class="cover-set-stale">
+                    <button type="button" class="button" disabled=${working} onClick=${() => redoStale(entry)}>
+                      <span class="icon icon-auto-awesome" aria-hidden="true"></span>${t('aiBatch.redoFromModel')}
+                    </button>
+                  </div>`}
               </section>`;
           })}
         </div>`}

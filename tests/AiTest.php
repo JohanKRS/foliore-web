@@ -10,6 +10,7 @@ use Foliore\Ai\CoverDownload;
 use Foliore\Ai\CoverDesign;
 use Foliore\Ai\CoverPrompts;
 use Foliore\Ai\ImageSizes;
+use Foliore\Ai\OpenAi;
 use Foliore\App;
 use Foliore\Background\Jobs;
 use Foliore\Background\Spawn;
@@ -571,6 +572,78 @@ final class AiTest extends TestCase
         $this->answers[] = ['status' => 200, 'body' => self::answer(['books' => [['id' => $ids['new']] + $filled]])];
         $call('POST', 'ai/metadata-batch', ['ids' => [$ids['new']], 'prompt' => 'Fill.']);
         $this->assertFalse(str_contains($this->sent[2]['body']['input'][0]['content'][0]['text'], 'style to keep'));
+    }
+
+    public function testACoverIsLookedAtBeforeItIsShown(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
+        $image = static fn (array $color): array => ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(1024, 1536, $color))]]])];
+        $review = fn (string $verdict, string $fix = '', array $problems = []): array => ['status' => 200, 'body' => self::answer(
+            ['verdict' => $verdict, 'problems' => $problems, 'fix' => $fix, 'note' => $verdict === 'ok' ? 'Título e autor conferidos.' : 'O nome da autora está errado.'])];
+        $ask = static fn (array $extra = []): array => $extra + ['id' => $bookId, 'metadata' => ['title' => 'O Mapa', 'authors' => ['Ada Lovelace']], 'version' => 'symbol',
+            'review' => true, 'uiLanguage' => 'pt-BR'];
+
+        // A cover with a wrong word is drawn again from the start, never edited, with what to get right; and looked at again.
+        [$drawn, $again] = [self::jpeg(1024, 1536, [10, 20, 30]), self::jpeg(1024, 1536, [200, 20, 30])];
+        array_push($this->answers, ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode($drawn)]]])],
+            $review('fix', 'The author line must read "Ada Lovelace", letter by letter.', ['Author reads "Ada Lovelase".']),
+            ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode($again)]]])], $review('ok'));
+        $candidate = self::body($call('POST', 'ai/generate-cover', $ask()))['candidate'];
+        $this->assertSame(['verdict' => 'ok', 'problems' => [], 'note' => 'Título e autor conferidos.', 'corrections' => 1], $candidate['review']);
+        $this->assertSame(['images/generations', 'responses', 'images/generations', 'responses'],
+            array_map(static fn (array $sent): string => substr($sent['url'], strlen('https://api.openai.com/v1/')), $this->sent));
+        $look = $this->sent[1]['body'];
+        $this->assertSame('foliore_cover_review', $look['text']['format']['name']);
+        $this->assertFalse(isset($look['tools']), 'no web search to look at a picture');
+        $this->assertTrue(str_contains($look['instructions'], 'every word on the cover against the words it must carry, letter by letter'));
+        $this->assertTrue(str_contains($look['instructions'], 'it is redrawn, never edited'));
+        $content = $look['input'][0]['content'];
+        $this->assertSame(['input_text', 'input_image'], array_column($content, 'type'));
+        $this->assertSame(OpenAi::dataUrl($drawn), $content[1]['image_url']);
+        $this->assertTrue(str_starts_with($content[0]['text'], "Check this cover of:\nTitle: O Mapa\nSubtitle: \nAuthor(s): Ada Lovelace\nSeries: \n\nThe words it must carry: the title and the author's name exactly as given above; nothing else."), $content[0]['text']);
+        $this->assertTrue(str_contains($content[0]['text'], 'Write the note in this language: pt-BR.'));
+        [$first, $second] = [$this->sent[0]['body']['prompt'], $this->sent[2]['body']['prompt']];
+        $this->assertFalse(str_contains($first, 'An earlier attempt'));
+        $this->assertSame($first . "\nAn earlier attempt at this cover had problems. Draw it again from the start and get these right:\nThe author line must read \"Ada Lovelace\", letter by letter.\n", $second);
+        $this->assertSame(OpenAi::dataUrl($again), $this->sent[3]['body']['input'][0]['content'][1]['image_url'], 'the new drawing is looked at again');
+
+        // Two new drawings at most; then the cover is shown with what is still wrong.
+        $this->sent = [];
+        array_push($this->answers, $image([10, 20, 30]), $review('fix', 'Fix the author.'), $image([20, 20, 30]), $review('fix', 'Fix the author.'),
+            $image([30, 20, 30]), $review('fix', 'Fix the author.', ['Author still misspelled.']));
+        $candidate = self::body($call('POST', 'ai/generate-cover', $ask()))['candidate'];
+        $this->assertSame(['fix', ['Author still misspelled.'], 'O nome da autora está errado.', 2],
+            [$candidate['review']['verdict'], $candidate['review']['problems'], $candidate['review']['note'], $candidate['review']['corrections']]);
+        $this->assertSame(6, count($this->sent));
+
+        // A review that fails shows the cover unchecked; one after a new drawing says only that it was drawn again.
+        $this->sent = [];
+        array_push($this->answers, $image([10, 20, 30]), ['status' => 500, 'body' => '{"error":{"message":"Busy."}}']);
+        $this->assertSame(null, self::body($call('POST', 'ai/generate-cover', $ask()))['candidate']['review']);
+        array_push($this->answers, $image([10, 20, 30]), $review('fix', 'Fix the author.'), $image([20, 20, 30]), ['status' => 500, 'body' => '{"error":{"message":"Busy."}}']);
+        $this->assertSame(['verdict' => 'unchecked', 'problems' => [], 'note' => '', 'corrections' => 1], self::body($call('POST', 'ai/generate-cover', $ask()))['candidate']['review']);
+
+        // A set's cover is looked at beside the covers it must look like, and with the words of the plan.
+        $other = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'One', 'identifier' => 'urn:uuid:one', 'text' => 'Text one.', 'cover' => self::jpeg(600, 900, [1, 2, 3])]));
+        $this->assertSame(200, $call('POST', 'books/update', ['id' => $other, 'metadata' => ['title' => 'One', 'authors' => ['Ada Lovelace'], 'seriesName' => 'Saga', 'seriesIndex' => '1']])->status);
+        $plan = ['concept' => 'C.', 'typography' => 'Didot caps.', 'layout' => 'L.', 'palette' => 'P.', 'technique' => 'T.', 'recurringElement' => 'R.', 'volumeMark' => 'II',
+            'covers' => [['bookId' => $bookId, 'titleText' => 'O MAPA', 'subtitleText' => '', 'authorText' => 'ADA LOVELACE', 'volumeText' => 'II', 'motif' => 'M.']]];
+        $this->sent = [];
+        array_push($this->answers, $image([10, 20, 30]), $review('ok'));
+        self::body($call('POST', 'ai/generate-cover', $ask(['references' => [$other], 'plan' => $plan,
+            'metadata' => ['title' => 'O Mapa', 'authors' => ['Ada Lovelace'], 'seriesName' => 'Saga', 'seriesIndex' => 2]])));
+        $content = $this->sent[1]['body']['input'][0]['content'];
+        $this->assertSame(['input_text', 'input_image', 'input_image'], array_column($content, 'type'));
+        $this->assertTrue(str_contains($content[0]['text'], "Series: Saga #2\n\nThe plan of this set's covers"), $content[0]['text']);
+        $this->assertTrue(str_contains($content[0]['text'], "Title as set: O MAPA\n"));
+        $this->assertTrue(str_contains($content[0]['text'], "covers of the same series, for its visual system only (do not expect their words or motifs):\n2. One (#1), a cover the reader chose from the library as the series' look\n"));
+
+        // Without being asked, as from an older page, nothing looks at it.
+        $this->sent = [];
+        $this->answers[] = $image([10, 20, 30]);
+        $this->assertSame(null, self::body($call('POST', 'ai/generate-cover', $ask(['review' => false])))['candidate']['review']);
+        $this->assertSame(1, count($this->sent));
     }
 
     public function testACoverIsImprovedAtTheResolutionChosen(): void

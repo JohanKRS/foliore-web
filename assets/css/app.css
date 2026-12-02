@@ -5616,6 +5616,54 @@ a.tile.away .tile-text {
   overflow: hidden;
 }
 
+/* What the text model found when it looked at a drawn cover. */
+.cover-review {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  margin-top: 2px;
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--muted);
+  text-align: start;
+}
+
+.cover-review > span:last-child {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.cover-review.issue > span:last-child {
+  -webkit-line-clamp: 8;
+}
+
+.cover-review .icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 1px;
+}
+
+.cover-review strong {
+  font-weight: 600;
+}
+
+.cover-review.ok .icon,
+.cover-review.ok strong {
+  color: var(--primary);
+}
+
+.cover-review.issue .icon,
+.cover-review.issue strong {
+  color: var(--brass);
+}
+
+.cover-set-stale {
+  padding: 0.35rem 0 0.15rem;
+}
+
 .ai-cover-dialog .actions,
 .lookup-dialog .actions {
   display: flex;

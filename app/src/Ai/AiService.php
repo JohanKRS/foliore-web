@@ -328,11 +328,12 @@ final class AiService
      * @param array{title: string, style: string, prompt: string}|null $reference
      * @param list<string> $set
      * @param list<array{title: string, seriesIndex: ?float, bytes: string}> $references
+     * @param ?string $corrections what the review found wrong in an earlier attempt, for this one to get right
      * @return array{bytes: string, prompt: string, fromModel: bool}
      * @throws AiFailure
      */
     public function generateCover(array $draft, string $prompt, string $style, ?array $reference, ?string $model = null, array $set = [],
-        ?string $brief = null, array $tags = [], ?string $notes = null, array $planLines = [], array $references = []): array
+        ?string $brief = null, array $tags = [], ?string $notes = null, array $planLines = [], array $references = [], ?string $corrections = null): array
     {
         $series = trim((string) ($draft['seriesName'] ?? ''));
         // The instructions are the same for every cover; what is kept with a cover (and followed by the next ones) is the rest.
@@ -369,7 +370,8 @@ final class AiService
         }
         array_push($lines, '', 'A strict 2:3 vertical ratio, the cover filling the whole image.');
         $kept = implode("\n", $lines) . "\n";
-        $final = CoverDesign::INSTRUCTIONS . "\n\n" . $kept;
+        // What the review found wrong in an earlier attempt goes to this drawing only.
+        $final = CoverDesign::INSTRUCTIONS . "\n\n" . $kept . ($corrections === null || trim($corrections) === '' ? '' : CoverDesign::corrections($corrections));
         if ($references !== []) {
             return $this->fromReferences($final, $kept, $references);
         }
@@ -420,6 +422,94 @@ final class AiService
             error_log('[Foliore] AI cover from the series\' covers failed, drawing from words: ' . ($failure->detail ?? ''));
             return ['bytes' => $this->openAi->image($final), 'prompt' => $kept, 'fromModel' => false];
         }
+    }
+
+    /**
+     * The cover as the text model sees it before the reader does: its words
+     * letter by letter, its type, defects, and the plan and the series'
+     * look. A cover found wrong is drawn again from the start with what to
+     * get right (never edited, which loses quality) and looked at again, at
+     * most MAX_CORRECTIONS times; the last one is kept either way. A review
+     * or a new drawing that fails keeps the cover as it is: it has been
+     * paid for.
+     *
+     * @param array{bytes: string, prompt: string, fromModel: bool} $cover
+     * @param callable(string): array{bytes: string, prompt: string, fromModel: bool} $redraw the same drawing again, with what to get right
+     * @param list<string> $planLines as CoverDesign::planLines gives them for this book
+     * @param list<array{label: string, bytes: string}> $compare covers of the series the new one must look like
+     * @return array{bytes: string, prompt: string, fromModel: bool, review: ?array{verdict: string, problems: list<string>, note: string, corrections: int}} verdict ok, fix or unchecked
+     */
+    public function reviewed(array $cover, callable $redraw, array $draft, array $planLines, array $compare, string $noteLanguage): array
+    {
+        $compare = array_slice($compare, 0, CoverDesign::MAX_REVIEW_COMPARE);
+        $series = trim((string) ($draft['seriesName'] ?? ''));
+        $book = [
+            'Title: ' . $draft['title'],
+            'Subtitle: ' . ($draft['subtitle'] ?? ''),
+            'Author(s): ' . implode(', ', $draft['authors']),
+            'Series: ' . $series . (($draft['seriesIndex'] ?? null) === null ? '' : ' #' . self::seriesIndex($draft['seriesIndex'])),
+        ];
+        $text = CoverDesign::reviewText($book, $series !== '', $planLines, array_column($compare, 'label'), $noteLanguage);
+        $others = array_column($compare, 'bytes');
+        $corrections = 0;
+        $review = null;
+        while (true) {
+            try {
+                $review = $this->reviewCover($cover['bytes'], $text, $others);
+            } catch (AiFailure $failure) {
+                error_log('[Foliore] AI cover review failed, the cover is shown unchecked: ' . $failure->getMessage());
+                // A cover drawn again whose review failed says only that it was drawn again.
+                return $cover + ['review' => $corrections === 0 ? null
+                    : ['verdict' => 'unchecked', 'problems' => [], 'note' => '', 'corrections' => $corrections]];
+            }
+            if ($review['verdict'] === 'ok' || $review['fix'] === '' || $corrections >= CoverDesign::MAX_CORRECTIONS) {
+                break;
+            }
+            try {
+                $again = $redraw($review['fix']);
+            } catch (AiFailure $failure) {
+                error_log('[Foliore] AI cover drawn again after its review failed, the first one is kept: ' . $failure->getMessage());
+                break;
+            }
+            if (!self::usableCover($again['bytes'])) {
+                break;
+            }
+            $cover = $again;
+            $corrections++;
+        }
+        unset($review['fix']);
+        return $cover + ['review' => $review + ['corrections' => $corrections]];
+    }
+
+    /**
+     * @param list<string> $others
+     * @return array{verdict: string, problems: list<string>, fix: string, note: string}
+     * @throws AiFailure
+     */
+    private function reviewCover(string $bytes, string $text, array $others): array
+    {
+        $content = [['type' => 'input_text', 'text' => $text]];
+        foreach ([$bytes, ...$others] as $image) {
+            $content[] = ['type' => 'input_image', 'image_url' => OpenAi::dataUrl($image), 'detail' => 'high'];
+        }
+        $payload = self::payload($this->openAi->response([
+            'instructions' => CoverDesign::REVIEW_INSTRUCTIONS,
+            'input' => [['role' => 'user', 'content' => $content]],
+            'text' => ['format' => ['type' => 'json_schema', 'name' => 'foliore_cover_review', 'strict' => true, 'schema' => CoverDesign::reviewSchema()]],
+        ]));
+        if ($payload === null || !in_array($payload['verdict'] ?? null, ['ok', 'fix'], true)) {
+            throw new AiFailure('request_failed', 'Empty cover review');
+        }
+        $problems = array_values(array_filter(array_map(
+            static fn (mixed $problem): string => is_string($problem) ? trim(mb_substr($problem, 0, 300)) : '',
+            is_array($payload['problems'] ?? null) ? array_slice($payload['problems'], 0, 8) : [],
+        ), static fn (string $problem): bool => $problem !== ''));
+        return [
+            'verdict' => $payload['verdict'],
+            'problems' => $problems,
+            'fix' => is_string($payload['fix'] ?? null) ? trim(mb_substr($payload['fix'], 0, 2000)) : '',
+            'note' => is_string($payload['note'] ?? null) ? trim(mb_substr($payload['note'], 0, 400)) : '',
+        ];
     }
 
     /** The model image edited into a sibling, keeping its details as closely as the image model can. */
