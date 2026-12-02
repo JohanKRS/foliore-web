@@ -158,13 +158,21 @@ final class AiTest extends TestCase
 
         $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(512, 768, [90, 30, 30]))]]])];
         $draft = ['title' => 'Volume One', 'authors' => ['Ada Lovelace'], 'seriesName' => 'The Saga', 'description' => 'A quiet start.'];
-        $candidate = self::body($call('POST', 'ai/generate-cover', ['id' => $first, 'metadata' => $draft, 'prompt' => 'Make two covers.',
-            'style' => 'Minimalist, quiet editorial style.']))['candidate'];
+        $candidate = self::body($call('POST', 'ai/generate-cover', ['id' => $first, 'metadata' => $draft, 'style' => 'Minimalist, quiet editorial style.',
+            'brief' => 'Gothic novel on a foggy coast.', 'tags' => ['retro', 'typographic', 'retro', 'unknown'], 'notes' => 'Use deep green.']))['candidate'];
         $request = $this->sent[0];
         $this->assertSame('https://api.openai.com/v1/images/generations', $request['url']);
         $this->assertSame(['model' => 'gpt-image-2.6', 'size' => '1024x1536', 'n' => 1], array_intersect_key($request['body'], ['model' => 1, 'size' => 1, 'n' => 1]));
-        $this->assertTrue(str_contains($request['body']['prompt'], "Target style for this option: Minimalist, quiet editorial style.\n"));
-        $this->assertFalse(str_contains($request['body']['prompt'], 'Series visual reference'));
+        // The designer's instructions, the research, the mixed style tags and the reader's note.
+        $prompt = $request['body']['prompt'];
+        $this->assertTrue(str_starts_with($prompt, 'You are the best book-cover designer in the world.'));
+        $this->assertTrue(str_contains($prompt, 'Avoid the commonplace at all costs.'));
+        $this->assertTrue(str_contains($prompt, "Research brief about the book:\nGothic novel on a foggy coast.\n"));
+        $this->assertTrue(str_contains($prompt, 'Style asked for, mixed into one coherent look: retro, mid-century print look with period typefaces and a few flat ink colours; typographic, the lettering itself is the main image.'));
+        $this->assertTrue(str_contains($prompt, "Notes from the reader, which come first: Use deep green.\n"));
+        $this->assertTrue(str_contains($prompt, "Direction for this version: Minimalist, quiet editorial style.\n"));
+        $this->assertTrue(str_contains($prompt, 'The volume can be identified by its number or by a graphic element'), 'a book of a series');
+        $this->assertFalse(str_contains($prompt, 'Series visual reference'));
 
         $this->now += 5;
         $this->assertSame(200, $call('POST', 'ai/use-cover', ['id' => $first, 'candidate' => $candidate['id']])->status);
@@ -173,14 +181,23 @@ final class AiTest extends TestCase
         $this->assertSame(['bookId' => $first, 'title' => 'Volume One', 'seriesName' => 'The Saga', 'style' => 'Minimalist, quiet editorial style.'],
             ['bookId' => $records[0]->get('bookId'), 'title' => $records[0]->get('title'), 'seriesName' => $records[0]->get('seriesName'), 'style' => $records[0]->get('style')]);
         $this->assertTrue(str_starts_with((string) $records[0], '{"id":"' . $first . '-'), (string) $records[0]);
+        $this->assertTrue(str_starts_with((string) $records[0]->get('prompt'), "Book:\nTitle: Volume One\n"), 'the instructions are not kept with each cover');
         $this->assertTrue(str_contains((string) $records[0], '"seriesIndex":1.0,"coverImagePath":null,'), 'fields the app requires are always there');
 
         // The next book of the series follows that look.
         $this->assertSame(['reference' => ['bookId' => $first, 'title' => 'Volume One']], self::body($call('POST', 'ai/reference', ['id' => $second, 'seriesName' => 'the saga'])));
         $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(512, 768, [30, 30, 90]))]]])];
+        // Only when asked: new covers are new by default.
+        $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(512, 768, [30, 90, 90]))]]])];
+        $call('POST', 'ai/generate-cover', ['id' => $second, 'metadata' => ['title' => 'Volume Two', 'seriesName' => 'The Saga'], 'version' => 'place']);
+        $this->assertFalse(str_contains($this->sent[1]['body']['prompt'], 'Series visual reference'));
+        // Versions drawn together differ in their idea, and with no style tags in their technique too.
+        $this->assertTrue(str_contains($this->sent[1]['body']['prompt'], 'Direction for this version: an idea built on a place or atmosphere of the book, '
+            . 'seen from an unexpected angle, distance or scale; technique: painterly or art-directed photographic image-making, unless another suits this book much better.'));
         $next = self::body($call('POST', 'ai/generate-cover', ['id' => $second, 'metadata' => ['title' => 'Volume Two', 'seriesName' => 'The Saga'],
-            'prompt' => 'Make two covers.', 'style' => 'Atmospheric.']))['candidate'];
-        $this->assertTrue(str_contains($this->sent[1]['body']['prompt'], "Series visual reference to follow in spirit, without copying:\nReference book: Volume One\n"));
+            'version' => 'symbol', 'tags' => ['minimal'], 'followReference' => true]))['candidate'];
+        $this->assertTrue(str_contains($this->sent[2]['body']['prompt'], "Series visual reference to follow in spirit, without copying:\nReference book: Volume One\n"));
+        $this->assertTrue(str_contains($this->sent[2]['body']['prompt'], "given an unexpected treatment, in the style asked for.\n"));
         $this->now += 5;
         $this->assertSame(200, $call('POST', 'ai/use-cover', ['id' => $second, 'candidate' => $next['id']])->status);
         $records = (new CoverPrompts(new Settings(Database::open($app->config()->databasePath()))))->all();
@@ -266,7 +283,8 @@ final class AiTest extends TestCase
         $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode($model)]]])];
         $chosen = self::body($call('POST', 'ai/generate-cover', ['id' => $first, 'metadata' => ['title' => 'Volume One', 'seriesName' => 'The Saga'],
             'prompt' => 'Covers for a series.', 'style' => 'Woodcut.', 'set' => ['Volume One (The Saga #1)', 'Volume Two (The Saga #2)']]))['candidate'];
-        $this->assertTrue(str_contains($this->sent[0]['body']['prompt'], "one of a set of 2 covers that must look like one series:\n1. Volume One (The Saga #1)\n2. Volume Two (The Saga #2)\n"));
+        $this->assertTrue(str_contains($this->sent[0]['body']['prompt'], "The covers of this set, in order:\n1. Volume One (The Saga #1)\n2. Volume Two (The Saga #2)\n"));
+        $this->assertTrue(str_contains($this->sent[0]['body']['prompt'], "Covers for a series.\n"), 'a prompt an older page sends still counts');
 
         // The next book is drawn from the chosen image, with its words as the reference.
         $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(512, 768, [30, 30, 90]))]]])];
@@ -281,23 +299,26 @@ final class AiTest extends TestCase
         $this->assertTrue(str_contains($edit['body']['prompt'], 'Draw this book\'s cover as its sibling'));
         $this->assertSame(200, $call('POST', 'ai/use-cover', ['id' => $second, 'candidate' => $sibling['id']])->status);
 
-        // A book's cover as it is can be the model too; when OpenAI cannot draw from an image, the words alone are used.
+        // A cover already in the library is never the model: the covers drawn are new.
+        $this->assertSame('ai_cover_expired', self::errorCode($call('POST', 'ai/generate-cover', ['id' => $first, 'metadata' => ['title' => 'Volume One'],
+            'style' => 'Series', 'model' => ['book' => $second, 'cover' => true]])));
+        $this->assertSame(2, count($this->sent));
+
+        // When OpenAI cannot draw from an image, the words alone are used.
         $this->answers[] = ['status' => 400, 'body' => '{"error":{"message":"Invalid file."}}'];
         $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(512, 768, [30, 90, 30]))]]])];
-        $this->assertSame(200, $call('POST', 'ai/generate-cover', ['id' => $first, 'metadata' => ['title' => 'Volume One'], 'prompt' => 'Covers.', 'style' => 'Series',
-            'model' => ['book' => $second, 'cover' => true]])->status);
+        $this->assertSame(200, $call('POST', 'ai/generate-cover', ['id' => $second, 'metadata' => ['title' => 'Volume Two'], 'style' => 'Series',
+            'model' => ['book' => $first, 'candidate' => $chosen['id']]])->status);
         $this->assertSame('https://api.openai.com/v1/images/edits', $this->sent[2]['url']);
         $this->assertSame('image/jpeg', $this->sent[2]['body']['image']['type']);
         $this->assertSame('https://api.openai.com/v1/images/generations', $this->sent[3]['url']);
         $this->assertFalse(str_contains($this->sent[3]['body']['prompt'], 'sibling'));
 
-        // A quota or a rejected key is not retried, and a model that expired is explained.
+        // A quota or a rejected key is not retried.
         $this->answers[] = ['status' => 429, 'body' => '{"error":{"code":"insufficient_quota","message":"No credit."}}'];
-        $this->assertSame('ai_quota', self::errorCode($call('POST', 'ai/generate-cover', ['id' => $first, 'metadata' => ['title' => 'Volume One'], 'prompt' => 'Covers.',
-            'style' => 'Series', 'model' => ['book' => $second, 'cover' => true]])));
+        $this->assertSame('ai_quota', self::errorCode($call('POST', 'ai/generate-cover', ['id' => $second, 'metadata' => ['title' => 'Volume Two'],
+            'style' => 'Series', 'model' => ['book' => $first, 'candidate' => $chosen['id']]])));
         $this->assertSame(5, count($this->sent));
-        $this->assertSame('ai_cover_expired', self::errorCode($call('POST', 'ai/generate-cover', ['id' => $first, 'metadata' => ['title' => 'Volume One'], 'prompt' => 'Covers.',
-            'style' => 'Series', 'model' => ['book' => $second, 'candidate' => $chosen['id']]])));
     }
 
     public function testCoverDownloadsOnlyGoToPublicAddresses(): void
@@ -321,6 +342,46 @@ final class AiTest extends TestCase
             ['type' => 'reasoning', 'content' => [['type' => 'output_text', 'text' => 'thinking']]],
             ['type' => 'message', 'content' => [['type' => 'output_text', 'text' => $fenced ? "```json\n$text\n```" : $text]]],
         ]], JSON_UNESCAPED_UNICODE);
+    }
+
+    public function testCoversStartWithResearchAboutTheBook(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['brief' => "Gothic novel.\nFoggy Cornish coast, 1890s."])];
+        $brief = self::body($call('POST', 'ai/cover-brief', ['id' => $bookId, 'metadata' => ['title' => 'A Test Book', 'authors' => ['Ada Lovelace']]]))['brief'];
+        $this->assertSame("Gothic novel.\nFoggy Cornish coast, 1890s.", $brief);
+        $request = $this->sent[0]['body'];
+        $this->assertSame([['type' => 'web_search']], $request['tools']);
+        $this->assertSame('foliore_cover_brief', $request['text']['format']['name']);
+        $this->assertTrue(str_contains($request['instructions'], 'You research a book on the web for the designer who will draw its cover.'));
+        $this->assertTrue(str_contains($request['instructions'], 'Never mention the ending'));
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['brief' => '  '])];
+        $this->assertSame('ai_request_failed', self::errorCode($call('POST', 'ai/cover-brief', ['id' => $bookId, 'metadata' => ['title' => 'A Test Book']])));
+    }
+
+    public function testACoverIsImprovedWithoutChanges(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
+        $better = self::jpeg(1024, 1536, [40, 90, 160]);
+        $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode($better)]]])];
+        $candidate = self::body($call('POST', 'ai/enhance-cover', ['id' => $bookId]))['candidate'];
+        $this->assertSame([1024, 1536], [$candidate['width'], $candidate['height']]);
+        $edit = $this->sent[0];
+        $this->assertSame('https://api.openai.com/v1/images/edits', $edit['url']);
+        $this->assertSame(['1024x1536', 'high', 'high'], [$edit['body']['size'], $edit['body']['quality'], $edit['body']['input_fidelity']]);
+        $this->assertSame('image/jpeg', $edit['body']['image']['type'], 'the book\'s cover as it is');
+        $this->assertTrue(str_contains($edit['body']['prompt'], 'Keep everything exactly as it is'));
+        $this->assertFalse(str_contains($edit['body']['prompt'], 'Change only this'));
+
+        // With what to change; a model without input_fidelity is asked again without it.
+        $this->answers[] = ['status' => 400, 'body' => '{"error":{"message":"Unknown parameter: input_fidelity."}}'];
+        $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode($better)]]])];
+        $this->assertSame(200, $call('POST', 'ai/enhance-cover', ['id' => $bookId, 'notes' => 'Remove the price sticker.'])->status);
+        $this->assertTrue(str_contains($this->sent[2]['body']['prompt'], "Change only this, as the reader asks: Remove the price sticker.\n"));
+        $this->assertFalse(isset($this->sent[2]['body']['input_fidelity']));
+        $this->assertSame(200, $call('POST', 'ai/use-cover', ['id' => $bookId, 'candidate' => $candidate['id']])->status);
     }
 
     public function testModelsComeFromTheKeysList(): void

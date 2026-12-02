@@ -611,7 +611,7 @@ export function BookView({ id, onChanged, onTrash, banner }) {
         onApply=${(metadata, chosen) => { setDraft((current) => applyLookup(current, metadata, chosen)); setEditing(true); }}
         onApplyPreview=${(preview) => { setDraft((current) => applyPreview(current, preview)); setEditing(true); }} />`}
     ${dialog === 'covers' && html`
-      <${AiCoverDialog} bookId=${book.id} draft=${metadataFrom(draft, book)} onClose=${() => setDialog(null)}
+      <${AiCoverDialog} bookId=${book.id} draft=${metadataFrom(draft, book)} coverSrc=${coverSrc} onClose=${() => setDialog(null)}
         onUsed=${(next) => updated(next, t('book.coverUpdated'))} />`}
     ${dialog === 'description' && html`
       <${DescriptionDialog} value=${draft.description} onClose=${() => setDialog(null)}

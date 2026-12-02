@@ -10,16 +10,13 @@ import { authorsLabel, coverUrl, seriesLabel } from '../format.js';
 import { loadDetails, rememberDetails } from '../books.js';
 import { Dialog } from './common.js';
 import { Cover } from './library.js';
-import { AiDataNotice, AiError, AiWorking, PREVIEW_ROWS, PromptEditor, useMetadataPrompt } from './ai.js';
+import { AiDataNotice, AiError, AiWorking, FINAL_FAILURES, PREVIEW_ROWS, PromptEditor, useMetadataPrompt } from './ai.js';
+import { COVERS_AT_ONCE, CountPicker, CoverStyle, coverBrief, inTurns, nextVersions, styleOf, useCoverChoices } from './ai-covers.js';
 
 /** Books in one request (AiController::BATCH_BOOKS): each one makes it longer, and it must end before the time limit. */
 export const BATCH_BOOKS = 4;
 /** Books already filled in that each request gets as examples of the batch's style. */
 const EXAMPLES = 6;
-/** Covers drawn at the same time: each one holds one of the host's PHP processes for up to a minute or two. */
-const COVERS_AT_ONCE = 2;
-/** Failures that the next request would meet as well. */
-const FINAL = new Set(['ai_not_configured', 'ai_key_rejected', 'ai_quota', 'ai_needs_curl', 'not_signed_in']);
 
 const fold = (text) => String(text || '').normalize('NFD').replace(/\p{M}+/gu, '').replace(/\s+/g, ' ').trim().toLowerCase();
 
@@ -209,7 +206,7 @@ export function AiBatchFillDialog({ books, batchSize = BATCH_BOOKS, onDone, onCl
       setRunning({ done: count, total: chosen.length });
       if (failure) {
         setError(failure);
-        if (FINAL.has(failure.code)) break;
+        if (FINAL_FAILURES.has(failure.code)) break;
       }
     }
     if (alive.current) setRunning(null);
@@ -299,12 +296,6 @@ export function AiBatchFillDialog({ books, batchSize = BATCH_BOOKS, onDone, onCl
     <//>`;
 }
 
-// The series prompt stays as edited while the page is open, like the others.
-let seriesPrompt = null;
-// Option A and B take turns between two pairs of styles, as for one book.
-const STYLES = [['ai.styleA', 'ai.styleB'], ['ai.styleAAlt', 'ai.styleBAlt']];
-let round = 0;
-
 /** What the cover request sends about a book: its details, with the About text when they have arrived. */
 async function coverDraft(book) {
   let details = book;
@@ -334,9 +325,7 @@ function CoverTile({ book, tile, label, note, status, selected, disabled, onSele
         <span class="cover-option-frame">
           ${candidate
             ? html`<img src=${apiUrl('ai/candidate', { book: book.id, id: candidate.id })} alt=${label} />`
-            : tile?.cover
-              ? html`<${Cover} title=${book.title} authors=${book.authors} src=${coverUrl(book.id, book.cover)} toneKey=${book.id} />`
-              : html`<span class="cover-option-empty"><strong>${label}</strong><span>${status ?? note}</span></span>`}
+            : html`<span class="cover-option-empty"><strong>${label}</strong><span>${status ?? note}</span></span>`}
           ${selected && html`<span class="cover-option-badge">${t('ai.optionSelected')}</span>`}
         </span>
         <span class="cover-option-label">${label}</span>
@@ -349,123 +338,138 @@ function CoverTile({ book, tile, label, note, status, selected, disabled, onSele
     </div>`;
 }
 
+const finished = (tile) => tile && ['done', 'failed'].includes(tile.state);
+const tileStatus = (tile) => (!tile || tile.state === 'pending' ? t('ai.optionPending')
+  : tile.state === 'running' ? t('ai.optionGenerating') : tile.state === 'failed' ? t('aiBatch.failed') : null);
+
 /**
- * Covers for a series: two looks for its first book, or a book's cover as it
- * is, become the model, and every other book's cover is drawn from that
- * image (same lettering, layout, palette and technique), a couple at a time.
+ * Covers for a series, in one to four sets: each set has its own theme, and
+ * in a set the first book's cover is the model every other cover is drawn
+ * from (same lettering, layout, palette and technique). The person keeps
+ * one set, with the covers they leave ticked.
  */
 export function AiSeriesCoversDialog({ books, onDone, onClose }) {
   const ordered = useRef(inSets(books)).current;
   const first = ordered[0];
-  const [prompt, setPrompt] = useState(() => seriesPrompt ?? t('ai.seriesCoverDefaultPrompt'));
-  const [editing, setEditing] = useState(false);
-  const [source, setSource] = useState('generate');
-  const [options, setOptions] = useState([]);
-  const [model, setModel] = useState(null);
-  const [tiles, setTiles] = useState(() => new Map());
-  const [picked, setPicked] = useState(() => new Set());
+  const others = ordered.slice(1);
+  const [choices, change] = useCoverChoices();
+  const [sets, setSets] = useState([]);
+  const [chosen, setChosen] = useState(null);
+  const [left, setLeft] = useState(() => new Set());
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
   const saved = useRef(0);
   const alive = useRef(true);
+  const drafts = useRef(new Map());
+  // The model of each set, as soon as it is drawn: the covers of its other books start from it.
+  const models = useRef(new Map());
   useEffect(() => () => { alive.current = false; }, []);
 
-  const set = ordered.map((book) => [book.title, seriesLabel(book) ? `(${seriesLabel(book)})` : null].filter(Boolean).join(' '));
-  const changePrompt = (value) => {
-    seriesPrompt = value;
-    setPrompt(value);
+  const titles = ordered.map((book) => [book.title, seriesLabel(book) ? `(${seriesLabel(book)})` : null].filter(Boolean).join(' '));
+  const draftOf = (book) => {
+    if (!drafts.current.has(book.id)) drafts.current.set(book.id, coverDraft(book));
+    return drafts.current.get(book.id);
   };
+  const setTiles = (keys, tileFor) => setSets((current) => current.map((entry) => (keys.has(entry.key)
+    ? { ...entry, tiles: Object.fromEntries(Object.entries(entry.tiles).map(([id, tile]) => [id, tileFor(id, tile)])) }
+    : entry)));
+  const setTile = (key, bookId, tile) => setTiles(new Set([key]), (id, current) => (id === bookId ? tile : current));
 
-  async function generateOptions() {
-    const styles = STYLES[round % 2].map((key) => t(key));
-    round += 1;
-    const pending = [{ key: 'a', label: t('ai.optionA'), style: styles[0] }, { key: 'b', label: t('ai.optionB'), style: styles[1] }];
-    setOptions(pending.map((option) => ({ ...option, state: 'running', candidate: null })));
-    setModel(null);
-    setTiles(new Map());
-    setPicked(new Set());
-    setError(null);
-    setBusy('options');
-    const metadata = await coverDraft(first);
-    const update = (key, change) => setOptions((current) => current.map((option) => (option.key === key ? { ...option, ...change } : option)));
-    await Promise.all(pending.map(async (option) => {
-      try {
-        const { candidate } = await api('ai/generate-cover', { id: first.id, metadata, prompt, style: option.style, set });
-        if (!alive.current) return;
-        update(option.key, { state: 'done', candidate });
-        setModel((current) => current || { book: first.id, candidate: candidate.id, style: option.style });
-      } catch (failure) {
-        if (!alive.current) return;
-        update(option.key, { state: 'failed' });
-        setError(failure);
-      }
-    }));
-    if (alive.current) setBusy(null);
-  }
-
-  /** The books drawn from the model: all of them but the one whose cover the model is. */
-  const others = ordered.filter((book) => !model || book.id !== model.book);
-
-  async function drawOne(book, metadata) {
-    setTiles((current) => new Map(current).set(book.id, { state: 'running' }));
+  /** Draws one cover of a set: its model when there is none yet, else a sibling of the model. */
+  async function draw(entry, book) {
+    const model = book.id === first.id ? null : models.current.get(entry.key);
+    setTile(entry.key, book.id, { state: 'running' });
     try {
+      const metadata = await draftOf(book);
+      const brief = await coverBrief(book.id, metadata);
       const { candidate } = await api('ai/generate-cover', {
-        id: book.id, metadata, prompt, style: model.style, set,
-        model: model.candidate ? { book: model.book, candidate: model.candidate } : { book: model.book, cover: true },
+        id: book.id, metadata, version: entry.version, brief, ...styleOf(choices), set: titles,
+        model: model ? { book: first.id, candidate: model } : undefined,
       });
-      if (!alive.current) return true;
-      setTiles((current) => new Map(current).set(book.id, { state: 'done', candidate }));
-      setPicked((current) => new Set(current).add(book.id));
+      if (!alive.current) return false;
+      setTile(entry.key, book.id, { state: 'done', candidate });
+      if (!model) {
+        models.current.set(entry.key, candidate.id);
+        setChosen((current) => current ?? entry.key);
+      }
       return true;
     } catch (failure) {
-      if (!alive.current) return true;
-      setTiles((current) => new Map(current).set(book.id, { state: 'failed' }));
+      if (!alive.current) return false;
+      setTile(entry.key, book.id, { state: 'failed' });
       setError(failure);
-      return !FINAL.has(failure.code) && failure.code !== 'ai_cover_expired';
+      return !FINAL_FAILURES.has(failure.code) && failure.code !== 'ai_cover_expired';
     }
   }
 
-  async function drawAll(list = others) {
+  /**
+   * Draws the models of whole sets first, so each theme shows early, then
+   * the other covers of those sets and the single covers asked again.
+   */
+  async function run(whole, covers = []) {
     setError(null);
-    setBusy('series');
-    setTiles((current) => {
-      const next = new Map(current);
-      for (const book of list) next.set(book.id, { state: 'pending' });
-      return next;
-    });
-    const queue = [...list];
-    let going = true;
-    const worker = async () => {
-      while (going && queue.length && alive.current) {
-        const book = queue.shift();
-        const metadata = await coverDraft(book);
-        if (!(await drawOne(book, metadata))) going = false;
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(COVERS_AT_ONCE, list.length) }, worker));
-    if (!alive.current) return;
-    if (!going) {
-      setTiles((current) => {
-        const next = new Map(current);
-        for (const book of queue) next.delete(book.id);
-        return next;
-      });
+    setBusy('drawing');
+    const keys = new Set([...whole.map((entry) => entry.key), ...covers.map(({ entry }) => entry.key)]);
+    const asked = new Set(covers.map(({ entry, book }) => `${entry.key}/${book.id}`));
+    for (const entry of whole) models.current.delete(entry.key);
+    setSets((current) => current.map((entry) => ({
+      ...entry,
+      tiles: Object.fromEntries(Object.entries(entry.tiles).map(([id, tile]) => [id,
+        whole.some((set) => set.key === entry.key) || asked.has(`${entry.key}/${id}`) ? { state: 'pending' } : tile])),
+    })));
+    const stopped = await inTurns(whole, COVERS_AT_ONCE, (entry) => draw(entry, first));
+    if (!stopped.length && alive.current) {
+      const rest = whole.filter((entry) => models.current.has(entry.key)).flatMap((entry) => others.map((book) => ({ entry, book })));
+      await inTurns([...rest, ...covers], COVERS_AT_ONCE, ({ entry, book }) => draw(entry, book));
     }
+    if (!alive.current) return;
+    // What was not drawn, because its model failed or a failure stopped the rest, can be asked again.
+    setTiles(keys, (id, tile) => (tile && ['pending', 'running'].includes(tile.state) ? { state: 'failed' } : tile));
     setBusy(null);
   }
 
-  async function use() {
-    const uses = [];
-    if (model?.candidate) uses.push({ book: ordered.find((book) => book.id === model.book), candidate: model.candidate });
-    for (const book of others) {
-      const tile = tiles.get(book.id);
-      if (tile?.candidate && picked.has(book.id)) uses.push({ book, candidate: tile.candidate.id });
+  function generate() {
+    const stamp = Date.now();
+    const fresh = nextVersions(choices.sets).map((version, index) => ({
+      key: `${stamp}-${index}`, number: index + 1, version, tiles: Object.fromEntries(ordered.map((book) => [book.id, { state: 'pending' }])),
+    }));
+    models.current = new Map();
+    setSets(fresh);
+    setChosen(null);
+    setLeft(new Set());
+    run(fresh);
+  }
+
+  /** Every cover that failed: a set whose model failed is drawn again whole. */
+  function retryFailed() {
+    const whole = sets.filter((entry) => entry.tiles[first.id]?.state === 'failed');
+    const covers = sets.filter((entry) => entry.tiles[first.id]?.state === 'done')
+      .flatMap((entry) => others.filter((book) => entry.tiles[book.id]?.state === 'failed').map((book) => ({ entry, book })));
+    run(whole, covers);
+  }
+
+  function pick(entry, book) {
+    if (entry.key !== chosen) {
+      setChosen(entry.key);
+      setLeft(new Set());
+      return;
     }
+    setLeft((current) => {
+      const next = new Set(current);
+      if (next.has(book.id)) next.delete(book.id);
+      else next.add(book.id);
+      return next;
+    });
+  }
+
+  const chosenSet = sets.find((entry) => entry.key === chosen);
+  const toUse = chosenSet ? ordered.filter((book) => chosenSet.tiles[book.id]?.candidate && !left.has(book.id)) : [];
+
+  async function use() {
     setError(null);
-    for (let index = 0; index < uses.length; index += 1) {
-      setBusy({ done: index, total: uses.length });
+    for (let index = 0; index < toUse.length; index += 1) {
+      setBusy({ done: index, total: toUse.length });
       try {
-        const result = await api('ai/use-cover', { id: uses[index].book.id, candidate: uses[index].candidate });
+        const result = await api('ai/use-cover', { id: toUse[index].id, candidate: chosenSet.tiles[toUse[index].id].candidate.id });
         rememberDetails(result.book);
         saved.current += 1;
       } catch (failure) {
@@ -478,99 +482,66 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
     onDone(saved.current);
   }
 
-  function chooseSource(next) {
-    setSource(next);
-    setModel(null);
-    setTiles(new Map());
-    setPicked(new Set());
-  }
-
   const working = busy !== null;
-  const drawn = tiles.size > 0;
-  const toUse = (model?.candidate ? 1 : 0) + others.filter((book) => tiles.get(book.id)?.candidate && picked.has(book.id)).length;
-  const optionNote = (option) => (option.state === 'running' ? t('ai.optionGenerating') : option.state === 'failed' ? t('aiBatch.failed') : option.style);
-  const tileStatus = (tile) => (!tile || tile.state === 'pending' ? t('ai.optionPending')
-    : tile.state === 'running' ? t('ai.optionGenerating') : tile.state === 'failed' ? t('aiBatch.failed') : null);
+  const tiles = sets.flatMap((entry) => Object.values(entry.tiles));
+  const failed = tiles.some((tile) => tile.state === 'failed');
   const close = () => (saved.current ? onDone(saved.current) : onClose());
-  const failedOnes = others.filter((book) => tiles.get(book.id)?.state === 'failed');
 
   return html`
     <${Dialog} title=${t('aiBatch.coversTitle', { count: books.length })} onClose=${working ? () => {} : close} dismissable=${false}
       className="wide ai-cover-dialog ai-batch-dialog">
       <p class="muted">${t('aiBatch.coversIntro')}</p>
-      ${busy === 'options' && html`<${AiWorking} label=${t('ai.progressCovers')} />`}
-      ${busy === 'series' && html`
-        <${AiWorking} label=${t('aiBatch.progressSeries', { done: others.filter((book) => ['done', 'failed'].includes(tiles.get(book.id)?.state)).length, total: others.length })}
-          hint=${t('aiBatch.progressSeriesHint')} />`}
+      <${CoverStyle} id="series-cover" choices=${choices} onChange=${change} disabled=${working} />
+      <${CountPicker} name="cover-sets" label=${t('aiBatch.setsLabel')} value=${choices.sets} disabled=${working}
+        onChange=${(count) => change({ sets: count })} hint=${t('aiBatch.setsHint', { count: choices.sets * ordered.length })} />
+
+      ${busy === 'drawing' && html`
+        <${AiWorking} label=${t('aiBatch.progressSeries', { done: tiles.filter(finished).length, total: tiles.length })}
+          hint=${t('aiBatch.progressSetsHint')} />`}
       ${busy && typeof busy === 'object' && html`<${AiWorking} label=${t('aiBatch.applying', { done: busy.done, total: busy.total })} />`}
       ${error && html`<${AiError} error=${error} />`}
 
-      <div class="series-step-head">
-        <h3 class="lookup-label">${t('aiBatch.modelStep')}</h3>
-        <span class="ai-ratio">${t('ai.aspectRatio')}</span>
-      </div>
-      ${source === 'generate'
-        ? html`
-          <p class="small muted">${t('aiBatch.modelHint', { title: first.title })}</p>
-          <div class="cover-options two">
-            ${(options.length ? options : [{ key: 'a', label: t('ai.optionA'), state: 'pending' }, { key: 'b', label: t('ai.optionB'), state: 'pending' }]).map((option) => html`
-              <${CoverTile} key=${option.key} book=${first} tile=${option} label=${option.label}
-                note=${option.state === 'pending' ? t('ai.optionPending') : optionNote(option)} disabled=${working}
-                selected=${Boolean(option.candidate) && model?.candidate === option.candidate.id}
-                onSelect=${() => { setModel({ book: first.id, candidate: option.candidate.id, style: option.style }); setTiles(new Map()); setPicked(new Set()); }} />`)}
-          </div>
-          ${ordered.some((book) => book.cover) && html`
-            <p class="series-source">
-              <button type="button" class="link-button" disabled=${working} onClick=${() => chooseSource('current')}>${t('aiBatch.useCurrent')}</button>
-            </p>`}`
-        : html`
-          <p class="small muted">${t('aiBatch.currentHint')}</p>
-          <div class="cover-options">
-            ${ordered.filter((book) => book.cover).map((book) => html`
-              <${CoverTile} key=${book.id} book=${book} tile=${{ cover: true }} label=${book.title} note=${seriesLabel(book) || authorsLabel(book.authors)}
-                disabled=${working} selected=${model?.book === book.id}
-                onSelect=${() => { setModel({ book: book.id, cover: true, style: t('aiBatch.modelStyle') }); setTiles(new Map()); setPicked(new Set()); }} />`)}
-          </div>
-          <p class="series-source">
-            <button type="button" class="link-button" disabled=${working} onClick=${() => chooseSource('generate')}>${t('aiBatch.useOptions')}</button>
-          </p>`}
+      ${sets.length > 0 && html`
+        <div class="cover-sets" role="radiogroup" aria-label=${t('aiBatch.setsLabel')}>
+          ${sets.map((entry) => {
+            const isChosen = entry.key === chosen;
+            const ready = entry.tiles[first.id]?.state === 'done';
+            return html`
+              <section key=${entry.key} class=${`cover-set ${isChosen ? 'chosen' : ''}`}>
+                <label class="cover-set-head">
+                  <input type="radio" name="cover-set" checked=${isChosen} disabled=${!ready || working}
+                    onChange=${() => { setChosen(entry.key); setLeft(new Set()); }} />
+                  <span class="cover-set-title">${t('aiBatch.setNumber', { number: entry.number })}</span>
+                  <span class="cover-set-idea">${t(`ai.version.${entry.version}`)}</span>
+                  ${isChosen && toUse.length > 0 && html`<span class="cover-set-count">${t('aiBatch.setChosen', { count: toUse.length })}</span>`}
+                </label>
+                <div class="cover-set-row">
+                  ${ordered.map((book) => {
+                    const tile = entry.tiles[book.id];
+                    const isModel = book.id === first.id;
+                    const redo = finished(tile) && (!isModel || tile.state === 'failed');
+                    return html`
+                      <${CoverTile} key=${book.id} book=${book} tile=${tile} label=${book.title} disabled=${working}
+                        note=${seriesLabel(book) || authorsLabel(book.authors)} status=${tileStatus(tile)}
+                        selected=${isChosen && Boolean(tile?.candidate) && !left.has(book.id)} onSelect=${() => pick(entry, book)}
+                        onRedo=${redo ? () => (isModel ? run([entry]) : run([], [{ entry, book }])) : null} />`;
+                  })}
+                </div>
+              </section>`;
+          })}
+        </div>`}
 
-      ${model && others.length > 0 && html`
-        <h3 class="lookup-label">${t('aiBatch.seriesStep')}</h3>
-        ${drawn
-          ? html`
-            <div class="cover-options">
-              ${others.map((book) => {
-                const tile = tiles.get(book.id);
-                return html`
-                  <${CoverTile} key=${book.id} book=${book} tile=${tile} label=${book.title} disabled=${working}
-                    note=${seriesLabel(book) || authorsLabel(book.authors)} status=${tileStatus(tile)}
-                    selected=${Boolean(tile?.candidate) && picked.has(book.id)}
-                    onSelect=${() => setPicked((current) => { const next = new Set(current); if (next.has(book.id)) next.delete(book.id); else next.add(book.id); return next; })}
-                    onRedo=${tile && ['done', 'failed'].includes(tile.state) ? () => drawAll([book]) : null} />`;
-              })}
-            </div>`
-          : html`<p class="small muted">${t('aiBatch.seriesHint', { count: others.length })}</p>`}`}
-
-      <${PromptEditor} id="series-cover-prompt" label=${t('ai.coverPromptLabel')} value=${prompt} onChange=${changePrompt}
-        open=${editing} onToggle=${() => setEditing(!editing)} disabled=${working} />
       <${AiDataNotice} kind="image" />
       <div class="actions">
-        ${source === 'generate' && html`
-          <button type="button" class="button" disabled=${working || prompt.trim() === ''} onClick=${generateOptions}>
-            <span class="icon icon-auto-awesome" aria-hidden="true"></span>
-            ${busy === 'options' ? t('ai.generating') : options.length ? t('ai.regenerate') : t('aiBatch.generateOptions')}
-          </button>`}
-        ${model && others.length > 0 && !drawn && html`
-          <button type="button" class="button primary" disabled=${working || prompt.trim() === ''} onClick=${() => drawAll()}>
-            <span class="icon icon-auto-awesome" aria-hidden="true"></span>${t('aiBatch.generateRest', { count: others.length })}
-          </button>`}
-        ${drawn && !working && failedOnes.length > 0 && html`
-          <button type="button" class="button" onClick=${() => drawAll(failedOnes)}>${t('aiBatch.retryFailed')}</button>`}
-        ${(drawn || (model?.candidate && others.length === 0)) && html`
-          <button type="button" class="button primary" disabled=${working || toUse === 0} onClick=${use}>
-            ${t('aiBatch.useCovers', { count: toUse })}
-          </button>`}
+        ${sets.length > 0 && !working && failed && html`
+          <button type="button" class="button" onClick=${retryFailed}>${t('aiBatch.retryFailed')}</button>`}
+        <button type="button" class="button" disabled=${working} onClick=${generate}>
+          <span class="icon icon-auto-awesome" aria-hidden="true"></span>
+          ${busy === 'drawing' ? t('ai.generating') : sets.length ? t('aiBatch.generateNewSets') : t('aiBatch.generateSets', { count: choices.sets })}
+        </button>
+        <button type="button" class="button primary" disabled=${working || toUse.length === 0} onClick=${use}>
+          ${toUse.length ? t('aiBatch.useCovers', { count: toUse.length }) : t('ai.useCover')}
+        </button>
       </div>
     <//>`;
 }

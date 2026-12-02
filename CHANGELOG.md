@@ -4,14 +4,23 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-02
+
 ### Added
 
 - **Choose the AI's models** in Settings, AI: the model that writes the text and how much it thinks (low, medium or high effort), and the model that draws the covers and their quality. The lists come from your OpenAI API key, so a model OpenAI releases later shows up without a new Foliore. "The newest" is the default for both and picks the latest model of each kind when the request is made; the key's list is asked again once a day. A key that can't list its models uses the last list it gave, or the models Foliore was tested with.
 - The AI's dialogs say which model they use, under "Uses your OpenAI API key".
+- **Style tags and notes for the AI's covers.** Classic, retro, typographic, minimal, illustrated, photographic, painterly, collage, modernist, Art Deco, pulp, gothic, printmaking, surreal, abstract and playful mix as you like, and a box of notes says anything else (colours, an object, the lettering); the notes come first. They replace "Edit prompt" in the cover dialogs, are open from the start, and stay as chosen while the page is open.
+- **One to four versions of a cover at once.** Each version starts from its own kind of idea (a central symbol, the lettering, a place or mood, a pattern, a visual metaphor, a detail) and, with no style tags, its own kind of technique, so the versions differ from each other; "Generate new ones" brings other kinds. They are drawn two at a time.
+- **Series covers in one to four sets.** In "Edit in batch", "AI covers" draws each set with its own theme; within a set, the first book's cover is drawn first and is the model of the others (the same lettering, layout, colours and technique, with only the scene, the title and the number changing). Keep the set you like best, with the covers you leave ticked; a single cover of it can be drawn again.
+- **Improve a book's cover.** In a book's AI covers, "Improve" redraws the cover the book has at a high quality and keeps everything as it is: the lettering, the image, the colours and the layout. An optional box says what to change, such as a publisher's logo, a price sticker or a scan's stains to remove; with it empty, nothing changes.
 
 ### Changed
 
 - **The About text is written as if by the book's own author**: original, in the author's voice and rhythm, and without spoilers. For that the AI also reads a passage from the middle of the book (not the beginning, which is often a foreword or someone else's introduction), only as a sample of the voice: it is told never to tell what happens in it. It no longer copies or paraphrases publisher blurbs or reviews from the web.
+- **Covers are drawn as by a first-rate cover designer.** Every AI cover follows one brief: a flat, print-ready cover whose typography carries the design and fits the book's period, genre and voice; an image built from an idea of the book's world rather than a literal scene; no stock-photo look, no genre clichés and no glossy AI look; no spoilers. The covers of a series share one visual system with a recurring graphic element, and the volume can be marked by its number or by a graphic element.
+- **Before drawing, the AI researches the book on the web**: its genre, setting, tone, motifs and symbols, how its covers usually look (to avoid that) and a fitting typographic direction, once per book while the page is open. The covers start from that.
+- **New covers are new.** A cover already in the library is never sent as the model: "Use a book's current cover as the model" is gone from the series covers, and an earlier AI cover of the series is followed only when "Follow the look of…" is ticked.
 - **The text is written with a medium effort** by default, instead of low, so it is better but a little slower. "Fill in with AI" for several books now sends three books per request with a medium effort and two with a high one (four with a low effort, as before), to finish within the server's time limit.
 - **No row of buttons ends in a gap.** Where buttons or choices sit side by side and the last ones wrap onto a row of their own, they share that row's whole width: the cover's buttons on a book's page (a third one takes the whole line), the choices of "Organize library" (Series under the sorts), and, on a phone, every row of several buttons or choices, such as the reader's font choices or the two buttons under Connected browsers in Settings.
 

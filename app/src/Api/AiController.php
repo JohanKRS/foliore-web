@@ -9,6 +9,7 @@ use Foliore\Ai\AiModels;
 use Foliore\Ai\AiService;
 use Foliore\Ai\AiSettings;
 use Foliore\Ai\Candidates;
+use Foliore\Ai\CoverDesign;
 use Foliore\Ai\CoverDownload;
 use Foliore\Ai\CoverPrompts;
 use Foliore\Ai\MetadataStandard;
@@ -181,6 +182,20 @@ final class AiController
         return Response::json(['books' => $answer]);
     }
 
+    /**
+     * What the AI learned about the book on the web for its covers; the page
+     * asks once per book and sends it with each cover it draws.
+     */
+    public function coverBrief(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        $data = $request->json();
+        $this->requireBook($data['id'] ?? null);
+        $draft = $this->draft($data);
+        $service = $this->service(Guard::libraryKey($this->app, $session));
+        return Response::json(['brief' => $this->call(static fn (): string => $service->coverBrief($draft))]);
+    }
+
     /** Addresses of covers the AI found on the web for this book, to download one by one. */
     public function findCovers(Request $request): Response
     {
@@ -220,10 +235,16 @@ final class AiController
         $data = $request->json();
         $bookId = $this->requireBook($data['id'] ?? null);
         $draft = $this->draft($data);
-        $prompt = $this->prompt($data);
-        $style = Guard::string($data, 'style', 500);
+        // The editable prompt is gone from the page; an older page may still send one.
+        $prompt = is_string($data['prompt'] ?? null) ? trim(mb_substr($data['prompt'], 0, 8000)) : '';
+        $brief = is_string($data['brief'] ?? null) ? mb_substr($data['brief'], 0, CoverDesign::MAX_BRIEF) : null;
+        $tags = CoverDesign::tags($data['tags'] ?? null);
+        // Each version the page asks for at once has its own direction; an older page sends its own words.
+        $style = CoverDesign::version($data['version'] ?? null, $tags !== []) ?? Guard::string($data, 'style', 500);
+        $notes = is_string($data['notes'] ?? null) ? mb_substr($data['notes'], 0, CoverDesign::MAX_NOTES) : null;
         $key = Guard::libraryKey($this->app, $session);
-        $reference = $this->prompts()->referenceFor($bookId, $draft['seriesName']);
+        // New covers are new: an earlier cover of the series is followed only when the person asks.
+        $reference = ($data['followReference'] ?? false) === true ? $this->prompts()->referenceFor($bookId, $draft['seriesName']) : null;
         $model = null;
         if (is_array($data['model'] ?? null)) {
             [$model, $modelReference] = $this->model($data['model'], $key);
@@ -236,7 +257,7 @@ final class AiController
             }
         }
         $service = $this->service($key);
-        $cover = $this->call(static fn (): array => $service->generateCover($draft, $prompt, $style, $reference, $model, $set));
+        $cover = $this->call(static fn (): array => $service->generateCover($draft, $prompt, $style, $reference, $model, $set, $brief, $tags, $notes));
         if (!AiService::usableCover($cover['bytes'])) {
             throw new HttpError(502, 'ai_request_failed', 'The image is not a usable cover.');
         }
@@ -248,33 +269,49 @@ final class AiController
 
     /**
      * The image a series cover is drawn from, and the words it was drawn
-     * with when the AI drew it: a cover kept for a book of the set, or a
-     * book's cover as it is.
+     * with: a cover the AI drew for a book of the set. A cover already in
+     * the library is never the model, so the covers drawn are new.
      *
      * @return array{0: string, 1: array{bookId: string, title: string, style: string, prompt: string}|null}
      */
     private function model(array $model, LibraryKey $key): array
     {
         $modelBook = $this->requireBook($model['book'] ?? null);
+        $kept = is_string($model['candidate'] ?? null) ? $this->candidates()->get($model['candidate'], $modelBook, $key) : null;
+        if ($kept === null) {
+            throw new HttpError(404, 'ai_cover_expired');
+        }
         $book = (new Books($this->app->pdo()))->get($modelBook);
-        $title = (string) ($book['metadata']['title'] ?? '');
-        if (is_string($model['candidate'] ?? null)) {
-            $kept = $this->candidates()->get($model['candidate'], $modelBook, $key);
-            if ($kept === null) {
-                throw new HttpError(404, 'ai_cover_expired');
-            }
-            $meta = $kept['meta'];
-            $words = is_string($meta['prompt'] ?? null)
-                ? ['bookId' => $modelBook, 'title' => $title, 'style' => is_string($meta['style'] ?? null) ? $meta['style'] : '', 'prompt' => $meta['prompt']]
-                : null;
-            return [$kept['bytes'], $words];
-        }
-        $blob = $book['book']['coverImagePath'] ?? null;
+        $meta = $kept['meta'];
+        $words = is_string($meta['prompt'] ?? null)
+            ? ['bookId' => $modelBook, 'title' => (string) ($book['metadata']['title'] ?? ''), 'style' => is_string($meta['style'] ?? null) ? $meta['style'] : '', 'prompt' => $meta['prompt']]
+            : null;
+        return [$kept['bytes'], $words];
+    }
+
+    /**
+     * The book's cover redrawn at a better quality, kept as a candidate the
+     * person can use: as it is, or with only the changes they wrote.
+     */
+    public function enhanceCover(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        $data = $request->json();
+        $bookId = $this->requireBook($data['id'] ?? null);
+        $notes = is_string($data['notes'] ?? null) ? mb_substr($data['notes'], 0, CoverDesign::MAX_NOTES) : null;
+        $key = Guard::libraryKey($this->app, $session);
+        $blob = (new Books($this->app->pdo()))->get($bookId)['book']['coverImagePath'] ?? null;
         if (!is_string($blob)) {
-            throw new HttpError(404, 'not_found');
+            throw new HttpError(404, 'not_found', 'The book has no cover to improve.');
         }
-        $blobs = new BlobStore($this->app->pdo(), $this->app->libraryDir());
-        return [$blobs->readString($blob, $key, EpubArchive::ENTRY_BYTES), null];
+        $image = (new BlobStore($this->app->pdo(), $this->app->libraryDir()))->readString($blob, $key, EpubArchive::ENTRY_BYTES);
+        $service = $this->service($key);
+        $cover = $this->call(static fn (): array => $service->enhanceCover($image, $notes));
+        if (!AiService::usableCover($cover['bytes'])) {
+            throw new HttpError(502, 'ai_request_failed', 'The image is not a usable cover.');
+        }
+        $id = $this->candidates()->put($bookId, $cover['bytes'], $key->publicKey, ['kind' => 'enhanced']);
+        return Response::json(['candidate' => ['id' => $id] + self::size($cover['bytes'])]);
     }
 
     /** The series' visual reference the next generated covers follow, if any. */
