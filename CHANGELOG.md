@@ -2,6 +2,12 @@
 
 All notable changes to Foliore Web are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Removed
+
+- **The Status filter and the Select books button in "Organize library".** The statuses came from the Android app: "Prepared" only says that Foliore has already written the EPUB it sends and downloads, which it does on its own; "Review" and "Errors" are already marked on the book's cover. Books are still selected with the round marker on a cover, Ctrl-click or Space on a computer, and by holding a finger on a book on a phone or tablet.
+
 ## [0.15.0] - 2026-12-02
 
 ### Added
