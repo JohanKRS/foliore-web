@@ -11,7 +11,9 @@ import { loadDetails, rememberDetails } from '../books.js';
 import { Dialog } from './common.js';
 import { Cover } from './library.js';
 import { AiDataNotice, AiError, AiWorking, FINAL_FAILURES, MetadataNotes, PREVIEW_ROWS, useMetadataNotes } from './ai.js';
-import { COVERS_AT_ONCE, CountPicker, CoverStyle, coverBrief, inTurns, nextVersions, styleOf, useCoverChoices } from './ai-covers.js';
+import {
+  COVERS_AT_ONCE, CountPicker, CoverStyle, SeriesReferences, coverBrief, inTurns, nextVersions, styleOf, useCoverChoices, useSeriesReferences,
+} from './ai-covers.js';
 
 /** Books already filled in that each request gets as examples of the batch's style. */
 const EXAMPLES = 6;
@@ -333,8 +335,10 @@ function CoverTile({ book, tile, label, note, status, selected, disabled, onSele
 const finished = (tile) => tile && ['done', 'failed'].includes(tile.state);
 const tileStatus = (tile) => (!tile || tile.state === 'pending' ? t('ai.optionPending')
   : tile.state === 'running' ? t('ai.optionGenerating') : tile.state === 'failed' ? t('aiBatch.failed') : null);
-/** A cover the image model drew from words, because it could not start from the set's first cover. */
+/** A cover the image model drew from words, because it could not start from the set's first cover or the covers chosen. */
 const offModel = (tile) => tile?.candidate?.fromModel === false;
+const coverNote = (tile, isModel, book) => (offModel(tile) && tile.references ? t('ai.offReferences')
+  : offModel(tile) && !isModel ? t('aiBatch.offModel') : seriesLabel(book) || authorsLabel(book.authors));
 
 /**
  * Covers for a series, in one to four sets: each set has its own theme.
@@ -350,6 +354,9 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
   const first = ordered[0];
   const others = ordered.slice(1);
   const [choices, change] = useCoverChoices();
+  const references = useSeriesReferences(ordered.map((book) => book.id), ordered.find((book) => book.seriesName)?.seriesName);
+  // The covers chosen from the library when the sets were asked for: every cover of them starts from those.
+  const usedReferences = useRef([]);
   const [sets, setSets] = useState([]);
   const [chosen, setChosen] = useState(null);
   const [left, setLeft] = useState(() => new Set());
@@ -374,9 +381,14 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
     : entry)));
   const setTile = (key, bookId, tile) => setTiles(new Set([key]), (id, current) => (id === bookId ? tile : current));
 
-  /** Draws one cover of a set: its model when there is none yet, else a sibling of the model. */
+  /**
+   * Draws one cover of a set: its model when there is none yet, else a
+   * sibling of the model; or, with covers chosen from the library, every
+   * cover from those.
+   */
   async function draw(entry, book) {
-    const model = book.id === first.id ? null : models.current.get(entry.key);
+    const picked = usedReferences.current;
+    const model = book.id === first.id || picked.length ? null : models.current.get(entry.key);
     setTile(entry.key, book.id, { state: 'running' });
     try {
       const metadata = await draftOf(book);
@@ -384,10 +396,11 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
       const { candidate } = await api('ai/generate-cover', {
         id: book.id, metadata, version: entry.version, brief, ...styleOf(choices), set: titles,
         plan: plans.current.get(entry.key), model: model ? { book: first.id, candidate: model } : undefined,
+        references: picked.length ? picked : undefined,
       });
       if (!alive.current) return false;
-      setTile(entry.key, book.id, { state: 'done', candidate });
-      if (!model) {
+      setTile(entry.key, book.id, { state: 'done', candidate, references: picked.length > 0 });
+      if (book.id === first.id) {
         models.current.set(entry.key, candidate.id);
         setChosen((current) => current ?? entry.key);
       }
@@ -433,7 +446,8 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
     }));
     const stopped = await inTurns(missing, COVERS_AT_ONCE, async (entry) => {
       try {
-        const result = await api('ai/cover-plan', { books, version: entry.version, ...styleOf(choices) });
+        const picked = usedReferences.current;
+        const result = await api('ai/cover-plan', { books, version: entry.version, ...styleOf(choices), references: picked.length ? picked : undefined });
         plans.current.set(entry.key, result.plan);
         return alive.current;
       } catch (failure) {
@@ -479,6 +493,7 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
     }));
     models.current = new Map();
     plans.current = new Map();
+    usedReferences.current = references.chosen;
     setSets(fresh);
     setChosen(null);
     setLeft(new Set());
@@ -545,6 +560,7 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
           hint=${t('aiBatch.progressSetsHint')} />`}
       ${busy?.done !== undefined && html`<${AiWorking} label=${t('aiBatch.applying', { done: busy.done, total: busy.total })} />`}
       ${error && html`<${AiError} error=${error} />`}
+      <${SeriesReferences} references=${references} disabled=${working} />
       <${CoverStyle} id="series-cover" choices=${choices} onChange=${change} disabled=${working} />
       <${CountPicker} name="cover-sets" label=${t('aiBatch.setsLabel')} value=${choices.sets} disabled=${working}
         onChange=${(count) => change({ sets: count })} hint=${t('aiBatch.setsHint', { count: choices.sets * ordered.length })} />
@@ -571,7 +587,7 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
                     const redo = finished(tile) && (!isModel || tile.state === 'failed');
                     return html`
                       <${CoverTile} key=${book.id} book=${book} tile=${tile} label=${book.title} disabled=${working}
-                        note=${offModel(tile) && !isModel ? t('aiBatch.offModel') : seriesLabel(book) || authorsLabel(book.authors)} status=${tileStatus(tile)}
+                        note=${coverNote(tile, isModel, book)} status=${tileStatus(tile)}
                         selected=${isChosen && Boolean(tile?.candidate) && !left.has(book.id)} onSelect=${() => pick(entry, book)}
                         onRedo=${redo ? () => (isModel ? run([entry]) : run([], [{ entry, book }])) : null} />`;
                   })}

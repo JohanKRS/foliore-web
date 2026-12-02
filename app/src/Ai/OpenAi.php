@@ -118,6 +118,33 @@ final class OpenAi
         ] + $this->imageQuality(), self::MAX_IMAGE_RESPONSE_BYTES));
     }
 
+    /**
+     * One image for the prompt drawn from several others (JPEG, PNG or WebP
+     * bytes), as PNG bytes: the Images API's edit with the images in JSON,
+     * as data URLs. $options set other fields over the defaults.
+     *
+     * @param list<string> $images
+     * @param array<string, string> $options
+     * @throws AiFailure
+     */
+    public function editImages(string $prompt, array $images, array $options = []): string
+    {
+        return self::imageBytes($this->post(self::IMAGE_EDITS, $options + [
+            'model' => $this->imageModel,
+            'prompt' => $prompt,
+            'size' => self::IMAGE_SIZE,
+            'n' => 1,
+            'images' => array_map(static fn (string $image): array => ['image_url' => self::dataUrl($image)], array_values($images)),
+        ] + $this->imageQuality(), self::MAX_IMAGE_RESPONSE_BYTES));
+    }
+
+    /** An image as a data URL, to send inside JSON. */
+    public static function dataUrl(string $image): string
+    {
+        $size = @getimagesizefromstring($image);
+        return 'data:' . ($size === false ? 'image/jpeg' : image_type_to_mime_type($size[2])) . ';base64,' . base64_encode($image);
+    }
+
     /** @return array<string, string> */
     private function imageQuality(): array
     {

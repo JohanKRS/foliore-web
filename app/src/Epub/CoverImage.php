@@ -40,6 +40,28 @@ final class CoverImage
     }
 
     /**
+     * The image as a JPEG within this size, or as it is when it is a JPEG
+     * that fits already: a cover sent to the AI as a reference. Null when gd
+     * can't read it.
+     */
+    public static function fitted(string $bytes, int $maxWidth, int $maxHeight): ?string
+    {
+        $size = @getimagesizefromstring($bytes);
+        if ($size !== false && $size[2] === IMAGETYPE_JPEG && $size[0] <= $maxWidth && $size[1] <= $maxHeight) {
+            return $bytes;
+        }
+        $image = self::decode($bytes);
+        if ($image === null) {
+            return null;
+        }
+        try {
+            return self::scaledJpeg($image, imagesx($image), imagesy($image), $maxWidth, $maxHeight, 88);
+        } finally {
+            imagedestroy($image);
+        }
+    }
+
+    /**
      * The picture gd reads from these bytes, or null: nothing gd cannot read
      * (SVG, HEIF), nothing larger than a cover may be, and nothing the host's
      * memory cannot hold. The caller destroys the image.

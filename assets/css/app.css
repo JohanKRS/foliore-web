@@ -5166,6 +5166,117 @@ a.tile.away .tile-text {
 }
 
 /* The cover's style: tags that mix and the person's notes, open until closed. */
+/* The covers of a series' other books, to choose as the look of the new ones: one row that scrolls sideways. */
+.series-references {
+  margin: 0.5rem 0 0.75rem;
+  padding: 0.7rem 0.85rem 0.6rem;
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  border-radius: 8px;
+}
+
+.series-references-title {
+  margin: 0 0 0.2rem;
+  font-family: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: normal;
+}
+
+.series-references .hint {
+  margin: 0 0 0.6rem;
+}
+
+.series-references-row {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scroll-snap-type: x proximity;
+}
+
+.series-reference {
+  flex: none;
+  width: 84px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: center;
+  cursor: pointer;
+  scroll-snap-align: start;
+}
+
+.series-reference:disabled {
+  cursor: default;
+}
+
+.series-reference:disabled:not(.selected) .series-reference-frame {
+  opacity: 0.45;
+}
+
+.series-reference-frame {
+  position: relative;
+  display: block;
+  aspect-ratio: 2 / 3;
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+.series-reference img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.series-reference.selected .series-reference-frame {
+  border: 2px solid var(--primary);
+}
+
+.series-reference:focus-visible {
+  outline: none;
+}
+
+.series-reference:focus-visible .series-reference-frame {
+  outline: 3px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.series-reference-check {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--on-accent);
+}
+
+.series-reference-check .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.series-reference-label {
+  display: block;
+  margin-top: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.series-reference.selected .series-reference-label {
+  color: var(--primary);
+  font-weight: 600;
+}
+
 .cover-style {
   margin: 0.5rem 0 0.75rem;
   padding: 0.15rem 0.85rem;
