@@ -2820,19 +2820,24 @@ button.ghost:hover {
   mix-blend-mode: normal;
 }
 
-:root[data-navigation='forward']::view-transition-old(root) {
+/* From a book to the next one (the arrow keys) the page slides the same way, and the bar's actions stay. */
+:root[data-navigation='forward']::view-transition-old(root),
+:root[data-navigation='next']::view-transition-old(root) {
   animation: fl-to-start 360ms var(--fast-out-slow-in) both, fl-fade-out 160ms var(--fast-out-slow-in) both;
 }
 
-:root[data-navigation='forward']::view-transition-new(root) {
+:root[data-navigation='forward']::view-transition-new(root),
+:root[data-navigation='next']::view-transition-new(root) {
   animation: fl-from-end 360ms var(--fast-out-slow-in) both, fl-fade-in 180ms var(--fast-out-slow-in) both;
 }
 
-:root[data-navigation='back']::view-transition-old(root) {
+:root[data-navigation='back']::view-transition-old(root),
+:root[data-navigation='previous']::view-transition-old(root) {
   animation: fl-to-end 360ms var(--fast-out-slow-in) both, fl-fade-out 160ms var(--fast-out-slow-in) both;
 }
 
-:root[data-navigation='back']::view-transition-new(root) {
+:root[data-navigation='back']::view-transition-new(root),
+:root[data-navigation='previous']::view-transition-new(root) {
   animation: fl-from-start 360ms var(--fast-out-slow-in) both, fl-fade-in 180ms var(--fast-out-slow-in) both;
 }
 
