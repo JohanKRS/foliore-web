@@ -4,6 +4,16 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Added
+
+- **Choose the AI's models** in Settings, AI: the model that writes the text and how much it thinks (low, medium or high effort), and the model that draws the covers and their quality. The lists come from your OpenAI API key, so a model OpenAI releases later shows up without a new Foliore. "The newest" is the default for both and picks the latest model of each kind when the request is made; the key's list is asked again once a day. A key that can't list its models uses the last list it gave, or the models Foliore was tested with.
+- The AI's dialogs say which model they use, under "Uses your OpenAI API key".
+
+### Changed
+
+- **The About text is written as if by the book's own author**: original, in the author's voice and rhythm, and without spoilers. For that the AI also reads a passage from the middle of the book (not the beginning, which is often a foreword or someone else's introduction), only as a sample of the voice: it is told never to tell what happens in it. It no longer copies or paraphrases publisher blurbs or reviews from the web.
+- **The text is written with a medium effort** by default, instead of low, so it is better but a little slower. "Fill in with AI" for several books now sends three books per request with a medium effort and two with a high one (four with a low effort, as before), to finish within the server's time limit.
+
 ### Fixed
 
 - **The cover shows whole in the reader.** A cover page could lose a strip at the bottom, or leave the first page blank and move to the second, when the book's own layout (Calibre's picture box, margins around the image, the image set in a line of text) made it a little taller than the page. The cover page now takes the page's height at most, with nothing around it, in pages and in scroll alike. A page that holds only the book's cover image, or only one picture as the book's first page, counts as the cover page too.

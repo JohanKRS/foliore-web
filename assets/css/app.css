@@ -4842,6 +4842,26 @@ a.tile.away .tile-text {
   margin: 0;
 }
 
+.ai-models .choices {
+  margin: 0.75rem 0 0;
+}
+
+.ai-models .field + .choices {
+  margin-top: 0.5rem;
+}
+
+.ai-models .hint {
+  margin-top: 0.35rem;
+}
+
+.ai-models fieldset:disabled .segmented {
+  opacity: 0.5;
+}
+
+.ai-models .field:not(:first-of-type) {
+  margin-top: 1rem;
+}
+
 /* Recovery key */
 
 .recovery h2 {

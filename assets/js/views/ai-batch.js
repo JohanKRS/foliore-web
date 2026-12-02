@@ -164,7 +164,7 @@ function BatchBookPreview({ book, result, started, waiting, included, open, disa
  * carrying the style of the books before it; then shows each book's preview
  * and saves the ones kept.
  */
-export function AiBatchFillDialog({ books, onDone, onClose }) {
+export function AiBatchFillDialog({ books, batchSize = BATCH_BOOKS, onDone, onClose }) {
   const ordered = useRef(inSets(books)).current;
   const [prompt, setPrompt] = useMetadataPrompt();
   const [editing, setEditing] = useState(false);
@@ -180,7 +180,7 @@ export function AiBatchFillDialog({ books, onDone, onClose }) {
 
   async function generate(ids) {
     const chosen = ordered.filter((book) => ids.includes(book.id));
-    const parts = batchParts(chosen);
+    const parts = batchParts(chosen, batchSize);
     const done = [...results.values()].filter((result) => result.preview && !ids.includes(result.id));
     setError(null);
     setResults((current) => new Map([...current].filter(([id]) => !ids.includes(id))));
@@ -554,7 +554,7 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
 
       <${PromptEditor} id="series-cover-prompt" label=${t('ai.coverPromptLabel')} value=${prompt} onChange=${changePrompt}
         open=${editing} onToggle=${() => setEditing(!editing)} disabled=${working} />
-      <${AiDataNotice} />
+      <${AiDataNotice} kind="image" />
       <div class="actions">
         ${source === 'generate' && html`
           <button type="button" class="button" disabled=${working || prompt.trim() === ''} onClick=${generateOptions}>
