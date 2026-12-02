@@ -5244,6 +5244,18 @@ a.tile.away .tile-text {
   outline-offset: 1px;
 }
 
+/* A book without a cover, as the library shows it. */
+.series-reference .series-reference-blank {
+  height: 100%;
+  padding: 12% 10% 12% 15%;
+  border-radius: 0;
+}
+
+.series-reference-blank .placeholder-title {
+  font-size: 0.75rem;
+  -webkit-line-clamp: 6;
+}
+
 .series-reference-check {
   position: absolute;
   top: 5px;

@@ -50,6 +50,9 @@ final class AiController
     public const BATCH_EXAMPLES = 6;
     /** Titles of the set a series cover is drawn for. */
     public const MAX_SET = 40;
+    /** Books of the library listed to choose from as a style, and chosen at most. */
+    public const MAX_RELATED = 30;
+    public const MAX_STYLE_REFERENCES = 6;
     /** The key's models are listed again after a day, for a new model to become the newest. */
     private const MODEL_LIST_AGE = 24 * 3600 * 1000;
 
@@ -128,7 +131,8 @@ final class AiController
         $books = new Books($this->app->pdo());
         $tags = MetadataStandard::libraryTags($books);
         $sample = $this->sample($books->get($bookId), $key);
-        return Response::json(['preview' => $this->call(static fn (): array => $service->metadataPreview($draft, $prompt, $language, $tags, $sample))]);
+        $references = $this->styleReferences($data['references'] ?? null, [$bookId]);
+        return Response::json(['preview' => $this->call(static fn (): array => $service->metadataPreview($draft, $prompt, $language, $tags, $sample, $references))]);
     }
 
     /**
@@ -178,7 +182,8 @@ final class AiController
                 $samples[$id] = $sample;
             }
         }
-        $previews = $this->call(static fn (): array => $service->metadataBatchPreview($current, $prompt, $language, $tags, $examples, $samples));
+        $references = $this->styleReferences($data['references'] ?? null, array_keys($current));
+        $previews = $this->call(static fn (): array => $service->metadataBatchPreview($current, $prompt, $language, $tags, $examples, $samples, $references));
         $answer = [];
         foreach ($current as $id => $metadata) {
             $answer[] = ['id' => $id, 'current' => $metadata, 'preview' => $previews[$id] ?? null];
@@ -317,34 +322,109 @@ final class AiController
     public function seriesCovers(Request $request): Response
     {
         Guard::session($this->app, $request);
-        $data = $request->json();
+        return Response::json(['covers' => array_values(array_filter(
+            $this->related($request->json(), false),
+            static fn (array $book): bool => $book['coverFull'] !== null,
+        ))]);
+    }
+
+    /**
+     * The books in the library of these books' series, then the others by
+     * the same authors, which the person can choose as the style their
+     * details keep; without the books being filled in.
+     */
+    public function seriesBooks(Request $request): Response
+    {
+        Guard::session($this->app, $request);
+        return Response::json(['books' => array_slice($this->related($request->json(), true), 0, self::MAX_RELATED)]);
+    }
+
+    /**
+     * The other books of the series of the books listed in ids (or named
+     * seriesName), in its order; with $byAuthor, then the other books by
+     * their authors (or those named in authors), by title.
+     *
+     * @return list<array{id: string, title: string, authors: list<string>, seriesName: ?string, seriesIndex: ?float, sameSeries: bool, cover: ?string, coverFull: ?string}>
+     */
+    private function related(array $data, bool $byAuthor): array
+    {
         $ids = [];
         foreach (is_array($data['ids'] ?? null) ? array_slice(array_values($data['ids']), 0, self::MAX_SET) : [] as $id) {
             $ids[] = $this->requireBook($id);
         }
         $books = new Books($this->app->pdo());
         $names = [];
-        foreach ([is_string($data['seriesName'] ?? null) ? $data['seriesName'] : null, ...array_map(static fn (string $id): ?string => $books->get($id)['metadata']['seriesName'] ?? null, $ids)] as $name) {
+        $authors = [];
+        $asked = array_map(static fn (string $id): array => $books->get($id)['metadata'] ?? [], $ids);
+        foreach ([is_string($data['seriesName'] ?? null) ? $data['seriesName'] : null, ...array_map(static fn (array $metadata): ?string => $metadata['seriesName'] ?? null, $asked)] as $name) {
             $folded = self::seriesKey($name);
             if ($folded !== '') {
                 $names[$folded] = true;
             }
         }
-        $covers = [];
-        foreach ($names === [] ? [] : $books->shelf(true) as $entry) {
+        $named = is_array($data['authors'] ?? null) ? ['authors' => array_slice(array_values(array_filter($data['authors'], 'is_string')), 0, 20)] : [];
+        foreach ($byAuthor ? [...$asked, $named] : [] as $metadata) {
+            foreach ($metadata['authors'] ?? [] as $author) {
+                $folded = self::authorKey($author);
+                if ($folded !== '') {
+                    $authors[$folded] = true;
+                }
+            }
+        }
+        $found = [];
+        foreach ($names === [] && $authors === [] ? [] : $books->shelf(true) as $entry) {
             $book = $entry['book'];
             $metadata = $entry['metadata'];
-            if (in_array($book['id'], $ids, true) || $book['coverImagePath'] === null || !isset($names[self::seriesKey($metadata['seriesName'])])) {
+            if (in_array($book['id'], $ids, true)) {
                 continue;
             }
-            $covers[] = [
-                'id' => $book['id'], 'title' => $metadata['title'], 'seriesName' => $metadata['seriesName'], 'seriesIndex' => $metadata['seriesIndex'],
+            $sameSeries = isset($names[self::seriesKey($metadata['seriesName'])]);
+            $sameAuthor = array_filter($metadata['authors'], static fn (string $author): bool => isset($authors[self::authorKey($author)])) !== [];
+            if (!$sameSeries && !$sameAuthor) {
+                continue;
+            }
+            $found[] = [
+                'id' => $book['id'], 'title' => $metadata['title'], 'authors' => $metadata['authors'],
+                'seriesName' => $metadata['seriesName'], 'seriesIndex' => $metadata['seriesIndex'], 'sameSeries' => $sameSeries,
                 'cover' => $book['coverThumbPath'], 'coverFull' => $book['coverImagePath'],
             ];
         }
-        usort($covers, static fn (array $a, array $b): int => ($a['seriesIndex'] ?? PHP_FLOAT_MAX) <=> ($b['seriesIndex'] ?? PHP_FLOAT_MAX)
+        usort($found, static fn (array $a, array $b): int => $b['sameSeries'] <=> $a['sameSeries']
+            ?: ($a['sameSeries'] ? ($a['seriesIndex'] ?? PHP_FLOAT_MAX) <=> ($b['seriesIndex'] ?? PHP_FLOAT_MAX) : 0)
             ?: strnatcasecmp($a['title'], $b['title']));
-        return Response::json(['covers' => $covers]);
+        return $found;
+    }
+
+    /** An author's name as compared: its words without case or order ("Lovelace, Ada" is "Ada Lovelace"). */
+    private static function authorKey(string $name): string
+    {
+        $words = array_filter(preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower($name)) ?: [], static fn (string $word): bool => mb_strlen($word) > 1);
+        sort($words);
+        return implode(' ', $words);
+    }
+
+    /**
+     * The details of the books the person chose from the library as the
+     * style to keep, without the books being filled in.
+     *
+     * @param list<string> $exclude
+     * @return list<array>
+     */
+    private function styleReferences(mixed $ids, array $exclude): array
+    {
+        if (!is_array($ids)) {
+            return [];
+        }
+        $books = new Books($this->app->pdo());
+        $references = [];
+        foreach (array_slice(array_values(array_unique(array_filter($ids, 'is_string'))), 0, self::MAX_STYLE_REFERENCES) as $id) {
+            $book = $books->get($this->requireBook($id));
+            if (in_array($id, $exclude, true) || $book === null || $book['book']['trashedAt'] !== null) {
+                continue;
+            }
+            $references[] = Fields::sanitize($book['metadata']);
+        }
+        return $references;
     }
 
     /** A series' name as compared: without case or extra spaces. */
