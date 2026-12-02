@@ -116,11 +116,9 @@
   "ai.finding": "Recherche…",
   "ai.followReference": "Suivre le style de « {title} », généré avant pour cette série",
   "ai.referencesHeading": "Couvertures de la série dans votre bibliothèque",
-  "ai.referencesHint": "Choisissez-en jusqu’à {count} pour que les nouvelles suivent leur style.",
   "ai.referencesChosen.one": "{count} couverture choisie",
   "ai.referencesChosen.other": "{count} couvertures choisies",
   "ai.offReferences": "Sans les couvertures choisies : refaites-la",
-  "ai.generateDescription": "De nouvelles couvertures, dessinées à partir de ce que l’IA apprend sur le livre. La couverture actuelle n’est pas utilisée.",
   "ai.generatePreview": "Générer l’aperçu",
   "ai.generateVersions.one": "Générer {count} version",
   "ai.generateVersions.other": "Générer {count} versions",
@@ -152,7 +150,6 @@
   "ai.newestModel": "Le plus récent ({model})",
   "ai.newestModelUnknown": "Le plus récent",
   "ai.keepStyleHeading": "Livres de la série ou de l’auteur dans votre bibliothèque",
-  "ai.keepStyleHint": "Choisissez-en jusqu’à {count} pour que l’IA écrive ceux-ci de la même façon.",
   "ai.keepStyleChosen.one": "{count} livre choisi",
   "ai.keepStyleChosen.other": "{count} livres choisis",
   "ai.notesLabel": "Remarques",
@@ -1280,5 +1277,6 @@
   "installation.deleteAll": "Tout supprimer",
   "installation.deleteAllTitle.one": "Supprimer définitivement l’élément en quarantaine ?",
   "installation.deleteAllTitle.other": "Supprimer définitivement les {count} éléments en quarantaine ?",
-  "installation.deleteAllBody": "Aucun ne pourra plus être remis."
+  "installation.deleteAllBody": "Aucun ne pourra plus être remis.",
+  "ai.choosingThemes": "Choix des thèmes…"
 }

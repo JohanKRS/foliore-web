@@ -795,6 +795,58 @@ final class AiController
     {
         $session = Guard::session($this->app, $request);
         $data = $request->json();
+        $books = $this->setBooks($data);
+        $tags = CoverDesign::tags($data['tags'] ?? null);
+        // The set's theme, which the AI chose from the books; an older page sends its own words.
+        $direction = CoverDesign::theme($data['theme'] ?? null)['idea'] ?? Guard::string($data, 'style', 500);
+        // A new set asked for in the conversation has no theme: the request is its direction.
+        $changes = CoverDesign::changes($data['changes'] ?? null);
+        $notes = is_string($data['notes'] ?? null) ? mb_substr($data['notes'], 0, CoverDesign::MAX_NOTES) : null;
+        $key = Guard::libraryKey($this->app, $session);
+        $references = $this->references($data['references'] ?? null, $key);
+        $pasted = $this->pasted($data['images'] ?? null, $key);
+        $service = $this->service($key);
+        return Response::json(['plan' => $this->call(static fn (): array => $service->coverPlan($books, $direction, $tags, $notes, $references, $pasted, $changes))]);
+    }
+
+    /**
+     * The themes of the covers the page is about to draw at the same time,
+     * chosen by the AI from the books and the person's choices, unlike the
+     * ones drawn before: one per version of a book's cover, or one per set
+     * of a series' covers.
+     */
+    public function coverThemes(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        $data = $request->json();
+        $books = $this->setBooks($data);
+        $count = is_int($data['count'] ?? null) ? max(1, min(CoverDesign::MAX_VERSIONS, $data['count'])) : 1;
+        $drawn = [];
+        foreach (is_array($data['drawn'] ?? null) ? array_slice(array_values($data['drawn']), -CoverDesign::MAX_THEMES_DRAWN) : [] as $name) {
+            if (is_string($name) && trim($name) !== '') {
+                $drawn[] = trim(mb_substr($name, 0, CoverDesign::MAX_THEME_NAME));
+            }
+        }
+        $tags = CoverDesign::tags($data['tags'] ?? null);
+        $notes = is_string($data['notes'] ?? null) ? mb_substr($data['notes'], 0, CoverDesign::MAX_NOTES) : null;
+        // Only whether covers of the library were chosen as the look: the themes need not see them.
+        $references = is_array($data['references'] ?? null) && $data['references'] !== [];
+        $sets = ($data['sets'] ?? false) === true;
+        $language = $this->uiLanguage($data);
+        $key = Guard::libraryKey($this->app, $session);
+        $pasted = $this->pasted($data['images'] ?? null, $key);
+        $service = $this->service($key);
+        return Response::json(['themes' => $this->call(static fn (): array => $service->coverThemes($books, $count, $sets, $tags, $notes, $references, $pasted,
+            array_values(array_unique($drawn)), $language))]);
+    }
+
+    /**
+     * The books of a set as the page sends them, each with its research.
+     *
+     * @return list<array{id: string, draft: array, brief: ?string}>
+     */
+    private function setBooks(array $data): array
+    {
         $books = [];
         foreach (is_array($data['books'] ?? null) ? array_slice(array_values($data['books']), 0, self::MAX_SET) : [] as $book) {
             if (!is_array($book)) {
@@ -809,15 +861,7 @@ final class AiController
         if ($books === []) {
             throw new HttpError(400, 'invalid_field', 'books must list the set\'s books.', ['field' => 'books']);
         }
-        $tags = CoverDesign::tags($data['tags'] ?? null);
-        // With covers chosen from the library, the technique is theirs.
-        $direction = CoverDesign::version($data['version'] ?? null, $tags !== [] || ($data['references'] ?? []) !== []) ?? Guard::string($data, 'style', 500);
-        $notes = is_string($data['notes'] ?? null) ? mb_substr($data['notes'], 0, CoverDesign::MAX_NOTES) : null;
-        $key = Guard::libraryKey($this->app, $session);
-        $references = $this->references($data['references'] ?? null, $key);
-        $pasted = $this->pasted($data['images'] ?? null, $key);
-        $service = $this->service($key);
-        return Response::json(['plan' => $this->call(static fn (): array => $service->coverPlan($books, $direction, $tags, $notes, $references, $pasted))]);
+        return $books;
     }
 
     /** Addresses of covers the AI found on the web for this book, to download one by one. */
@@ -865,8 +909,9 @@ final class AiController
         $tags = CoverDesign::tags($data['tags'] ?? null);
         $key = Guard::libraryKey($this->app, $session);
         $references = $this->references($data['references'] ?? null, $key);
-        // Each version the page asks for at once has its own direction; an older page sends its own words.
-        $style = CoverDesign::version($data['version'] ?? null, $tags !== [] || $references !== []) ?? Guard::string($data, 'style', 500);
+        // Each version the page asks for at once has its own theme, which the AI chose from the book; an older page sends its own words.
+        $theme = CoverDesign::theme($data['theme'] ?? null);
+        $style = $theme['idea'] ?? Guard::string($data, 'style', 500);
         $notes = is_string($data['notes'] ?? null) ? mb_substr($data['notes'], 0, CoverDesign::MAX_NOTES) : null;
         $plan = CoverDesign::plan($data['plan'] ?? null);
         $planLines = $plan === null ? [] : CoverDesign::planLines($plan, $bookId);
@@ -909,9 +954,8 @@ final class AiController
             $review = $cover['review'];
         }
         // Every cover drawn is kept in the book's cover history, used or not.
-        $version = is_string($data['version'] ?? null) && isset(CoverDesign::VERSIONS[$data['version']]) ? $data['version'] : null;
         $kept = $this->history()->keep($bookId, 'generated', $cover['bytes'], $key->publicKey, $this->app->now(), Importer::timestamp($this->app->now()),
-            array_filter(['version' => $version, 'review' => $review, 'series' => $planLines !== [] || $references !== [] || $model !== null,
+            array_filter(['theme' => ($theme['name'] ?? '') !== '' ? $theme['name'] : null, 'review' => $review, 'series' => $planLines !== [] || $references !== [] || $model !== null,
                 'change' => $changes === null ? null : ($changes['label'] !== '' ? $changes['label'] : $changes['change'])],
                 static fn (mixed $value): bool => $value !== null && $value !== false));
         $id = $this->candidates()->put($bookId, $cover['bytes'], $key->publicKey, [

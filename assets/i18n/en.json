@@ -116,11 +116,9 @@
   "ai.finding": "Searching…",
   "ai.followReference": "Follow the look of “{title}”, generated earlier for this series",
   "ai.referencesHeading": "This series’ covers in your library",
-  "ai.referencesHint": "Choose up to {count} for the new covers to follow their look.",
   "ai.referencesChosen.one": "{count} cover chosen",
   "ai.referencesChosen.other": "{count} covers chosen",
   "ai.offReferences": "Not from the chosen covers: redo it",
-  "ai.generateDescription": "New covers, drawn from what the AI researches about the book. The cover it has now is not used.",
   "ai.generatePreview": "Generate preview",
   "ai.generateVersions.one": "Generate {count} version",
   "ai.generateVersions.other": "Generate {count} versions",
@@ -152,7 +150,6 @@
   "ai.newestModel": "The newest ({model})",
   "ai.newestModelUnknown": "The newest",
   "ai.keepStyleHeading": "Books of this series or author in your library",
-  "ai.keepStyleHint": "Choose up to {count} for the AI to write these the same way.",
   "ai.keepStyleChosen.one": "{count} book chosen",
   "ai.keepStyleChosen.other": "{count} books chosen",
   "ai.notesLabel": "Notes",
@@ -1280,5 +1277,6 @@
   "installation.deleteAll": "Delete all",
   "installation.deleteAllTitle.one": "Delete the 1 item in quarantine for good?",
   "installation.deleteAllTitle.other": "Delete the {count} items in quarantine for good?",
-  "installation.deleteAllBody": "None of them can be put back after that."
+  "installation.deleteAllBody": "None of them can be put back after that.",
+  "ai.choosingThemes": "Choosing the themes…"
 }

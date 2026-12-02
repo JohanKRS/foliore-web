@@ -116,11 +116,9 @@
   "ai.finding": "Suche läuft…",
   "ai.followReference": "Dem Stil von „{title}“ folgen, früher für diese Reihe erzeugt",
   "ai.referencesHeading": "Cover der Reihe in deiner Bibliothek",
-  "ai.referencesHint": "Wähle bis zu {count} aus, damit die neuen ihrem Stil folgen.",
   "ai.referencesChosen.one": "{count} Cover ausgewählt",
   "ai.referencesChosen.other": "{count} Cover ausgewählt",
   "ai.offReferences": "Ohne die ausgewählten Cover: neu erzeugen",
-  "ai.generateDescription": "Neue Cover, gezeichnet aus dem, was die KI über das Buch recherchiert. Das jetzige Cover wird nicht verwendet.",
   "ai.generatePreview": "Vorschau erstellen",
   "ai.generateVersions.one": "{count} Version erzeugen",
   "ai.generateVersions.other": "{count} Versionen erzeugen",
@@ -152,7 +150,6 @@
   "ai.newestModel": "Das neueste ({model})",
   "ai.newestModelUnknown": "Das neueste",
   "ai.keepStyleHeading": "Bücher der Reihe oder des Autors in deiner Bibliothek",
-  "ai.keepStyleHint": "Wähle bis zu {count} aus, damit die KI diese genauso schreibt.",
   "ai.keepStyleChosen.one": "{count} Buch ausgewählt",
   "ai.keepStyleChosen.other": "{count} Bücher ausgewählt",
   "ai.notesLabel": "Anmerkungen",
@@ -1280,5 +1277,6 @@
   "installation.deleteAll": "Alles löschen",
   "installation.deleteAllTitle.one": "Das Element in der Quarantäne endgültig löschen?",
   "installation.deleteAllTitle.other": "Alle {count} Elemente in der Quarantäne endgültig löschen?",
-  "installation.deleteAllBody": "Danach lässt sich keines mehr zurücklegen."
+  "installation.deleteAllBody": "Danach lässt sich keines mehr zurücklegen.",
+  "ai.choosingThemes": "Themen werden gewählt…"
 }

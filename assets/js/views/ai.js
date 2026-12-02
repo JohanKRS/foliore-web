@@ -419,7 +419,7 @@ export function useLibraryPicks(kind, ids, seriesName, authors = []) {
 }
 
 /** The books to tick as the style to keep, in one row of covers that scrolls sideways. */
-export function LibraryPicks({ picks, max, title, hint, chosenText, disabled }) {
+export function LibraryPicks({ picks, max, title, chosenText, disabled }) {
   const { books, chosen, choose } = picks;
   if (!books || !books.length) return null;
   const toggle = (id) => choose(chosen.includes(id) ? chosen.filter((other) => other !== id) : [...chosen, id]);
@@ -427,7 +427,7 @@ export function LibraryPicks({ picks, max, title, hint, chosenText, disabled }) 
   return html`
     <section class="series-references">
       <h3 class="series-references-title">${title}</h3>
-      <p class="hint">${chosen.length ? chosenText : hint}</p>
+      ${chosen.length > 0 && html`<p class="hint">${chosenText}</p>`}
       <div class="series-references-row" role="group" aria-label=${title}>
         ${books.map((book) => {
           const on = chosen.includes(book.id);
@@ -456,7 +456,7 @@ export const MAX_STYLE_REFERENCES = 6;
 export function StylePicks({ picks, disabled }) {
   return html`
     <${LibraryPicks} picks=${picks} max=${MAX_STYLE_REFERENCES} disabled=${disabled} title=${t('ai.keepStyleHeading')}
-      hint=${t('ai.keepStyleHint', { count: MAX_STYLE_REFERENCES })} chosenText=${t('ai.keepStyleChosen', { count: picks.chosen.length })} />`;
+      chosenText=${t('ai.keepStyleChosen', { count: picks.chosen.length })} />`;
 }
 
 /** Each field of a preview as it is shown, for one book's preview and the batch's. */

@@ -152,6 +152,7 @@ final class Router
             'POST ai/fetch-cover' => $ai->fetchCover($request),
             'POST ai/cover-brief' => $ai->coverBrief($request),
             'POST ai/cover-plan' => $ai->coverPlan($request),
+            'POST ai/cover-themes' => $ai->coverThemes($request),
             'POST ai/generate-cover' => $ai->generateCover($request),
             'POST ai/cover-chat' => $ai->coverChat($request),
             'POST ai/reference-image' => $ai->referenceImage($request),

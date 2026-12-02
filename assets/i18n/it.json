@@ -116,11 +116,9 @@
   "ai.finding": "Ricerca…",
   "ai.followReference": "Seguire lo stile di «{title}», generato prima per questa serie",
   "ai.referencesHeading": "Copertine della serie nella tua biblioteca",
-  "ai.referencesHint": "Scegline fino a {count} perché le nuove ne seguano lo stile.",
   "ai.referencesChosen.one": "{count} copertina scelta",
   "ai.referencesChosen.other": "{count} copertine scelte",
   "ai.offReferences": "Senza le copertine scelte: rifalla",
-  "ai.generateDescription": "Copertine nuove, disegnate a partire da ciò che l’IA ricerca sul libro. La copertina che ha ora non viene usata.",
   "ai.generatePreview": "Genera anteprima",
   "ai.generateVersions.one": "Genera {count} versione",
   "ai.generateVersions.other": "Genera {count} versioni",
@@ -152,7 +150,6 @@
   "ai.newestModel": "Il più recente ({model})",
   "ai.newestModelUnknown": "Il più recente",
   "ai.keepStyleHeading": "Libri della serie o dell’autore nella tua biblioteca",
-  "ai.keepStyleHint": "Scegline fino a {count} perché l'IA scriva questi allo stesso modo.",
   "ai.keepStyleChosen.one": "{count} libro scelto",
   "ai.keepStyleChosen.other": "{count} libri scelti",
   "ai.notesLabel": "Osservazioni",
@@ -1280,5 +1277,6 @@
   "installation.deleteAll": "Elimina tutto",
   "installation.deleteAllTitle.one": "Eliminare per sempre l’elemento in quarantena?",
   "installation.deleteAllTitle.other": "Eliminare per sempre i {count} elementi in quarantena?",
-  "installation.deleteAllBody": "Dopo non si potrà più rimettere nessuno."
+  "installation.deleteAllBody": "Dopo non si potrà più rimettere nessuno.",
+  "ai.choosingThemes": "Scelta dei temi…"
 }

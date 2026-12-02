@@ -116,11 +116,9 @@
   "ai.finding": "搜索中…",
   "ai.followReference": "沿用此系列之前生成的《{title}》的风格",
   "ai.referencesHeading": "书库中本系列的封面",
-  "ai.referencesHint": "最多选 {count} 张，新封面会沿用它们的风格。",
   "ai.referencesChosen.one": "已选 {count} 张",
   "ai.referencesChosen.other": "已选 {count} 张",
   "ai.offReferences": "未能参照所选封面：请重做",
-  "ai.generateDescription": "根据 AI 对这本书的调研绘制新封面。不会使用当前的封面。",
   "ai.generatePreview": "生成预览",
   "ai.generateVersions.one": "生成 {count} 个版本",
   "ai.generateVersions.other": "生成 {count} 个版本",
@@ -152,7 +150,6 @@
   "ai.newestModel": "最新（{model}）",
   "ai.newestModelUnknown": "最新",
   "ai.keepStyleHeading": "书库中本系列或该作者的书",
-  "ai.keepStyleHint": "最多选 {count} 本，AI 会按同样的方式填写这些书。",
   "ai.keepStyleChosen.one": "已选 {count} 本",
   "ai.keepStyleChosen.other": "已选 {count} 本",
   "ai.notesLabel": "备注",
@@ -1280,5 +1277,6 @@
   "installation.deleteAll": "全部删除",
   "installation.deleteAllTitle.one": "要永久删除隔离区中的 1 项吗？",
   "installation.deleteAllTitle.other": "要永久删除隔离区中的全部 {count} 项吗？",
-  "installation.deleteAllBody": "删除后都无法放回。"
+  "installation.deleteAllBody": "删除后都无法放回。",
+  "ai.choosingThemes": "正在选择主题…"
 }

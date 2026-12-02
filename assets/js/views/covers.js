@@ -31,10 +31,12 @@ function shortDate(value) {
 
 const imageUrl = (cover, full = false) => apiUrl('covers/image', { id: cover.id, size: full ? 'full' : undefined });
 
-/** Where the cover came from, in full: the idea of an AI version, the scale of an improvement, the site of a found one. */
+/** Where the cover came from, in full: the theme of an AI version, the scale of an improvement, the site of a found one. */
 function origin(cover) {
   const details = cover.details || {};
-  if (cover.source === 'generated' && details.version) return t('covers.originWith', { origin: t('covers.origin.generated'), detail: t(`ai.version.${details.version}`) });
+  // The theme the AI chose for it; a cover drawn before the themes has its kind of idea.
+  const idea = details.theme || (details.version ? t(`ai.version.${details.version}`) : null);
+  if (cover.source === 'generated' && idea) return t('covers.originWith', { origin: t('covers.origin.generated'), detail: idea });
   if (cover.source === 'enhanced' && details.scale) return t('covers.originWith', { origin: t('covers.origin.enhanced'), detail: `${formatSeriesIndex(details.scale)}×` });
   if (cover.source === 'found' && details.from) return t('covers.originWith', { origin: t('covers.origin.found'), detail: details.from });
   return t(`covers.origin.${cover.source}`);

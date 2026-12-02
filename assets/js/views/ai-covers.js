@@ -24,33 +24,7 @@ const TAGS = [
   'papercut', 'photographic', 'cinematic', 'botanical', 'cartographic', 'minimal', 'abstract', 'surreal',
   'playful', 'pastel', 'monochrome', 'neon',
 ];
-/** The kinds of idea of the versions drawn together (CoverDesign::VERSIONS), taken in turns. */
-const VERSIONS = ['symbol', 'lettering', 'place', 'pattern', 'metaphor', 'detail'];
 const COUNTS = [1, 2, 3, 4];
-const TURN_KEY = 'foliore.covers.turn';
-// Where the turns stand, kept in this browser: a page opened again goes on
-// with the next kinds of idea instead of starting over at the first one.
-let turn = (() => {
-  try {
-    const saved = localStorage.getItem(TURN_KEY);
-    if (saved !== null && /^\d+$/.test(saved)) return Number(saved) % VERSIONS.length;
-  } catch {
-    // No storage here: a random start, so the first one isn't always the same.
-  }
-  return Math.floor(Math.random() * VERSIONS.length);
-})();
-
-/** The next kinds of idea, so "Generate new ones" brings other ones. */
-export function nextVersions(count) {
-  const keys = Array.from({ length: count }, (_, index) => VERSIONS[(turn + index) % VERSIONS.length]);
-  turn = (turn + count) % VERSIONS.length;
-  try {
-    localStorage.setItem(TURN_KEY, String(turn));
-  } catch {
-    // Not kept: the turns still go on while the page is open.
-  }
-  return keys;
-}
 
 // The tags, notes and counts stay as chosen while the page is open, for one book and for a series.
 const kept = { tags: [], notes: '', versions: 2, sets: 2 };
@@ -88,6 +62,26 @@ export async function coverResearch(bookId, metadata) {
   }
   try {
     return await briefs.get(key);
+  } catch (failure) {
+    if (FINAL_FAILURES.has(failure.code)) throw failure;
+    return null;
+  }
+}
+
+/**
+ * The themes of the covers about to be drawn, which the AI chooses from the
+ * books and the person's choices (CoverDesign::THEMES_INSTRUCTIONS), unlike
+ * the ones drawn before: one per version of a book's cover, or one per set
+ * of a series' covers. Null when it could not: the covers are then drawn
+ * without one; only a failure every request would meet stops them.
+ */
+export async function coverThemes({ books, count, sets = false, style, picked, drawn }) {
+  try {
+    const { themes } = await api('ai/cover-themes', {
+      books, count, sets: sets || undefined, ...style, references: picked.length ? picked : undefined,
+      drawn: drawn.length ? drawn : undefined, uiLanguage: language(),
+    });
+    return themes;
   } catch (failure) {
     if (FINAL_FAILURES.has(failure.code)) throw failure;
     return null;
@@ -242,7 +236,7 @@ export function useSeriesReferences(ids, seriesName) {
 export function SeriesReferences({ references, disabled }) {
   return html`
     <${LibraryPicks} picks=${references} max=${MAX_REFERENCES} disabled=${disabled} title=${t('ai.referencesHeading')}
-      hint=${t('ai.referencesHint', { count: MAX_REFERENCES })} chosenText=${t('ai.referencesChosen', { count: references.chosen.length })} />`;
+      chosenText=${t('ai.referencesChosen', { count: references.chosen.length })} />`;
 }
 
 // The resolution an improved cover is drawn at stays as chosen while the page is open.
@@ -327,7 +321,7 @@ const optionNote = (option) => (option.state === 'pending' ? t('ai.optionPending
     : option.state === 'failed' ? t('aiBatch.failed')
       : option.from ? (option.label ? t('ai.fromVersion', { number: option.from, label: option.label }) : t('ai.fromVersionOnly', { number: option.from }))
         : option.label ? option.label
-          : option.references && option.candidate?.fromModel === false ? t('ai.offReferences') : t(`ai.version.${option.version}`));
+          : option.references && option.candidate?.fromModel === false ? t('ai.offReferences') : option.theme?.name || null);
 
 /** The covers of one round in the conversation, small, with what the review found; each opens large. */
 function ChatCovers({ bookId, options, onZoom }) {
@@ -335,14 +329,14 @@ function ChatCovers({ bookId, options, onZoom }) {
     <div class="chat-covers">
       ${options.map((option) => {
         const review = option.state === 'done' ? option.candidate.review : null;
-        const detail = option.label || t(`ai.version.${option.version}`);
+        const detail = option.label || option.theme?.name;
         return html`
           <button type="button" key=${option.key} class="chat-cover" disabled=${!option.candidate} onClick=${() => onZoom(option.candidate.id)}>
             <span class="chat-cover-image">
               ${option.candidate ? html`<img src=${candidateUrl(bookId, option.candidate)} alt="" />` : html`<span class=${`chat-cover-wait ${option.state}`}></span>`}
             </span>
             <span class="chat-cover-text">
-              <strong>${t('ai.versionNumber', { number: option.number })} · ${detail}</strong>
+              <strong>${t('ai.versionNumber', { number: option.number })}${detail ? ` · ${detail}` : ''}</strong>
               ${review
                 ? html`<span><span class=${review.verdict === 'ok' ? 'chat-ok' : 'chat-issue'}>${reviewLabel(review)}</span>${review.note ? ` · ${review.note}` : ''}</span>`
                 : html`<span>${option.state === 'done' ? t('ai.chatUnchecked') : optionNote(option)}</span>`}
@@ -454,7 +448,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
       update(option.key, { state: 'running' });
       try {
         const { candidate } = await api('ai/generate-cover', {
-          id: bookId, metadata: draft, version: option.version, brief, ...option.style, review: true, uiLanguage: language(),
+          id: bookId, metadata: draft, theme: option.theme || undefined, brief, ...option.style, review: true, uiLanguage: language(),
           references: option.picked.length ? option.picked : undefined,
           followReference: option.follow || undefined,
           changes: option.changes,
@@ -484,13 +478,18 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
     setOptions((current) => current.map((option) => (option.state === 'pending' ? { ...option, state: 'failed' } : option)));
   }
 
-  /** New versions from the options, after the ones already drawn; the conversation shows them too. */
+  /**
+   * New versions from the options, after the ones already drawn; the
+   * conversation shows them too. The AI researches the book, then chooses
+   * a theme for each version, then they are drawn.
+   */
   async function generate() {
     const picked = references.chosen;
     const style = styleOf(choices, pasted);
     const round = `r${++counters.current.round}`;
-    const pending = nextVersions(choices.versions).map((version, index) => ({
-      key: `${round}-${index}`, number: ++counters.current.number, version, round, state: 'pending', candidate: null,
+    const drawn = latest.current.options.map((option) => option.theme?.name).filter(Boolean);
+    const pending = Array.from({ length: choices.versions }, (_, index) => ({
+      key: `${round}-${index}`, number: ++counters.current.number, theme: null, round, state: 'pending', candidate: null,
       references: picked.length > 0, picked, follow: follow && !picked.length, style,
     }));
     setOptions((current) => [...pending, ...current]);
@@ -498,23 +497,34 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
     setError(null);
     setBusy('brief');
     const mine = run.current;
-    let research = null;
-    try {
-      research = await coverResearch(bookId, draft);
-    } catch (failure) {
-      if (!live(mine)) return;
+    const failed = (failure) => {
       setError(failure);
       setOptions((current) => current.map((option) => (option.round === round ? { ...option, state: 'failed' } : option)));
       setBusy(null);
+    };
+    let research = null;
+    let themes = null;
+    try {
+      research = await coverResearch(bookId, draft);
+      if (!live(mine)) return;
+      setBusy('themes');
+      themes = await coverThemes({
+        books: [{ id: bookId, metadata: draft, brief: research?.brief ?? undefined }], count: pending.length, style, picked, drawn,
+      });
+    } catch (failure) {
+      if (live(mine)) failed(failure);
       return;
     }
     if (!live(mine)) return;
+    const themed = pending.map((option, index) => ({ ...option, theme: themes?.[index] ?? null }));
+    const byKey = new Map(themed.map((option) => [option.key, option]));
+    setOptions((current) => current.map((option) => (byKey.has(option.key) ? { ...option, theme: byKey.get(option.key).theme } : option)));
     const covers = { kind: 'covers', key: round, keys: pending.map((option) => option.key) };
     setChat((current) => (current
       ? { ...current, log: [...current.log, { ...covers, fresh: true, style: sameStyle(current.context, style) ? undefined : style }] }
       : { research: research || { brief: null, summary: null }, context: { tags: style.tags, notes: style.notes, references: picked, images: style.images },
         log: [{ ...covers, first: true }] }));
-    await draw(pending, research?.brief ?? null);
+    await draw(themed, research?.brief ?? null);
     if (alive.current) tell();
   }
 
@@ -525,7 +535,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
       if (entry.kind === 'user') return [{ kind: 'user', text: entry.text, images: entry.images.length ? entry.images.map((image) => image.id) : undefined }];
       if (entry.kind === 'assistant') return [{ kind: 'assistant', text: entry.text, redraw: entry.redraw }];
       const covers = entry.keys.map((key) => byKey.get(key)).filter((option) => option && option.state === 'done').map((option) => ({
-        number: option.number, from: option.from || undefined, label: option.label || undefined, history: option.candidate.history || undefined,
+        number: option.number, from: option.from || undefined, label: option.label || option.theme?.name || undefined, history: option.candidate.history || undefined,
         review: option.candidate.review ? { verdict: option.candidate.review.verdict, note: option.candidate.review.note } : undefined,
       }));
       return covers.length ? [{ kind: 'covers', covers, ...(entry.style || {}) }] : [];
@@ -571,7 +581,8 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
       const base = entry.from ? byNumber.get(entry.from) : null;
       return {
         key: `${round}-${index}`, number: ++counters.current.number, round, state: 'pending', candidate: null,
-        version: base ? base.version : nextVersions(1)[0],
+        // Drawn again from the start: what to keep and what to change are its direction, not a theme.
+        theme: null,
         references: base ? base.references : references.chosen.length > 0,
         picked: base ? base.picked : references.chosen,
         follow: base ? base.follow : false,
@@ -663,7 +674,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
 
   const working = busy !== null;
   // What the conversation's stop button stops: the research, the drawing and the answers of this dialog's covers.
-  const stoppable = ['brief', 'generate', 'chat'].includes(busy);
+  const stoppable = ['brief', 'themes', 'generate', 'chat'].includes(busy);
   const ready = options.filter((option) => drawing.includes(option.key) && ['done', 'failed'].includes(option.state)).length;
   const shownOptions = options.length ? options : Array.from({ length: choices.versions }, (_, index) => ({ key: `empty-${index}`, number: index + 1, state: 'pending' }));
   const modes = [{ value: 'find', label: t('ai.modeFind') }, { value: 'generate', label: t('ai.modeGenerate') }];
@@ -726,6 +737,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
       <${SourceSwitch} value=${mode} disabled=${working} onChange=${setMode} options=${modes} />
 
       ${busy === 'brief' && html`<${AiWorking} label=${t('ai.researching')} />`}
+      ${busy === 'themes' && html`<${AiWorking} label=${t('ai.choosingThemes')} />`}
       ${busy === 'generate' && html`
         <${AiWorking} label=${t('aiBatch.progressSeries', { done: ready, total: drawing.length })} />`}
       ${busy === 'enhance' && html`<${AiWorking} label=${t('ai.enhancing')} />`}
@@ -734,7 +746,6 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
 
       ${mode === 'find' && html`<p class="muted">${t('ai.findDescription')}</p>`}
       ${mode === 'generate' && html`
-        <p class="muted">${t('ai.generateDescription')}</p>
         <${SeriesReferences} references=${references} disabled=${working} />
         <${CoverStyle} id=${`${bookId}-cover`} choices=${choices} onChange=${change} disabled=${working} pasted=${pasted} />
         <${CountPicker} name="cover-versions" label=${t('ai.versionsLabel')} value=${choices.versions} disabled=${working}
@@ -792,7 +803,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
         ${mode === 'generate' && html`
           <button type="button" class="button" disabled=${working || pasted.working} onClick=${generate}>
             <span class="icon icon-auto-awesome" aria-hidden="true"></span>
-            ${busy === 'brief' || busy === 'generate' ? t('ai.generating') : options.length ? t('ai.regenerate') : t('ai.generateVersions', { count: choices.versions })}
+            ${['brief', 'themes', 'generate'].includes(busy) ? t('ai.generating') : options.length ? t('ai.regenerate') : t('ai.generateVersions', { count: choices.versions })}
           </button>`}
         ${mode === 'enhance' && html`
           <button type="button" class="button" disabled=${working} onClick=${enhance}>

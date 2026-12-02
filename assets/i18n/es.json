@@ -116,11 +116,9 @@
   "ai.finding": "Buscando…",
   "ai.followReference": "Seguir el estilo de «{title}», generado antes para esta serie",
   "ai.referencesHeading": "Portadas de la serie en tu biblioteca",
-  "ai.referencesHint": "Elige hasta {count} para que las nuevas sigan su estilo.",
   "ai.referencesChosen.one": "{count} portada elegida",
   "ai.referencesChosen.other": "{count} portadas elegidas",
   "ai.offReferences": "Sin las portadas elegidas: rehazla",
-  "ai.generateDescription": "Portadas nuevas, dibujadas a partir de lo que la IA investiga sobre el libro. La portada que tiene ahora no se usa.",
   "ai.generatePreview": "Generar vista previa",
   "ai.generateVersions.one": "Generar {count} versión",
   "ai.generateVersions.other": "Generar {count} versiones",
@@ -152,7 +150,6 @@
   "ai.newestModel": "El más reciente ({model})",
   "ai.newestModelUnknown": "El más reciente",
   "ai.keepStyleHeading": "Libros de la serie o del autor en tu biblioteca",
-  "ai.keepStyleHint": "Elige hasta {count} para que la IA escriba estos de la misma forma.",
   "ai.keepStyleChosen.one": "{count} libro elegido",
   "ai.keepStyleChosen.other": "{count} libros elegidos",
   "ai.notesLabel": "Observaciones",
@@ -1280,5 +1277,6 @@
   "installation.deleteAll": "Borrar todo",
   "installation.deleteAllTitle.one": "¿Borrar para siempre el elemento de la cuarentena?",
   "installation.deleteAllTitle.other": "¿Borrar para siempre los {count} elementos de la cuarentena?",
-  "installation.deleteAllBody": "Después no se podrá reponer ninguno."
+  "installation.deleteAllBody": "Después no se podrá reponer ninguno.",
+  "ai.choosingThemes": "Eligiendo los temas…"
 }

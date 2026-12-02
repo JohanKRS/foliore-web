@@ -116,11 +116,9 @@
   "ai.finding": "Procurando…",
   "ai.followReference": "Seguir o visual de “{title}”, gerado antes para esta série",
   "ai.referencesHeading": "Capas da série na biblioteca",
-  "ai.referencesHint": "Escolha até {count} para as novas seguirem o visual delas.",
   "ai.referencesChosen.one": "{count} capa escolhida",
   "ai.referencesChosen.other": "{count} capas escolhidas",
   "ai.offReferences": "Sem as capas escolhidas: refaça",
-  "ai.generateDescription": "Capas novas, desenhadas a partir do que a IA pesquisa sobre o livro. A capa que ele tem hoje não é usada.",
   "ai.generatePreview": "Gerar prévia",
   "ai.generateVersions.one": "Gerar {count} versão",
   "ai.generateVersions.other": "Gerar {count} versões",
@@ -152,7 +150,6 @@
   "ai.newestModel": "O mais novo ({model})",
   "ai.newestModelUnknown": "O mais novo",
   "ai.keepStyleHeading": "Livros da série ou do autor na biblioteca",
-  "ai.keepStyleHint": "Escolha até {count} para a IA escrever estes do mesmo jeito.",
   "ai.keepStyleChosen.one": "{count} livro escolhido",
   "ai.keepStyleChosen.other": "{count} livros escolhidos",
   "ai.notesLabel": "Observações",
@@ -1280,5 +1277,6 @@
   "installation.deleteAll": "Excluir tudo",
   "installation.deleteAllTitle.one": "Apagar de vez o 1 item da quarentena?",
   "installation.deleteAllTitle.other": "Apagar de vez os {count} itens da quarentena?",
-  "installation.deleteAllBody": "Depois nenhum deles pode ser posto de volta."
+  "installation.deleteAllBody": "Depois nenhum deles pode ser posto de volta.",
+  "ai.choosingThemes": "Escolhendo os temas…"
 }

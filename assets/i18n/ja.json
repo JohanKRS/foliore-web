@@ -116,11 +116,9 @@
   "ai.finding": "検索中…",
   "ai.followReference": "このシリーズで以前に生成した「{title}」の雰囲気に合わせる",
   "ai.referencesHeading": "ライブラリにあるこのシリーズの表紙",
-  "ai.referencesHint": "最大 {count} 枚まで選ぶと、新しい表紙がそのデザインに合わせます。",
   "ai.referencesChosen.one": "{count} 枚を選択",
   "ai.referencesChosen.other": "{count} 枚を選択",
   "ai.offReferences": "選んだ表紙を使えませんでした。作り直してください",
-  "ai.generateDescription": "AI が本について調べた内容から描く新しい表紙です。今の表紙は使いません。",
   "ai.generatePreview": "プレビューを生成",
   "ai.generateVersions.one": "{count} 件生成",
   "ai.generateVersions.other": "{count} 件生成",
@@ -152,7 +150,6 @@
   "ai.newestModel": "最新（{model}）",
   "ai.newestModelUnknown": "最新",
   "ai.keepStyleHeading": "ライブラリにあるこのシリーズや著者の本",
-  "ai.keepStyleHint": "最大 {count} 冊まで選ぶと、AI が同じ書き方でそろえます。",
   "ai.keepStyleChosen.one": "{count} 冊を選択",
   "ai.keepStyleChosen.other": "{count} 冊を選択",
   "ai.notesLabel": "メモ",
@@ -1280,5 +1277,6 @@
   "installation.deleteAll": "すべて削除",
   "installation.deleteAllTitle.one": "隔離中の 1 件を完全に削除しますか?",
   "installation.deleteAllTitle.other": "隔離中の {count} 件をすべて完全に削除しますか?",
-  "installation.deleteAllBody": "削除するとどれも元に戻せません。"
+  "installation.deleteAllBody": "削除するとどれも元に戻せません。",
+  "ai.choosingThemes": "テーマを選んでいます…"
 }

@@ -4,9 +4,22 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Added
+
+- **Stop the AI, or steer it while it works.** While the AI researches, plans, draws or answers in a conversation beside covers or details, the send button becomes a stop button. Stopping leaves what it already finished (a cover being drawn is still shown when it comes, since it is paid for) and starts nothing more; a cover that was waiting is marked as not drawn. A message sent while it works stops it the same way, and the AI answers the message instead.
+
+### Changed
+
+- **The AI chooses the covers' themes from the books.** Before the covers are drawn, the AI chooses one theme for each version of a book's cover, or for each set of a series' covers, from its research about the books, your notes, the style you chose and the images you pasted: each its own idea, unlike the others and the ones drawn before, so "Generate new ones" brings new ideas. A few kinds of idea are given to it as examples, never as a menu. With a style, pasted images or covers of the library chosen, the look comes from those and the theme is only the idea. Each version and set is named by its theme, in the cover history too. This replaces the fixed kinds of idea taken in turns, which always started with "One central symbol" and kept their own technique even with images pasted and no tags.
+- **The check of AI covers looks only for what makes a cover wrong**: words misspelled, missing or extra; type cut off or unreadable; gross defects; and, for a series, a cover that plainly breaks the set's type or look. Everything else is the artist's choice, so a cover is no longer drawn again over a colour or the shape of a detail.
+- **Voice samples speak the chosen language naturally.** The ▶ beside each voice in Settings › AI plays a sample made by the voice conversation's own model, in the voice language chosen, instead of the old text-to-speech model, which sounded flat and is being retired by OpenAI.
+- **More style tags for AI covers, in less room**: 36 now, from Victorian and Bauhaus to woodcut, risograph, watercolour and cartographic. They are smaller and fill even rows; on a phone they are three rows that scroll sideways.
+- **Fewer lines of help in the AI dialogs**: the lines under the progress bars, under the style tags, under the count of covers and above the covers to generate are gone; the labels and the time running say enough.
+
 ### Fixed
 
-- **AI covers no longer always start with "One central symbol".** Each version, or each set of a series, is drawn from its own kind of idea (a central symbol, the lettering, a place, a pattern, a visual metaphor, a detail), taken in turns; the turns started over every time the page opened, so the first one was always the symbol. They now go on where they stopped in this browser.
+- The library no longer scrolls behind an open dialog when the dialog reaches its end.
+- While a series' sets were being planned, the label counted every set, also the ones planned already.
 
 ## [0.15.0] - 2026-12-02
 

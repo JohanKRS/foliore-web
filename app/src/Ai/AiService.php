@@ -656,10 +656,12 @@ final class AiService
         if ($planLines !== []) {
             // The set's plan carries its direction, and the type every cover shares.
             array_push($lines, ...$planLines);
+        } elseif (trim($style) === '') {
+            // No theme: a cover asked for in the conversation, whose request is its direction.
         } elseif ($references !== []) {
-            array_push($lines, '', 'Direction for this version, for its motif only (the look comes from the attached covers): ' . $style);
+            array_push($lines, '', 'Theme of this version, for its motif only (the look comes from the attached covers): ' . trim($style));
         } else {
-            array_push($lines, '', 'Direction for this version: ' . $style);
+            array_push($lines, '', 'Theme of this version: ' . trim($style));
         }
         if ($changes !== null) {
             // A change asked for in the conversation is part of this cover, also for the covers that follow it.
@@ -875,23 +877,18 @@ final class AiService
      * @param list<string> $tags as CoverDesign::tags() gives them
      * @param list<array{title: string, seriesIndex: ?float, bytes: string}> $references covers the reader chose from the library as the series' look
      */
-    public function coverPlan(array $books, string $direction, array $tags, ?string $notes, array $references = [], array $pasted = []): array
+    public function coverPlan(array $books, string $direction, array $tags, ?string $notes, array $references = [], array $pasted = [], ?array $changes = null): array
     {
-        $lines = ['Plan the covers of this set of ' . count($books) . ' books, in this order.', 'Direction for this set: ' . $direction];
-        array_push($lines, ...CoverDesign::direction(null, $tags, $notes));
-        foreach ($books as $index => $book) {
-            $draft = $book['draft'];
-            array_push($lines, '', 'Book ' . ($index + 1) . ' (bookId: ' . $book['id'] . ')',
-                'Title: ' . $draft['title'],
-                'Subtitle: ' . ($draft['subtitle'] ?? ''),
-                'Author(s): ' . implode(', ', $draft['authors']),
-                'Series: ' . trim((string) ($draft['seriesName'] ?? '')) . (($draft['seriesIndex'] ?? null) === null ? '' : ' #' . self::seriesIndex($draft['seriesIndex'])),
-                'Language: ' . ($draft['language'] ?? ''),
-                'About, spoiler-free: ' . ($draft['description'] ?? ''));
-            if (($book['brief'] ?? null) !== null && trim($book['brief']) !== '') {
-                array_push($lines, 'Research brief: ' . trim($book['brief']));
-            }
+        $lines = ['Plan the covers of this set of ' . count($books) . ' books, in this order.'];
+        if (trim($direction) !== '') {
+            $lines[] = 'Theme of this set: ' . trim($direction);
         }
+        if ($changes !== null) {
+            // A new set asked for in the conversation: the request is its direction.
+            $lines[] = 'The reader asked for this set in the conversation, which comes first: ' . $changes['change'];
+        }
+        array_push($lines, ...CoverDesign::direction(null, $tags, $notes));
+        array_push($lines, ...self::setBooks($books));
         $instructions = CoverDesign::PLAN_INSTRUCTIONS . "\n\nThe standard every cover of the set meets:\n" . CoverDesign::INSTRUCTIONS . "\n" . CoverDesign::SERIES;
         $body = self::responsesBody($instructions, implode("\n", $lines) . "\n", 'foliore_cover_plan', CoverDesign::planSchema());
         if ($references !== []) {
@@ -915,6 +912,78 @@ final class AiService
             throw new AiFailure('request_failed', 'Empty cover plan');
         }
         return $plan;
+    }
+
+    /**
+     * The themes of the covers drawn at the same time, chosen by the text
+     * model from the books before any of them is drawn: each one its own
+     * idea, unlike the others and the ones drawn before. Nothing is searched
+     * on the web: the research is there already.
+     *
+     * @param list<array{id: string, draft: array, brief: ?string}> $books one book, or a series' books in reading order
+     * @param bool $sets whether each theme is a set's, shared by all of the books
+     * @param list<string> $tags as CoverDesign::tags() gives them
+     * @param bool $references whether the reader chose covers from the library as the look
+     * @param list<string> $pasted images the reader pasted as references
+     * @param list<string> $drawn the names of the themes drawn before
+     * @return list<array{name: string, idea: string}>
+     * @throws AiFailure
+     */
+    public function coverThemes(array $books, int $count, bool $sets, array $tags, ?string $notes, bool $references, array $pasted, array $drawn, string $language): array
+    {
+        // The books first, then the choices: the requests for the same books start the same, which OpenAI reads from its prompt cache.
+        $lines = [count($books) === 1 ? 'The book:' : 'The books of this series, in reading order:'];
+        array_push($lines, ...self::setBooks($books));
+        array_push($lines, ...CoverDesign::direction(null, $tags, $notes));
+        if ($references) {
+            array_push($lines, '', 'The reader chose covers from the library as the series\' look, which every cover keeps: the themes are only about the image.');
+        }
+        array_push($lines, '', 'The reader\'s language: ' . $language . '.',
+            $sets ? 'Choose ' . $count . ' ' . ($count === 1 ? 'theme' : 'themes') . ', one for each set of covers of these books, shared by every book of the set.'
+                : 'Choose ' . $count . ' ' . ($count === 1 ? 'theme' : 'themes') . ', one for each cover of this book.');
+        if ($drawn !== []) {
+            $lines[] = 'Themes already drawn, not to repeat: ' . implode('; ', $drawn) . '.';
+        }
+        $body = self::responsesBody(CoverDesign::THEMES_INSTRUCTIONS . "\n\nThe standard every cover meets:\n" . CoverDesign::INSTRUCTIONS,
+            implode("\n", $lines) . "\n", 'foliore_cover_themes', CoverDesign::themesSchema());
+        if ($pasted !== []) {
+            $body['input'][0]['content'][] = ['type' => 'input_text', 'text' => CoverDesign::pastedNote(count($pasted), false)];
+            foreach ($pasted as $image) {
+                $body['input'][0]['content'][] = ['type' => 'input_image', 'image_url' => OpenAi::dataUrl($image), 'detail' => 'auto'];
+            }
+        }
+        unset($body['tools'], $body['tool_choice']);
+        $themes = CoverDesign::themes(self::payload($this->openAi->response($body)), $count);
+        if ($themes === null) {
+            throw new AiFailure('request_failed', 'No cover themes');
+        }
+        return $themes;
+    }
+
+    /**
+     * The books of a set as the plan and the themes read them, each with
+     * its research.
+     *
+     * @param list<array{id: string, draft: array, brief: ?string}> $books
+     * @return list<string>
+     */
+    private static function setBooks(array $books): array
+    {
+        $lines = [];
+        foreach ($books as $index => $book) {
+            $draft = $book['draft'];
+            array_push($lines, '', 'Book ' . ($index + 1) . ' (bookId: ' . $book['id'] . ')',
+                'Title: ' . $draft['title'],
+                'Subtitle: ' . ($draft['subtitle'] ?? ''),
+                'Author(s): ' . implode(', ', $draft['authors']),
+                'Series: ' . trim((string) ($draft['seriesName'] ?? '')) . (($draft['seriesIndex'] ?? null) === null ? '' : ' #' . self::seriesIndex($draft['seriesIndex'])),
+                'Language: ' . ($draft['language'] ?? ''),
+                'About, spoiler-free: ' . ($draft['description'] ?? ''));
+            if (($book['brief'] ?? null) !== null && trim($book['brief']) !== '') {
+                array_push($lines, 'Research brief: ' . trim($book['brief']));
+            }
+        }
+        return $lines;
     }
 
     /** The draft as the app describes it to the model. */

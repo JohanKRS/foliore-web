@@ -15,7 +15,7 @@ import {
   AiDataNotice, AiError, AiWorking, FINAL_FAILURES, MetadataNotes, PREVIEW_ROWS, StylePicks, useLibraryPicks, useMetadataNotes,
 } from './ai.js';
 import {
-  COVERS_AT_ONCE, CountPicker, CoverStyle, ReviewLine, SeriesReferences, coverBrief, inTurns, myMessage, nextVersions, reviewLabel, styleOf,
+  COVERS_AT_ONCE, CountPicker, CoverStyle, ReviewLine, SeriesReferences, coverBrief, coverThemes, inTurns, myMessage, reviewLabel, styleOf,
   useCoverChoices, useSeriesReferences, withImages,
 } from './ai-covers.js';
 import { Lightbox, ZoomButton } from './lightbox.js';
@@ -505,7 +505,9 @@ const coverNote = (tile, isModel, book) => (offModel(tile) && tile.references ? 
     : offModel(tile) && !isModel ? t('aiBatch.offModel') : tile?.label || seriesLabel(book) || authorsLabel(book.authors));
 /** What a set is: its idea, or the change asked for in the conversation it was drawn with. */
 const setIdea = (entry) => (entry.from ? t('aiBatch.fromSet', { number: entry.from, label: entry.label })
-  : entry.label || t(`ai.version.${entry.version}`));
+  : entry.label || entry.theme?.name || '');
+/** A set's number, with its idea when it has one. */
+const setName = (entry) => [t('aiBatch.setNumber', { number: entry.number }), setIdea(entry)].filter(Boolean).join(' · ');
 
 /** The sets of one round in the conversation, each a row of small covers that open large; a dot marks a problem the check left. */
 function ChatSets({ sets, books, onZoom }) {
@@ -513,7 +515,7 @@ function ChatSets({ sets, books, onZoom }) {
     <div class="chat-sets">
       ${sets.map((entry) => html`
         <div key=${entry.key} class="chat-set">
-          <strong>${t('aiBatch.setNumber', { number: entry.number })} · ${setIdea(entry)}</strong>
+          <strong>${setName(entry)}</strong>
           <span class="chat-set-covers">
             ${books.map((book) => {
               const tile = entry.tiles[book.id];
@@ -578,6 +580,8 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
   const models = useRef(new Map());
   // The plan of each set, made before its first cover is drawn and sent with every cover of it.
   const plans = useRef(new Map());
+  // The theme of each set, which the AI chooses from the books before the plan.
+  const themes = useRef(new Map());
   useEffect(() => () => { alive.current = false; }, []);
 
   const titles = ordered.map((book) => [book.title, seriesLabel(book) ? `(${seriesLabel(book)})` : null].filter(Boolean).join(' '));
@@ -611,7 +615,7 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
       const metadata = await draftOf(book);
       const brief = await coverBrief(book.id, metadata);
       const { candidate } = await api('ai/generate-cover', {
-        id: book.id, metadata, version: entry.version, brief, ...entry.style, set: titles, review: true, uiLanguage: language(),
+        id: book.id, metadata, theme: themes.current.get(entry.key), brief, ...entry.style, set: titles, review: true, uiLanguage: language(),
         plan: plans.current.get(entry.key), model: model ? { book: first.id, candidate: model } : undefined,
         references: picked.length ? picked : undefined, changes: changes || undefined,
       });
@@ -660,6 +664,39 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
     return !stopped.length && live(mine);
   }
 
+  /** Every book of the series, with its research, as the themes and the plans read them. */
+  const researched = () => Promise.all(ordered.map(async (book) => {
+    const metadata = await draftOf(book);
+    return { id: book.id, metadata, brief: (await coverBrief(book.id, metadata)) ?? undefined };
+  }));
+
+  /**
+   * The themes of the new sets, which the AI chooses from the books in one
+   * request, unlike the sets' themes so far. A set drawn again from another
+   * keeps its theme, and one asked for in the conversation has its request
+   * instead; without themes the sets are planned from the books alone.
+   */
+  async function chooseThemes(entries, mine) {
+    const missing = entries.filter((entry) => !entry.changes && !themes.current.has(entry.key));
+    if (!missing.length) return true;
+    setBusy({ themes: missing.length });
+    const drawn = [...themes.current.values()].map((theme) => theme.name).filter(Boolean);
+    let chosen;
+    try {
+      chosen = await coverThemes({
+        books: await researched(), count: missing.length, sets: true, style: missing[0].style, picked: missing[0].picked, drawn,
+      });
+    } catch (failure) {
+      if (live(mine)) setError(failure);
+      return false;
+    }
+    if (!live(mine)) return false;
+    const given = new Map(missing.map((entry, index) => [entry.key, chosen?.[index]]).filter(([, theme]) => theme));
+    for (const [key, theme] of given) themes.current.set(key, theme);
+    setSets((current) => current.map((entry) => (given.has(entry.key) ? { ...entry, theme: given.get(entry.key) } : entry)));
+    return true;
+  }
+
   /**
    * The plan of each set that has none yet, made by the text model with
    * every book of the set before any cover is drawn. A set whose plan
@@ -669,13 +706,13 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
     const missing = entries.filter((entry) => !plans.current.has(entry.key));
     if (!missing.length) return true;
     setBusy({ planning: missing.length });
-    const books = await Promise.all(ordered.map(async (book) => {
-      const metadata = await draftOf(book);
-      return { id: book.id, metadata, brief: (await coverBrief(book.id, metadata)) ?? undefined };
-    }));
+    const books = await researched();
     const stopped = await inTurns(missing, COVERS_AT_ONCE, async (entry) => {
       try {
-        const result = await api('ai/cover-plan', { books, version: entry.version, ...entry.style, references: entry.picked.length ? entry.picked : undefined });
+        const result = await api('ai/cover-plan', {
+          books, theme: themes.current.get(entry.key), changes: entry.changes || undefined, ...entry.style,
+          references: entry.picked.length ? entry.picked : undefined,
+        });
         plans.current.set(entry.key, result.plan);
         return live(mine);
       } catch (failure) {
@@ -703,7 +740,7 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
         whole.some((set) => set.key === entry.key) || asked.has(`${entry.key}/${id}`) ? { state: 'pending' } : tile])),
     })));
     const mine = going.current;
-    const ready = whole.length === 0 || ((await research(mine)) && (await plan(whole, mine)));
+    const ready = whole.length === 0 || ((await research(mine)) && (await chooseThemes(whole, mine)) && (await plan(whole, mine)));
     if (live(mine)) setBusy('drawing');
     const heads = covers.filter(({ book }) => book.id === first.id);
     // Once stopped, nothing more starts.
@@ -733,7 +770,7 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
   function generate() {
     const style = styleOf(choices, pasted);
     const picked = references.chosen;
-    const fresh = nextVersions(choices.sets).map((version) => newSet({ version, picked, style }));
+    const fresh = Array.from({ length: choices.sets }, () => newSet({ theme: null, picked, style }));
     setSets((current) => [...fresh, ...current]);
     const round = { kind: 'sets', key: `r${counters.current.set}`, keys: fresh.map((entry) => entry.key) };
     setChat((current) => (current
@@ -789,7 +826,7 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
           return candidate ? [{ book: index + 1, history: candidate.history || undefined,
             review: candidate.review ? { verdict: candidate.review.verdict, note: candidate.review.note } : undefined }] : [];
         });
-        return { number: set.number, from: set.from || undefined, label: set.label || undefined, covers };
+        return { number: set.number, from: set.from || undefined, label: set.label || set.theme?.name || undefined, covers };
       }).filter((set) => set.covers.length);
       return shown.length ? [{ kind: 'sets', sets: shown }] : [];
     });
@@ -845,11 +882,12 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
         if (!touched.includes(base.key)) touched.push(base.key);
       } else {
         const set = newSet({
-          version: base ? base.version : nextVersions(1)[0], picked: base ? base.picked : references.chosen,
+          theme: base ? base.theme : null, picked: base ? base.picked : references.chosen,
           style: withImages(base ? base.style : styleOf(choices, pasted), given), from: base ? base.number : 0, label: asked.label, changes,
         });
-        // A set drawn again keeps the plan of the one it comes from; the change comes first.
+        // A set drawn again keeps the plan and the theme of the one it comes from; the change comes first.
         if (base && plans.current.has(base.key)) plans.current.set(set.key, plans.current.get(base.key));
+        if (base && themes.current.has(base.key)) themes.current.set(set.key, themes.current.get(base.key));
         whole.push(set);
       }
     }
@@ -913,7 +951,7 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
   // Every cover drawn, set by set, to see large and go through; choosing one chooses its set.
   const zoomItems = sets.flatMap((entry) => ordered.filter((book) => entry.tiles[book.id]?.candidate).map((book) => ({
     id: entry.tiles[book.id].candidate.id, set: entry.key, src: apiUrl('ai/candidate', { book: book.id, id: entry.tiles[book.id].candidate.id }),
-    label: `${t('aiBatch.setNumber', { number: entry.number })} · ${book.title}`, note: setIdea(entry),
+    label: `${t('aiBatch.setNumber', { number: entry.number })} · ${book.title}`, note: setIdea(entry) || undefined,
   })));
   const openZoom = (id) => setZoom({ start: Math.max(0, zoomItems.findIndex((item) => item.id === id)) });
 
@@ -953,6 +991,7 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
       ${onChatTab ? conversation : html`
       ${busy?.research !== undefined && html`
         <${AiWorking} label=${t('aiBatch.researching', { done: busy.research, total: busy.total })} />`}
+      ${busy?.themes && html`<${AiWorking} label=${t('ai.choosingThemes')} />`}
       ${busy?.planning && html`<${AiWorking} label=${t('aiBatch.planning', { count: busy.planning })} />`}
       ${busy === 'drawing' && html`
         <${AiWorking} label=${t('aiBatch.progressSeries', { done: tiles.filter(finished).length, total: tiles.length })} />`}
