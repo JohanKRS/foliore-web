@@ -338,6 +338,96 @@ final class LibraryApiTest extends TestCase
         }
     }
 
+    /**
+     * The reader's copy (books/read): editing a book's details does not make
+     * the server prepare it again, nor the browser download it again; a cover
+     * chosen in Foliore does.
+     */
+    public function testReaderOpensWithoutPreparingAgainAfterEdits(): void
+    {
+        [$app, $cookies, $csrf] = $this->installed();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Draft']))['bookId'];
+        $blobs = fn (): int => count(glob($this->root . '/data/blobs/*') ?: []);
+        $read = fn (): array => self::body($this->request($app, 'GET', 'books/read', null, $cookies, [], '127.0.0.1', ['id' => $bookId]));
+        $fileOf = function (array $opened) use ($app, $cookies): string {
+            parse_str((string) parse_url($opened['file'], PHP_URL_QUERY), $query);
+            $file = $this->rawRequest($app, 'GET', $query, '', $cookies);
+            $this->assertSame(200, $file->status);
+            $path = $this->temporaryDir() . '/read.epub';
+            file_put_contents($path, $file->output());
+            return $path;
+        };
+        $coverIn = static function (string $path): string {
+            $archive = \Foliore\Epub\EpubArchive::open($path);
+            $parsed = (new \Foliore\Epub\EpubParser())->parse($archive);
+            $bytes = (string) $archive->readBytes((string) $parsed['coverPath']);
+            $archive->close();
+            return $bytes;
+        };
+
+        // A book never prepared reads its original: nothing is written.
+        $first = $read();
+        $this->assertSame(1, $first['book']['revision']);
+        $this->assertSame('IMPORTED', $first['book']['status']);
+        $this->assertSame(null, $first['reading']['position']);
+        $this->assertSame([], $first['reading']['bookmarks']);
+        $original = $first['version'];
+        $this->assertTrue(str_ends_with($first['file'], '&v=' . $original));
+        $this->assertSame('Draft', (function (string $path): ?string {
+            $archive = \Foliore\Epub\EpubArchive::open($path);
+            return (new \Foliore\Epub\EpubParser())->parse($archive)['metadata']['title'];
+        })($fileOf($first)));
+
+        $this->now += 10;
+        $metadata = ['title' => 'Final', 'authors' => ['Ana']];
+        $this->assertSame(200, $this->request($app, 'POST', 'books/update', ['id' => $bookId, 'metadata' => $metadata], $cookies, $csrf)->status);
+        $again = $read();
+        $this->assertSame($original, $again['version'], 'new details do not change what the reader reads');
+        $this->assertSame('Final', $again['book']['title']);
+        $this->assertSame(2, $again['book']['revision']);
+
+        // Once prepared (an export), the reader keeps that EPUB through later edits.
+        $export = self::body($this->request($app, 'POST', 'books/export', ['id' => $bookId], $cookies, $csrf));
+        $prepared = $read()['version'];
+        $this->assertTrue($prepared !== $original);
+        $this->assertTrue(str_contains($export['download'], 'v=' . $prepared));
+        $files = $blobs();
+        $this->now += 10;
+        $this->assertSame(200, $this->request($app, 'POST', 'books/update', ['id' => $bookId, 'metadata' => ['title' => 'Later'] + $metadata], $cookies, $csrf)->status);
+        $later = $read();
+        $this->assertSame($prepared, $later['version']);
+        $this->assertSame('OUTDATED_PREPARED', $later['book']['status'], 'the reader does not prepare it');
+        $this->assertSame($files, $blobs());
+
+        // A cover chosen in Foliore shows in the reader: the book is prepared with it, once.
+        $jpeg = self::jpeg(800, 1200, [200, 0, 0]);
+        $this->assertSame(200, $this->rawRequest($app, 'POST', ['api' => 'books/cover', 'id' => $bookId], $jpeg, $cookies, $csrf)->status);
+        $withCover = $read();
+        $this->assertTrue($withCover['version'] !== $prepared);
+        $this->assertSame('PREPARED', $withCover['book']['status']);
+        $cover = $coverIn($fileOf($withCover));
+        $this->assertSame([800, 1200], array_slice(getimagesizefromstring($cover), 0, 2), 'the chosen cover is in the EPUB read');
+        $this->assertSame($withCover['version'], $read()['version'], 'and it is not prepared again');
+
+        // The EPUB's own cover again: the original, which has it.
+        $this->assertSame(200, $this->request($app, 'POST', 'books/recover-cover', ['id' => $bookId], $cookies, $csrf)->status);
+        $this->assertSame($original, $read()['version']);
+
+        // Any other version asks for the prepared EPUB, as exports always did.
+        $file = $this->rawRequest($app, 'GET', ['api' => 'books/file', 'id' => $bookId, 'v' => 'old'], '', $cookies);
+        $this->assertSame(200, $file->status);
+        $this->assertTrue(str_contains($file->headers['Content-Disposition'], 'Later.epub'));
+
+        $this->assertSame(401, $this->request($app, 'GET', 'books/read', null, [], [], '127.0.0.1', ['id' => $bookId])->status);
+        $this->assertSame('book_not_found', self::errorCode($this->request($app, 'GET', 'books/read', null, $cookies, [], '127.0.0.1', ['id' => 'nope'])));
+
+        // The list carries each large cover's version, for a book's page to show at once.
+        $listed = self::body($this->request($app, 'GET', 'books', null, $cookies))['books'][0];
+        $detail = self::body($this->request($app, 'GET', 'books/get', null, $cookies, [], '127.0.0.1', ['id' => $bookId]))['book'];
+        $this->assertSame($detail['coverFull'], $listed['coverFull']);
+        $this->assertTrue(is_string($listed['coverFull']));
+    }
+
     public function testTrash(): void
     {
         [$app, $cookies, $csrf] = $this->installed();

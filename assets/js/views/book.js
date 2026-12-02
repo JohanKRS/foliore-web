@@ -13,6 +13,7 @@ import { Cover } from './library.js';
 import { sendToKindle } from '../kindle.js';
 import { KindleProgress, KindleResult, kindleFailure } from './kindle.js';
 import { ShareFlow } from './share.js';
+import { knownBook, loadDetails, rememberDetails } from '../books.js';
 
 // Covers go up as JPEG no larger than the server keeps (1400 × 2100), so a
 // photo from a phone fits any host's upload limit.
@@ -162,6 +163,15 @@ function DescriptionDialog({ value, onApply, onClose }) {
     <//>`;
 }
 
+/** The details that just arrived, keeping what was typed into the fields meanwhile. */
+function keepEdits(current, before, after) {
+  const next = { ...after };
+  for (const key of Object.keys(current)) {
+    if (JSON.stringify(current[key]) !== JSON.stringify(before[key])) next[key] = current[key];
+  }
+  return next;
+}
+
 /** The unsaved-changes question the app asks before leaving a book. */
 function LeaveDialog({ saving, onSave, onDiscard, onClose }) {
   return html`
@@ -185,8 +195,12 @@ function LeaveDialog({ saving, onSave, onDiscard, onClose }) {
  */
 export function BookView({ id, onChanged, onTrash, banner }) {
   const wide = useWide();
-  const [book, setBook] = useState(null);
-  const [draft, setDraft] = useState(null);
+  // The page shows at once what is known (see books.js): the book's details
+  // from a moment ago, or its line from the library, marked partial, until
+  // the details arrive. The view is keyed by the book, so this runs once per book.
+  const [known] = useState(() => knownBook(id));
+  const [book, setBook] = useState(known.book);
+  const [draft, setDraft] = useState(() => (known.book ? draftFrom(known.book) : null));
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(null);
   const [notice, setNotice] = useState(null);
@@ -208,12 +222,29 @@ export function BookView({ id, onChanged, onTrash, banner }) {
     window.scrollTo(0, 0);
   }, [id]);
 
+  const shown = useRef(book);
+  shown.current = book;
+
   useEffect(() => {
-    api('books/get', undefined, { id }).then((result) => {
-      setBook(result.book);
-      setDraft(draftFrom(result.book));
-    }, setError);
+    if (known.fresh) return undefined;
+    let alive = true;
+    loadDetails(id).then((next) => {
+      if (!alive) return;
+      const before = shown.current;
+      setBook(next);
+      setDraft((current) => (current && before ? keepEdits(current, draftFrom(before), draftFrom(next)) : draftFrom(next)));
+    }, (failure) => {
+      if (!alive) return;
+      // What the page shows from before stays, unless it was only the library's line or the book is gone.
+      if (!shown.current || shown.current.partial || failure.code === 'book_not_found') setError(failure);
+    });
+    return () => { alive = false; };
   }, [id]);
+
+  // Every version of the book from the server is remembered, for the next visit.
+  useEffect(() => {
+    if (book && !book.partial && book !== known.book) rememberDetails(book);
+  }, [book]);
 
   // The slide from the library waits for the book (see transition.js).
   useLayoutEffect(() => {
@@ -324,7 +355,7 @@ export function BookView({ id, onChanged, onTrash, banner }) {
     setKindle({ report });
     setBusy(null);
     try {
-      setBook((await api('books/get', undefined, { id })).book);
+      setBook(await loadDetails(id));
       onChanged();
     } catch {
       // The page keeps the book as it was; the next visit shows it current.
@@ -353,9 +384,9 @@ export function BookView({ id, onChanged, onTrash, banner }) {
 
   const restore = () => run('restore', async () => {
     await api('books/restore', { ids: [id] });
-    const result = await api('books/get', undefined, { id });
-    setBook(result.book);
-    setDraft(draftFrom(result.book));
+    const restored = await loadDetails(id);
+    setBook(restored);
+    setDraft(draftFrom(restored));
     await onChanged();
   });
 
@@ -394,7 +425,9 @@ export function BookView({ id, onChanged, onTrash, banner }) {
     const value = event.currentTarget.value;
     setDraft((current) => ({ ...current, [name]: value }));
   };
-  const bind = (name) => ({ id: fieldId(name), value: draft[name], onInput: set(name) });
+  // Until the details arrive the fields show the library's values and cannot change yet.
+  const partial = Boolean(book.partial);
+  const bind = (name) => ({ id: fieldId(name), value: draft[name], onInput: set(name), readOnly: partial });
   const errorField = fieldOf(saveError);
   const fieldError = (name) => (errorField === name ? errorText(saveError) : null);
 
@@ -403,7 +436,7 @@ export function BookView({ id, onChanged, onTrash, banner }) {
   const seriesIndex = Number(draft.seriesIndex.trim().replace(',', '.'));
   const series = seriesLabel({ seriesName: draft.seriesName, seriesIndex: draft.seriesIndex.trim() !== '' && Number.isFinite(seriesIndex) ? seriesIndex : null });
   const coverSrc = coverUrl(book.id, book.coverFull, true) || coverUrl(book.id, book.cover);
-  const working = busy !== null || Boolean(sharing);
+  const working = busy !== null || Boolean(sharing) || partial;
   const description = displayDescription(draft.description);
   const readLabel = t(book.reading?.fraction != null ? 'book.continueReading' : 'reader.read');
   const saveLabel = busy === 'save' ? t('status.saving') : t('action.save');
@@ -458,13 +491,15 @@ export function BookView({ id, onChanged, onTrash, banner }) {
           <div class="section-head">
             <h2 class="section-heading accent">${t('book.about')}</h2>
             <button type="button" class="chrome-button accent" aria-label=${t('book.editDescription')} title=${t('book.editDescription')}
-              onClick=${() => setDialog('description')}>
+              disabled=${partial} onClick=${() => setDialog('description')}>
               <span class="icon icon-edit" aria-hidden="true"></span>
             </button>
           </div>
-          ${description
-            ? html`<p class="description">${description}</p>`
-            : html`<p class="description muted">${t('book.noDescription')}</p>`}
+          ${partial
+            ? html`<p class="description muted">${t('status.loading')}</p>`
+            : description
+              ? html`<p class="description">${description}</p>`
+              : html`<p class="description muted">${t('book.noDescription')}</p>`}
         </section>
 
         <form id=${formId} class="book-section metadata" onSubmit=${save} novalidate>
@@ -533,7 +568,7 @@ export function BookView({ id, onChanged, onTrash, banner }) {
           <${Ornament} />
           <div class="info-rows">
             <${InfoRow} icon="description" label=${t('book.revision')} value=${`${book.revision} · ${formatDateTime(book.updatedAt)}`} />
-            <${InfoRow} icon="folder" label=${t('book.fileSize')} value=${formatBytes(book.fileSizeBytes)} />
+            <${InfoRow} icon="folder" label=${t('book.fileSize')} value=${partial ? '…' : formatBytes(book.fileSizeBytes)} />
             <${InfoRow} icon="calendar" label=${t('book.importedAt')} value=${formatDate(book.importedAt)} />
           </div>
           ${!wide && html`
@@ -542,12 +577,12 @@ export function BookView({ id, onChanged, onTrash, banner }) {
                 <span class="icon icon-download" aria-hidden="true"></span>${exportLabel}
               </button>
             </div>`}
-          <p class="hint">${t('book.downloadHint', { name: book.exportFileName })}</p>
+          ${!partial && html`<p class="hint">${t('book.downloadHint', { name: book.exportFileName })}</p>`}
         </section>
 
         <p class="book-footer">
-          <button type="button" class="footer-link" onClick=${() => setDialog('originals')}>${t('book.originals')}</button>
-          <button type="button" class="footer-link" onClick=${() => setDialog('technical')}>${t('book.technical')}</button>
+          <button type="button" class="footer-link" disabled=${partial} onClick=${() => setDialog('originals')}>${t('book.originals')}</button>
+          <button type="button" class="footer-link" disabled=${partial} onClick=${() => setDialog('technical')}>${t('book.technical')}</button>
           <button type="button" class="footer-link danger" disabled=${working} onClick=${moveToTrash}>${t('book.moveToTrash')}</button>
         </p>
       </div>

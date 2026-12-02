@@ -59,6 +59,17 @@ final class Books
         return (int) $this->pdo->query('SELECT COUNT(*) FROM book')->fetchColumn();
     }
 
+    /** When each book in the Trash was moved there, by book id (the library's list checks this on every visit). @return array<string, string> */
+    public function trashedAt(): array
+    {
+        $rows = $this->pdo->query('SELECT id, trashed_at FROM book WHERE trashed_at IS NOT NULL')->fetchAll();
+        $trashed = [];
+        foreach ($rows as $row) {
+            $trashed[(string) $row['id']] = (string) $row['trashed_at'];
+        }
+        return $trashed;
+    }
+
     public function trashCount(): int
     {
         return (int) $this->pdo->query('SELECT COUNT(*) FROM book WHERE trashed_at IS NOT NULL')->fetchColumn();

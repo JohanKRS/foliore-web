@@ -713,6 +713,7 @@
   "error.prepare_failed": "无法准备 EPUB。详细信息在 PHP 错误日志中。",
   "error.recovery_key_required": "请输入恢复密钥，以便图书仍可读取。",
   "error.requirements_not_met": "服务器缺少 Foliore Web 所需的组件。请返回服务器检查。",
+  "error.server_busy": "服务器暂时繁忙。请稍等片刻后重试。",
   "error.server_error": "服务器出错了。详细信息在 PHP 错误日志中。",
   "error.title_required": "保存前请输入书名。",
   "error.too_large": "文件超过 256 MB。",

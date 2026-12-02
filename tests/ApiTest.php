@@ -262,4 +262,17 @@ final class ApiTest extends TestCase
             $this->assertSame($expected, \Foliore\Api\AuthController::preferredLanguage($request), $header);
         }
     }
+
+    /** A database another request holds for too long answers 503 server_busy, which the page asks again for, not a server error. */
+    public function testBusyDatabaseIsATemporaryAnswer(): void
+    {
+        $busy = new \PDOException('SQLSTATE[HY000]: General error: 5 database is locked');
+        $busy->errorInfo = ['HY000', 5, 'database is locked'];
+        $other = new \PDOException('SQLSTATE[HY000]: General error: 1 no such table: book');
+        $other->errorInfo = ['HY000', 1, 'no such table: book'];
+        $check = \Closure::bind(static fn (\Throwable $error): bool => App::busy($error), null, App::class);
+        $this->assertTrue($check($busy));
+        $this->assertFalse($check($other));
+        $this->assertFalse($check(new \RuntimeException('database is locked')));
+    }
 }

@@ -5,6 +5,8 @@ import { useUploads } from '../uploads.js';
 import { ebookFormat } from '../convert.js';
 import { navigate, routeDirection } from '../transition.js';
 import { coverUrl } from '../format.js';
+import { forgetBooks, forgetDetails, loadList, rememberSummaries } from '../books.js';
+import { resetAiStatus } from './ai.js';
 import { Notice, Snackbar } from './common.js';
 import { ChromeContext } from './chrome.js';
 import { BookView } from './book.js';
@@ -69,9 +71,11 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
   const reloadTimer = useRef(null);
   const reloading = useRef(null);
 
-  const loadBooks = useCallback(async () => {
+  const loadBooks = useCallback(async (first = false) => {
     try {
-      const result = await api('books');
+      // The first list may already be on its way, asked for as the page started (see books.js).
+      const result = await (first === true ? loadList() : api('books'));
+      rememberSummaries(result.books);
       setBooks(result.books);
       setTrashCount(result.trash || 0);
       setBooksError(null);
@@ -101,6 +105,7 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
   /** Deleting moves books to the Trash, with an Undo for a few seconds. */
   const moveToTrash = useCallback(async (ids) => {
     const result = await api('books/trash', { ids });
+    ids.forEach(forgetDetails);
     await changed();
     setTrashed({ ids, count: result.trashed });
   }, [changed]);
@@ -120,8 +125,13 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
 
   useEffect(() => {
     whenSignedOut(onSignedOut);
-    loadBooks();
-    return () => whenSignedOut(null);
+    loadBooks(true);
+    return () => {
+      whenSignedOut(null);
+      // Whoever signs in next starts from nothing.
+      forgetBooks();
+      resetAiStatus();
+    };
   }, []);
 
   // The screen shown, for the hash listener (the library and a book slide into each other).

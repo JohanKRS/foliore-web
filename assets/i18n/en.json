@@ -713,6 +713,7 @@
   "error.prepare_failed": "The EPUB could not be prepared. The details are in the PHP error log.",
   "error.recovery_key_required": "Type the recovery key to keep the books readable.",
   "error.requirements_not_met": "The server is missing something Foliore Web needs. Go back to the server check.",
+  "error.server_busy": "The server is busy for a moment. Wait a little and try again.",
   "error.server_error": "Something went wrong on the server. The details are in the PHP error log.",
   "error.title_required": "Enter a title before saving.",
   "error.too_large": "The file is larger than 256 MB.",

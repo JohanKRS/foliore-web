@@ -84,6 +84,7 @@ final class Router
             'POST books/prepare' => $library->prepare($request),
             'POST books/export' => $library->export($request),
             'POST books/open' => $library->open($request),
+            'GET books/read' => $library->read($request),
             'POST books/delete-original' => $library->deleteOriginal($request),
             'POST books/cover-from-url' => $library->coverFromUrl($request),
             'GET shares' => $shares->list($request),

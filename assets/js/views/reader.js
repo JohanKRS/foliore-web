@@ -10,6 +10,7 @@ import { keepBook, keptBook, placeHere, rememberPlace, sendPending, touchBook, u
 import { errorText, t } from '../i18n.js';
 import { ChoiceGroup, Dialog, Notice } from './common.js';
 import { Publication, parseBookLink } from '../reader/publication.js';
+import { loadReading } from '../books.js';
 import { ReaderFrame } from '../reader/frame.js';
 
 const PREFERENCES_KEY = 'foliore.reader.preferences';
@@ -83,15 +84,6 @@ function wholeBook({ publication, nav, locator }) {
   if (!sections?.length || !nav) return null;
   return Math.min(1, Math.max(0, (nav.section + (locator?.progression || 0)) / sections.length));
 }
-/** The version of the prepared EPUB, from its address (books/file&v=...). */
-function fileVersion(file) {
-  try {
-    return new URL(file, document.baseURI).searchParams.get('v') || '';
-  } catch {
-    return '';
-  }
-}
-
 const offlineError = (error) => error instanceof ApiError && error.status === 0;
 
 let tokens = 0;
@@ -132,8 +124,10 @@ export function ReaderView({ id, account: who }) {
     savePreferences(prefs);
   }, [prefs]);
 
-  // Opens the book: its prepared EPUB (the copy kept here when it is the same
-  // version, or the one kept here when there is no connection) and where it was left.
+  // Opens the book: the EPUB the server says to read (the copy kept here when
+  // it is the same version, or the one kept here when there is no connection)
+  // and where it was left. One request says all that (books/read, started with
+  // the page); the kept copy and the reader's scripts are read meanwhile.
   useEffect(() => {
     let cancelled = false;
     let opened = null;
@@ -144,29 +138,32 @@ export function ReaderView({ id, account: who }) {
         return;
       }
       try {
-        // A place read here offline first, so the server's place below is the newest one.
-        await sendPending(account);
-        const reading = api('reading', undefined, { id }).catch(() => null);
+        // Places read here offline go to the server meanwhile; the newer of the
+        // server's place and the one kept here wins below either way.
+        sendPending(account);
+        const loading = readerScripts().catch(() => SCRIPTS());
+        const keeping = keptBook(account, id);
         let details;
         let bytes;
+        let saved = null;
         let away = false;
         try {
-          const open = await api('books/open', { id });
+          const open = await (attempt === 0 ? loadReading(id) : api('books/read', undefined, { id }));
           details = open.book;
-          const version = fileVersion(open.file);
-          const kept = await keptBook(account, id);
-          if (kept && kept.version === version) {
+          saved = open.reading;
+          const kept = await keeping;
+          if (kept && kept.version === open.version) {
             bytes = kept.bytes;
             touchBook(account, id);
           } else {
             const response = await fetch(open.file, { credentials: 'same-origin', cache: 'no-store' });
             if (!response.ok) throw new ApiError(response.status, 'file_missing');
             bytes = await response.arrayBuffer();
-            keepBook(account, details, version, bytes.slice(0));
+            keepBook(account, details, open.version, bytes.slice(0));
           }
         } catch (error) {
           // Without a connection, the copy kept in this browser.
-          const kept = offlineError(error) ? await keptBook(account, id) : null;
+          const kept = offlineError(error) ? await keeping : null;
           if (!kept) throw error;
           details = kept.book;
           bytes = kept.bytes;
@@ -178,8 +175,7 @@ export function ReaderView({ id, account: who }) {
         setOffline(away);
         document.title = `${details.title} · Foliore`;
         const opening = await Publication.open(bytes);
-        const saved = await reading;
-        scripts.current = await readerScripts().catch(() => SCRIPTS());
+        scripts.current = await loading;
         if (cancelled) {
           opening.close();
           return;

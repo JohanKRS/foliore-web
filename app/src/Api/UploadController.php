@@ -109,6 +109,8 @@ final class UploadController
     {
         $session = Guard::session($this->app, $request);
         $key = Guard::libraryKey($this->app, $session);
+        // Reading, checking and encrypting a large book may outlast a slow host's default limit.
+        @set_time_limit(300);
         $upload = $this->upload($request->json()['id'] ?? null, 'receiving');
         if ((int) $upload['received'] !== (int) $upload['size']) {
             throw new HttpError(409, 'upload_incomplete', 'Some parts are missing.', ['received' => (int) $upload['received']]);

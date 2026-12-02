@@ -150,14 +150,41 @@ final class Reading
      */
     public function activity(array $hashes): array
     {
+        $progress = $this->pdo->query('SELECT book_id, content_hash, fraction, read_at FROM reading_progress');
+        $positions = $this->pdo->query("SELECT book_id, record_json FROM reading_record WHERE kind = 'position'");
+        return $this->collect($hashes, $progress, $positions);
+    }
+
+    /**
+     * The same for one book, reading only its own rows (a book's page asks for it).
+     *
+     * @return array{fraction: ?float, lastReadAt: int}|null
+     */
+    public function activityOf(string $bookId, string $contentHash): ?array
+    {
+        $progress = $this->pdo->prepare('SELECT book_id, content_hash, fraction, read_at FROM reading_progress WHERE book_id = ?');
+        $progress->execute([$bookId]);
+        $positions = $this->pdo->prepare("SELECT book_id, record_json FROM reading_record WHERE kind = 'position' AND book_id = ?");
+        $positions->execute([$bookId]);
+        return $this->collect([$bookId => $contentHash], $progress, $positions)[$bookId] ?? null;
+    }
+
+    /**
+     * @param array<string, string> $hashes
+     * @param iterable<array<string, mixed>> $progress rows of reading_progress
+     * @param iterable<array<string, mixed>> $positions position rows of reading_record
+     * @return array<string, array{fraction: ?float, lastReadAt: int}>
+     */
+    private function collect(array $hashes, iterable $progress, iterable $positions): array
+    {
         $activity = [];
-        foreach ($this->pdo->query('SELECT book_id, content_hash, fraction, read_at FROM reading_progress') as $row) {
+        foreach ($progress as $row) {
             $bookId = (string) $row['book_id'];
             if (($hashes[$bookId] ?? null) === $row['content_hash']) {
                 $activity[$bookId] = ['fraction' => (float) $row['fraction'], 'lastReadAt' => (int) $row['read_at']];
             }
         }
-        foreach ($this->pdo->query("SELECT book_id, record_json FROM reading_record WHERE kind = 'position'") as $row) {
+        foreach ($positions as $row) {
             $bookId = (string) $row['book_id'];
             $record = Json::decodeObject((string) $row['record_json']);
             if (($hashes[$bookId] ?? null) !== $record->get('contentHash')) {

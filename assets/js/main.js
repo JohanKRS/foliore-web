@@ -2,7 +2,8 @@ import { html, render, useState, applyTheme } from './lib.js';
 import { api, setCsrf } from './api.js';
 import { loadLanguage, t } from './i18n.js';
 import { rememberUsername } from './views/common.js';
-import { followAccount, sendPending } from './offline.js';
+import { followAccount, keptFor, sendPending } from './offline.js';
+import { forgetBooks, startEarly } from './books.js';
 import { registerServiceWorker } from './pwa.js';
 import { InstallView } from './views/install.js';
 import { LoginView } from './views/login.js';
@@ -21,6 +22,8 @@ async function loadState() {
   // What this browser kept offline belongs to the account signed in, and goes with it.
   await followAccount(state);
   account = state.authenticated && state.account ? state.account.id : null;
+  // What started loading with the page belonged to whoever was signed in before.
+  if (!account) forgetBooks();
   sendPending(account);
   await loadLanguage(state.language);
   return state;
@@ -77,8 +80,12 @@ async function boot() {
     render(vnode, root);
   };
   try {
-    if (readerBook) ({ ReaderView } = await import('./views/reader.js'));
-    const state = await loadState();
+    // Someone was signed in here: what the first screen shows starts loading now, not after the state.
+    if (keptFor()) startEarly(readerBook);
+    const [state] = await Promise.all([
+      loadState(),
+      readerBook && import('./views/reader.js').then((module) => { ReaderView = module.ReaderView; }),
+    ]);
     show(html`<${App} initial=${state} />`);
   } catch (error) {
     await loadLanguage(navigator.language).catch(() => {});

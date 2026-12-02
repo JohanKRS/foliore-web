@@ -99,8 +99,15 @@ final class LibraryController
         if ($book === null) {
             throw new HttpError(404, 'book_not_found');
         }
-        $activity = $this->readingActivity([$book]);
-        return Response::json(['book' => self::detail($book, $books) + ['reading' => $activity[$book['book']['id']] ?? null]]);
+        return Response::json(['book' => self::detail($book, $books) + ['reading' => $this->readingActivityOf($book)]]);
+    }
+
+    /** One book's progress and when it was last read, from its own rows only. */
+    private function readingActivityOf(array $item): ?array
+    {
+        $deviceId = (string) $this->app->settings()->get('device_id', 'web');
+        return (new Reading($this->app->pdo(), $deviceId, fn (): int => $this->app->nowMillis()))
+            ->activityOf((string) $item['book']['id'], (string) $item['book']['originalHashSha256']);
     }
 
     /**
@@ -224,6 +231,26 @@ final class LibraryController
         ]);
     }
 
+    /**
+     * GET books/read?id=: everything the reader needs to open a book in one
+     * answer: the book, the address and version of the EPUB it reads (see
+     * Editor::readingCopy, which only prepares the book when its cover changed)
+     * and where it was left, with its bookmarks. A GET, so the page can ask for
+     * it while it starts; the session cookie never goes with a request from
+     * another site (SameSite=Strict).
+     */
+    public function read(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        [$book, $blobId] = $this->editor()->readingCopy($this->bookId($request->query['id'] ?? null), Guard::libraryKey($this->app, $session));
+        return Response::json([
+            'book' => self::detail($book, new Books($this->app->pdo())),
+            'file' => 'index.php?api=books/file&id=' . rawurlencode($book['book']['id']) . '&v=' . rawurlencode($blobId),
+            'version' => $blobId,
+            'reading' => (new ReadingController($this->app))->stateOf($book['book']['id'], $book['book']['originalHashSha256']),
+        ]);
+    }
+
     /** The book for the reader: its prepared EPUB is made current and its address returned. */
     public function open(Request $request): Response
     {
@@ -235,16 +262,21 @@ final class LibraryController
         ]);
     }
 
-    /** The prepared EPUB, as a download. */
+    /**
+     * The prepared EPUB, as a download; or, when v names the book's original
+     * EPUB (the reader's copy, see read()), that one.
+     */
     public function file(Request $request): Response
     {
         $session = Guard::session($this->app, $request);
         $book = (new Books($this->app->pdo()))->get($this->bookId($request->query['id'] ?? null));
-        if ($book === null || $book['book']['preparedFilePath'] === null) {
+        $original = $book === null ? null : $book['book']['originalFilePath'];
+        $blobId = $original !== null && ($request->query['v'] ?? null) === $original ? $original : ($book['book']['preparedFilePath'] ?? null);
+        if ($blobId === null) {
             throw new HttpError(404, 'not_found');
         }
         return $this->download(
-            $book['book']['preparedFilePath'],
+            $blobId,
             Guard::libraryKey($this->app, $session),
             PreparedEpub::exportFileName($book['metadata']['title'], $book['metadata']['authors']),
             'application/epub+zip',
@@ -309,6 +341,8 @@ final class LibraryController
             'updatedAt' => $book['updatedAt'],
             'revision' => $book['revision'],
             'cover' => $book['coverThumbPath'],
+            // The large cover's version too, so a book's page can show it before its details arrive.
+            'coverFull' => $book['coverImagePath'],
             'trashedAt' => $book['trashedAt'],
         ];
     }
@@ -326,7 +360,6 @@ final class LibraryController
             'lastExportedAt' => $book['lastExportedAt'],
             'technicalStatus' => $book['technicalStatus'],
             'prepared' => $book['preparedFilePath'] !== null,
-            'coverFull' => $book['coverImagePath'],
             'technical' => $item['technical'],
             'originals' => array_map(static fn (array $original): array => [
                 'id' => $original['id'],

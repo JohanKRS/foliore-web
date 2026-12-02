@@ -156,6 +156,17 @@ final class Editor
     /** Writes the prepared EPUB with the library's metadata and cover. */
     public function prepare(string $bookId, LibraryKey $key): array
     {
+        return $this->oneAtATime($bookId, fn (): array => $this->write($bookId, $key));
+    }
+
+    /**
+     * Decrypts the original, writes the prepared EPUB and encrypts it: the
+     * heaviest work a request does, so it runs inside oneAtATime().
+     */
+    private function write(string $bookId, LibraryKey $key): array
+    {
+        // A large book on a slow host may need longer than the host's default limit.
+        @set_time_limit(300);
         $current = $this->require($bookId);
         $source = $this->temp->create('.epub');
         $destination = $this->temp->create('.epub');
@@ -214,15 +225,111 @@ final class Editor
         });
     }
 
-    /** The book with a current prepared EPUB, preparing it first when needed (the reader opens it). */
+    /**
+     * The book with a current prepared EPUB, preparing it first when needed
+     * (export, Kindle and share links send it). Requests that ask at the same
+     * time wait for the one preparing and use its EPUB.
+     */
     public function ensurePrepared(string $bookId, LibraryKey $key): array
     {
         $current = $this->require($bookId);
-        $prepared = $current['book']['preparedFilePath'];
-        if ($prepared === null || $current['book']['status'] === 'OUTDATED_PREPARED' || $this->blobs->info($prepared) === null) {
-            $current = $this->prepare($bookId, $key);
+        if ($this->preparedIsCurrent($current)) {
+            return $current;
         }
-        return $current;
+        return $this->oneAtATime($bookId, function () use ($bookId, $key): array {
+            $current = $this->require($bookId);
+            return $this->preparedIsCurrent($current) ? $current : $this->write($bookId, $key);
+        });
+    }
+
+    /**
+     * The EPUB the reader opens, as [book, blob id]. The reader shows the
+     * book's text, pictures and cover page, never the details kept in its
+     * package (title, authors, description...), so editing those does not
+     * make the book be prepared again, nor downloaded again by the browser:
+     *
+     * - the prepared EPUB, when the cover has not changed since it was written;
+     * - otherwise the original, when the cover is the book's own (as imported,
+     *   or read again from the EPUB);
+     * - otherwise (a cover chosen in Foliore) the prepared EPUB, made current.
+     *
+     * @return array{0: array, 1: string}
+     */
+    public function readingCopy(string $bookId, LibraryKey $key): array
+    {
+        $current = $this->require($bookId);
+        $book = $current['book'];
+        $covers = $this->coverChanges($bookId);
+        $prepared = $book['preparedFilePath'];
+        if ($prepared !== null && !$covers['sincePrepared'] && $this->blobs->info($prepared) !== null) {
+            return [$current, $prepared];
+        }
+        if ($covers['last'] !== 'cover_updated' && $this->blobs->info($book['originalFilePath']) !== null) {
+            return [$current, $book['originalFilePath']];
+        }
+        $current = $this->ensurePrepared($bookId, $key);
+        return [$current, (string) $current['book']['preparedFilePath']];
+    }
+
+    /**
+     * From the book's changes: the last change of its cover (cover_updated for
+     * a cover chosen in Foliore, cover_recovered for the EPUB's own, or null)
+     * and whether the cover changed after the prepared EPUB was written.
+     *
+     * @return array{last: ?string, sincePrepared: bool}
+     */
+    private function coverChanges(string $bookId): array
+    {
+        $last = null;
+        $sincePrepared = false;
+        foreach ($this->books->changes($bookId) as $line) {
+            $type = json_decode($line, true)['type'] ?? null;
+            if ($type === 'prepared_epub') {
+                $sincePrepared = false;
+            } elseif ($type === 'cover_updated' || $type === 'cover_recovered') {
+                $last = $type;
+                $sincePrepared = true;
+            }
+        }
+        return ['last' => $last, 'sincePrepared' => $sincePrepared];
+    }
+
+    private function preparedIsCurrent(array $book): bool
+    {
+        $prepared = $book['book']['preparedFilePath'];
+        return $prepared !== null && $book['book']['status'] !== 'OUTDATED_PREPARED' && $this->blobs->info($prepared) !== null;
+    }
+
+    /**
+     * Runs $work while holding the book's lock, so one request at a time
+     * prepares a book: opening it again and again, or from two devices, does
+     * not decrypt and encrypt it again in parallel. Without a lock (a folder
+     * that cannot be written), the work runs as it did before.
+     *
+     * @template T
+     * @param callable(): T $work
+     * @return T
+     */
+    private function oneAtATime(string $bookId, callable $work): mixed
+    {
+        $dir = $this->temp->directory();
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0750, true);
+        }
+        $path = $dir . '/prepare-' . hash('sha256', $bookId) . '.lock';
+        $handle = @fopen($path, 'c');
+        if ($handle === false) {
+            return $work();
+        }
+        try {
+            // A fresh time, so the clean-up of old temporary files leaves it alone.
+            @touch($path);
+            @flock($handle, LOCK_EX);
+            return $work();
+        } finally {
+            @flock($handle, LOCK_UN);
+            fclose($handle);
+        }
     }
 
     /**
@@ -284,9 +391,9 @@ final class Editor
     public function deleteExpiredTrash(): int
     {
         $expired = [];
-        foreach ($this->books->shelf(false) as $item) {
-            if (Trash::expired($item['book']['trashedAt'], $this->now)) {
-                $expired[] = $item['book']['id'];
+        foreach ($this->books->trashedAt() as $bookId => $trashedAt) {
+            if (Trash::expired($trashedAt, $this->now)) {
+                $expired[] = $bookId;
             }
         }
         return $expired === [] ? 0 : $this->delete($expired);
