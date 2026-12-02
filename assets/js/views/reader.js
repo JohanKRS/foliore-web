@@ -389,10 +389,6 @@ export function ReaderView({ id, account: who }) {
       <div class="reader-page">
         <div class="reader-host" ref=${host}></div>
         ${!ready && html`<div class="reader-loading" role="status"><span class="spinner" aria-hidden="true"></span><span>${t('reader.loading')}</span></div>`}
-        ${!chrome && html`
-          <button type="button" class="reader-show" onClick=${() => setChrome(true)} aria-label=${t('reader.showControls')} title=${t('reader.showControls')}>
-            <span class="icon icon-fullscreen-exit" aria-hidden="true"></span>
-          </button>`}
       </div>
 
       <footer class="reader-bar bottom" inert=${!chrome}>

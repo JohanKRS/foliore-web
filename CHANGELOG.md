@@ -4,6 +4,16 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Changed
+
+- **Full screen in the reader is only the book.** The faint button in the top corner that brought the bars back is gone; a tap in the middle of the page (or Esc) brings them back, as it already did.
+- **A book's page no longer shows a status label** (Imported, Edited, Prepared…) under its title and author: without the Google Drive sync it said nothing useful. A book that needs a review or has an error still says so on its page and in the library.
+- **On a tablet and a computer, the title and author sit right under the cover**, instead of at the foot of the column when the cover is narrower than the column is tall.
+
+### Fixed
+
+- A book without a cover image no longer shows its title and author underlined on its page.
+
 ## [0.10.0] - 2026-12-02
 
 ### Added

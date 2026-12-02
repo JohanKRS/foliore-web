@@ -54,17 +54,6 @@ function download(url, fileName) {
   link.remove();
 }
 
-/** The app's bookStatusLabel, without the sync states: the book's own. */
-function statusOf(book) {
-  if (book.status === 'ERROR' || book.status === 'NEEDS_REVIEW') return { label: t(`bookStatus.${book.status}`), tone: 'danger' };
-  return { label: t(`bookStatus.${book.status}`), tone: 'brass' };
-}
-
-export function StatusPill({ book }) {
-  const status = statusOf(book);
-  return html`<span class=${`status-pill ${status.tone}`}>${status.label}</span>`;
-}
-
 /** TabletMetadataField: the field's icon and name on the left, the box on the right. */
 function MetaRow({ id, icon, label, error, children }) {
   return html`
@@ -475,7 +464,6 @@ export function BookView({ id, onChanged, onTrash, banner }) {
             <p class="headline-series">
               <span class="icon icon-bookmark" aria-label=${t('edit.field.series')}></span><span>${series}</span>
             </p>`}
-          <${StatusPill} book=${book} />
         </div>
       </div>
 
