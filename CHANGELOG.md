@@ -4,8 +4,6 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
-## [0.11.0] - 2026-12-02
-
 ### Added
 
 - **Choose the AI's models** in Settings, AI: the model that writes the text and how much it thinks (low, medium or high effort), and the model that draws the covers and their quality. The lists come from your OpenAI API key, so a model OpenAI releases later shows up without a new Foliore. "The newest" is the default for both and picks the latest model of each kind when the request is made; the key's list is asked again once a day. A key that can't list its models uses the last list it gave, or the models Foliore was tested with.
