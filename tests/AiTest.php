@@ -525,6 +525,54 @@ final class AiTest extends TestCase
         $this->assertFalse(str_contains($this->sent[5]['body']['prompt'], 'attached'));
     }
 
+    public function testBooksChosenFromTheLibraryAreTheStyleOfTheDetails(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $ids = [];
+        foreach ([['one', 'The Saga', '1', 'Ada Lovelace', true], ['two', 'the saga', '2', 'Ada Lovelace', false], ['other', 'Another', '1', 'Lovelace, Ada', true],
+            ['stranger', null, null, 'Charles Babbage', true], ['gone', 'The Saga', '3', 'Ada Lovelace', true], ['new', null, null, 'Ada Lovelace', false]] as [$name, $series, $index, $author, $cover]) {
+            $ids[$name] = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => $name, 'identifier' => "urn:uuid:$name", 'text' => "Text $name.",
+                'cover' => $cover ? self::jpeg(600, 900, [10, 20, 30]) : false]));
+            $this->assertSame(200, $call('POST', 'books/update', ['id' => $ids[$name], 'metadata' => ['title' => ucfirst($name), 'authors' => [$author],
+                'seriesName' => $series, 'seriesIndex' => $index, 'tags' => ['Fantasia'], 'description' => "About $name."]])->status);
+        }
+        $this->assertSame(200, $call('POST', 'books/trash', ['ids' => [$ids['gone']]])->status);
+        $list = static fn (array $books): array => array_map(static fn (array $book): array => [$book['title'], $book['sameSeries']], $books);
+
+        // The author's other books, whatever the order of the name's words, by title; with the series named, its books first in its order.
+        $this->assertSame([['One', false], ['Other', false], ['Two', false]], $list(self::body($call('POST', 'ai/series-books', ['ids' => [$ids['new']]]))['books']));
+        $books = self::body($call('POST', 'ai/series-books', ['ids' => [$ids['new']], 'seriesName' => 'The Saga']))['books'];
+        $this->assertSame([['One', true], ['Two', true], ['Other', false]], $list($books));
+        $this->assertSame([null, ['Ada Lovelace']], [$books[1]['cover'], $books[1]['authors']], 'a book without a cover is one');
+        $this->assertSame([['Two', true], ['New', false], ['Other', false]], $list(self::body($call('POST', 'ai/series-books', ['ids' => [$ids['one']]]))['books']));
+        $this->assertSame([['New', false], ['One', false], ['Other', false], ['Two', false]], $list(self::body($call('POST', 'ai/series-books', ['ids' => [$ids['stranger']], 'authors' => ['ada lovelace']]))['books']),
+            'the authors typed in the editor, not saved yet');
+        $this->assertSame([], $this->sent, 'listing them asks OpenAI nothing');
+
+        // One book's details follow the books chosen, without the book itself or one in the Trash.
+        $filled = ['title' => 'New', 'subtitle' => null, 'authors' => ['Ada Lovelace'], 'sortAuthor' => 'Lovelace, Ada', 'language' => 'pt-BR', 'publisher' => null,
+            'publishedDate' => null, 'description' => 'Sobre.', 'tags' => ['Fantasia'], 'isbn' => null, 'seriesName' => 'The Saga', 'seriesIndex' => 4];
+        $this->answers[] = ['status' => 200, 'body' => self::answer($filled)];
+        $call('POST', 'ai/metadata', ['id' => $ids['new'], 'metadata' => ['title' => 'new'], 'prompt' => 'Fill.', 'references' => [$ids['one'], $ids['new'], $ids['gone'], $ids['two']]]);
+        $text = $this->sent[0]['body']['input'][0]['content'][0]['text'];
+        $this->assertTrue(str_contains($text, "\n\nBooks already in the reader's library, chosen by the reader as the style to keep"), $text);
+        $this->assertTrue(str_contains($text, 'never give it a series it is not in'));
+        $this->assertTrue(str_contains($text, "\n- Title: One | Authors: Ada Lovelace | Sort author:  | Series: The Saga #1 | Language: "), $text);
+        $this->assertTrue(str_contains($text, "| Tags: Fantasia | About: About one.\n- Title: Two |"));
+        $this->assertFalse(str_contains($text, 'Title: New |') || str_contains($text, 'Title: Gone'));
+        $this->assertSame('book_not_found', self::errorCode($call('POST', 'ai/metadata', ['id' => $ids['new'], 'metadata' => ['title' => 'new'], 'prompt' => 'Fill.', 'references' => ['missing']])));
+
+        // So does a batch's; without books chosen nothing of the library is sent.
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['books' => [['id' => $ids['new']] + $filled]])];
+        $call('POST', 'ai/metadata-batch', ['ids' => [$ids['new']], 'prompt' => 'Fill.', 'references' => [$ids['other']]]);
+        $text = $this->sent[1]['body']['input'][0]['content'][0]['text'];
+        $this->assertTrue(str_contains($text, "\n\nBooks already in the reader's library, chosen by the reader as the style to keep"), $text);
+        $this->assertTrue(str_contains($text, '- Title: Other | Authors: Lovelace, Ada |'));
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['books' => [['id' => $ids['new']] + $filled]])];
+        $call('POST', 'ai/metadata-batch', ['ids' => [$ids['new']], 'prompt' => 'Fill.']);
+        $this->assertFalse(str_contains($this->sent[2]['body']['input'][0]['content'][0]['text'], 'style to keep'));
+    }
+
     public function testACoverIsImprovedAtTheResolutionChosen(): void
     {
         [$app, $cookies, $csrf, $call] = $this->withKey();

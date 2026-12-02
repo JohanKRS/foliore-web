@@ -7,7 +7,7 @@ import { html, useEffect, useRef, useState } from '../lib.js';
 import { api } from '../api.js';
 import { errorText, language, t } from '../i18n.js';
 import { languageName } from '../languages.js';
-import { displayDescription, formatSeriesIndex } from '../format.js';
+import { coverUrl, displayDescription, formatSeriesIndex, placeholderTone } from '../format.js';
 import { ChoiceGroup, Notice, PasswordField, Progress } from './common.js';
 
 let known = null;
@@ -291,6 +291,82 @@ export function MetadataNotes({ id, value, onChange, disabled }) {
     </div>`;
 }
 
+// Books of the library chosen as the style the AI keeps: the covers of a series' other books for its new covers, and
+// the details of the series' other books (or the author's) for the text. They stay chosen for the series while the
+// page is open, so the next book of it starts with them.
+const keptPicks = new Map();
+const pickName = (name) => String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+const PICK_ROUTES = { covers: ['ai/series-covers', 'covers'], books: ['ai/series-books', 'books'] };
+
+/**
+ * The library's books related to these ones (the other books of their
+ * series, and for 'books' then the others by their authors) and those the
+ * person chose, in the list's order.
+ */
+export function useLibraryPicks(kind, ids, seriesName, authors = []) {
+  const key = `${kind}:${pickName(seriesName) || pickName(authors[0])}`;
+  const [books, setBooks] = useState(null);
+  const [chosen, setChosen] = useState(() => keptPicks.get(key) || []);
+  useEffect(() => {
+    let alive = true;
+    const [route, field] = PICK_ROUTES[kind];
+    api(route, { ids, seriesName: seriesName || undefined, authors: authors.length ? authors : undefined }).then((result) => {
+      if (alive) setBooks(result[field]);
+    }, () => {
+      if (alive) setBooks([]);
+    });
+    return () => { alive = false; };
+  }, []);
+  const choose = (next) => {
+    keptPicks.set(key, next);
+    setChosen(next);
+  };
+  const listed = books || [];
+  const ordered = listed.filter((book) => chosen.includes(book.id)).map((book) => book.id);
+  return { books, chosen: ordered, choose, picked: listed.filter((book) => chosen.includes(book.id)) };
+}
+
+/** The books to tick as the style to keep, in one row of covers that scrolls sideways. */
+export function LibraryPicks({ picks, max, title, hint, chosenText, disabled }) {
+  const { books, chosen, choose } = picks;
+  if (!books || !books.length) return null;
+  const toggle = (id) => choose(chosen.includes(id) ? chosen.filter((other) => other !== id) : [...chosen, id]);
+  const full = chosen.length >= max;
+  return html`
+    <section class="series-references">
+      <h3 class="series-references-title">${title}</h3>
+      <p class="hint">${chosen.length ? chosenText : hint}</p>
+      <div class="series-references-row" role="group" aria-label=${title}>
+        ${books.map((book) => {
+          const on = chosen.includes(book.id);
+          const number = book.sameSeries !== false ? formatSeriesIndex(book.seriesIndex) : '';
+          return html`
+            <button type="button" key=${book.id} class=${`series-reference ${on ? 'selected' : ''}`} aria-pressed=${on}
+              disabled=${disabled || (!on && full)} title=${book.title} onClick=${() => toggle(book.id)}>
+              <span class="series-reference-frame">
+                ${book.cover
+                  ? html`<img src=${coverUrl(book.id, book.cover)} alt=${book.title} loading="lazy" />`
+                  : html`<span class=${`cover placeholder series-reference-blank tone-${placeholderTone(book.id)}`}>
+                      <span class="placeholder-title">${book.title}</span>
+                    </span>`}
+                ${on && html`<span class="series-reference-check"><span class="icon icon-check" aria-hidden="true"></span></span>`}
+              </span>
+              <span class="series-reference-label">${number ? `#${number}` : book.title}</span>
+            </button>`;
+        })}
+      </div>
+    </section>`;
+}
+
+/** Books of the library whose details are the style to keep, for the text and details of one book or a batch. */
+export const MAX_STYLE_REFERENCES = 6;
+
+export function StylePicks({ picks, disabled }) {
+  return html`
+    <${LibraryPicks} picks=${picks} max=${MAX_STYLE_REFERENCES} disabled=${disabled} title=${t('ai.keepStyleHeading')}
+      hint=${t('ai.keepStyleHint', { count: MAX_STYLE_REFERENCES })} chosenText=${t('ai.keepStyleChosen', { count: picks.chosen.length })} />`;
+}
+
 /** Each field of a preview as it is shown, for one book's preview and the batch's. */
 export const PREVIEW_ROWS = [
   ['title', (p) => p.title],
@@ -330,6 +406,7 @@ function PreviewRows({ preview }) {
  */
 export function AiMetadataPanel({ bookId, draft, onApply }) {
   const [notes, setNotes] = useMetadataNotes();
+  const styles = useLibraryPicks('books', [bookId], draft.seriesName, draft.authors);
   const [preview, setPreview] = useState(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState(null);
@@ -340,7 +417,10 @@ export function AiMetadataPanel({ bookId, draft, onApply }) {
     setRunning(true);
     setError(null);
     try {
-      const result = await api('ai/metadata', { id: bookId, metadata: draft, prompt: t('ai.metadataDefaultPrompt'), notes, uiLanguage: language() });
+      const result = await api('ai/metadata', {
+        id: bookId, metadata: draft, prompt: t('ai.metadataDefaultPrompt'), notes, uiLanguage: language(),
+        references: styles.chosen.length ? styles.chosen : undefined,
+      });
       if (alive.current) setPreview(result.preview);
     } catch (failure) {
       if (alive.current) setError(failure);
@@ -356,6 +436,7 @@ export function AiMetadataPanel({ bookId, draft, onApply }) {
     ${running && html`<${AiWorking} label=${t('ai.progressMetadata')} hint=${t('ai.metadataHint')} />`}
     ${!running && error && html`<${AiError} error=${error} />`}
     ${!running && html`<${PreviewRows} preview=${preview} />`}
+    <${StylePicks} picks=${styles} disabled=${running} />
     <${MetadataNotes} id=${`${bookId}-ai-notes`} value=${notes} onChange=${setNotes} disabled=${running} />
     <${AiDataNotice} />
     <div class="actions">

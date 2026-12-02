@@ -150,6 +150,7 @@ final class Router
             'POST ai/enhance-cover' => $ai->enhanceCover($request),
             'POST ai/reference' => $ai->reference($request),
             'POST ai/series-covers' => $ai->seriesCovers($request),
+            'POST ai/series-books' => $ai->seriesBooks($request),
             'GET ai/candidate' => $ai->candidate($request),
             'POST ai/use-cover' => $ai->useCover($request),
             'POST jobs/result' => (new Jobs($this->app))->result($request),

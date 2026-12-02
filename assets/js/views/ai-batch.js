@@ -10,7 +10,9 @@ import { authorsLabel, coverUrl, seriesLabel } from '../format.js';
 import { loadDetails, rememberDetails } from '../books.js';
 import { Dialog } from './common.js';
 import { Cover } from './library.js';
-import { AiDataNotice, AiError, AiWorking, FINAL_FAILURES, MetadataNotes, PREVIEW_ROWS, useMetadataNotes } from './ai.js';
+import {
+  AiDataNotice, AiError, AiWorking, FINAL_FAILURES, MetadataNotes, PREVIEW_ROWS, StylePicks, useLibraryPicks, useMetadataNotes,
+} from './ai.js';
 import {
   COVERS_AT_ONCE, CountPicker, CoverStyle, SeriesReferences, coverBrief, inTurns, nextVersions, styleOf, useCoverChoices, useSeriesReferences,
 } from './ai-covers.js';
@@ -21,6 +23,16 @@ const EXAMPLES = 6;
 const BOOKS_AT_ONCE = 2;
 
 const fold = (text) => String(text || '').normalize('NFD').replace(/\p{M}+/gu, '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+/** An author's name as compared: its words without case or order ("Lovelace, Ada" is "Ada Lovelace"). */
+const authorKey = (name) => fold(name).split(/[^\p{L}\p{N}]+/u).filter((word) => word.length > 1).sort().join(' ');
+
+/** Whether a book of the library chosen as the style is of this book's series, or by one of its authors. */
+function sharesSet(reference, book) {
+  if (fold(reference.seriesName) && fold(reference.seriesName) === fold(book.seriesName)) return true;
+  const authors = new Set((book.authors || []).map(authorKey).filter(Boolean));
+  return (reference.authors || []).some((author) => authors.has(authorKey(author)));
+}
 
 /** Which set a book belongs to for the AI: its series, or else its first author. */
 function setKey(book) {
@@ -147,6 +159,8 @@ function BatchBookPreview({ book, result, started, waiting, included, open, disa
 export function AiBatchFillDialog({ books, onDone, onClose }) {
   const ordered = useRef(inSets(books)).current;
   const [notes, setNotes] = useMetadataNotes();
+  const named = ordered.find((book) => book.seriesName) || ordered[0];
+  const styles = useLibraryPicks('books', ordered.map((book) => book.id), named?.seriesName, named?.authors || []);
   const [results, setResults] = useState(() => new Map());
   const [included, setIncluded] = useState(() => new Set());
   const [open, setOpen] = useState(() => new Set());
@@ -166,6 +180,9 @@ export function AiBatchFillDialog({ books, onDone, onClose }) {
   async function generate(ids) {
     const chosen = ordered.filter((book) => ids.includes(book.id));
     const done = [...results.values()].filter((result) => result.preview && !ids.includes(result.id));
+    // The books chosen as the style go to the books of their series or author; to all of them when the batch is one set.
+    const oneSet = new Set(ordered.map(setKey)).size === 1;
+    const styleFor = (book) => styles.picked.filter((reference) => oneSet || sharesSet(reference, book)).map((reference) => reference.id);
     let count = 0;
     let stop = false;
     setError(null);
@@ -179,8 +196,10 @@ export function AiBatchFillDialog({ books, onDone, onClose }) {
       let entry = null;
       let failure = null;
       try {
+        const references = styleFor(book);
         entry = (await api('ai/metadata-batch', {
           ids: [book.id], prompt: t('ai.metadataDefaultPrompt'), notes, uiLanguage: language(), examples,
+          references: references.length ? references : undefined,
         })).books.find((item) => item.id === book.id);
       } catch (caught) {
         failure = caught;
@@ -268,6 +287,7 @@ export function AiBatchFillDialog({ books, onDone, onClose }) {
             onInclude=${toggle(setIncluded)} onOpen=${toggle(setOpen)} />`)}
       </ul>
 
+      <${StylePicks} picks=${styles} disabled=${working} />
       <${MetadataNotes} id="batch-ai-notes" value=${notes} onChange=${setNotes} disabled=${working} />
       <${AiDataNotice} />
       <div class="actions">

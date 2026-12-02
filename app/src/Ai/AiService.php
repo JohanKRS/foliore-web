@@ -59,11 +59,11 @@ final class AiService
      * @param list<string> $libraryTags
      * @throws AiFailure
      */
-    public function metadataPreview(array $draft, string $prompt, ?string $textLanguage = null, array $libraryTags = [], ?string $sample = null): array
+    public function metadataPreview(array $draft, string $prompt, ?string $textLanguage = null, array $libraryTags = [], ?string $sample = null, array $references = []): array
     {
         $instructions = self::METADATA_INSTRUCTIONS . "\n" . MetadataStandard::instructions($textLanguage, $libraryTags)
             . "\nAnswer with a single JSON object with these keys: " . self::FIELDS . '.';
-        $user = $prompt . "\n\nCurrent EPUB metadata:\n" . self::describe($draft) . self::sample($sample);
+        $user = $prompt . "\n\nCurrent EPUB metadata:\n" . self::describe($draft) . self::sample($sample) . self::styleReferences($references);
         $answer = $this->openAi->response(self::responsesBody($instructions, $user, 'foliore_metadata', self::metadataSchema()));
         $payload = self::payload($answer);
         if ($payload === null || !is_string($payload['title'] ?? null)) {
@@ -82,10 +82,11 @@ final class AiService
      * @param list<string> $libraryTags
      * @param list<array> $examples
      * @param array<string, string> $samples a passage of each book, by id, for the author's voice
+     * @param list<array> $references books of the library the reader chose as the style to keep
      * @return array<string, array> the preview of each book the answer covered, by id
      * @throws AiFailure
      */
-    public function metadataBatchPreview(array $drafts, string $prompt, ?string $textLanguage, array $libraryTags, array $examples = [], array $samples = []): array
+    public function metadataBatchPreview(array $drafts, string $prompt, ?string $textLanguage, array $libraryTags, array $examples = [], array $samples = [], array $references = []): array
     {
         $instructions = self::METADATA_INSTRUCTIONS . "\n" . MetadataStandard::instructions($textLanguage, $libraryTags)
             . "\n" . self::BATCH_INSTRUCTIONS . "\n"
@@ -104,6 +105,9 @@ final class AiService
             foreach ($examples as $example) {
                 $parts[] = '- ' . self::summarize($example);
             }
+        }
+        if ($references !== []) {
+            $parts[] = rtrim(self::styleReferences($references));
         }
         $answer = $this->openAi->response(self::responsesBody($instructions, implode("\n", $parts) . "\n", 'foliore_metadata_batch', self::batchSchema()));
         $payload = self::payload($answer);
@@ -132,6 +136,28 @@ final class AiService
         }
         return "Passage from the middle of the book, only as a sample of the author's voice (never tell its events):\n\"\"\"\n"
             . trim($sample) . "\n\"\"\"\n";
+    }
+
+    /**
+     * Books already in the library that the reader chose as the style to
+     * keep (the series' earlier volumes, the author's other books): the way
+     * they are written, never their facts.
+     *
+     * @param list<array> $references Fields::sanitize of each book
+     */
+    private static function styleReferences(array $references): string
+    {
+        if ($references === []) {
+            return '';
+        }
+        $lines = ['', 'Books already in the reader\'s library, chosen by the reader as the style to keep (other books of the same series or by the same author). '
+            . 'Write this book the way they are written: when it belongs to their series, the series name exactly as they write it, continuing their numbering (never give it a series it is not in); the same pattern for the title and subtitle; '
+            . 'the same form of the authors\' names, the sort author and the publisher; the same tags, in the same language, where they fit this book; '
+            . 'and an About of the same voice, person, tense and length. Take only their style: their facts and stories belong to them.'];
+        foreach ($references as $reference) {
+            $lines[] = '- ' . self::summarize($reference);
+        }
+        return implode("\n", $lines) . "\n";
     }
 
     /** How a cover is redrawn at a better quality without changing it. */

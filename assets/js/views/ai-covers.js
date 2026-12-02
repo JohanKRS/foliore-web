@@ -8,9 +8,8 @@
 import { html, useEffect, useRef, useState } from '../lib.js';
 import { api, apiUrl } from '../api.js';
 import { t } from '../i18n.js';
-import { coverUrl, formatSeriesIndex } from '../format.js';
 import { ChoiceGroup, Dialog } from './common.js';
-import { AiDataNotice, AiError, AiWorking, FINAL_FAILURES, SourceSwitch } from './ai.js';
+import { AiDataNotice, AiError, AiWorking, FINAL_FAILURES, LibraryPicks, SourceSwitch, useLibraryPicks } from './ai.js';
 
 /** Covers drawn at the same time: each one holds one of the host's PHP processes for up to a minute or two. */
 export const COVERS_AT_ONCE = 2;
@@ -128,63 +127,20 @@ export function CountPicker({ name, label, value, onChange, disabled, hint }) {
     </div>`;
 }
 
-// Covers of a series' other books chosen as its look: the only covers from the library the AI is shown. They stay
-// chosen for the series while the page is open, so the next book of it starts with them.
+// Covers of a series' other books chosen as its look: the only covers from the library the AI is shown.
 const MAX_REFERENCES = 4;
-const chosenReferences = new Map();
-const seriesKey = (name) => (name || '').trim().replace(/\s+/g, ' ').toLowerCase();
 
-/**
- * The library's covers of the other books of the series these books are
- * in, and those the person chose, in the series' order.
- */
+/** The library's covers of the other books of the series these books are in, and those the person chose. */
 export function useSeriesReferences(ids, seriesName) {
-  const key = seriesKey(seriesName);
-  const [covers, setCovers] = useState(null);
-  const [chosen, setChosen] = useState(() => chosenReferences.get(key) || []);
-  useEffect(() => {
-    let alive = true;
-    api('ai/series-covers', { ids, seriesName: seriesName || undefined }).then((result) => {
-      if (alive) setCovers(result.covers);
-    }, () => {
-      if (alive) setCovers([]);
-    });
-    return () => { alive = false; };
-  }, []);
-  const choose = (next) => {
-    chosenReferences.set(key, next);
-    setChosen(next);
-  };
-  const ordered = (covers || []).filter((cover) => chosen.includes(cover.id)).map((cover) => cover.id);
-  return { covers, chosen: ordered, choose };
+  const picks = useLibraryPicks('covers', ids, seriesName);
+  return { ...picks, covers: picks.books };
 }
 
 /** The covers of the series' other books, to tick the ones whose look the new covers keep. */
 export function SeriesReferences({ references, disabled }) {
-  const { covers, chosen, choose } = references;
-  if (!covers || !covers.length) return null;
-  const toggle = (id) => choose(chosen.includes(id) ? chosen.filter((other) => other !== id) : [...chosen, id]);
-  const full = chosen.length >= MAX_REFERENCES;
   return html`
-    <section class="series-references">
-      <h3 class="series-references-title">${t('ai.referencesHeading')}</h3>
-      <p class="hint">${chosen.length ? t('ai.referencesChosen', { count: chosen.length }) : t('ai.referencesHint', { count: MAX_REFERENCES })}</p>
-      <div class="series-references-row" role="group" aria-label=${t('ai.referencesHeading')}>
-        ${covers.map((cover) => {
-          const on = chosen.includes(cover.id);
-          const number = formatSeriesIndex(cover.seriesIndex);
-          return html`
-            <button type="button" key=${cover.id} class=${`series-reference ${on ? 'selected' : ''}`} aria-pressed=${on}
-              disabled=${disabled || (!on && full)} title=${cover.title} onClick=${() => toggle(cover.id)}>
-              <span class="series-reference-frame">
-                <img src=${coverUrl(cover.id, cover.cover)} alt=${cover.title} loading="lazy" />
-                ${on && html`<span class="series-reference-check"><span class="icon icon-check" aria-hidden="true"></span></span>`}
-              </span>
-              <span class="series-reference-label">${number ? `#${number}` : cover.title}</span>
-            </button>`;
-        })}
-      </div>
-    </section>`;
+    <${LibraryPicks} picks=${references} max=${MAX_REFERENCES} disabled=${disabled} title=${t('ai.referencesHeading')}
+      hint=${t('ai.referencesHint', { count: MAX_REFERENCES })} chosenText=${t('ai.referencesChosen', { count: references.chosen.length })} />`;
 }
 
 // The resolution an improved cover is drawn at stays as chosen while the page is open.

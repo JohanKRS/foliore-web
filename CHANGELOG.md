@@ -2,6 +2,12 @@
 
 All notable changes to Foliore Web are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Books from your library as the style of the details.** "Search metadata › AI" and "Fill in with AI" in "Edit in batch" list the books the library has of the series, then the others by the same authors, and you can tick up to six whose details are already the way you want them. The AI then writes the book the same way: the series' name exactly as they write it, continuing their numbering, the same title pattern, the same form of the authors' names and the publisher, the same tags in the same language, and an About of the same voice and length. It takes only their style, never their facts, and never gives a book a series it isn't in. In a batch of several series, each book gets only the ticked books of its own series or author.
+
 ## [0.14.0] - 2026-12-02
 
 ### Added
