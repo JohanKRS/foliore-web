@@ -240,6 +240,7 @@
   "ai.chatEmpty": "封面生成后，可在这里要求修改。",
   "ai.chatPlaceholder": "提出修改：颜色、字体等…",
   "ai.chatSend": "发送",
+  "ai.chatStop": "停止",
   "ai.chatThinking": "思考中…",
   "ai.chatResearch": "查看调研（英文）",
   "ai.chatResearchHide": "隐藏调研",

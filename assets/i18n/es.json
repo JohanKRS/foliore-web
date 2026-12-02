@@ -240,6 +240,7 @@
   "ai.chatEmpty": "Cuando estén las portadas, pide cambios aquí.",
   "ai.chatPlaceholder": "Pide un cambio: colores, letras, lo que sea…",
   "ai.chatSend": "Enviar",
+  "ai.chatStop": "Detener",
   "ai.chatThinking": "Pensando…",
   "ai.chatResearch": "Ver la investigación, en inglés",
   "ai.chatResearchHide": "Ocultar la investigación",

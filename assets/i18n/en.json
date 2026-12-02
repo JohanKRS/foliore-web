@@ -240,6 +240,7 @@
   "ai.chatEmpty": "Once the covers are made, ask for changes here.",
   "ai.chatPlaceholder": "Ask for a change: colours, lettering, anything…",
   "ai.chatSend": "Send",
+  "ai.chatStop": "Stop",
   "ai.chatThinking": "Thinking…",
   "ai.chatResearch": "See the research, in English",
   "ai.chatResearchHide": "Hide the research",

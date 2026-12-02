@@ -240,6 +240,7 @@
   "ai.chatEmpty": "Une fois les couvertures générées, demandez des retouches ici.",
   "ai.chatPlaceholder": "Demandez une retouche : couleurs, lettrage, autre chose…",
   "ai.chatSend": "Envoyer",
+  "ai.chatStop": "Arrêter",
   "ai.chatThinking": "Réflexion…",
   "ai.chatResearch": "Voir la recherche, en anglais",
   "ai.chatResearchHide": "Masquer la recherche",

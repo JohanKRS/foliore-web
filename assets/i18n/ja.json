@@ -240,6 +240,7 @@
   "ai.chatEmpty": "表紙ができたら、ここで修正を頼めます。",
   "ai.chatPlaceholder": "修正を頼む：色、文字など…",
   "ai.chatSend": "送信",
+  "ai.chatStop": "停止",
   "ai.chatThinking": "考え中…",
   "ai.chatResearch": "調査を見る（英語）",
   "ai.chatResearchHide": "調査を閉じる",

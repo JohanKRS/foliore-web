@@ -33,7 +33,10 @@ export function AiMetadataDialog({ title, header, bookId, draft, onApply, onClos
   const alive = useRef(true);
   const counter = useRef(0);
   const latest = useRef({});
-  latest.current = { chat, preview, tab, beside };
+  latest.current = { chat, preview, tab, beside, working: running || asking };
+  // A stop, or a message sent while the AI works, leaves the answer on its way.
+  const going = useRef(0);
+  const live = (mine) => alive.current && going.current === mine;
   useEffect(() => () => { alive.current = false; }, []);
 
   const tell = () => {
@@ -47,29 +50,40 @@ export function AiMetadataDialog({ title, header, bookId, draft, onApply, onClos
   async function generate() {
     setRunning(true);
     setError(null);
+    const mine = going.current;
     const context = { notes, references: styles.chosen };
     try {
       const result = await api('ai/metadata', {
         id: bookId, metadata: draft, prompt: t('ai.metadataDefaultPrompt'), notes, uiLanguage: language(),
         references: styles.chosen.length ? styles.chosen : undefined,
       });
-      if (!alive.current) return;
+      if (!live(mine)) return;
       setPreview(result.preview);
       setChanged(null);
       const entry = { kind: 'preview', key: `m${++counter.current}`, preview: result.preview, note: result.note || '' };
       setChat((current) => (current ? { ...current, log: [...current.log, entry] } : { context, log: [entry] }));
       tell();
     } catch (failure) {
-      if (alive.current) setError(failure);
+      if (live(mine)) setError(failure);
     } finally {
-      if (alive.current) setRunning(false);
+      if (live(mine)) setRunning(false);
     }
+  }
+
+  /** Stops what the AI is doing: its answer, when it comes, is left. */
+  function stop() {
+    going.current += 1;
+    setRunning(false);
+    setAsking(false);
   }
 
   /** A message to the AI; an answer that changes something brings the whole preview again, with the changes marked. */
   async function ask(text) {
     const current = latest.current.chat;
     if (!current) return;
+    // A message sent while the AI works steers it: what is going on stops, and the AI answers the message.
+    if (latest.current.working) stop();
+    const sentAt = going.current;
     const mine = { kind: 'user', key: `m${++counter.current}`, text };
     const log = [...current.log, mine];
     setChat({ ...current, log });
@@ -81,7 +95,8 @@ export function AiMetadataDialog({ title, header, bookId, draft, onApply, onClos
         id: bookId, metadata: draft, prompt: t('ai.metadataDefaultPrompt'), notes: current.context.notes, uiLanguage: language(),
         references: current.context.references.length ? current.context.references : undefined, log: log.map(sent),
       });
-      if (!alive.current) return;
+      // Stopped, or another message came meanwhile: this answer is left, and the message stays.
+      if (!live(sentAt)) return;
       const fields = answer.preview ? changedFields(latest.current.preview, answer.preview) : [];
       if (answer.preview) {
         setPreview(answer.preview);
@@ -90,13 +105,13 @@ export function AiMetadataDialog({ title, header, bookId, draft, onApply, onClos
       setChat((now) => ({ ...now, log: [...now.log, { kind: 'assistant', key: `m${++counter.current}`, text: answer.reply, preview: answer.preview, fields }] }));
       tell();
     } catch (failure) {
-      if (!alive.current) return;
+      if (!live(sentAt)) return;
       // The message goes back to the box, to send again.
       setChat((now) => ({ ...now, log: now.log.filter((entry) => entry !== mine) }));
       setMessage(text);
       setChatError(failure);
     } finally {
-      if (alive.current) setAsking(false);
+      if (live(sentAt)) setAsking(false);
     }
   }
 
@@ -119,8 +134,8 @@ export function AiMetadataDialog({ title, header, bookId, draft, onApply, onClos
   });
   const conversation = withChat && html`
     <${AiChat} beside=${beside} empty=${t('ai.chatMetaEmpty')} messages=${messages} sending=${asking}
-      canSend=${chat !== null && !working} placeholder=${t('ai.chatMetaPlaceholder')} error=${chatError}
-      draft=${message} onDraft=${setMessage} onSend=${ask} onClose=${onClose} open=${chat !== null} />`;
+      canSend=${chat !== null} placeholder=${t('ai.chatMetaPlaceholder')} error=${chatError}
+      draft=${message} onDraft=${setMessage} onSend=${ask} onClose=${onClose} open=${chat !== null} busy=${working} onStop=${stop} />`;
 
   return html`
     <${Dialog} title=${title} onClose=${onClose}

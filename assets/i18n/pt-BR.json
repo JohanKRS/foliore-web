@@ -240,6 +240,7 @@
   "ai.chatEmpty": "Depois de gerar as capas, peça ajustes aqui.",
   "ai.chatPlaceholder": "Peça um ajuste: cores, letras, o que mudar…",
   "ai.chatSend": "Enviar",
+  "ai.chatStop": "Parar",
   "ai.chatThinking": "Pensando…",
   "ai.chatResearch": "Ver a pesquisa, em inglês",
   "ai.chatResearchHide": "Esconder a pesquisa",

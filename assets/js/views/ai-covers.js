@@ -337,7 +337,10 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
   const counters = useRef({ number: 0, round: 0, message: 0 });
   // What async work reads when it ends: the covers and the conversation as they are by then.
   const latest = useRef({});
-  latest.current = { options, chat, tab, beside };
+  latest.current = { options, chat, tab, beside, busy };
+  // A stop, or a message sent while the AI works, ends the work going on: what it started goes on to its end, nothing more starts.
+  const run = useRef(0);
+  const live = (mine) => alive.current && run.current === mine;
   useEffect(() => () => { alive.current = false; }, []);
 
   useEffect(() => {
@@ -369,13 +372,14 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
 
   /** Draws the covers of one round, a few at a time; the first one ready is selected. */
   async function draw(list, brief) {
+    const mine = run.current;
     const update = (key, change) => setOptions((current) => current.map((option) => (option.key === key ? { ...option, ...change } : option)));
     const keys = new Set(list.map((option) => option.key));
     setDrawing([...keys]);
     choose('generate', null);
     setBusy('generate');
     await inTurns(list, COVERS_AT_ONCE, async (option) => {
-      if (!alive.current) return false;
+      if (!live(mine)) return false;
       update(option.key, { state: 'running' });
       try {
         const { candidate } = await api('ai/generate-cover', {
@@ -385,19 +389,28 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
           changes: option.changes,
         });
         if (!alive.current) return false;
+        // Drawn, and paid for: shown even when the work was stopped meanwhile.
         update(option.key, { state: 'done', candidate });
         setSelected((current) => (current.generate ? current : { ...current, generate: candidate.id }));
-        return true;
+        return live(mine);
       } catch (failure) {
         if (!alive.current) return false;
         update(option.key, { state: 'failed' });
+        if (!live(mine)) return false;
         setError(failure);
         return !FINAL_FAILURES.has(failure.code);
       }
     });
     if (!alive.current) return;
     setOptions((current) => current.map((option) => (keys.has(option.key) && option.state === 'pending' ? { ...option, state: 'failed' } : option)));
+    if (live(mine)) setBusy(null);
+  }
+
+  /** Stops what the AI is doing: an answer on its way is left, covers not started yet are not drawn. */
+  function stop() {
+    run.current += 1;
     setBusy(null);
+    setOptions((current) => current.map((option) => (option.state === 'pending' ? { ...option, state: 'failed' } : option)));
   }
 
   /** New versions from the options, after the ones already drawn; the conversation shows them too. */
@@ -413,17 +426,18 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
     choose('generate', null);
     setError(null);
     setBusy('brief');
+    const mine = run.current;
     let research = null;
     try {
       research = await coverResearch(bookId, draft);
     } catch (failure) {
-      if (!alive.current) return;
+      if (!live(mine)) return;
       setError(failure);
       setOptions((current) => current.map((option) => (option.round === round ? { ...option, state: 'failed' } : option)));
       setBusy(null);
       return;
     }
-    if (!alive.current) return;
+    if (!live(mine)) return;
     const covers = { kind: 'covers', key: round, keys: pending.map((option) => option.key) };
     setChat((current) => (current
       ? { ...current, log: [...current.log, { ...covers, fresh: true, style: sameStyle(current.context, style) ? undefined : style }] }
@@ -451,6 +465,9 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
   async function ask(text) {
     const current = latest.current.chat;
     if (!current) return;
+    // A message sent while the AI works steers it: what is going on stops, and the AI answers the message.
+    if (latest.current.busy) stop();
+    const asked = run.current;
     const mine = { kind: 'user', key: `m${++counters.current.message}`, text, images: chatPasted.take() };
     const log = [...current.log, mine];
     setChat({ ...current, log });
@@ -465,7 +482,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
         uiLanguage: language(), log: sent(log),
       }));
     } catch (failure) {
-      if (!alive.current) return;
+      if (!live(asked)) return;
       // The message goes back to the box, to send again, with its images.
       setChat((now) => ({ ...now, log: now.log.filter((entry) => entry !== mine) }));
       setMessage(text);
@@ -474,7 +491,8 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
       setBusy(null);
       return;
     }
-    if (!alive.current) return;
+    // Stopped, or another message came meanwhile: this answer is left, and the message stays.
+    if (!live(asked)) return;
     const byNumber = new Map(latest.current.options.map((option) => [option.number, option]));
     const round = `r${++counters.current.round}`;
     const given = mine.images.map((image) => image.id);
@@ -573,6 +591,8 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
   }
 
   const working = busy !== null;
+  // What the conversation's stop button stops: the research, the drawing and the answers of this dialog's covers.
+  const stoppable = ['brief', 'generate', 'chat'].includes(busy);
   const ready = options.filter((option) => drawing.includes(option.key) && ['done', 'failed'].includes(option.state)).length;
   const shownOptions = options.length ? options : Array.from({ length: choices.versions }, (_, index) => ({ key: `empty-${index}`, number: index + 1, state: 'pending' }));
   const modes = [{ value: 'find', label: t('ai.modeFind') }, { value: 'generate', label: t('ai.modeGenerate') }];
@@ -621,8 +641,9 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
   }
   const conversation = withChat && html`
     <${AiChat} beside=${beside} empty=${t('ai.chatEmpty')} messages=${messages} sending=${busy === 'chat'}
-      canSend=${chat !== null && !working} placeholder=${t('ai.chatPlaceholder')} error=${chatError}
-      draft=${message} onDraft=${setMessage} onSend=${ask} onClose=${onClose} pasted=${chatPasted} open=${chat !== null} />`;
+      canSend=${chat !== null && (!working || stoppable)} placeholder=${t('ai.chatPlaceholder')} error=${chatError}
+      draft=${message} onDraft=${setMessage} onSend=${ask} onClose=${onClose} pasted=${chatPasted} open=${chat !== null}
+      busy=${stoppable} onStop=${stop} />`;
   const onChatTab = withChat && !beside && tab === 'chat';
 
   return html`

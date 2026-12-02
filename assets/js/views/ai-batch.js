@@ -188,9 +188,12 @@ export function AiBatchFillDialog({ books, onDone, onClose }) {
   const beside = useChatBeside();
   const counter = useRef(0);
   const latest = useRef({});
-  latest.current = { chat, results, tab, beside };
+  latest.current = { chat, results, tab, beside, working: Boolean(running || asking) };
   const saved = useRef(0);
   const alive = useRef(true);
+  // A stop, or a message sent while the AI works: books not started yet are not filled, and an answer on its way is left.
+  const going = useRef(0);
+  const live = (mine) => alive.current && going.current === mine;
   useEffect(() => () => { alive.current = false; }, []);
 
   const tell = () => {
@@ -214,14 +217,15 @@ export function AiBatchFillDialog({ books, onDone, onClose }) {
     const oneSet = new Set(ordered.map(setKey)).size === 1;
     const styleFor = (book) => styles.picked.filter((reference) => oneSet || sharesSet(reference, book)).map((reference) => reference.id);
     let count = 0;
-    let stop = false;
+    let halted = false;
     const made = [];
+    const mine = going.current;
     setError(null);
     setTouched(new Set());
     setResults((current) => new Map([...current].filter(([id]) => !ids.includes(id))));
     setRunning({ done: 0, total: chosen.length });
     const fill = async (book) => {
-      if (stop) return false;
+      if (halted || !live(mine)) return false;
       const key = setKey(book);
       const examples = [...done.filter((result) => setKey(result.book) === key), ...done.filter((result) => setKey(result.book) !== key)]
         .slice(0, EXAMPLES).map((result) => metadataOf(result.preview));
@@ -245,12 +249,13 @@ export function AiBatchFillDialog({ books, onDone, onClose }) {
       setResults((current) => new Map([...current, [book.id, result]]));
       if (result.preview) setIncluded((current) => new Set([...current, book.id]));
       count += 1;
+      if (!live(mine)) return false;
       setRunning({ done: count, total: chosen.length });
       if (failure) {
         setError(failure);
-        if (FINAL_FAILURES.has(failure.code)) stop = true;
+        if (FINAL_FAILURES.has(failure.code)) halted = true;
       }
-      return !stop;
+      return !halted;
     };
     const [lead, ...others] = fillOrder(chosen);
     if (lead && await fill(lead)) await inTurns(others, BOOKS_AT_ONCE, fill);
@@ -258,7 +263,7 @@ export function AiBatchFillDialog({ books, onDone, onClose }) {
     // Books a final failure left unasked show as missing, to try again.
     setResults((current) => new Map([...current, ...chosen.filter((book) => !current.has(book.id))
       .map((book) => [book.id, { id: book.id, book, current: book, preview: null }])]));
-    setRunning(null);
+    if (live(mine)) setRunning(null);
     // The round goes into the conversation, in the batch's order.
     const round = ordered.map((book) => made.find((result) => result.id === book.id)).filter(Boolean);
     if (round.length) {
@@ -269,10 +274,20 @@ export function AiBatchFillDialog({ books, onDone, onClose }) {
     }
   }
 
+  /** Stops what the AI is doing: books not started yet are left unfilled, and an answer on its way is left. */
+  function stop() {
+    going.current += 1;
+    setRunning(null);
+    setAsking(false);
+  }
+
   /** A message to the AI; an answer that changes books brings each of them whole, and opens them in the list. */
   async function ask(text) {
     const current = latest.current.chat;
     if (!current) return;
+    // A message sent while the AI works steers it: what is going on stops, and the AI answers the message.
+    if (latest.current.working) stop();
+    const sentAt = going.current;
     const mine = { kind: 'user', key: `m${++counter.current}`, text };
     const log = [...current.log, mine];
     setChat({ ...current, log });
@@ -284,7 +299,8 @@ export function AiBatchFillDialog({ books, onDone, onClose }) {
         ids: ordered.map((book) => book.id), prompt: t('ai.metadataDefaultPrompt'), notes: current.context.notes, uiLanguage: language(),
         references: current.context.references.length ? current.context.references : undefined, log: log.map(sentEntry),
       });
-      if (!alive.current) return;
+      // Stopped, or another message came meanwhile: this answer is left, and the message stays.
+      if (!live(sentAt)) return;
       const before = latest.current.results;
       const books = answer.books.filter((item) => before.has(item.id));
       const changes = books.map((item) => ({ id: item.id, fields: changedFields(before.get(item.id).preview || before.get(item.id).current, item.preview) }))
@@ -299,13 +315,13 @@ export function AiBatchFillDialog({ books, onDone, onClose }) {
       setChat((now) => ({ ...now, log: [...now.log, { kind: 'assistant', key: `m${++counter.current}`, text: answer.reply, books, changes }] }));
       tell();
     } catch (failure) {
-      if (!alive.current) return;
+      if (!live(sentAt)) return;
       // The message goes back to the box, to send again.
       setChat((now) => ({ ...now, log: now.log.filter((entry) => entry !== mine) }));
       setMessage(text);
       setChatError(failure);
     } finally {
-      if (alive.current) setAsking(false);
+      if (live(sentAt)) setAsking(false);
     }
   }
 
@@ -385,8 +401,9 @@ export function AiBatchFillDialog({ books, onDone, onClose }) {
   });
   const conversation = withChat && html`
     <${AiChat} beside=${beside} empty=${t('aiBatch.chatEmpty')} messages=${messages} sending=${asking}
-      canSend=${chat !== null && !working} placeholder=${t('ai.chatMetaPlaceholder')} error=${chatError}
-      draft=${message} onDraft=${setMessage} onSend=${ask} onClose=${working ? null : close} open=${chat !== null} />`;
+      canSend=${chat !== null && !applying} placeholder=${t('ai.chatMetaPlaceholder')} error=${chatError}
+      draft=${message} onDraft=${setMessage} onSend=${ask} onClose=${working ? null : close} open=${chat !== null}
+      busy=${Boolean(running || asking)} onStop=${stop} />`;
 
   return html`
     <${Dialog} title=${t('aiBatch.fillTitle', { count: books.length })} onClose=${working ? () => {} : close} dismissable=${false}
@@ -550,9 +567,12 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
   const beside = useChatBeside();
   const counters = useRef({ set: 0, message: 0 });
   const latest = useRef({});
-  latest.current = { sets, chat, tab, beside };
+  latest.current = { sets, chat, tab, beside, busy };
   const saved = useRef(0);
   const alive = useRef(true);
+  // A stop, or a message sent while the AI works, ends the work going on: what it started goes on to its end, nothing more starts.
+  const going = useRef(0);
+  const live = (mine) => alive.current && going.current === mine;
   const drafts = useRef(new Map());
   // The model of each set, as soon as it is drawn: the covers of its other books start from it.
   const models = useRef(new Map());
@@ -583,7 +603,7 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
    * sibling of the model; or, with covers chosen from the library, every
    * cover from those. A change asked for in the conversation goes with it.
    */
-  async function draw(entry, book, changes = entry.changes) {
+  async function draw(entry, book, changes = entry.changes, mine = going.current) {
     const picked = entry.picked;
     const model = book.id === first.id || picked.length ? null : models.current.get(entry.key);
     setTile(entry.key, book.id, { state: 'running' });
@@ -601,31 +621,43 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
         models.current.set(entry.key, candidate.id);
         setChosen((current) => current ?? entry.key);
       }
+      // Drawn, and paid for: shown even when the work was stopped meanwhile.
       return true;
     } catch (failure) {
       if (!alive.current) return false;
       setTile(entry.key, book.id, { state: 'failed' });
+      if (!live(mine)) return false;
       setError(failure);
       return !FINAL_FAILURES.has(failure.code) && failure.code !== 'ai_cover_expired';
     }
   }
 
+  /** Stops what the AI is doing: an answer on its way is left, covers not started yet are not drawn. */
+  function stop() {
+    going.current += 1;
+    setBusy(null);
+    setSets((current) => current.map((entry) => ({
+      ...entry,
+      tiles: Object.fromEntries(Object.entries(entry.tiles).map(([id, tile]) => [id, tile?.state === 'pending' ? { state: 'failed' } : tile])),
+    })));
+  }
+
   /** The research about every book of the series, asked once per book; false when a failure stops the covers. */
-  async function research() {
+  async function research(mine) {
     setBusy({ research: 0, total: ordered.length });
     let done = 0;
     const stopped = await inTurns(ordered, COVERS_AT_ONCE, async (book) => {
       try {
         await coverBrief(book.id, await draftOf(book));
       } catch (failure) {
-        if (alive.current) setError(failure);
+        if (live(mine)) setError(failure);
         return false;
       }
       done += 1;
-      if (alive.current) setBusy({ research: done, total: ordered.length });
-      return alive.current;
+      if (live(mine)) setBusy({ research: done, total: ordered.length });
+      return live(mine);
     });
-    return !stopped.length && alive.current;
+    return !stopped.length && live(mine);
   }
 
   /**
@@ -633,7 +665,7 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
    * every book of the set before any cover is drawn. A set whose plan
    * fails is drawn without one; a failure every request would meet stops.
    */
-  async function plan(entries) {
+  async function plan(entries, mine) {
     const missing = entries.filter((entry) => !plans.current.has(entry.key));
     if (!missing.length) return true;
     setBusy('planning');
@@ -645,13 +677,13 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
       try {
         const result = await api('ai/cover-plan', { books, version: entry.version, ...entry.style, references: entry.picked.length ? entry.picked : undefined });
         plans.current.set(entry.key, result.plan);
-        return alive.current;
+        return live(mine);
       } catch (failure) {
-        if (alive.current) setError(failure);
-        return alive.current && !FINAL_FAILURES.has(failure.code);
+        if (live(mine)) setError(failure);
+        return live(mine) && !FINAL_FAILURES.has(failure.code);
       }
     });
-    return !stopped.length && alive.current;
+    return !stopped.length && live(mine);
   }
 
   /**
@@ -670,12 +702,14 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
       tiles: Object.fromEntries(Object.entries(entry.tiles).map(([id, tile]) => [id,
         whole.some((set) => set.key === entry.key) || asked.has(`${entry.key}/${id}`) ? { state: 'pending' } : tile])),
     })));
-    const ready = whole.length === 0 || ((await research()) && (await plan(whole)));
-    setBusy('drawing');
+    const mine = going.current;
+    const ready = whole.length === 0 || ((await research(mine)) && (await plan(whole, mine)));
+    if (live(mine)) setBusy('drawing');
     const heads = covers.filter(({ book }) => book.id === first.id);
-    const drawOne = ({ entry, book, changes }) => draw(entry, book, changes);
+    // Once stopped, nothing more starts.
+    const drawOne = async ({ entry, book, changes }) => live(mine) && (await draw(entry, book, changes, mine)) && live(mine);
     const stopped = ready ? await inTurns([...whole.map((entry) => ({ entry, book: first })), ...heads], COVERS_AT_ONCE, drawOne) : whole;
-    if (ready && !stopped.length && alive.current) {
+    if (ready && !stopped.length && live(mine)) {
       const rest = whole.filter((entry) => models.current.has(entry.key)).flatMap((entry) => others.map((book) => ({ entry, book })));
       await inTurns([...rest, ...covers.filter(({ book }) => book.id !== first.id)], COVERS_AT_ONCE, drawOne);
     }
@@ -687,7 +721,7 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
     }
     // What was not drawn, because its model failed or a failure stopped the rest, can be asked again.
     setTiles(keys, (id, tile) => (tile && ['pending', 'running'].includes(tile.state) ? { state: 'failed' } : tile));
-    setBusy(null);
+    if (live(mine)) setBusy(null);
   }
 
   const newSet = (fields) => ({
@@ -717,12 +751,13 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
   async function redoModel(entry) {
     setError(null);
     setBusy('drawing');
-    const drawn = await draw(entry, first);
+    const mine = going.current;
+    const drawn = await draw(entry, first, entry.changes, mine);
     if (!alive.current) return;
     if (drawn && !entry.picked.length) {
       setTiles(new Set([entry.key]), (id, tile) => (id !== first.id && tile?.state === 'done' ? { ...tile, stale: true } : tile));
     }
-    setBusy(null);
+    if (live(mine)) setBusy(null);
   }
 
   /** The covers drawn from an earlier first cover, drawn again from the new one. */
@@ -764,6 +799,9 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
   async function ask(text) {
     const current = latest.current.chat;
     if (!current) return;
+    // A message sent while the AI works steers it: what is going on stops, and the AI answers the message.
+    if (latest.current.busy) stop();
+    const sentAt = going.current;
     const mine = { kind: 'user', key: `m${++counters.current.message}`, text, images: chatPasted.take() };
     const log = [...current.log, mine];
     setChat({ ...current, log });
@@ -779,7 +817,7 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
         uiLanguage: language(), log: sent(log),
       }));
     } catch (failure) {
-      if (!alive.current) return;
+      if (!live(sentAt)) return;
       // The message goes back to the box, to send again, with its images.
       setChat((now) => ({ ...now, log: now.log.filter((entry) => entry !== mine) }));
       setMessage(text);
@@ -788,7 +826,8 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
       setBusy(null);
       return;
     }
-    if (!alive.current) return;
+    // Stopped, or another message came meanwhile: this answer is left, and the message stays.
+    if (!live(sentAt)) return;
     const byNumber = new Map(latest.current.sets.map((entry) => [entry.number, entry]));
     const given = mine.images.map((image) => image.id);
     const whole = [];
@@ -865,6 +904,8 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
   }
 
   const working = busy !== null;
+  // What the conversation's stop button stops: the research, the plans, the drawing and the answers; not the covers being saved.
+  const stoppable = working && busy?.done === undefined;
   const tiles = sets.flatMap((entry) => Object.values(entry.tiles));
   const failed = tiles.some((tile) => tile.state === 'failed');
   const close = () => (saved.current ? onDone(saved.current) : onClose());
@@ -900,8 +941,9 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
   }
   const conversation = withChat && html`
     <${AiChat} beside=${beside} empty=${t('ai.chatEmpty')} messages=${messages} sending=${busy === 'chat'}
-      canSend=${chat !== null && !working} placeholder=${t('ai.chatPlaceholder')} error=${chatError}
-      draft=${message} onDraft=${setMessage} onSend=${ask} onClose=${working ? null : close} pasted=${chatPasted} open=${chat !== null} />`;
+      canSend=${chat !== null && (!working || stoppable)} placeholder=${t('ai.chatPlaceholder')} error=${chatError}
+      draft=${message} onDraft=${setMessage} onSend=${ask} onClose=${working ? null : close} pasted=${chatPasted} open=${chat !== null}
+      busy=${stoppable} onStop=${stop} />`;
 
   return html`
     <${Dialog} title=${t('aiBatch.coversTitle', { count: books.length })} onClose=${working ? () => {} : close} dismissable=${false}
