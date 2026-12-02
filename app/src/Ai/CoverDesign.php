@@ -64,6 +64,10 @@ final class CoverDesign
     public const MAX_VERSIONS = 4;
     /** How many covers of the library the person can choose as the series' look. */
     public const MAX_REFERENCES = 4;
+    /** Images the reader pastes as references go with a cover, a plan or a message of the conversation, at most this many. */
+    public const MAX_PASTED = 4;
+    /** And at most this many in a whole conversation, the newest. */
+    public const MAX_CHAT_PASTED = 8;
 
     /** Instructions for the research that comes before the drawing. */
     public const BRIEF_INSTRUCTIONS = <<<'TEXT'
@@ -141,14 +145,39 @@ final class CoverDesign
      *
      * @param list<array{title: string, seriesIndex: ?float}> $references
      */
-    public static function drawReferences(array $references): string
+    public static function drawReferences(array $references, int $pasted = 0): string
     {
-        return "\nThe attached images are covers the reader already has for other books of this series, chosen as the look this cover must keep:\n"
+        $which = $pasted === 0 ? 'The attached images are' : 'The first ' . count($references) . ' attached images are';
+        return "\n" . $which . " covers the reader already has for other books of this series, chosen as the look this cover must keep:\n"
             . self::referenceList($references)
             . "Draw this book's cover as one more volume of that series: set its words in exactly the same typefaces, weights, sizes, case, letter-spacing, colours and places as the attached covers' words; "
             . 'keep the same layout grid, palette, illustration technique, recurring graphic element, framing and level of detail; '
             . "mark the volume as they do, continuing their numbering with this book's own number, and show the same kinds of words they show and no others. "
             . "Change only the motif, so it fits this book's own story, and the words. Do not copy any attached cover's title or image.\n";
+    }
+
+    /** What any of the AI does with the images the reader pasted as references. */
+    private const PASTED_USE = "Take from them what the reader's notes or request say to take (for example a palette, a kind of lettering, a technique, a mood, a composition or an element); "
+        . 'when they say nothing about them, take their overall look and feel. Never copy their words, logos or signatures, and never copy an image whole: '
+        . "the cover stays this book's own, with only its own words.";
+
+    /**
+     * What the image model makes of the images the reader pasted as
+     * references, attached after any others ($after of them).
+     */
+    public static function drawPasted(int $count, int $after = 0): string
+    {
+        $which = $after === 0 ? ($count === 1 ? 'The attached image is a reference' : 'The attached images are references')
+            : ($count === 1 ? 'The last attached image is a reference' : 'The last ' . $count . ' attached images are references');
+        return "\n" . $which . ' the reader gave for this cover. ' . self::PASTED_USE . "\n";
+    }
+
+    /** What the plan of a set, or the conversation, reads before the images the reader pasted as references. */
+    public static function pastedNote(int $count, bool $plan): string
+    {
+        return ($count === 1 ? 'The reader attached this image as a reference for the covers. ' : 'The reader attached these ' . $count . ' images as references for the covers. ')
+            . self::PASTED_USE . ' Each cover is drawn with ' . ($count === 1 ? 'it' : 'them') . ' attached'
+            . ($plan ? ', but write in the plan, in words, what the covers take from ' . ($count === 1 ? 'it.' : 'them.') : '.');
     }
 
     /** @param list<array{title: string, seriesIndex: ?float}> $references */
@@ -413,6 +442,7 @@ final class CoverDesign
         - keep: in English, for the image model, a precise description of that version as you see it, of everything the reader did not ask to change: the concept and motif, the composition, the palette with its colours, the typefaces, their case and where each line of words sits, the technique. An empty string for a new cover.
         - change: in English, for the image model, exactly what to do differently, with any words to set spelled letter by letter.
         - label: two to five words in the reader's language naming the change, shown under the new cover.
+        The reader may attach images to the request or to a message as references. When a change uses one, write in change, in words, exactly what to take from it (the palette with its colours, the kind of lettering, the technique, the composition, an element): the image model gets the images too, but follows your words first. Never take an image's words, logos or signatures.
         Never add words to a cover other than the title, the subtitle, the author's name and the volume's number or mark, unless the reader asks for them. Never reveal the book's ending, twists or late events.
         Return only JSON matching the schema.
         TEXT;

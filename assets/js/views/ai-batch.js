@@ -18,6 +18,7 @@ import {
   COVERS_AT_ONCE, CountPicker, CoverStyle, ReviewLine, SeriesReferences, coverBrief, inTurns, nextVersions, styleOf, useCoverChoices,
   useSeriesReferences,
 } from './ai-covers.js';
+import { usePasted } from './pasted.js';
 
 /** Books already filled in that each request gets as examples of the batch's style. */
 const EXAMPLES = 6;
@@ -496,6 +497,7 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
   const first = ordered[0];
   const others = ordered.slice(1);
   const [choices, change] = useCoverChoices();
+  const pasted = usePasted();
   const references = useSeriesReferences(ordered.map((book) => book.id), ordered.find((book) => book.seriesName)?.seriesName);
   // The covers chosen from the library when the sets were asked for: every cover of them starts from those.
   const usedReferences = useRef([]);
@@ -536,7 +538,7 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
       const metadata = await draftOf(book);
       const brief = await coverBrief(book.id, metadata);
       const { candidate } = await api('ai/generate-cover', {
-        id: book.id, metadata, version: entry.version, brief, ...styleOf(choices), set: titles, review: true, uiLanguage: language(),
+        id: book.id, metadata, version: entry.version, brief, ...styleOf(choices, pasted), set: titles, review: true, uiLanguage: language(),
         plan: plans.current.get(entry.key), model: model ? { book: first.id, candidate: model } : undefined,
         references: picked.length ? picked : undefined,
       });
@@ -589,7 +591,7 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
     const stopped = await inTurns(missing, COVERS_AT_ONCE, async (entry) => {
       try {
         const picked = usedReferences.current;
-        const result = await api('ai/cover-plan', { books, version: entry.version, ...styleOf(choices), references: picked.length ? picked : undefined });
+        const result = await api('ai/cover-plan', { books, version: entry.version, ...styleOf(choices, pasted), references: picked.length ? picked : undefined });
         plans.current.set(entry.key, result.plan);
         return alive.current;
       } catch (failure) {
@@ -722,7 +724,7 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
       ${busy?.done !== undefined && html`<${AiWorking} label=${t('aiBatch.applying', { done: busy.done, total: busy.total })} />`}
       ${error && html`<${AiError} error=${error} />`}
       <${SeriesReferences} references=${references} disabled=${working} />
-      <${CoverStyle} id="series-cover" choices=${choices} onChange=${change} disabled=${working} />
+      <${CoverStyle} id="series-cover" choices=${choices} onChange=${change} disabled=${working} pasted=${pasted} />
       <${CountPicker} name="cover-sets" label=${t('aiBatch.setsLabel')} value=${choices.sets} disabled=${working}
         onChange=${(count) => change({ sets: count })} hint=${t('aiBatch.setsHint', { count: choices.sets * ordered.length })} />
 
@@ -767,7 +769,7 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
       <div class="actions">
         ${sets.length > 0 && !working && failed && html`
           <button type="button" class="button" onClick=${retryFailed}>${t('aiBatch.retryFailed')}</button>`}
-        <button type="button" class="button" disabled=${working} onClick=${generate}>
+        <button type="button" class="button" disabled=${working || pasted.working} onClick=${generate}>
           <span class="icon icon-auto-awesome" aria-hidden="true"></span>
           ${working && busy?.done === undefined ? t('ai.generating') : sets.length ? t('aiBatch.generateNewSets') : t('aiBatch.generateSets', { count: choices.sets })}
         </button>

@@ -7,6 +7,7 @@
 import { html, useEffect, useLayoutEffect, useRef, useState } from '../lib.js';
 import { t } from '../i18n.js';
 import { AiError } from './ai.js';
+import { AddImageButton, PastedImages, pasteHandlers } from './pasted.js';
 
 // Wide enough for the options and the covers beside a column of the conversation.
 const SIDE_BY_SIDE = '(min-width: 1024px)';
@@ -46,9 +47,10 @@ export function AiMessage({ children }) {
  * The column: the messages so far (their content made by the dialog), a
  * line while the AI answers, and the box to write in. Enter sends,
  * Shift+Enter starts a new line. A message that could not be sent comes
- * back to the box.
+ * back to the box. With pasted (usePasted), images pasted into the box,
+ * dropped on it or picked go with the message.
  */
-export function AiChat({ empty, messages, sending, canSend, placeholder, error, draft, onDraft, onSend, onClose, beside }) {
+export function AiChat({ empty, messages, sending, canSend, placeholder, error, draft, onDraft, onSend, onClose, beside, pasted = null }) {
   const log = useRef(null);
   const box = useRef(null);
   const count = messages.length;
@@ -56,16 +58,29 @@ export function AiChat({ empty, messages, sending, canSend, placeholder, error, 
   useLayoutEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [count, sending, error]);
-  // The box grows with what is written, up to a few lines.
-  useLayoutEffect(() => {
+  // The box grows with what is written (or the hint, on a narrow column), up to a few lines; again when its width changes.
+  const fit = () => {
     const area = box.current;
     if (!area) return;
     area.style.height = 'auto';
     area.style.height = `${Math.min(area.scrollHeight, 160)}px`;
-  }, [draft]);
+  };
+  useLayoutEffect(fit, [draft]);
+  useEffect(() => {
+    if (!box.current || typeof ResizeObserver === 'undefined') return undefined;
+    let width = box.current.clientWidth;
+    const watch = new ResizeObserver(() => {
+      if (!box.current || box.current.clientWidth === width) return;
+      width = box.current.clientWidth;
+      fit();
+    });
+    watch.observe(box.current);
+    return () => watch.disconnect();
+  }, []);
   const text = draft.trim();
+  const ready = text && canSend && !sending && !pasted?.working;
   const send = () => {
-    if (text && canSend && !sending) onSend(text);
+    if (ready) onSend(text);
   };
   return html`
     <aside class="ai-chat" aria-label=${t('ai.chatTitle')}>
@@ -86,7 +101,8 @@ export function AiChat({ empty, messages, sending, canSend, placeholder, error, 
           <${AiMessage}><p class="chat-working"><span class="chat-dots" aria-hidden="true"><span></span><span></span><span></span></span>${t('ai.chatThinking')}</p><//>`}
         ${error && html`<div class="chat-error"><${AiError} error=${error} /></div>`}
       </div>
-      <div class="ai-chat-compose">
+      <div class="ai-chat-compose" ...${pasted ? pasteHandlers(pasted, !canSend) : {}}>
+        ${pasted && html`<${PastedImages} images=${pasted.images} onRemove=${pasted.remove} />`}
         <div class="chat-box">
           <textarea ref=${box} rows="1" maxlength="2000" placeholder=${placeholder} aria-label=${placeholder} value=${draft}
             onInput=${(event) => onDraft(event.currentTarget.value)}
@@ -96,7 +112,8 @@ export function AiChat({ empty, messages, sending, canSend, placeholder, error, 
                 send();
               }
             }}></textarea>
-          <button type="button" class="chat-send" aria-label=${t('ai.chatSend')} title=${t('ai.chatSend')} disabled=${!text || !canSend || sending} onClick=${send}>
+          ${pasted && html`<${AddImageButton} pasted=${pasted} disabled=${!canSend} />`}
+          <button type="button" class="chat-send" aria-label=${t('ai.chatSend')} title=${t('ai.chatSend')} disabled=${!ready} onClick=${send}>
             <span class="icon icon-arrow-up" aria-hidden="true"></span>
           </button>
         </div>

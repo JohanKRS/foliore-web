@@ -167,6 +167,69 @@ final class AiTest extends TestCase
         $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/metadata-chat', $ask(array_slice($next, 0, 3)))));
     }
 
+    public function testImagesPastedAsReferencesGoWithTheCovers(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
+        $paste = fn (string $bytes) => $this->rawRequest($app, 'POST', ['api' => 'ai/reference-image'], $bytes, $cookies, $csrf);
+        $image = static fn (array $color): array => ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(1024, 1536, $color))]]])];
+        $metadata = ['title' => 'O Mapa', 'authors' => ['Ada Lovelace']];
+
+        // An image the person pastes is kept, sealed, and named by an id; what isn't an image is refused.
+        $pasted = self::jpeg(640, 480, [200, 120, 40]);
+        $response = $paste($pasted);
+        $this->assertSame(200, $response->status, $response->body);
+        $kept = self::body($response)['image'];
+        $this->assertSame([640, 480], [$kept['width'], $kept['height']]);
+        $this->assertSame(1, preg_match('/^[0-9a-f]{32}$/', $kept['id']));
+        $this->assertSame('unreadable_image', self::errorCode($paste('not an image')));
+        $this->assertSame([], $this->sent, 'keeping it asks OpenAI nothing');
+
+        // A cover is drawn with it attached, and told what to take from it; an id it doesn't have is left out.
+        $this->answers[] = $image([10, 60, 40]);
+        $candidate = self::body($call('POST', 'ai/generate-cover', ['id' => $bookId, 'metadata' => $metadata, 'version' => 'symbol', 'notes' => 'The palette of the photo.',
+            'images' => [$kept['id'], str_repeat('a', 32), 7]]))['candidate'];
+        $this->assertFalse($candidate['fromModel']);
+        $edit = $this->sent[0];
+        $this->assertSame('https://api.openai.com/v1/images/edits', $edit['url']);
+        $this->assertSame([OpenAi::dataUrl($pasted)], array_column($edit['body']['images'], 'image_url'));
+        $this->assertFalse(isset($edit['body']['input_fidelity']), 'a reference, not a picture to keep');
+        $this->assertTrue(str_contains($edit['body']['prompt'], "\nThe attached image is a reference the reader gave for this cover. Take from them what the reader's notes or request say to take"));
+        $this->assertTrue(str_contains($edit['body']['prompt'], 'Never copy their words, logos or signatures'));
+
+        // An image model that refuses it draws from the words.
+        $this->sent = [];
+        array_push($this->answers, ['status' => 400, 'body' => '{"error":{"message":"Invalid image."}}'], $image([10, 60, 40]));
+        self::body($call('POST', 'ai/generate-cover', ['id' => $bookId, 'metadata' => $metadata, 'version' => 'symbol', 'images' => [$kept['id']]]));
+        $this->assertSame(['images/edits', 'images/generations'], array_map(static fn (array $sent): string => substr($sent['url'], strlen('https://api.openai.com/v1/')), $this->sent));
+
+        // The plan of a set sees it after the books, and says in words what the covers take from it.
+        $this->sent = [];
+        $planned = ['concept' => 'C.', 'typography' => 'T.', 'layout' => 'L.', 'palette' => 'Ochre from the photo.', 'technique' => 'T.', 'recurringElement' => 'R.', 'volumeMark' => 'V.',
+            'covers' => [['bookId' => $bookId, 'titleText' => 'O Mapa', 'subtitleText' => '', 'authorText' => 'Ada Lovelace', 'volumeText' => '', 'motif' => 'M.']]];
+        $this->answers[] = ['status' => 200, 'body' => self::answer($planned)];
+        self::body($call('POST', 'ai/cover-plan', ['version' => 'symbol', 'images' => [$kept['id']], 'books' => [['id' => $bookId, 'metadata' => $metadata]]]));
+        $content = $this->sent[0]['body']['input'][0]['content'];
+        $this->assertSame(['input_text', 'input_text', 'input_image'], array_column($content, 'type'));
+        $this->assertTrue(str_starts_with($content[1]['text'], 'The reader attached this image as a reference for the covers.'));
+        $this->assertTrue(str_ends_with($content[1]['text'], 'but write in the plan, in words, what the covers take from it.'));
+        $this->assertSame(OpenAi::dataUrl($pasted), $content[2]['image_url']);
+
+        // The conversation sees the request's images after what it knows, and a message's with the message.
+        $this->sent = [];
+        $other = self::body($paste(self::jpeg(300, 300, [0, 0, 200])))['image'];
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'Uso o azul da foto.', 'redraw' => []])];
+        self::body($call('POST', 'ai/cover-chat', ['id' => $bookId, 'metadata' => $metadata, 'images' => [$kept['id']], 'uiLanguage' => 'pt-BR',
+            'log' => [['kind' => 'user', 'text' => 'Este azul.', 'images' => [$other['id']]]]]));
+        $input = $this->sent[0]['body']['input'];
+        $this->assertSame(['input_text', 'input_text', 'input_image'], array_column($input[0]['content'], 'type'));
+        $this->assertSame(OpenAi::dataUrl($pasted), $input[0]['content'][2]['image_url']);
+        $this->assertSame(['input_text', 'input_text', 'input_image'], array_column($input[1]['content'], 'type'));
+        $this->assertSame('Este azul.', $input[1]['content'][0]['text']);
+        $this->assertSame(OpenAi::dataUrl(self::jpeg(300, 300, [0, 0, 200])), $input[1]['content'][2]['image_url']);
+        $this->assertTrue(str_contains($this->sent[0]['body']['instructions'], 'The reader may attach images to the request or to a message as references.'));
+    }
+
     public function testTheConversationBesideABatchChangesTheBooksAsked(): void
     {
         [$app, $cookies, $csrf, $call] = $this->withKey();

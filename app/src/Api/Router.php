@@ -24,7 +24,7 @@ final class Router
     }
 
     /** Routes that take a raw file body instead of JSON. */
-    private const BINARY = ['uploads/part', 'books/cover', 'profile/avatar'];
+    private const BINARY = ['uploads/part', 'books/cover', 'profile/avatar', 'ai/reference-image'];
 
     public function dispatch(Request $request, string $route): Response
     {
@@ -153,6 +153,7 @@ final class Router
             'POST ai/cover-plan' => $ai->coverPlan($request),
             'POST ai/generate-cover' => $ai->generateCover($request),
             'POST ai/cover-chat' => $ai->coverChat($request),
+            'POST ai/reference-image' => $ai->referenceImage($request),
             'POST ai/metadata-chat' => $ai->metadataChat($request),
             'POST ai/metadata-batch-chat' => $ai->metadataBatchChat($request),
             'POST ai/enhance-sizes' => $ai->enhanceSizes($request),

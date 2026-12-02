@@ -59,6 +59,8 @@ final class AiController
     /** Messages, answers and rounds of covers a conversation beside the covers holds, and covers it shows as previews. */
     public const MAX_CHAT_ENTRIES = 80;
     public const MAX_CHAT_PREVIEWS = 12;
+    /** Whose the images pasted as references are in the AI's temporary folder: the account's, sealed with its key, for no book in particular. */
+    private const PASTED = 'pasted';
     /** The key's models are listed again after a day, for a new model to become the newest. */
     private const MODEL_LIST_AGE = 24 * 3600 * 1000;
 
@@ -359,6 +361,7 @@ final class AiController
         $draft = $this->draft($data);
         $key = Guard::libraryKey($this->app, $session);
         [$log, $versions] = $this->chatLog($data['log'] ?? null, $bookId, $key);
+        $pasted = $this->pasted($data['images'] ?? null, $key);
         $plan = CoverDesign::plan($data['plan'] ?? null);
         $books = new Books($this->app->pdo());
         $chosen = [];
@@ -380,7 +383,7 @@ final class AiController
             is_string($data['notes'] ?? null) ? mb_substr($data['notes'], 0, CoverDesign::MAX_NOTES) : null,
             $plan === null ? [] : CoverDesign::planLines($plan, $bookId), $chosen, $this->uiLanguage($data));
         $service = $this->service($key);
-        return Response::json(['answer' => $this->call(static fn (): array => $service->coverChat($context, $log, $versions))]);
+        return Response::json(['answer' => $this->call(static fn (): array => $service->coverChat($context, $log, $versions, $pasted))]);
     }
 
     /**
@@ -402,7 +405,7 @@ final class AiController
         foreach ($entries as $entry) {
             $kind = is_array($entry) ? ($entry['kind'] ?? null) : null;
             if ($kind === 'user' && $text($entry['text'] ?? null) !== '') {
-                $log[] = ['kind' => 'user', 'text' => $text($entry['text'])];
+                $log[] = ['kind' => 'user', 'text' => $text($entry['text']), 'images' => $entry['images'] ?? null];
             } elseif ($kind === 'assistant') {
                 $answer = CoverDesign::chatAnswer(['reply' => $entry['text'] ?? '', 'redraw' => $entry['redraw'] ?? []], $versions);
                 if ($answer !== null) {
@@ -434,6 +437,15 @@ final class AiController
         }
         if ($log === [] || end($log)['kind'] !== 'user') {
             throw new HttpError(400, 'invalid_field', 'The conversation must end with a message.', ['field' => 'log']);
+        }
+        // The images the person pasted in their messages go with them, the newest MAX_CHAT_PASTED only.
+        $left = CoverDesign::MAX_CHAT_PASTED;
+        for ($at = count($log) - 1; $at >= 0; $at--) {
+            if ($log[$at]['kind'] === 'user') {
+                $images = $left > 0 ? $this->pasted($log[$at]['images'], $key) : [];
+                $log[$at]['images'] = array_slice($images, 0, $left);
+                $left -= count($log[$at]['images']);
+            }
         }
         // The newest covers go as previews; the older ones by their words only.
         $history = $this->history();
@@ -483,8 +495,9 @@ final class AiController
         $notes = is_string($data['notes'] ?? null) ? mb_substr($data['notes'], 0, CoverDesign::MAX_NOTES) : null;
         $key = Guard::libraryKey($this->app, $session);
         $references = $this->references($data['references'] ?? null, $key);
+        $pasted = $this->pasted($data['images'] ?? null, $key);
         $service = $this->service($key);
-        return Response::json(['plan' => $this->call(static fn (): array => $service->coverPlan($books, $direction, $tags, $notes, $references))]);
+        return Response::json(['plan' => $this->call(static fn (): array => $service->coverPlan($books, $direction, $tags, $notes, $references, $pasted))]);
     }
 
     /** Addresses of covers the AI found on the web for this book, to download one by one. */
@@ -553,9 +566,10 @@ final class AiController
         }
         // A change asked for in the conversation: the cover is drawn again from the start with it.
         $changes = CoverDesign::changes($data['changes'] ?? null);
+        $pasted = $this->pasted($data['images'] ?? null, $key);
         $service = $this->service($key);
         $draw = static fn (?string $corrections = null): array => $service->generateCover($draft, $prompt, $style, $reference, $model, $set, $brief, $tags, $notes,
-            $planLines, $references, $corrections, $changes);
+            $planLines, $references, $corrections, $changes, $pasted);
         $cover = $this->call(static fn (): array => $draw());
         if (!AiService::usableCover($cover['bytes'])) {
             throw new HttpError(502, 'ai_request_failed', 'The image is not a usable cover.');
@@ -585,6 +599,44 @@ final class AiController
         ]);
         // A sibling the image model could not draw from the model image is drawn from words, and says so.
         return Response::json(['candidate' => ['id' => $id, 'history' => $kept['id'] ?? null, 'fromModel' => $cover['fromModel'], 'review' => $review] + self::size($cover['bytes'])]);
+    }
+
+    /**
+     * An image the person pasted or dropped as a reference for covers: kept
+     * for a few hours in the AI's temporary folder, sealed with the
+     * account's key like a drawn cover, and sent by its id with the covers,
+     * plans and messages it goes with. The page makes it smaller first.
+     */
+    public function referenceImage(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        $bytes = $request->binary();
+        $size = $bytes === '' ? false : @getimagesizefromstring($bytes);
+        if ($size === false || !in_array($size[2], [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_WEBP], true) || $size[0] < 16 || $size[1] < 16) {
+            throw new HttpError(422, 'unreadable_image');
+        }
+        $key = Guard::libraryKey($this->app, $session);
+        $id = $this->candidates()->put(self::PASTED, $bytes, $key->publicKey, ['kind' => 'pasted']);
+        return Response::json(['image' => ['id' => $id, 'width' => $size[0], 'height' => $size[1]]]);
+    }
+
+    /**
+     * The images the person pasted as references that the request names,
+     * at most CoverDesign::MAX_PASTED; one gone from the temporary folder
+     * (after a few hours) is left out.
+     *
+     * @return list<string>
+     */
+    private function pasted(mixed $ids, LibraryKey $key): array
+    {
+        $images = [];
+        foreach (is_array($ids) ? array_slice(array_values(array_unique(array_filter($ids, 'is_string'))), 0, CoverDesign::MAX_PASTED) : [] as $id) {
+            $kept = $this->candidates()->get($id, self::PASTED, $key);
+            if ($kept !== null && ($kept['meta']['kind'] ?? null) === 'pasted') {
+                $images[] = $kept['bytes'];
+            }
+        }
+        return $images;
     }
 
     /**

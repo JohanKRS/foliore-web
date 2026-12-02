@@ -12,6 +12,7 @@ import { ChoiceGroup, Dialog } from './common.js';
 import { AiDataNotice, AiError, AiWorking, FINAL_FAILURES, LibraryPicks, SourceSwitch, useLibraryPicks } from './ai.js';
 import { AiChat, ChatTabs, useChatBeside } from './ai-chat.js';
 import { Lightbox, ZoomButton } from './lightbox.js';
+import { AddImageButton, MAX_PASTED, PastedImages, pasteHandlers, usePasted } from './pasted.js';
 
 /** Covers drawn at the same time: each one holds one of the host's PHP processes for up to a minute or two. */
 export const COVERS_AT_ONCE = 2;
@@ -41,8 +42,10 @@ export function useCoverChoices() {
   }];
 }
 
-/** What a cover request sends of the person's choices. */
-export const styleOf = (choices) => ({ tags: choices.tags, notes: choices.notes.trim() || undefined });
+/** What a cover request sends of the person's choices, and of the images pasted as references (usePasted). */
+export const styleOf = (choices, pasted = null) => ({
+  tags: choices.tags, notes: choices.notes.trim() || undefined, images: pasted && pasted.ids.length ? pasted.ids : undefined,
+});
 
 // What the AI learned about each book on the web, asked once per book while the page is open.
 const briefs = new Map();
@@ -91,11 +94,12 @@ export async function inTurns(items, limit, work) {
   return queue;
 }
 
-/** The style tags to mix and the person's notes, open until they close it. */
-export function CoverStyle({ id, choices, onChange, disabled }) {
+/** The style tags to mix and the person's notes, with images pasted as references (usePasted), open until they close it. */
+export function CoverStyle({ id, choices, onChange, disabled, pasted = null }) {
   const [open, setOpen] = useState(true);
   const toggle = (key) => onChange({ tags: choices.tags.includes(key) ? choices.tags.filter((tag) => tag !== key) : [...choices.tags, key] });
-  const summary = [...choices.tags.map((key) => t(`ai.tag.${key}`)), choices.notes.trim() ? t('ai.withNotes') : null].filter(Boolean).join(', ');
+  const summary = [...choices.tags.map((key) => t(`ai.tag.${key}`)), choices.notes.trim() ? t('ai.withNotes') : null,
+    pasted && pasted.images.length ? t('ai.withImages', { count: pasted.images.length }) : null].filter(Boolean).join(', ');
   return html`
     <section class="cover-style">
       <button type="button" class="cover-style-toggle" aria-expanded=${open} aria-controls=${`${id}-style`} onClick=${() => setOpen(!open)}>
@@ -118,8 +122,12 @@ export function CoverStyle({ id, choices, onChange, disabled }) {
           </div>
           <div class="field">
             <label for=${`${id}-notes`}>${t('ai.notesLabel')}</label>
-            <textarea id=${`${id}-notes`} rows="3" maxlength="1000" placeholder=${t('ai.notesPlaceholder')} value=${choices.notes}
-              disabled=${disabled} onInput=${(event) => onChange({ notes: event.currentTarget.value })}></textarea>
+            <div class=${pasted ? 'notes-box' : ''} ...${pasted ? pasteHandlers(pasted, disabled) : {}}>
+              <textarea id=${`${id}-notes`} rows="3" maxlength="1000" placeholder=${t(pasted ? 'ai.notesImagesPlaceholder' : 'ai.notesPlaceholder')} value=${choices.notes}
+                disabled=${disabled} onInput=${(event) => onChange({ notes: event.currentTarget.value })}></textarea>
+              ${pasted && html`<${AddImageButton} pasted=${pasted} disabled=${disabled} />`}
+            </div>
+            ${pasted && html`<${PastedImages} images=${pasted.images} onRemove=${pasted.remove} disabled=${disabled} />`}
           </div>
         </div>`}
     </section>`;
@@ -271,11 +279,24 @@ function ResearchToggle({ brief }) {
 }
 
 /** The style choices of a round, as each of its covers is drawn with them. */
-const sameStyle = (a, b) => JSON.stringify([a.tags, a.notes || '']) === JSON.stringify([b.tags, b.notes || '']);
+const sameStyle = (a, b) => JSON.stringify([a.tags, a.notes || '', a.images || []]) === JSON.stringify([b.tags, b.notes || '', b.images || []]);
+
+/** The images of a cover drawn again: its own, then the ones of the message that asked for it, the newest MAX_PASTED. */
+const withImages = (style, images) => {
+  const all = [...new Set([...(style.images || []), ...images])].slice(-MAX_PASTED);
+  return { ...style, images: all.length ? all : undefined };
+};
+
+/** A message of the person's, with the images that went with it. */
+export const myMessage = (entry) => (entry.images && entry.images.length
+  ? [html`<span class="chat-images">${entry.images.map((image) => html`<img key=${image.id} src=${image.shown} alt="" />`)}</span>`, entry.text]
+  : entry.text);
 
 export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose }) {
   const [mode, setMode] = useState('generate');
   const [choices, change] = useCoverChoices();
+  const pasted = usePasted();
+  const chatPasted = usePasted();
   const [reference, setReference] = useState(null);
   const references = useSeriesReferences([bookId], draft.seriesName);
   const [follow, setFollow] = useState(false);
@@ -368,7 +389,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
   /** New versions from the options, after the ones already drawn; the conversation shows them too. */
   async function generate() {
     const picked = references.chosen;
-    const style = styleOf(choices);
+    const style = styleOf(choices, pasted);
     const round = `r${++counters.current.round}`;
     const pending = nextVersions(choices.versions).map((version, index) => ({
       key: `${round}-${index}`, number: ++counters.current.number, version, round, state: 'pending', candidate: null,
@@ -392,7 +413,8 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
     const covers = { kind: 'covers', key: round, keys: pending.map((option) => option.key) };
     setChat((current) => (current
       ? { ...current, log: [...current.log, { ...covers, fresh: true, style: sameStyle(current.context, style) ? undefined : style }] }
-      : { research: research || { brief: null, summary: null }, context: { tags: style.tags, notes: style.notes, references: picked }, log: [{ ...covers, first: true }] }));
+      : { research: research || { brief: null, summary: null }, context: { tags: style.tags, notes: style.notes, references: picked, images: style.images },
+        log: [{ ...covers, first: true }] }));
     await draw(pending, research?.brief ?? null);
     if (alive.current) tell();
   }
@@ -401,7 +423,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
   function sent(log) {
     const byKey = new Map(latest.current.options.map((option) => [option.key, option]));
     return log.flatMap((entry) => {
-      if (entry.kind === 'user') return [{ kind: 'user', text: entry.text }];
+      if (entry.kind === 'user') return [{ kind: 'user', text: entry.text, images: entry.images.length ? entry.images.map((image) => image.id) : undefined }];
       if (entry.kind === 'assistant') return [{ kind: 'assistant', text: entry.text, redraw: entry.redraw }];
       const covers = entry.keys.map((key) => byKey.get(key)).filter((option) => option && option.state === 'done').map((option) => ({
         number: option.number, from: option.from || undefined, label: option.label || undefined, history: option.candidate.history || undefined,
@@ -415,7 +437,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
   async function ask(text) {
     const current = latest.current.chat;
     if (!current) return;
-    const mine = { kind: 'user', key: `m${++counters.current.message}`, text };
+    const mine = { kind: 'user', key: `m${++counters.current.message}`, text, images: chatPasted.take() };
     const log = [...current.log, mine];
     setChat({ ...current, log });
     setMessage('');
@@ -425,13 +447,15 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
     try {
       ({ answer } = await api('ai/cover-chat', {
         id: bookId, metadata: draft, brief: current.research.brief ?? undefined, tags: current.context.tags, notes: current.context.notes,
-        references: current.context.references.length ? current.context.references : undefined, uiLanguage: language(), log: sent(log),
+        references: current.context.references.length ? current.context.references : undefined, images: current.context.images,
+        uiLanguage: language(), log: sent(log),
       }));
     } catch (failure) {
       if (!alive.current) return;
-      // The message goes back to the box, to send again.
+      // The message goes back to the box, to send again, with its images.
       setChat((now) => ({ ...now, log: now.log.filter((entry) => entry !== mine) }));
       setMessage(text);
+      chatPasted.putBack(mine.images);
       setChatError(failure);
       setBusy(null);
       return;
@@ -439,6 +463,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
     if (!alive.current) return;
     const byNumber = new Map(latest.current.options.map((option) => [option.number, option]));
     const round = `r${++counters.current.round}`;
+    const given = mine.images.map((image) => image.id);
     const redrawn = answer.redraw.map((entry, index) => {
       const base = entry.from ? byNumber.get(entry.from) : null;
       return {
@@ -447,7 +472,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
         references: base ? base.references : references.chosen.length > 0,
         picked: base ? base.picked : references.chosen,
         follow: base ? base.follow : false,
-        style: base ? base.style : styleOf(choices),
+        style: withImages(base ? base.style : styleOf(choices, pasted), given),
         from: base ? base.number : 0, label: entry.label, changes: { ...entry, from: base ? base.number : 0 },
       };
     });
@@ -558,7 +583,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
   const byKey = new Map(options.map((option) => [option.key, option]));
   for (const entry of chat ? chat.log : []) {
     if (entry.kind === 'user') {
-      messages.push({ who: 'me', key: entry.key, content: entry.text });
+      messages.push({ who: 'me', key: entry.key, content: myMessage(entry) });
     } else if (entry.kind === 'assistant') {
       messages.push({ who: 'ai', key: entry.key, content: [html`<p>${entry.text}</p>`] });
     } else {
@@ -583,7 +608,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
   const conversation = withChat && html`
     <${AiChat} beside=${beside} empty=${t('ai.chatEmpty')} messages=${messages} sending=${busy === 'chat'}
       canSend=${chat !== null && !working} placeholder=${t('ai.chatPlaceholder')} error=${chatError}
-      draft=${message} onDraft=${setMessage} onSend=${ask} onClose=${onClose} />`;
+      draft=${message} onDraft=${setMessage} onSend=${ask} onClose=${onClose} pasted=${chatPasted} />`;
   const onChatTab = withChat && !beside && tab === 'chat';
 
   return html`
@@ -605,7 +630,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
       ${mode === 'generate' && html`
         <p class="muted">${t('ai.generateDescription')}</p>
         <${SeriesReferences} references=${references} disabled=${working} />
-        <${CoverStyle} id=${`${bookId}-cover`} choices=${choices} onChange=${change} disabled=${working} />
+        <${CoverStyle} id=${`${bookId}-cover`} choices=${choices} onChange=${change} disabled=${working} pasted=${pasted} />
         <${CountPicker} name="cover-versions" label=${t('ai.versionsLabel')} value=${choices.versions} disabled=${working}
           onChange=${(versions) => change({ versions })} />
         ${reference && !references.chosen.length && html`
@@ -659,7 +684,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
             ${busy === 'find' ? t('ai.finding') : found && found.length ? t('ai.findAgain') : t('ai.find')}
           </button>`}
         ${mode === 'generate' && html`
-          <button type="button" class="button" disabled=${working} onClick=${generate}>
+          <button type="button" class="button" disabled=${working || pasted.working} onClick=${generate}>
             <span class="icon icon-auto-awesome" aria-hidden="true"></span>
             ${busy === 'brief' || busy === 'generate' ? t('ai.generating') : options.length ? t('ai.regenerate') : t('ai.generateVersions', { count: choices.versions })}
           </button>`}

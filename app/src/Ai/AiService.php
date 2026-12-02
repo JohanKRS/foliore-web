@@ -440,12 +440,12 @@ final class AiService
      * @return array{reply: string, redraw: list<array{from: int, keep: string, change: string, label: string}>}
      * @throws AiFailure
      */
-    public function coverChat(string $context, array $log, array $versions): array
+    public function coverChat(string $context, array $log, array $versions, array $pasted = []): array
     {
-        $input = [['role' => 'user', 'content' => [['type' => 'input_text', 'text' => $context]]]];
+        $input = [['role' => 'user', 'content' => [['type' => 'input_text', 'text' => $context], ...self::pastedParts($pasted)]]];
         foreach ($log as $entry) {
             if ($entry['kind'] === 'user') {
-                $input[] = ['role' => 'user', 'content' => [['type' => 'input_text', 'text' => $entry['text']]]];
+                $input[] = ['role' => 'user', 'content' => [['type' => 'input_text', 'text' => $entry['text']], ...self::pastedParts($entry['images'] ?? [])]];
             } elseif ($entry['kind'] === 'assistant') {
                 // What it answered, as it answered it, for the conversation to stay one.
                 $input[] = ['role' => 'assistant', 'content' => json_encode($entry['answer'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)];
@@ -469,6 +469,24 @@ final class AiService
             throw new AiFailure('request_failed', 'Empty answer in the conversation');
         }
         return $answer;
+    }
+
+    /**
+     * The images the reader pasted as references, for the conversation: a
+     * line that says what they are, then the images.
+     *
+     * @param list<string> $images
+     */
+    private static function pastedParts(array $images): array
+    {
+        if ($images === []) {
+            return [];
+        }
+        $parts = [['type' => 'input_text', 'text' => CoverDesign::pastedNote(count($images), false)]];
+        foreach ($images as $image) {
+            $parts[] = ['type' => 'input_image', 'image_url' => OpenAi::dataUrl($image), 'detail' => 'auto'];
+        }
+        return $parts;
     }
 
     /** A book already filled in, in one line, as an example of the batch's style. */
@@ -571,7 +589,7 @@ final class AiService
      */
     public function generateCover(array $draft, string $prompt, string $style, ?array $reference, ?string $model = null, array $set = [],
         ?string $brief = null, array $tags = [], ?string $notes = null, array $planLines = [], array $references = [], ?string $corrections = null,
-        ?array $changes = null): array
+        ?array $changes = null, array $pasted = []): array
     {
         $series = trim((string) ($draft['seriesName'] ?? ''));
         // The instructions are the same for every cover; what is kept with a cover (and followed by the next ones) is the rest.
@@ -615,17 +633,18 @@ final class AiService
         // What the review found wrong in an earlier attempt goes to this drawing only.
         $final = CoverDesign::INSTRUCTIONS . "\n\n" . $kept . ($corrections === null || trim($corrections) === '' ? '' : CoverDesign::corrections($corrections));
         if ($references !== []) {
-            return $this->fromReferences($final, $kept, $references);
+            return $this->fromReferences($final, $kept, $references, $pasted);
         }
         if ($model === null) {
-            return ['bytes' => $this->openAi->image($final), 'prompt' => $kept, 'fromModel' => false];
+            return $pasted === [] ? ['bytes' => $this->openAi->image($final), 'prompt' => $kept, 'fromModel' => false] : $this->fromPasted($final, $kept, $pasted);
         }
-        $sibling = $final . "\nThe attached image is the first cover of this set, the model every other cover of the set is drawn from. Draw this book's cover as its sibling: "
+        $sibling = $final . "\nThe " . ($pasted === [] ? '' : 'first ') . "attached image is the first cover of this set, the model every other cover of the set is drawn from. Draw this book's cover as its sibling: "
             . "set this cover's words in exactly the same typefaces, weights, sizes, case, letter-spacing, colours and places as the attached cover's words, line for line; "
             . 'keep the same layout grid, palette family, illustration technique, recurring graphic element, framing and level of detail; '
-            . "change only the motif so it fits this book's own story, the words, and the volume's number or mark if the attached cover shows one. Do not copy the attached book's title.\n";
+            . "change only the motif so it fits this book's own story, the words, and the volume's number or mark if the attached cover shows one. Do not copy the attached book's title.\n"
+            . ($pasted === [] ? '' : CoverDesign::drawPasted(count($pasted), 1));
         try {
-            return ['bytes' => $this->siblingOf($sibling, $model), 'prompt' => $kept, 'fromModel' => true];
+            return ['bytes' => $this->siblingOf($sibling, $model, $pasted), 'prompt' => $kept, 'fromModel' => true];
         } catch (AiFailure $failure) {
             if ($failure->reason !== 'request_failed') {
                 throw $failure;
@@ -643,10 +662,11 @@ final class AiService
      * @param list<array{title: string, seriesIndex: ?float, bytes: string}> $references
      * @return array{bytes: string, prompt: string, fromModel: bool}
      */
-    private function fromReferences(string $final, string $kept, array $references): array
+    private function fromReferences(string $final, string $kept, array $references, array $pasted = []): array
     {
-        $prompt = $final . CoverDesign::drawReferences($references);
-        $images = array_map(static fn (array $reference): string => $reference['bytes'], $references);
+        $prompt = $final . CoverDesign::drawReferences($references, count($pasted))
+            . ($pasted === [] ? '' : CoverDesign::drawPasted(count($pasted), count($references)));
+        $images = [...array_map(static fn (array $reference): string => $reference['bytes'], $references), ...$pasted];
         try {
             try {
                 return ['bytes' => $this->openAi->editImages($prompt, $images, ['input_fidelity' => 'high']), 'prompt' => $kept, 'fromModel' => true];
@@ -760,16 +780,38 @@ final class AiService
     }
 
     /** The model image edited into a sibling, keeping its details as closely as the image model can. */
-    private function siblingOf(string $prompt, string $model): string
+    private function siblingOf(string $prompt, string $model, array $pasted = []): string
     {
+        $draw = fn (array $options): string => $pasted === [] ? $this->openAi->editImage($prompt, $model, $options)
+            : $this->openAi->editImages($prompt, [$model, ...$pasted], $options);
         try {
-            return $this->openAi->editImage($prompt, $model, ['input_fidelity' => 'high']);
+            return $draw(['input_fidelity' => 'high']);
         } catch (AiFailure $failure) {
             if ($failure->reason !== 'request_failed') {
                 throw $failure;
             }
             // An image model without input_fidelity refuses the parameter.
-            return $this->openAi->editImage($prompt, $model);
+            return $draw([]);
+        }
+    }
+
+    /**
+     * A cover drawn with the images the reader pasted as references; from
+     * words alone when the image model can't take them.
+     *
+     * @param list<string> $pasted
+     * @return array{bytes: string, prompt: string, fromModel: bool}
+     */
+    private function fromPasted(string $final, string $kept, array $pasted): array
+    {
+        try {
+            return ['bytes' => $this->openAi->editImages($final . CoverDesign::drawPasted(count($pasted)), $pasted), 'prompt' => $kept, 'fromModel' => false];
+        } catch (AiFailure $failure) {
+            if ($failure->reason !== 'request_failed') {
+                throw $failure;
+            }
+            error_log('[Foliore] AI cover with the reader\'s images failed, drawing from words: ' . ($failure->detail ?? ''));
+            return ['bytes' => $this->openAi->image($final), 'prompt' => $kept, 'fromModel' => false];
         }
     }
 
@@ -782,7 +824,7 @@ final class AiService
      * @param list<string> $tags as CoverDesign::tags() gives them
      * @param list<array{title: string, seriesIndex: ?float, bytes: string}> $references covers the reader chose from the library as the series' look
      */
-    public function coverPlan(array $books, string $direction, array $tags, ?string $notes, array $references = []): array
+    public function coverPlan(array $books, string $direction, array $tags, ?string $notes, array $references = [], array $pasted = []): array
     {
         $lines = ['Plan the covers of this set of ' . count($books) . ' books, in this order.', 'Direction for this set: ' . $direction];
         array_push($lines, ...CoverDesign::direction(null, $tags, $notes));
@@ -808,6 +850,12 @@ final class AiService
                 $chosen[] = ['type' => 'input_image', 'image_url' => OpenAi::dataUrl($reference['bytes']), 'detail' => 'high'];
             }
             array_unshift($body['input'][0]['content'], ...$chosen);
+        }
+        if ($pasted !== []) {
+            $body['input'][0]['content'][] = ['type' => 'input_text', 'text' => CoverDesign::pastedNote(count($pasted), true)];
+            foreach ($pasted as $image) {
+                $body['input'][0]['content'][] = ['type' => 'input_image', 'image_url' => OpenAi::dataUrl($image), 'detail' => 'auto'];
+            }
         }
         // The books were researched already: the plan needs no search.
         unset($body['tools'], $body['tool_choice']);
