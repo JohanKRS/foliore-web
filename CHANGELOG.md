@@ -6,6 +6,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ### Added
 
+- **A resolution for "Improve cover"**: the same as the cover's, 1.5 times or twice as large, each with the size it makes, next to the cover's own size. A cover smaller than the image API's standard size (1024 × 1536 for a 2:3 cover) comes out at least that large, and the larger scales start from there. Sizes beyond what the API draws (3840 pixels on the longer side, 8.3 megapixels) are turned off, and so are the larger scales with an image model before GPT Image 2, which draws only its standard size. Covers larger than 1024 × 1536 come back as JPEG, so they fit the answer.
 - **Delete all** in the quarantine (Settings › Updates › Installation), after a confirmation, when it holds more than one item.
 
 ### Fixed
@@ -22,6 +23,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 - **The result of an update, a going back or a fix closes by itself.** Once it has been on screen for a moment it stays while the page is open, and the next visit doesn't show it again. A failure stays until it is closed.
 - **Password fields have an eye inside them** that shows or hides the password, instead of a "Show" button beside them, and they are as wide as the other fields. The eye leaves the focus in the field, so a phone's keyboard stays open.
 - The sign-in help no longer says that 0.1.0's user name was "admin".
+- **Covers are kept up to 2560 × 3840** instead of 1400 × 2100, so an improved cover keeps its resolution. This applies to covers set from now on, imported or uploaded; the thumbnails in the grid stay as they were.
 
 ## [0.13.2] - 2026-12-02
 

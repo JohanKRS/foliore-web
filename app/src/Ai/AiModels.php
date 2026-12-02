@@ -108,6 +108,13 @@ final class AiModels
         return $version !== null && version_compare($version, '5', '>=');
     }
 
+    /** Image models that draw any size (ImageSizes): GPT Image 2 and later; the ones before draw three. */
+    public static function anySize(string $id): bool
+    {
+        $version = preg_match('/^gpt-image-/', $id) === 1 ? self::version($id) : null;
+        return $version !== null && version_compare($version, '2', '>=');
+    }
+
     public static function validId(string $id): bool
     {
         return preg_match('/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/', $id) === 1;

@@ -412,6 +412,34 @@ fieldset.choices legend {
   outline-offset: 1px;
 }
 
+/* An option with a second line, such as the size a resolution makes. */
+.segmented label:has(.choice-detail) {
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.1rem;
+  line-height: 1.2;
+}
+
+.choice-detail {
+  font-size: 0.78rem;
+  font-weight: 400;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.segmented label.selected .choice-detail {
+  color: inherit;
+}
+
+.segmented label.unavailable {
+  opacity: 0.5;
+}
+
+.segmented label.unavailable,
+.segmented label.unavailable input {
+  cursor: not-allowed;
+}
+
 /* Buttons */
 
 .actions {
@@ -5240,6 +5268,10 @@ a.tile.away .tile-text {
 
 .cover-count .ai-ratio {
   padding: 0 0 0.6rem;
+}
+
+.cover-scale .segmented label {
+  min-width: 6.5rem;
 }
 
 .cover-count .hint {

@@ -109,11 +109,11 @@ final class EpubTest extends TestCase
         $this->assertTrue($fingerprint($first) !== $fingerprint($other));
     }
 
-    public function testCoverImagesAreScaledLikeTheApp(): void
+    public function testCoverImagesAreScaledDown(): void
     {
-        $rendered = CoverImage::render(self::jpeg(2800, 4200, [10, 20, 30]));
+        $rendered = CoverImage::render(self::jpeg(3000, 4500, [10, 20, 30]));
         $this->assertTrue($rendered !== null);
-        $this->assertSame([1400, 2100], array_slice(getimagesizefromstring($rendered['cover']), 0, 2));
+        $this->assertSame([2560, 3840], array_slice(getimagesizefromstring($rendered['cover']), 0, 2));
         $this->assertSame([420, 630], array_slice(getimagesizefromstring($rendered['thumb']), 0, 2));
         $small = CoverImage::render(self::jpeg(200, 300, [10, 20, 30]));
         $this->assertSame([200, 300], array_slice(getimagesizefromstring($small['cover']), 0, 2), 'small covers are not enlarged');

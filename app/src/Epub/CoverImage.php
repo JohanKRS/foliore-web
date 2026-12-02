@@ -5,16 +5,16 @@ declare(strict_types=1);
 namespace Foliore\Epub;
 
 /**
- * Turns a cover image into the two JPEGs the app keeps (CoverImageWriter.kt):
- * the cover, at most 1400×2100 at quality 90, and a thumbnail for the grid, at
- * most 420×630 at quality 84. Needs PHP's gd extension; without it, or for a
+ * Turns a cover image into the two JPEGs the library keeps: the cover, at most
+ * 2560×3840 at quality 90 (the largest the AI draws an improved cover at:
+ * ImageSizes), and a thumbnail for the grid, at most 420×630 at quality 84. Needs PHP's gd extension; without it, or for a
  * format gd cannot read (such as SVG), the book is imported without a cover
  * and shows up under Review.
  */
 final class CoverImage
 {
-    public const COVER_WIDTH = 1400;
-    public const COVER_HEIGHT = 2100;
+    public const COVER_WIDTH = 2560;
+    public const COVER_HEIGHT = 3840;
     public const THUMB_WIDTH = 420;
     public const THUMB_HEIGHT = 630;
 

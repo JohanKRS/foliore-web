@@ -127,6 +127,37 @@ export function CountPicker({ name, label, value, onChange, disabled, hint }) {
     </div>`;
 }
 
+// The resolution an improved cover is drawn at stays as chosen while the page is open.
+let keptScale = '1';
+const SCALE_LABELS = { '1.5': 'ai.scale15', '2': 'ai.scale2' };
+const FIRST_LABELS = { same: 'ai.scaleSame', standard: 'ai.scaleStandard', largest: 'ai.scaleLargest' };
+
+/**
+ * The resolutions the cover can be improved to (ImageSizes::enhance): its
+ * own, half as large again and twice as large, each with the size it makes,
+ * and the ones the image model or the API can't draw turned off.
+ */
+function EnhanceSize({ name, cover, sizes, value, onChange, disabled }) {
+  const options = (sizes || [{ scale: '1' }, { scale: '1.5' }, { scale: '2' }]).map((size) => ({
+    value: size.scale,
+    label: t(size.scale === '1' ? FIRST_LABELS[size.kind] || 'ai.scaleSame' : SCALE_LABELS[size.scale]),
+    detail: !sizes ? null : size.width ? t('ai.sizeValue', { width: size.width, height: size.height })
+      : t(size.unavailable === 'model' ? 'ai.scaleOtherModel' : 'ai.scaleOverLimit'),
+    disabled: Boolean(size.unavailable),
+  }));
+  const first = sizes && sizes[0];
+  const hint = !sizes ? null
+    : sizes.some((size) => size.unavailable === 'model') ? t('ai.scaleModelHint', { width: first.width, height: first.height })
+      : [first.kind === 'standard' ? t('ai.scaleRaisedHint', { width: first.width, height: first.height }) : null,
+        sizes.some((size) => size.unavailable === 'limit') ? t('ai.scaleLimitHint') : null].filter(Boolean).join(' ');
+  return html`
+    <div class="cover-count cover-scale">
+      <${ChoiceGroup} name=${name} label=${t('ai.scaleLabel')} value=${value} disabled=${disabled} onChange=${onChange} options=${options} />
+      ${cover && html`<span class="ai-ratio">${t('ai.scaleCurrent', cover)}</span>`}
+      ${hint && html`<p class="hint">${hint}</p>`}
+    </div>`;
+}
+
 function CoverOption({ bookId, label, note, candidate, src, selected, onSelect }) {
   const image = candidate ? apiUrl('ai/candidate', { book: bookId, id: candidate.id }) : src;
   return html`
@@ -156,6 +187,8 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
   const [found, setFound] = useState(null);
   const [enhanced, setEnhanced] = useState(null);
   const [changes, setChanges] = useState('');
+  const [scale, setScale] = useState(keptScale);
+  const [sizes, setSizes] = useState(null);
   const [selected, setSelected] = useState({ generate: null, find: null, enhance: null });
   const [busy, setBusy] = useState(null);
   const [checking, setChecking] = useState(null);
@@ -168,7 +201,19 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
       .then((result) => { if (alive.current) setReference(result.reference); }, () => {});
   }, []);
 
+  // The cover's resolution and what each scale makes of it with the image model in use, asked once Improve is open.
+  useEffect(() => {
+    if (mode !== 'enhance' || sizes) return;
+    api('ai/enhance-sizes', { id: bookId }).then((result) => { if (alive.current) setSizes(result); }, () => {});
+  }, [mode]);
+
   const choose = (which, id) => setSelected((current) => ({ ...current, [which]: id }));
+  const pickScale = (value) => {
+    keptScale = value;
+    setScale(value);
+  };
+  // A scale the model or the API can't draw falls back to the cover's own.
+  const chosenScale = sizes && sizes.sizes.some((size) => size.scale === scale && size.unavailable) ? '1' : scale;
 
   async function generate() {
     const pending = nextVersions(choices.versions).map((version, index) => ({
@@ -256,7 +301,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
     setEnhanced(null);
     choose('enhance', null);
     try {
-      const { candidate } = await api('ai/enhance-cover', { id: bookId, notes: changes.trim() || undefined });
+      const { candidate } = await api('ai/enhance-cover', { id: bookId, notes: changes.trim() || undefined, scale: chosenScale });
       if (!alive.current) return;
       setEnhanced(candidate);
       choose('enhance', candidate.id);
@@ -317,7 +362,9 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
           <textarea id=${`${bookId}-cover-changes`} rows="2" maxlength="1000" placeholder=${t('ai.enhanceChangesPlaceholder')}
             value=${changes} disabled=${working} onInput=${(event) => setChanges(event.currentTarget.value)}></textarea>
           <p class="hint">${t('ai.enhanceChangesHint')}</p>
-        </div>`}
+        </div>
+        <${EnhanceSize} name=${`${bookId}-cover-scale`} cover=${sizes && sizes.cover} sizes=${sizes && sizes.sizes} value=${chosenScale}
+          disabled=${working} onChange=${pickScale} />`}
 
       ${error && html`<${AiError} error=${error} />`}
 
@@ -330,7 +377,8 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
         </div>`}
       ${mode === 'enhance' && html`
         <div class="cover-options count-2">
-          <${CoverOption} bookId=${bookId} label=${t('ai.currentCover')} src=${coverSrc} />
+          <${CoverOption} bookId=${bookId} label=${t('ai.currentCover')} src=${coverSrc}
+            note=${sizes ? t('lookup.coverResolution', sizes.cover) : null} />
           <${CoverOption} bookId=${bookId} label=${t('ai.enhancedCover')} candidate=${enhanced}
             note=${busy === 'enhance' ? t('ai.optionGenerating') : enhanced ? t('lookup.coverResolution', { width: enhanced.width, height: enhanced.height }) : t('ai.optionPending')}
             selected=${Boolean(enhanced) && selected.enhance === enhanced.id} onSelect=${() => choose('enhance', enhanced.id)} />
