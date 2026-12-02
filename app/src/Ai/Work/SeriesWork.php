@@ -1,0 +1,623 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Foliore\Ai\Work;
+
+use Foliore\Ai\CoverDesign;
+use Foliore\Http\HttpError;
+
+/**
+ * Covers for a series, in sets (the page's AiSeriesCoversDialog), done on
+ * the server: the AI researches every book, chooses a theme for each new
+ * set and plans it as a whole; then each set's first cover is drawn, and
+ * every other cover of the set from that first one. A message is answered,
+ * and what it asks for is drawn as new sets, or as some covers again in
+ * their set. The first book is the model of every set.
+ */
+final class SeriesWork extends Work
+{
+    public function fresh(array $data): array
+    {
+        return self::base() + [
+            'books' => self::books($data, $data['bookIds']),
+            'titles' => self::titles($data),
+            'language' => $data['uiLanguage'] ?? 'en',
+            'sets' => [],
+            'plans' => [],
+            'models' => [],
+            'research' => [],
+            'chat' => null,
+            'counters' => ['set' => 0, 'message' => 0],
+            'error' => null,
+            'chatError' => null,
+            'returned' => null,
+        ];
+    }
+
+    public function act(array $state, string $action, array $data): array
+    {
+        if (is_array($data['books'] ?? null)) {
+            $state['books'] = self::books($data, array_column($state['books'], 'id'));
+        }
+        if (is_array($data['titles'] ?? null)) {
+            $state['titles'] = self::titles($data);
+        }
+        $state['language'] = $data['uiLanguage'] ?? $state['language'];
+        if ($action === 'stop') {
+            return $this->stop($state);
+        }
+        if ($action !== 'ask' && self::active($state) !== []) {
+            throw new HttpError(409, 'ai_busy', 'The AI is still at work in this conversation.');
+        }
+        $first = $state['books'][0]['id'];
+        $set = is_string($data['set'] ?? null) ? self::set($state, $data['set']) : null;
+        $state = match ($action) {
+            'generate' => $this->generate($state, $data),
+            'ask' => $this->ask($state, $data),
+            // A cover drawn again: a first cover alone (or its whole set when it failed), any other in its set.
+            'redo' => $set === null ? throw new HttpError(404, 'not_found') : (match (true) {
+                ($data['book'] ?? null) !== $first => $this->run($state, [], [['set' => $set['key'], 'book' => $data['book'], 'changes' => $set['changes'], 'style' => null]]),
+                ($set['tiles'][$first]['state'] ?? null) === 'failed' => $this->run($state, [$set['key']], []),
+                default => $this->run($state, [], [['set' => $set['key'], 'book' => $first, 'changes' => $set['changes'], 'style' => null]]),
+            }),
+            // The covers drawn from an earlier first cover, drawn again from the new one.
+            'redo-stale' => $set === null ? throw new HttpError(404, 'not_found') : $this->run($state, [], array_map(
+                static fn (string $book): array => ['set' => $set['key'], 'book' => $book, 'changes' => $set['changes'], 'style' => null],
+                array_keys(array_filter($set['tiles'], static fn (array $tile): bool => ($tile['stale'] ?? false) === true)),
+            )),
+            'retry' => $this->retry($state),
+            default => throw new HttpError(400, 'invalid_field', 'Unknown action.', ['field' => 'action']),
+        };
+        return $this->settle($state);
+    }
+
+    /** New sets from the person's choices, before the ones drawn; the conversation shows them too. */
+    private function generate(array $state, array $data): array
+    {
+        $style = self::style($data);
+        $picked = self::ids($data['picked'] ?? null, CoverDesign::MAX_REFERENCES);
+        $keys = [];
+        $fresh = [];
+        for ($count = self::count($data['sets'] ?? null, CoverDesign::MAX_VERSIONS); $count > 0; $count--) {
+            $fresh[] = $this->newSet($state, ['picked' => $picked, 'style' => $style]);
+            $keys[] = end($fresh)['key'];
+        }
+        $state['sets'] = [...$fresh, ...$state['sets']];
+        $round = ['kind' => 'sets', 'key' => 'r' . $state['counters']['set'], 'keys' => $keys];
+        if ($state['chat'] === null) {
+            $state['chat'] = ['context' => ['tags' => $style['tags'], 'notes' => $style['notes'], 'references' => $picked, 'images' => $style['images']],
+                'log' => [$round + ['first' => true]]];
+        } else {
+            $state['chat']['log'][] = $round;
+        }
+        return $this->run($state, $keys, []);
+    }
+
+    /** Every cover that failed: a set whose first cover failed is drawn again whole. */
+    private function retry(array $state): array
+    {
+        $first = $state['books'][0]['id'];
+        $whole = [];
+        $covers = [];
+        foreach ($state['sets'] as $set) {
+            if ($set['tiles'][$first]['state'] === 'failed') {
+                $whole[] = $set['key'];
+            } elseif ($set['tiles'][$first]['state'] === 'done') {
+                foreach ($set['tiles'] as $book => $tile) {
+                    if ($tile['state'] === 'failed') {
+                        $covers[] = ['set' => $set['key'], 'book' => (string) $book, 'changes' => $set['changes'], 'style' => null];
+                    }
+                }
+            }
+        }
+        return $this->run($state, $whole, $covers);
+    }
+
+    /** A message to the AI. A message sent while the AI works steers it. */
+    private function ask(array $state, array $data): array
+    {
+        if ($state['chat'] === null) {
+            throw new HttpError(409, 'ai_no_conversation', 'The conversation starts with the first sets.');
+        }
+        [$text, $images] = self::message($data);
+        if (self::active($state) !== []) {
+            $state = $this->stop($state);
+        }
+        $key = 'm' . ++$state['counters']['message'];
+        $state['chat']['log'][] = ['kind' => 'user', 'key' => $key, 'text' => $text, 'images' => $images];
+        $state['chatError'] = null;
+        $state['returned'] = null;
+        $this->add($state, ['type' => 'chat', 'message' => $key, 'style' => self::style(is_array($data['style'] ?? null) ? $data['style'] : []),
+            'picked' => self::ids($data['picked'] ?? null, CoverDesign::MAX_REFERENCES)]);
+        return $state;
+    }
+
+    /**
+     * The work of sets drawn whole and of some covers drawn again: the
+     * research of the books not researched yet, the themes and plans of
+     * the whole sets, their first covers, then the others of each set from
+     * its first one. A first cover drawn again alone leaves the covers drawn
+     * from the earlier one marked, to draw again from the new one.
+     *
+     * @param list<string> $whole the keys of the sets drawn whole
+     * @param list<array{set: string, book: string, changes: ?array, style: ?array}> $covers
+     */
+    private function run(array $state, array $whole, array $covers): array
+    {
+        $first = $state['books'][0]['id'];
+        $bookIds = array_column($state['books'], 'id');
+        $covers = array_values(array_filter($covers, static fn (array $cover): bool => in_array($cover['book'], $bookIds, true)));
+        if ($whole === [] && $covers === []) {
+            return $state;
+        }
+        $state['error'] = null;
+        foreach ($state['sets'] as $index => $set) {
+            foreach ($set['tiles'] as $book => $tile) {
+                $asked = in_array($set['key'], $whole, true) || array_filter($covers, static fn (array $cover): bool => $cover['set'] === $set['key'] && $cover['book'] === (string) $book) !== [];
+                if ($asked) {
+                    $state['sets'][$index]['tiles'][$book] = ['state' => 'pending'];
+                }
+            }
+        }
+        $after = [];
+        if ($whole !== []) {
+            foreach ($bookIds as $book) {
+                if (!array_key_exists($book, $state['research'])) {
+                    $after[] = $this->add($state, ['type' => 'research', 'book' => $book]);
+                }
+            }
+            $themeless = array_values(array_filter($whole, fn (string $key): bool => self::set($state, $key)['theme'] === null && self::set($state, $key)['changes'] === null));
+            if ($themeless !== []) {
+                $after = [$this->add($state, ['type' => 'themes', 'sets' => $themeless], $after)];
+            }
+        }
+        $heads = [];
+        foreach ($whole as $key) {
+            unset($state['models'][$key]);
+            $plan = array_key_exists($key, $state['plans']) ? $after : [$this->add($state, ['type' => 'plan', 'set' => $key], $after)];
+            $heads[$key] = $this->add($state, ['type' => 'draw', 'set' => $key, 'book' => $first, 'changes' => null, 'style' => null], $plan);
+        }
+        $keep = [];
+        foreach ($covers as $cover) {
+            $keep[$cover['set']][] = $cover['book'];
+        }
+        foreach ($covers as $cover) {
+            if ($cover['book'] === $first) {
+                $heads[$cover['set']] = $this->add($state, ['type' => 'draw', 'set' => $cover['set'], 'book' => $first, 'changes' => $cover['changes'],
+                    'style' => $cover['style'], 'alone' => true, 'keep' => $keep[$cover['set']]]);
+            }
+        }
+        foreach ($whole as $key) {
+            foreach (array_slice($bookIds, 1) as $book) {
+                $this->add($state, ['type' => 'draw', 'set' => $key, 'book' => $book, 'changes' => null, 'style' => null], [$heads[$key]]);
+            }
+        }
+        foreach ($covers as $cover) {
+            if ($cover['book'] !== $first) {
+                $this->add($state, ['type' => 'draw', 'set' => $cover['set'], 'book' => $cover['book'], 'changes' => $cover['changes'], 'style' => $cover['style']],
+                    isset($heads[$cover['set']]) ? [$heads[$cover['set']]] : []);
+            }
+        }
+        return $state;
+    }
+
+    public function execute(array $item, array $state, callable $ask): array
+    {
+        switch ($item['type']) {
+            case 'research':
+                $book = self::book($state, $item['book']);
+                return self::lenient(static fn (): array => ['brief' => $ask('ai/cover-brief', ['id' => $book['id'], 'metadata' => $book['metadata'], 'uiLanguage' => $state['language']])['brief'] ?? null],
+                    ['brief' => null]);
+            case 'themes':
+                $set = self::set($state, $item['sets'][0]);
+                $drawn = [];
+                foreach ($state['sets'] as $one) {
+                    if (is_array($one['theme'])) {
+                        $drawn[] = $one['theme']['name'];
+                    }
+                }
+                return self::lenient(static fn (): array => $ask('ai/cover-themes', self::compact([
+                    'books' => self::researched($state), 'count' => count($item['sets']), 'sets' => true,
+                    'tags' => $set['style']['tags'], 'notes' => $set['style']['notes'], 'images' => $set['style']['images'],
+                    'references' => $set['picked'] === [] ? null : $set['picked'], 'drawn' => $drawn === [] ? null : array_values(array_unique($drawn)),
+                    'uiLanguage' => $state['language'],
+                ])), ['themes' => null]);
+            case 'plan':
+                // A set whose plan fails is drawn without one; only a failure every request would meet stops it.
+                $set = self::set($state, $item['set']);
+                try {
+                    return $ask('ai/cover-plan', self::compact([
+                        'books' => self::researched($state), 'theme' => $set['theme'], 'changes' => $set['changes'],
+                        'tags' => $set['style']['tags'], 'notes' => $set['style']['notes'], 'images' => $set['style']['images'],
+                        'references' => $set['picked'] === [] ? null : $set['picked'],
+                    ]));
+                } catch (HttpError $error) {
+                    if (in_array($error->errorCode, self::FINAL, true)) {
+                        throw $error;
+                    }
+                    return ['plan' => null, 'failure' => self::failure($error)];
+                }
+            case 'draw':
+                $set = self::set($state, $item['set']) ?? throw new HttpError(409, 'ai_stopped', 'This set is no longer there.');
+                $book = self::book($state, $item['book']);
+                $first = $state['books'][0]['id'];
+                $style = $item['style'] ?? $set['style'];
+                $model = $item['book'] === $first || $set['picked'] !== [] ? null : ($state['models'][$set['key']] ?? null);
+                return $ask('ai/generate-cover', self::compact([
+                    'id' => $book['id'], 'metadata' => $book['metadata'], 'theme' => $set['theme'], 'brief' => $state['research'][$book['id']] ?? null,
+                    'tags' => $style['tags'], 'notes' => $style['notes'], 'images' => $style['images'],
+                    'set' => $state['titles'] === [] ? null : $state['titles'], 'review' => true, 'uiLanguage' => $state['language'],
+                    'plan' => $state['plans'][$set['key']] ?? null,
+                    'model' => $model === null ? null : ['book' => $first] + $model,
+                    'references' => $set['picked'] === [] ? null : $set['picked'],
+                    'changes' => $item['changes'],
+                ]));
+            case 'chat':
+                $chat = $state['chat'];
+                return $ask('ai/series-cover-chat', self::compact([
+                    'books' => array_map(static fn (array $book): array => ['id' => $book['id'], 'metadata' => $book['metadata']], $state['books']),
+                    'tags' => $chat['context']['tags'], 'notes' => $chat['context']['notes'],
+                    'references' => $chat['context']['references'] === [] ? null : $chat['context']['references'],
+                    'images' => $chat['context']['images'], 'uiLanguage' => $state['language'],
+                    'log' => $this->sent($state, $item['message']),
+                ]));
+        }
+        throw new \LogicException('No such item: ' . $item['type']);
+    }
+
+    protected function applied(array $state, array $item, ?array $result, ?array $failure): array
+    {
+        $current = $item['run'] === $state['run'];
+        switch ($item['type']) {
+            case 'research':
+                if ($failure === null) {
+                    $state['research'][$item['book']] = $result['brief'] ?? null;
+                }
+                break;
+            case 'themes':
+                if ($current && $failure === null) {
+                    $themes = is_array($result['themes'] ?? null) ? array_values($result['themes']) : [];
+                    foreach ($item['sets'] as $index => $key) {
+                        if (is_array($themes[$index] ?? null)) {
+                            $state = $this->changeSet($state, $key, static fn (array $set): array => ['theme' => $themes[$index]] + $set);
+                        }
+                    }
+                }
+                break;
+            case 'plan':
+                if ($failure === null && is_array($result['plan'] ?? null)) {
+                    $state['plans'][$item['set']] = $result['plan'];
+                }
+                if ($current && is_array($result['failure'] ?? null)) {
+                    $state['error'] = $result['failure'];
+                }
+                break;
+            case 'draw':
+                return $this->drawn($state, $item, $result, $failure, $current);
+            case 'chat':
+                // Stopped, or another message came meanwhile: the answer is left, and the message stays.
+                if (!$current || $failure !== null && !self::shown($failure)) {
+                    return $state;
+                }
+                return $failure !== null ? $this->unsent($state, $item['message'], $failure) : $this->answered($state, $item, $result['answer'] ?? []);
+        }
+        if ($current && self::shown($failure)) {
+            $state['error'] = $failure;
+        }
+        return $state;
+    }
+
+    /** A cover drawn, or not: the first one is the model of its set's others. Drawn, and paid for: shown even when the work was stopped meanwhile. */
+    private function drawn(array $state, array $item, ?array $result, ?array $failure, bool $current): array
+    {
+        $first = $state['books'][0]['id'];
+        $candidate = $result['candidate'] ?? null;
+        $set = self::set($state, $item['set']);
+        if ($set === null) {
+            return $state;
+        }
+        if ($failure !== null || !is_array($candidate)) {
+            $state = $this->changeSet($state, $item['set'], static function (array $set) use ($item): array {
+                $set['tiles'][$item['book']] = ['state' => 'failed'];
+                return $set;
+            });
+            if ($current && self::shown($failure)) {
+                $state['error'] = $failure;
+            }
+            return $state;
+        }
+        $label = $item['changes'] !== null && $item['changes'] !== $set['changes'] ? ($item['changes']['label'] ?? null) : null;
+        $state = $this->changeSet($state, $item['set'], static function (array $set) use ($item, $candidate, $label, $first): array {
+            $set['tiles'][$item['book']] = self::compact(['state' => 'done', 'candidate' => $candidate, 'references' => $set['picked'] !== [], 'label' => $label]);
+            // The covers drawn from the earlier first cover are marked, to draw again from the new one.
+            if (($item['alone'] ?? false) === true && $set['picked'] === []) {
+                foreach ($set['tiles'] as $book => $tile) {
+                    if ((string) $book !== $first && !in_array((string) $book, $item['keep'] ?? [], true) && $tile['state'] === 'done') {
+                        $set['tiles'][$book]['stale'] = true;
+                    }
+                }
+            }
+            return $set;
+        });
+        if ($item['book'] === $first) {
+            $state['models'][$item['set']] = ['candidate' => $candidate['id'], 'history' => $candidate['history'] ?? null];
+        }
+        return $state;
+    }
+
+    /** The AI's answer to a message: new sets, or some covers again in their set. */
+    private function answered(array $state, array $item, array $answer): array
+    {
+        $given = [];
+        foreach ($state['chat']['log'] as $entry) {
+            if (($entry['key'] ?? null) === $item['message']) {
+                $given = array_column($entry['images'], 'id');
+            }
+        }
+        $byNumber = array_column($state['sets'], null, 'number');
+        $bookIds = array_column($state['books'], 'id');
+        $whole = [];
+        $covers = [];
+        $touched = [];
+        $fresh = [];
+        foreach (is_array($answer['redraw'] ?? null) ? $answer['redraw'] : [] as $asked) {
+            $base = is_int($asked['set'] ?? null) ? ($byNumber[$asked['set']] ?? null) : null;
+            $changes = ['from' => $base['number'] ?? 0, 'keep' => $asked['keep'] ?? '', 'change' => $asked['change'] ?? '', 'label' => $asked['label'] ?? ''];
+            $books = is_array($asked['books'] ?? null) ? $asked['books'] : [];
+            if ($base !== null && $books !== []) {
+                // Some covers again, in their set, with the images of the message.
+                foreach ($books as $number) {
+                    if (is_int($number) && isset($bookIds[$number - 1])) {
+                        $covers[] = ['set' => $base['key'], 'book' => $bookIds[$number - 1], 'changes' => $changes, 'style' => self::withImages($base['style'], $given)];
+                    }
+                }
+                if (!in_array($base['key'], $touched, true)) {
+                    $touched[] = $base['key'];
+                }
+            } else {
+                $set = $this->newSet($state, [
+                    'theme' => $base['theme'] ?? null, 'picked' => $base['picked'] ?? $item['picked'],
+                    'style' => self::withImages($base['style'] ?? $item['style'], $given), 'from' => $base['number'] ?? 0, 'label' => (string) ($asked['label'] ?? ''), 'changes' => $changes,
+                ]);
+                // A set drawn again keeps the plan of the one it comes from; the change comes first.
+                if ($base !== null && isset($state['plans'][$base['key']])) {
+                    $state['plans'][$set['key']] = $state['plans'][$base['key']];
+                }
+                $fresh[] = $set;
+                $whole[] = $set['key'];
+            }
+        }
+        $reply = ['kind' => 'assistant', 'key' => 'm' . ++$state['counters']['message'], 'text' => (string) ($answer['reply'] ?? ''), 'redraw' => $answer['redraw'] ?? []];
+        $state['chat']['log'][] = $reply;
+        $shown = [...$whole, ...$touched];
+        if ($shown === []) {
+            return $state;
+        }
+        $state['chat']['log'][] = ['kind' => 'sets', 'key' => 'r' . $state['counters']['set'] . '-' . $reply['key'], 'keys' => $shown, 'after' => true];
+        $state['sets'] = [...$fresh, ...$state['sets']];
+        return $this->run($state, $whole, $covers);
+    }
+
+    /** A message the AI could not answer goes back to the page's box, to send again, with its images. */
+    private function unsent(array $state, string $key, array $failure): array
+    {
+        foreach ($state['chat']['log'] as $index => $entry) {
+            if (($entry['key'] ?? null) === $key) {
+                $state['returned'] = ['key' => $key, 'text' => $entry['text'], 'images' => $entry['images']];
+                array_splice($state['chat']['log'], $index, 1);
+                break;
+            }
+        }
+        $state['chatError'] = $failure;
+        return $state;
+    }
+
+    /**
+     * The conversation as the route reads it, up to the message answered:
+     * each set once, where it was first shown, with its covers as they are
+     * now; the messages and answers as they were.
+     */
+    private function sent(array $state, string $message): array
+    {
+        $byKey = array_column($state['sets'], null, 'key');
+        $seen = [];
+        $log = [];
+        foreach ($state['chat']['log'] as $entry) {
+            if ($entry['kind'] === 'user') {
+                $log[] = self::compact(['kind' => 'user', 'text' => $entry['text'], 'images' => $entry['images'] === [] ? null : array_column($entry['images'], 'id')]);
+                if ($entry['key'] === $message) {
+                    break;
+                }
+                continue;
+            }
+            if ($entry['kind'] === 'assistant') {
+                $log[] = ['kind' => 'assistant', 'text' => $entry['text'], 'redraw' => $entry['redraw']];
+                continue;
+            }
+            $sets = [];
+            foreach ($entry['keys'] as $key) {
+                $set = $byKey[$key] ?? null;
+                if ($set === null || isset($seen[$key])) {
+                    continue;
+                }
+                $seen[$key] = true;
+                $covers = [];
+                foreach ($state['books'] as $index => $book) {
+                    $tile = $set['tiles'][$book['id']] ?? null;
+                    if (($tile['state'] ?? null) === 'done') {
+                        $review = $tile['candidate']['review'] ?? null;
+                        $covers[] = self::compact(['book' => $index + 1, 'history' => $tile['candidate']['history'] ?? null,
+                            'review' => is_array($review) ? ['verdict' => $review['verdict'] ?? null, 'note' => $review['note'] ?? null] : null]);
+                    }
+                }
+                if ($covers !== []) {
+                    $sets[] = self::compact(['number' => $set['number'], 'from' => $set['from'] ?: null,
+                        'label' => ($set['label'] ?: null) ?? ($set['theme']['name'] ?? null), 'covers' => $covers]);
+                }
+            }
+            if ($sets !== []) {
+                $log[] = ['kind' => 'sets', 'sets' => $sets];
+            }
+        }
+        return self::lastEntries($log);
+    }
+
+    public function view(array $state): array
+    {
+        return [
+            'bookIds' => array_column($state['books'], 'id'),
+            'sets' => array_map(static fn (array $set): array => ['tiles' => (object) $set['tiles']] + $set, $state['sets']),
+            'chat' => $state['chat'],
+            'busy' => $this->busy($state),
+            'error' => $state['error'],
+            'chatError' => $state['chatError'],
+            'returned' => $state['returned'],
+        ];
+    }
+
+    protected function busy(array $state): mixed
+    {
+        $active = self::active($state);
+        $types = array_column($active, 'type');
+        if (in_array('chat', $types, true)) {
+            return 'chat';
+        }
+        if (in_array('research', $types, true)) {
+            $research = array_filter($state['work'], static fn (array $item): bool => $item['type'] === 'research' && $item['run'] === $state['run']);
+            return ['research' => count(array_filter($research, static fn (array $item): bool => $item['state'] === 'done' || $item['state'] === 'failed')),
+                'total' => count($state['books'])];
+        }
+        if (in_array('themes', $types, true)) {
+            return ['themes' => count($active[array_search('themes', $types, true)]['sets'])];
+        }
+        if (in_array('plan', $types, true)) {
+            return ['planning' => count(array_filter($types, static fn (string $type): bool => $type === 'plan'))];
+        }
+        return in_array('draw', $types, true) ? 'drawing' : null;
+    }
+
+    protected function progress(array $state): array
+    {
+        $busy = $this->busy($state);
+        if (is_array($busy) && isset($busy['research'])) {
+            return ['what' => 'research', 'done' => $busy['research'], 'total' => $busy['total']];
+        }
+        if ($busy !== 'drawing') {
+            return ['what' => is_array($busy) ? (isset($busy['themes']) ? 'themes' : 'planning') : ($busy ?? 'drawing')];
+        }
+        $done = 0;
+        $total = 0;
+        foreach ($state['sets'] as $set) {
+            foreach ($set['tiles'] as $tile) {
+                $total++;
+                $done += in_array($tile['state'], ['done', 'failed'], true) ? 1 : 0;
+            }
+        }
+        return ['what' => 'drawing', 'done' => $done, 'total' => $total];
+    }
+
+    protected function summary(array $state): array
+    {
+        $first = $state['books'][0]['id'];
+        $covers = [];
+        foreach ($state['sets'] as $set) {
+            $history = $set['tiles'][$first]['candidate']['history'] ?? null;
+            if (is_string($history) && count($covers) < 3) {
+                $covers[] = $history;
+            }
+        }
+        $last = $state['chat'] === null ? null : end($state['chat']['log']);
+        $said = match ($last['kind'] ?? null) {
+            'user' => ['who' => 'me', 'text' => mb_substr($last['text'], 0, 200)],
+            'assistant' => ['who' => 'ai', 'text' => mb_substr($last['text'], 0, 200)],
+            'sets' => ['who' => 'ai', 'sets' => count($last['keys'])],
+            default => [],
+        };
+        return $said + ['covers' => $covers, 'failed' => $state['error'] !== null || $state['chatError'] !== null];
+    }
+
+    /** A new set, every cover still to draw. */
+    private function newSet(array &$state, array $fields): array
+    {
+        $number = ++$state['counters']['set'];
+        return $fields + [
+            'key' => 's' . $number, 'number' => $number, 'theme' => null, 'picked' => [], 'style' => ['tags' => [], 'notes' => null, 'images' => null],
+            'from' => 0, 'label' => '', 'changes' => null,
+            'tiles' => array_fill_keys(array_column($state['books'], 'id'), ['state' => 'pending']),
+        ];
+    }
+
+    private static function set(array $state, string $key): ?array
+    {
+        foreach ($state['sets'] as $set) {
+            if ($set['key'] === $key) {
+                return $set;
+            }
+        }
+        return null;
+    }
+
+    private function changeSet(array $state, string $key, callable $change): array
+    {
+        foreach ($state['sets'] as $index => $set) {
+            if ($set['key'] === $key) {
+                $state['sets'][$index] = $change($set);
+            }
+        }
+        return $state;
+    }
+
+    private static function book(array $state, string $id): array
+    {
+        foreach ($state['books'] as $book) {
+            if ($book['id'] === $id) {
+                return $book;
+            }
+        }
+        throw new HttpError(404, 'book_not_found');
+    }
+
+    /** Every book of the series, with its research, as the themes and the plans read them. */
+    private static function researched(array $state): array
+    {
+        return array_map(static fn (array $book): array => self::compact(['id' => $book['id'], 'metadata' => $book['metadata'], 'brief' => $state['research'][$book['id']] ?? null]),
+            $state['books']);
+    }
+
+    /**
+     * The books of the series, in the page's order (the first is every set's
+     * model), each with its details as the page sent them.
+     *
+     * @param list<string> $ids
+     */
+    private static function books(array $data, array $ids): array
+    {
+        $sent = [];
+        foreach (is_array($data['books'] ?? null) ? $data['books'] : [] as $book) {
+            if (is_array($book) && is_string($book['id'] ?? null) && is_array($book['metadata'] ?? null)) {
+                $sent[$book['id']] = \Foliore\Metadata\Fields::sanitize($book['metadata']);
+            }
+        }
+        $books = [];
+        foreach ($ids as $id) {
+            if (!isset($sent[$id])) {
+                throw new HttpError(400, 'invalid_field', 'books must give the details of every book.', ['field' => 'books']);
+            }
+            $books[] = ['id' => $id, 'metadata' => $sent[$id]];
+        }
+        return $books;
+    }
+
+    /** @return list<string> */
+    private static function titles(array $data): array
+    {
+        $titles = [];
+        foreach (is_array($data['titles'] ?? null) ? array_slice($data['titles'], 0, 40) : [] as $title) {
+            if (is_string($title) && trim($title) !== '') {
+                $titles[] = mb_substr(trim($title), 0, 300);
+            }
+        }
+        return $titles;
+    }
+}

@@ -74,7 +74,8 @@ if (typeof document !== 'undefined') {
 /** One conversation changed in a dialog: the list shows it as it is now. */
 function changed(conversation) {
   if (!list) return;
-  const { view, ...row } = conversation;
+  const row = { ...conversation };
+  delete row.view;
   const others = list.filter((one) => one.id !== row.id);
   publish([{ ...(list.find((one) => one.id === row.id) || { summary: {} }), ...row }, ...others]);
   // Its summary comes with the next list.

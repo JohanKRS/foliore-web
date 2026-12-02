@@ -1236,7 +1236,12 @@ final class AiController
         $modelBook = $this->requireBook($model['book'] ?? null);
         $kept = is_string($model['candidate'] ?? null) ? $this->candidates()->get($model['candidate'], $modelBook, $key) : null;
         if ($kept === null) {
-            throw new HttpError(404, 'ai_cover_expired');
+            // Gone from the temporary folder after a few hours: the cover is still in the book's history, without its words.
+            $history = is_string($model['history'] ?? null) ? $this->history()->get($model['history']) : null;
+            if ($history === null || $history['bookId'] !== $modelBook) {
+                throw new HttpError(404, 'ai_cover_expired');
+            }
+            return [(new BlobStore($this->app->pdo(), $this->app->libraryDir()))->readString($history['cover'], $key, EpubArchive::ENTRY_BYTES), null];
         }
         $book = (new Books($this->app->pdo()))->get($modelBook);
         $meta = $kept['meta'];

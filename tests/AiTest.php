@@ -1711,6 +1711,107 @@ final class AiTest extends TestCase
         $this->assertSame('conversation_not_found', self::errorCode($call('POST', 'ai/conversations/get', ['id' => $conversation['id']])));
     }
 
+    public function testASeriesCoversAreDrawnOnTheServerSetBySet(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $first = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'One', 'identifier' => 'urn:uuid:one']));
+        $second = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Two', 'identifier' => 'urn:uuid:two', 'text' => 'Another text.']));
+        $image = static fn (array $color): array => ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(1024, 1536, $color))]]])];
+        $ok = ['status' => 200, 'body' => self::answer(['verdict' => 'ok', 'problems' => [], 'fix' => '', 'note' => 'Certo.'])];
+        $worker = new App($this->root, fn (): int => $this->now);
+        $worker->openAiPost = $app->openAiPost;
+        $worker->jobProcess = static fn (string $id, string $token): bool => false;
+        $app->jobProcess = fn (string $id, string $token): bool => (new Jobs($worker))->work($id, $token);
+        $books = [['id' => $first, 'metadata' => ['title' => 'O Mapa', 'seriesName' => 'Mapas', 'seriesIndex' => 1]],
+            ['id' => $second, 'metadata' => ['title' => 'O Mar', 'seriesName' => 'Mapas', 'seriesIndex' => 2]]];
+        $plan = ['concept' => 'Maps.', 'typography' => 'Serif.', 'layout' => 'Top.', 'palette' => 'Blue.', 'technique' => 'Ink.', 'recurringElement' => 'A compass.', 'volumeMark' => 'Roman numerals.',
+            'covers' => [['bookId' => $first, 'titleText' => 'O Mapa', 'subtitleText' => '', 'authorText' => 'Ada', 'volumeText' => 'I', 'motif' => 'A map.'],
+                ['bookId' => $second, 'titleText' => 'O Mar', 'subtitleText' => '', 'authorText' => 'Ada', 'volumeText' => 'II', 'motif' => 'The sea.']]];
+        array_push($this->answers,
+            ['status' => 200, 'body' => self::answer(['brief' => 'Book one.'])], ['status' => 200, 'body' => self::answer(['brief' => 'Book two.'])],
+            ['status' => 200, 'body' => self::answer(['themes' => [['name' => 'Ilhas', 'idea' => 'One island per book.']]])],
+            ['status' => 200, 'body' => self::answer($plan)],
+            $image([10, 60, 40]), $ok, $image([10, 40, 60]), $ok);
+        $conversation = self::body($call('POST', 'ai/conversations/act', ['kind' => 'series-covers', 'bookIds' => [$first, $second], 'action' => 'generate',
+            'books' => $books, 'titles' => ['O Mapa (Mapas #1)', 'O Mar (Mapas #2)'], 'sets' => 1, 'uiLanguage' => 'pt-BR']))['conversation'];
+        $set = $conversation['view']['sets'][0];
+        $this->assertSame(['idle', 1, 'Ilhas', 'done', 'done'], [$conversation['status'], $set['number'], $set['theme']['name'], $set['tiles'][$first]['state'], $set['tiles'][$second]['state']]);
+        $this->assertSame([], $this->answers);
+        $this->assertSame('https://api.openai.com/v1/images/edits', $this->sent[6]['url'], 'the second cover is drawn from the first');
+        $this->assertTrue(str_contains($this->sent[6]['body']['prompt'], 'The sea.'), 'with the set\'s plan');
+        $this->assertSame([['kind' => 'sets', 'key' => 'r1', 'keys' => ['s1'], 'first' => true]], $conversation['view']['chat']['log']);
+
+        // Some covers again in their set from the conversation; once the first candidate is gone, its history is the model.
+        array_map('unlink', glob($app->libraryDir() . '/tmp/ai/*') ?: []);
+        array_push($this->answers, ['status' => 200, 'body' => self::answer(['reply' => 'Refaço o livro 2.', 'redraw' => [
+            ['set' => 1, 'books' => [2], 'keep' => 'All.', 'change' => 'Bigger numeral.', 'label' => 'numeral maior'],
+        ]])], $image([20, 40, 60]), $ok);
+        $view = self::body($call('POST', 'ai/conversations/act', ['id' => $conversation['id'], 'action' => 'ask', 'text' => 'Numeral maior no 2.']))['conversation']['view'];
+        $this->assertSame(['sets', 'user', 'assistant', 'sets'], array_column($view['chat']['log'], 'kind'));
+        $this->assertSame(['done', 'numeral maior'], [$view['sets'][0]['tiles'][$second]['state'], $view['sets'][0]['tiles'][$second]['label']]);
+        $this->assertSame('https://api.openai.com/v1/images/edits', $this->sent[9]['url']);
+        $this->assertTrue(str_contains($this->sent[9]['body']['prompt'], 'Change, which comes first: Bigger numeral.'));
+
+        // The first cover drawn again alone: the other covers are marked, and drawn again from it when asked.
+        array_push($this->answers, $image([30, 30, 30]), $ok);
+        $view = self::body($call('POST', 'ai/conversations/act', ['id' => $conversation['id'], 'action' => 'redo', 'set' => 's1', 'book' => $first]))['conversation']['view'];
+        $this->assertSame(true, $view['sets'][0]['tiles'][$second]['stale']);
+        array_push($this->answers, $image([40, 40, 40]), $ok);
+        $view = self::body($call('POST', 'ai/conversations/act', ['id' => $conversation['id'], 'action' => 'redo-stale', 'set' => 's1']))['conversation']['view'];
+        $this->assertFalse(isset($view['sets'][0]['tiles'][$second]['stale']));
+        $this->assertSame([], $this->answers);
+        $this->assertSame('series-covers', self::body($call('POST', 'ai/conversations/find', ['kind' => 'series-covers', 'bookIds' => [$second, $first]]))['conversation']['kind']);
+    }
+
+    public function testDetailsFilledInAConversationGoOnOnTheServer(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $first = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'One', 'identifier' => 'urn:uuid:one']));
+        $second = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Two', 'identifier' => 'urn:uuid:two', 'text' => 'Another text.']));
+        $worker = new App($this->root, fn (): int => $this->now);
+        $worker->openAiPost = $app->openAiPost;
+        $worker->jobProcess = static fn (string $id, string $token): bool => false;
+        $app->jobProcess = fn (string $id, string $token): bool => (new Jobs($worker))->work($id, $token);
+        $book = static fn (string $id, string $title, int $index): array => ['id' => $id, 'title' => $title, 'subtitle' => null, 'authors' => ['Ada Lovelace'],
+            'sortAuthor' => 'Lovelace, Ada', 'language' => 'pt-BR', 'publisher' => null, 'publishedDate' => null, 'description' => null, 'tags' => ['Fantasia'],
+            'isbn' => null, 'seriesName' => 'Mapas', 'seriesIndex' => $index];
+
+        // One book: a preview, then a message that changes it.
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['note' => 'Achei na editora.'] + array_diff_key($book($first, 'O Mapa', 1), ['id' => 1]))];
+        $view = self::body($call('POST', 'ai/conversations/act', ['kind' => 'metadata', 'bookIds' => [$first], 'action' => 'generate', 'metadata' => ['title' => 'One'],
+            'prompt' => 'Fill in the details.', 'notes' => 'Série Mapas.', 'uiLanguage' => 'pt-BR']))['conversation']['view'];
+        $this->assertSame(['O Mapa', 'preview', 'Achei na editora.'], [$view['preview']['title'], $view['chat']['log'][0]['kind'], $view['chat']['log'][0]['note']]);
+        $this->assertTrue(str_starts_with($this->sent[0]['body']['input'][0]['content'][0]['text'], "Fill in the details.\n\nNotes from the reader, which come first: Série Mapas.\n"));
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'Mudei o título.', 'preview' => array_diff_key($book($first, 'O Mapa Antigo', 1), ['id' => 1])])];
+        $conversation = self::body($call('POST', 'ai/conversations/find', ['kind' => 'metadata', 'bookIds' => [$first]]))['conversation'];
+        $view = self::body($call('POST', 'ai/conversations/act', ['id' => $conversation['id'], 'action' => 'ask', 'text' => 'Título antigo.']))['conversation']['view'];
+        $last = end($view['chat']['log']);
+        $this->assertSame(['O Mapa Antigo', 'O Mapa', 'Mudei o título.'], [$view['preview']['title'], $last['before']['title'], $last['text']]);
+
+        // Several books: the first alone, then the others with it as an example; the round goes into the conversation.
+        array_push($this->answers, ['status' => 200, 'body' => self::answer(['books' => [$book($second, 'O Mar', 2)]])],
+            ['status' => 200, 'body' => self::answer(['books' => [$book($first, 'O Mapa', 1)]])]);
+        $view = self::body($call('POST', 'ai/conversations/act', ['kind' => 'batch', 'bookIds' => [$first, $second], 'action' => 'generate', 'prompt' => 'Fill these in.',
+            'order' => [$second, $first], 'sets' => [$first => 'series:mapas', $second => 'series:mapas'], 'uiLanguage' => 'pt-BR']))['conversation']['view'];
+        $this->assertSame(['O Mapa', 'O Mar'], [$view['results'][$first]['preview']['title'], $view['results'][$second]['preview']['title']]);
+        $this->assertSame([['kind' => 'previews', 'key' => 'm1', 'books' => [['id' => $first, 'preview' => $view['results'][$first]['preview']],
+            ['id' => $second, 'preview' => $view['results'][$second]['preview']]]]], $view['chat']['log']);
+        $this->assertTrue(str_contains($this->sent[3]['body']['input'][0]['content'][0]['text'], 'O Mar'), 'the book filled in first is the second\'s example');
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'Troquei a série.', 'books' => [['book' => 2, 'preview' => ['seriesName' => 'A Saga'] + $book($second, 'O Mar', 2)]]])];
+        $batch = self::body($call('POST', 'ai/conversations/find', ['kind' => 'batch', 'bookIds' => [$second, $first]]))['conversation'];
+        $view = self::body($call('POST', 'ai/conversations/act', ['id' => $batch['id'], 'action' => 'ask', 'text' => 'A Saga.']))['conversation']['view'];
+        $this->assertSame(['A Saga', 'Mapas'], [$view['results'][$second]['preview']['seriesName'], end($view['chat']['log'])['before'][$second]['seriesName']]);
+
+        // The reader's conversation is kept as the page has it.
+        $saved = self::body($call('POST', 'ai/conversations/act', ['kind' => 'reader', 'bookIds' => [$first], 'action' => 'save',
+            'entries' => [['key' => 'm1', 'who' => 'me', 'text' => 'Quem é Ada?'], ['key' => 'a1', 'who' => 'ai', 'reply' => 'A cartógrafa.', 'steps' => [], 'passages' => []]],
+            'items' => [['role' => 'user', 'content' => 'Quem é Ada?'], ['role' => 'assistant', 'content' => 'A cartógrafa.']]]))['conversation'];
+        $this->assertSame(['idle', 'A cartógrafa.'], [$saved['status'], $saved['view']['entries'][1]['reply']]);
+        $listed = array_column(self::body($call('GET', 'ai/conversations'))['conversations'], null, 'kind');
+        $this->assertSame(['ai', 'A cartógrafa.'], [$listed['reader']['summary']['who'], $listed['reader']['summary']['text']]);
+        $this->assertSame(['Troquei a série.', 'Mudei o título.'], [$listed['batch']['summary']['text'], $listed['metadata']['summary']['text']]);
+    }
+
     /** @return array{0: App, 1: array<string, string>, 2: array<string, string>, 3: \Closure} */
     private function withKey(): array
     {

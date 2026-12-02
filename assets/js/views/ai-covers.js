@@ -360,9 +360,6 @@ function ResearchToggle({ brief }) {
     ${open && html`<p class="chat-research" lang="en">${brief}</p>`}`;
 }
 
-/** The style choices of a round, as each of its covers is drawn with them. */
-const sameStyle = (a, b) => JSON.stringify([a.tags, a.notes || '', a.images || []]) === JSON.stringify([b.tags, b.notes || '', b.images || []]);
-
 /** The images of a cover drawn again: its own, then the ones of the message that asked for it, the newest MAX_PASTED. */
 export const withImages = (style, images) => {
   const all = [...new Set([...(style.images || []), ...images])].slice(-MAX_PASTED);
