@@ -4,6 +4,11 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Fixed
+
+- **The cover shows whole in the reader.** A cover page could lose a strip at the bottom, or leave the first page blank and move to the second, when the book's own layout (Calibre's picture box, margins around the image, the image set in a line of text) made it a little taller than the page. The cover page now takes the page's height at most, with nothing around it, in pages and in scroll alike. A page that holds only the book's cover image, or only one picture as the book's first page, counts as the cover page too.
+- **Tapping the cover turns the page.** It no longer opens the cover in the image viewer, which got in the way of the first tap of the book; the other pictures still open.
+
 ## [0.10.1] - 2026-12-02
 
 ### Changed

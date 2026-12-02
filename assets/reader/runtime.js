@@ -13,6 +13,8 @@
   // with attach(). In pages mode and in fixed layout the document holds one chapter.
   let primary = document.createElement('div');
   [...document.body.childNodes].filter(n => n.nodeName !== 'SCRIPT').forEach(n => primary.appendChild(n));
+  // The cover page's mark goes with its chapter, not with the document the scroll adds others to.
+  if (document.body.hasAttribute('data-foliore-cover')) { primary.dataset.folioreCover = 'true'; document.body.removeAttribute('data-foliore-cover'); }
   content.append(primary);
   viewport.append(content); document.body.prepend(viewport);
   // Measure a fixed viewport, not the document's transient overflow width while images load.
@@ -27,7 +29,9 @@
   // ends: no chapter can join in that direction; pending: the chapter asked for and not answered yet.
   const ends = {'-1': false, '1': false}, pending = {'-1': null, '1': null};
   let pendingTimer = 0, owed = 0, owedAt = 0;
-  function label(image) { image.setAttribute('aria-label', [options.imageOpenLabel, image.getAttribute('alt')].filter(Boolean).join(': ')); }
+  // The cover opens no viewer: it is the book's first page, where a tap turns the page.
+  const isCover = image => !!image.closest?.('[data-foliore-cover]');
+  function label(image) { if (!isCover(image)) image.setAttribute('aria-label', [options.imageOpenLabel, image.getAttribute('alt')].filter(Boolean).join(': ')); }
   function setup(block, href) {
     block.classList.add('foliore-chapter'); block.dataset.href = href || '';
     if (!fixed) block.querySelectorAll('table').forEach(table => {
@@ -43,7 +47,7 @@
       }
     });
     const images = [...block.querySelectorAll('img,svg image')];
-    images.forEach(image => { image.setAttribute('role', 'button'); image.setAttribute('tabindex', '0'); label(image); });
+    images.forEach(image => { if (isCover(image)) return; image.setAttribute('role', 'button'); image.setAttribute('tabindex', '0'); label(image); });
     chapters.set(block, {images, text:null});
     FolioreImageTone.observe(block);
   }
@@ -66,7 +70,7 @@
   function openImage(target) {
     const image = target.closest?.('img,image'), block = image?.closest?.('.foliore-chapter');
     const index = block ? chapters.get(block)?.images.indexOf(image) ?? -1 : -1;
-    if (index < 0) return false;
+    if (index < 0 || isCover(image)) return false;
     const source = image.currentSrc || image.src || '';
     // Data images are recovered from the bounded publication document on the native side.
     send({event:'image', index, href:source.startsWith('https://') && source.length <= 4096 ? source : '', chapter:block.dataset.href});
@@ -216,7 +220,9 @@
       `html,body{overflow:hidden!important;overflow:clip!important;margin:0!important;padding:0!important;width:100%!important;height:100%!important;overscroll-behavior:none!important}#foliore-viewport{position:fixed!important;inset:0!important;overflow:hidden!important;overflow:clip!important;direction:ltr!important;}#foliore-content{box-sizing:border-box!important;margin:${vertical}px ${m}px!important;padding:0!important;width:${Math.max(80, width-2*m)}px!important;height:${Math.max(80, height-2*vertical)}px!important;column-width:${Math.max(80, width-2*m)}px!important;column-gap:${2*m}px!important;column-fill:auto!important;overflow:visible!important;direction:ltr!important;transform:none!important}#foliore-content>*{direction:${textDirection}}` :
       `html,body{overflow:hidden!important;overflow:clip!important;margin:0!important;padding:0!important;width:100%!important;height:100%!important;overscroll-behavior:none!important}#foliore-viewport{position:fixed!important;inset:0!important;overflow-x:hidden!important;overflow-y:auto!important;}#foliore-content{box-sizing:border-box!important;padding:${vertical}px!important;max-width:${720 + 2*vertical}px!important;margin:0 auto!important;column-width:auto!important;height:auto!important;transform:none!important}`;
     const mediaWidth = Math.max(80, width - 2*m), mediaHeight = Math.max(80, height - 2*vertical);
-    const media = fixed ? '' : `#foliore-content :is(div,section,article,figure,aside,blockquote){max-width:100%!important;min-width:0!important;box-sizing:border-box!important}#foliore-content img,#foliore-content svg{max-width:100%!important;max-width:min(100%,${mediaWidth}px)!important;object-fit:contain}#foliore-content img{height:auto!important;max-height:${mediaHeight}px!important}#foliore-content .foliore-table{overflow:auto!important;max-height:${mediaHeight}px!important;break-inside:avoid!important}#foliore-content table{max-width:100%}#foliore-content pre{white-space:pre-wrap;overflow-wrap:anywhere}`;
+    // The cover whole on one page: its picture as large as the page lets it be, nothing around it pushing it past the page's edge.
+    const cover = `#foliore-content [data-foliore-cover] :is(div,p,section,figure,span,a){margin:0!important;padding:0!important;border:0!important;text-indent:0!important;text-align:center!important}#foliore-content [data-foliore-cover] :is(img,svg),#foliore-content :is(img,svg)[data-foliore-cover]{display:block!important;margin:0 auto!important;width:auto!important;height:auto!important;max-width:100%!important;max-height:${mediaHeight}px!important;object-fit:contain!important;break-inside:avoid!important}#foliore-content [data-foliore-cover] svg,#foliore-content svg[data-foliore-cover]{width:100%!important}`;
+    const media = fixed ? '' : `#foliore-content :is(div,section,article,figure,aside,blockquote){max-width:100%!important;min-width:0!important;box-sizing:border-box!important}#foliore-content img,#foliore-content svg{max-width:100%!important;max-width:min(100%,${mediaWidth}px)!important;object-fit:contain}#foliore-content img{height:auto!important;max-height:${mediaHeight}px!important}#foliore-content .foliore-table{overflow:auto!important;max-height:${mediaHeight}px!important;break-inside:avoid!important}#foliore-content table{max-width:100%}#foliore-content pre{white-space:pre-wrap;overflow-wrap:anywhere}${cover}`;
     const floats = !fixed && options.mode === 'pages' ? '#foliore-content .foliore-raised-image{margin-top:0!important;break-inside:avoid!important}' : '';
     const illustrationStyle = FolioreImageTone.css(options.theme, options.adaptIllustrations !== false);
     style.textContent = `${colors}${joined}${layout}${typography}${media}${floats}${illustrationStyle}#foliore-content a[href]{color:${options.theme === 'dark' ? '#d7b17a' : '#95612c'}!important}::selection{background:#d7b17a66}#foliore-content mark.foliore-match{background:#e7c467!important;color:#211b12!important}`;
