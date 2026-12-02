@@ -4,9 +4,11 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-02
+
 ### Added
 
-- **Update from Settings › Updates.** Administrators see the versions on GitHub with what changes in each, and update in place with one button, without downloading the ZIP and uploading it. Before any file changes, Foliore keeps a copy of its code, its configuration and every account's database (the books are linked, not copied); it then replaces its files, brings every account's database up to date and checks that each one opens. Everyone else sees "Updating" for those few seconds. If something fails once the files have changed, the update undoes itself, and if the new version doesn't even start, the page puts the previous one back.
+- **Update from Settings › Updates.** Administrators see the versions on GitHub with what changes in each, and update in place with one button, without downloading the ZIP and uploading it. Before any file changes, Foliore keeps a copy of its code, its configuration and every account's database (the books are linked, not copied); it then replaces its files, brings every account's database up to date and checks that each one opens. Everyone else sees "Updating" for those few seconds. If something fails once the files have changed, the update undoes itself, and if the new version doesn't even start, the page puts the previous one back. This version is the first with the updater, so it is installed by hand once, as before; the versions after it update from Settings.
 - **Go back to an earlier version.** The last three copies are listed under Backups; going back to one says what changed since in all accounts (books imported, books edited, reading positions, accounts) and keeps a copy of the present first. The databases go back only when the update changed their format.
 - A dot on Settings, and a line in the menu, when there is a new version. Foliore looks once a day (it can be turned off) or when an administrator checks.
 - On a server where PHP may not write Foliore's files, the page lists what it can't write and how to update by hand; in Docker, how to rebuild the image; in a Git clone, `git pull`. `'updates' => false` in `config.php` turns the updater off.
