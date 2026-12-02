@@ -148,10 +148,17 @@ html {
   -webkit-text-size-adjust: 100%;
   /* Chrome on Android flashes a blue box over whatever is tapped; books, buttons and tabs show their own state. */
   -webkit-tap-highlight-color: transparent;
+  /*
+   * No stretch or bounce at the ends of the page: on phones and tablets it
+   * pulls the header and the bottom bar along with the books, and they should
+   * stay put. Lists that scroll inside the page keep their own.
+   */
+  overscroll-behavior-y: none;
 }
 
 body {
   margin: 0;
+  overscroll-behavior-y: none;
   min-height: 100vh;
   font-family: var(--sans);
   font-size: 16px;
@@ -2464,7 +2471,12 @@ button.ghost:hover {
  * in 220 ms); on a tablet Library and the account move aside 54 ms
  * apart and the actions fade in after 220 ms.
  */
-.bottom-bar {
+/*
+ * Named only while the screen changes: a named element isolates what is inside
+ * it, and the bar's glass around the book (its ::before) would then blur
+ * nothing behind it. transition.js sets data-navigation for that time.
+ */
+:root[data-navigation] .bottom-bar {
   view-transition-name: fl-bar;
 }
 
