@@ -1065,5 +1065,8 @@
   "error.repair_nothing": "Tick something to fix.",
   "error.quarantine_not_found": "That item is no longer in the quarantine.",
   "error.quarantine_taken": "Something else is already in its place. Move that first.",
-  "installation.runningHint": "Keep this page open until it ends. If it closes halfway, coming back here lets you carry on or undo the fix."
+  "installation.runningHint": "Keep this page open until it ends. If it closes halfway, coming back here lets you carry on or undo the fix.",
+  "recovery.askPassword": "To make the key, confirm with the password you sign in with.",
+  "recovery.passwordNeeded": "Type your password to make the key.",
+  "recovery.settingsConfirm": "Make the key"
 }
