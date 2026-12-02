@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Foliore\Tests;
 
+use Foliore\Ai\AboutHtml;
 use Foliore\Ai\CoverDownload;
 use Foliore\Ai\CoverDesign;
 use Foliore\Ai\CoverPrompts;
@@ -553,6 +554,24 @@ final class AiTest extends TestCase
     {
         return ['title' => 'Book', 'subtitle' => null, 'authors' => [], 'sortAuthor' => null, 'language' => null, 'publisher' => null,
             'publishedDate' => null, 'description' => null, 'tags' => [], 'isbn' => null, 'seriesName' => null, 'seriesIndex' => null];
+    }
+
+    public function testAboutIsSimpleSafeHtml(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['description' => '<p class="blurb" onclick="x()">Aboard the <em>Discovery</em>, '
+            . '<strong>HAL</strong> &amp; the crew <a href="javascript:x()">head out</a>.<script>alert(1)</script></p><p> </p>'] + self::emptyMetadata())];
+        $preview = self::body($call('POST', 'ai/metadata', ['id' => $bookId, 'metadata' => ['title' => 'Book'], 'prompt' => 'Fill.']))['preview'];
+        $this->assertSame('<p>Aboard the <em>Discovery</em>, <strong>HAL</strong> &amp; the crew head out.</p>', $preview['description']);
+        $this->assertTrue(str_contains($this->sent[0]['body']['instructions'], 'Write it as simple HTML'));
+
+        $this->assertSame('Plain text & no markup.', AboutHtml::clean(' Plain text & no markup. '));
+        $this->assertSame('<p>Title</p><p>One</p><p>Two <i>too</i><br>and more</p>',
+            AboutHtml::clean('<div><h2>Title</h2><ul><li>One</li><li>Two <i>too</i><br/> and more</li></ul></div>'));
+        $this->assertSame('Only text', AboutHtml::clean('<img src=x onerror=alert(1)>Only text<iframe src="x"></iframe>'));
+        $this->assertSame(null, AboutHtml::clean('<p> </p>'));
+        $this->assertSame(null, AboutHtml::clean(null));
     }
 
     public function testAiRequestsRunInTheBackgroundAndThePageFollowsThem(): void

@@ -12,6 +12,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ### Changed
 
+- **The About text in simple HTML.** The AI writes the About as HTML, which the EPUB's description holds and reading apps show: its paragraph, italics for titles of works and foreign words and, rarely, bold. The server keeps only `p`, `br`, `em`, `i`, `strong` and `b`, without attributes, and any other tag gives way to its text. The book's page now shows the italics and bold of any description, and applying the About dialog without changes keeps its HTML.
 - **"Fill in with AI" fills in one book per request**, two at a time, the first book of each series before the others, which get the books already filled in as examples. Each request is shorter, a book that fails doesn't take others along, and progress moves book by book.
 - **Notes instead of "Edit prompt"** for the AI metadata, as for covers: a box for what to change or keep (tags in English, the series' name, original titles), which comes before the built-in instructions. The same notes serve one book and a batch while the page is open.
 
