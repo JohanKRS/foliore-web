@@ -286,7 +286,7 @@ final class AiService
      * @throws AiFailure
      */
     public function generateCover(array $draft, string $prompt, string $style, ?array $reference, ?string $model = null, array $set = [],
-        ?string $brief = null, array $tags = [], ?string $notes = null): array
+        ?string $brief = null, array $tags = [], ?string $notes = null, array $planLines = []): array
     {
         $series = trim((string) ($draft['seriesName'] ?? ''));
         // The instructions are the same for every cover; what is kept with a cover (and followed by the next ones) is the rest.
@@ -299,7 +299,12 @@ final class AiService
             'About, spoiler-free: ' . ($draft['description'] ?? ''),
         );
         array_push($lines, ...CoverDesign::direction($brief, $tags, $notes));
-        array_push($lines, '', 'Direction for this version: ' . $style);
+        if ($planLines !== []) {
+            // The set's plan carries its direction, and the type every cover shares.
+            array_push($lines, ...$planLines);
+        } else {
+            array_push($lines, '', 'Direction for this version: ' . $style);
+        }
         if (count($set) > 1 || $series !== '') {
             array_push($lines, '', CoverDesign::SERIES);
         }
@@ -309,7 +314,8 @@ final class AiService
                 $lines[] = ($index + 1) . '. ' . $title;
             }
         }
-        if ($reference !== null) {
+        // A set's plan already holds what every cover shares.
+        if ($reference !== null && $planLines === []) {
             array_push($lines, '', 'Series visual reference to follow in spirit, without copying:',
                 'Reference book: ' . $reference['title'], 'Reference style: ' . $reference['style'], 'Reference prompt: ' . $reference['prompt']);
         }
@@ -317,20 +323,71 @@ final class AiService
         $kept = implode("\n", $lines) . "\n";
         $final = CoverDesign::INSTRUCTIONS . "\n\n" . $kept;
         if ($model === null) {
-            return ['bytes' => $this->openAi->image($final), 'prompt' => $kept];
+            return ['bytes' => $this->openAi->image($final), 'prompt' => $kept, 'fromModel' => false];
         }
-        $sibling = $final . "\nThe attached image is the cover chosen for another book of this set. Draw this book's cover as its sibling: "
-            . 'keep the same typography and lettering placement, layout grid, palette family, illustration technique, recurring graphic element, framing and level of detail; '
-            . "change only the motif so it fits this book's own story, the title and author, and the volume's number or mark if the attached cover shows one. Do not copy the attached book's title.\n";
+        $sibling = $final . "\nThe attached image is the first cover of this set, the model every other cover of the set is drawn from. Draw this book's cover as its sibling: "
+            . "set this cover's words in exactly the same typefaces, weights, sizes, case, letter-spacing, colours and places as the attached cover's words, line for line; "
+            . 'keep the same layout grid, palette family, illustration technique, recurring graphic element, framing and level of detail; '
+            . "change only the motif so it fits this book's own story, the words, and the volume's number or mark if the attached cover shows one. Do not copy the attached book's title.\n";
         try {
-            return ['bytes' => $this->openAi->editImage($sibling, $model), 'prompt' => $kept];
+            return ['bytes' => $this->siblingOf($sibling, $model), 'prompt' => $kept, 'fromModel' => true];
         } catch (AiFailure $failure) {
             if ($failure->reason !== 'request_failed') {
                 throw $failure;
             }
             error_log('[Foliore] AI cover from the model image failed, drawing from words: ' . ($failure->detail ?? ''));
-            return ['bytes' => $this->openAi->image($final), 'prompt' => $kept];
+            return ['bytes' => $this->openAi->image($final), 'prompt' => $kept, 'fromModel' => false];
         }
+    }
+
+    /** The model image edited into a sibling, keeping its details as closely as the image model can. */
+    private function siblingOf(string $prompt, string $model): string
+    {
+        try {
+            return $this->openAi->editImage($prompt, $model, ['input_fidelity' => 'high']);
+        } catch (AiFailure $failure) {
+            if ($failure->reason !== 'request_failed') {
+                throw $failure;
+            }
+            // An image model without input_fidelity refuses the parameter.
+            return $this->openAi->editImage($prompt, $model);
+        }
+    }
+
+    /**
+     * One plan for a set's covers, made with the text model before any of
+     * them is drawn: the type every cover shares, the grid, palette,
+     * technique and recurring element, and each cover's words and motif.
+     *
+     * @param list<array{id: string, draft: array, brief: ?string}> $books in reading order
+     * @param list<string> $tags as CoverDesign::tags() gives them
+     */
+    public function coverPlan(array $books, string $direction, array $tags, ?string $notes): array
+    {
+        $lines = ['Plan the covers of this set of ' . count($books) . ' books, in this order.', 'Direction for this set: ' . $direction];
+        array_push($lines, ...CoverDesign::direction(null, $tags, $notes));
+        foreach ($books as $index => $book) {
+            $draft = $book['draft'];
+            array_push($lines, '', 'Book ' . ($index + 1) . ' (bookId: ' . $book['id'] . ')',
+                'Title: ' . $draft['title'],
+                'Subtitle: ' . ($draft['subtitle'] ?? ''),
+                'Author(s): ' . implode(', ', $draft['authors']),
+                'Series: ' . trim((string) ($draft['seriesName'] ?? '')) . (($draft['seriesIndex'] ?? null) === null ? '' : ' #' . self::seriesIndex($draft['seriesIndex'])),
+                'Language: ' . ($draft['language'] ?? ''),
+                'About, spoiler-free: ' . ($draft['description'] ?? ''));
+            if (($book['brief'] ?? null) !== null && trim($book['brief']) !== '') {
+                array_push($lines, 'Research brief: ' . trim($book['brief']));
+            }
+        }
+        $instructions = CoverDesign::PLAN_INSTRUCTIONS . "\n\nThe standard every cover of the set meets:\n" . CoverDesign::INSTRUCTIONS . "\n" . CoverDesign::SERIES;
+        $body = self::responsesBody($instructions, implode("\n", $lines) . "\n", 'foliore_cover_plan', CoverDesign::planSchema());
+        // The books were researched already: the plan needs no search.
+        unset($body['tools'], $body['tool_choice']);
+        $plan = CoverDesign::plan(self::payload($this->openAi->response($body)));
+        if ($plan === null) {
+            throw new AiFailure('request_failed', 'Empty cover plan');
+        }
+        return $plan;
     }
 
     /** The draft as the app describes it to the model. */

@@ -344,7 +344,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
               selected=${selected.find === candidate.id} onSelect=${() => choose('find', candidate.id)} />`)}
         </div>`}
 
-      <${AiDataNotice} kind=${mode === 'find' ? 'text' : 'image'} />
+      <${AiDataNotice} kind=${mode === 'find' ? 'text' : mode === 'enhance' ? 'image' : 'cover'} />
       <div class="actions">
         ${mode === 'find' && html`
           <button type="button" class="button" disabled=${working} onClick=${find}>

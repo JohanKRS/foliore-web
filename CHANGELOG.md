@@ -4,6 +4,17 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Changed
+
+- **A series' covers are planned together before any is drawn.** After researching the books, the text model chosen in Settings plans each set as a whole: the exact type of the title, subtitle line, author and volume mark (typeface, weight, case, size, colour and place), how every title is split into lines, the grid, the palette, the technique and the recurring element, and each cover's words and motif. Every cover of the set is drawn with that plan, so the lettering no longer drifts from one volume to the next.
+- **Every cover of a set is drawn from the set's first cover**, never from another sibling, and the image model is asked to keep the first cover's details as closely as it can. A cover it could only draw from words says so ("Not from the model cover: redo it").
+- **Settings, AI lists only the general-purpose models**: each version with its tiers (such as GPT-6.2 Astra and Sol, GPT-6.1 Terra, GPT-6 Luna, or mini), and GPT Image with its own (Sunburst, Flare). Models for one field (health, finance, cyber, code, voice and the like) are left out.
+- The covers' dialogs say which model researches and plans and which one draws.
+
+### Fixed
+
+- **"The newest" picks the newest model again.** With OpenAI's tier names (gpt-6.2-astra, gpt-image-2.6-sunburst) it fell back to the last model without one, such as GPT-5.5; it now takes the best tier of the newest version.
+
 ## [0.11.0] - 2026-12-02
 
 ### Added
