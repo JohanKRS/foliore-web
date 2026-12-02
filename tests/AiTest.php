@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Foliore\Tests;
 
 use Foliore\Ai\CoverDownload;
+use Foliore\Ai\CoverDesign;
 use Foliore\Ai\CoverPrompts;
 use Foliore\App;
 use Foliore\Security\Sessions;
@@ -292,10 +293,13 @@ final class AiTest extends TestCase
             'prompt' => 'Covers for a series.', 'style' => 'Series', 'model' => ['book' => $first, 'candidate' => $chosen['id']]]))['candidate'];
         $edit = $this->sent[1];
         $this->assertSame('https://api.openai.com/v1/images/edits', $edit['url']);
-        $this->assertSame(['model' => 'gpt-image-2.6', 'size' => '1024x1536', 'n' => '1'], array_intersect_key($edit['body'], ['model' => 1, 'size' => 1, 'n' => 1]));
+        $this->assertSame(['input_fidelity' => 'high', 'model' => 'gpt-image-2.6', 'size' => '1024x1536', 'n' => '1'],
+            array_intersect_key($edit['body'], ['model' => 1, 'size' => 1, 'n' => 1, 'input_fidelity' => 1]));
+        $this->assertTrue($sibling['fromModel']);
         $this->assertSame(['file' => 'reference.jpg', 'type' => 'image/jpeg', 'bytes' => $model], $edit['body']['image']);
         $this->assertTrue(str_contains($edit['body']['prompt'], "Series: The Saga #2\n"));
         $this->assertTrue(str_contains($edit['body']['prompt'], "Reference book: Volume One\nReference style: Woodcut.\n"));
+        $this->assertTrue(str_contains($edit['body']['prompt'], 'The attached image is the first cover of this set'));
         $this->assertTrue(str_contains($edit['body']['prompt'], 'Draw this book\'s cover as its sibling'));
         $this->assertSame(200, $call('POST', 'ai/use-cover', ['id' => $second, 'candidate' => $sibling['id']])->status);
 
@@ -304,21 +308,88 @@ final class AiTest extends TestCase
             'style' => 'Series', 'model' => ['book' => $second, 'cover' => true]])));
         $this->assertSame(2, count($this->sent));
 
-        // When OpenAI cannot draw from an image, the words alone are used.
+        // An image model without input_fidelity is asked again without it.
+        $this->answers[] = ['status' => 400, 'body' => '{"error":{"message":"Unknown parameter: input_fidelity."}}'];
+        $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(512, 768, [90, 90, 30]))]]])];
+        $this->assertTrue(self::body($call('POST', 'ai/generate-cover', ['id' => $second, 'metadata' => ['title' => 'Volume Two'], 'style' => 'Series',
+            'model' => ['book' => $first, 'candidate' => $chosen['id']]]))['candidate']['fromModel']);
+        $this->assertSame('high', $this->sent[2]['body']['input_fidelity']);
+        $this->assertFalse(isset($this->sent[3]['body']['input_fidelity']));
+        $this->assertSame('https://api.openai.com/v1/images/edits', $this->sent[3]['url']);
+
+        // When OpenAI cannot draw from an image at all, the words alone are used, and the page is told.
+        $this->answers[] = ['status' => 400, 'body' => '{"error":{"message":"Invalid file."}}'];
         $this->answers[] = ['status' => 400, 'body' => '{"error":{"message":"Invalid file."}}'];
         $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(512, 768, [30, 90, 30]))]]])];
-        $this->assertSame(200, $call('POST', 'ai/generate-cover', ['id' => $second, 'metadata' => ['title' => 'Volume Two'], 'style' => 'Series',
-            'model' => ['book' => $first, 'candidate' => $chosen['id']]])->status);
-        $this->assertSame('https://api.openai.com/v1/images/edits', $this->sent[2]['url']);
-        $this->assertSame('image/jpeg', $this->sent[2]['body']['image']['type']);
-        $this->assertSame('https://api.openai.com/v1/images/generations', $this->sent[3]['url']);
-        $this->assertFalse(str_contains($this->sent[3]['body']['prompt'], 'sibling'));
+        $fromWords = self::body($call('POST', 'ai/generate-cover', ['id' => $second, 'metadata' => ['title' => 'Volume Two'], 'style' => 'Series',
+            'model' => ['book' => $first, 'candidate' => $chosen['id']]]))['candidate'];
+        $this->assertFalse($fromWords['fromModel']);
+        $this->assertSame('https://api.openai.com/v1/images/edits', $this->sent[4]['url']);
+        $this->assertSame('image/jpeg', $this->sent[4]['body']['image']['type']);
+        $this->assertSame('https://api.openai.com/v1/images/edits', $this->sent[5]['url']);
+        $this->assertSame('https://api.openai.com/v1/images/generations', $this->sent[6]['url']);
+        $this->assertFalse(str_contains($this->sent[6]['body']['prompt'], 'sibling'));
 
         // A quota or a rejected key is not retried.
         $this->answers[] = ['status' => 429, 'body' => '{"error":{"code":"insufficient_quota","message":"No credit."}}'];
         $this->assertSame('ai_quota', self::errorCode($call('POST', 'ai/generate-cover', ['id' => $second, 'metadata' => ['title' => 'Volume Two'],
             'style' => 'Series', 'model' => ['book' => $first, 'candidate' => $chosen['id']]])));
-        $this->assertSame(5, count($this->sent));
+        $this->assertSame(8, count($this->sent));
+    }
+
+    public function testASetsCoversArePlannedTogetherFirst(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $first = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => '2001', 'identifier' => 'urn:uuid:one']));
+        $second = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => '2010', 'identifier' => 'urn:uuid:two', 'text' => 'Another text.']));
+        $planned = [
+            'concept' => 'A black slab against each book\'s sky.', 'typography' => 'Title numerals in Futura Bold, 30% of the width, top left; subtitle in Futura Medium.',
+            'layout' => 'Type in the top third, image below.', 'palette' => '#111111 black, #E8DCC4 cream, #D98A3A orange (changes per volume).',
+            'technique' => 'Airbrushed gouache.', 'recurringElement' => 'The slab.', 'volumeMark' => 'The year in the title.',
+            'covers' => [
+                ['bookId' => $first, 'titleText' => '2001:', 'subtitleText' => 'A Space Odyssey', 'authorText' => 'Arthur C. Clarke', 'volumeText' => '', 'motif' => 'The slab on the Moon.'],
+                ['bookId' => $second, 'titleText' => '2010:', 'subtitleText' => 'Odyssey Two', 'authorText' => 'Arthur C. Clarke', 'volumeText' => '', 'motif' => 'The slab before Jupiter.'],
+            ],
+        ];
+        $this->answers[] = ['status' => 200, 'body' => self::answer($planned)];
+        $plan = self::body($call('POST', 'ai/cover-plan', ['version' => 'symbol', 'tags' => ['retro'], 'notes' => 'Orange and black.', 'books' => [
+            ['id' => $first, 'metadata' => ['title' => '2001: A Space Odyssey', 'authors' => ['Arthur C. Clarke'], 'seriesName' => 'Space Odyssey', 'seriesIndex' => 1], 'brief' => 'Hard SF, 1968.'],
+            ['id' => $second, 'metadata' => ['title' => '2010: Odyssey Two', 'authors' => ['Arthur C. Clarke'], 'seriesName' => 'Space Odyssey', 'seriesIndex' => 2]],
+        ]]))['plan'];
+        $this->assertSame($planned, $plan);
+        // With the text model chosen for the text, and nothing to search: the books were researched already.
+        $request = $this->sent[0];
+        $this->assertSame('https://api.openai.com/v1/responses', $request['url']);
+        $this->assertSame('gpt-6', $request['body']['model']);
+        $this->assertSame('foliore_cover_plan', $request['body']['text']['format']['name']);
+        $this->assertFalse(isset($request['body']['tools']));
+        $this->assertTrue(str_starts_with($request['body']['instructions'], 'You are the art director of a book series\' covers.'));
+        $input = $request['body']['input'][0]['content'][0]['text'];
+        $this->assertTrue(str_contains($input, "Plan the covers of this set of 2 books, in this order.\nDirection for this set: an idea built on one central symbol"));
+        $this->assertTrue(str_contains($input, "Book 1 (bookId: $first)\nTitle: 2001: A Space Odyssey\n"));
+        $this->assertTrue(str_contains($input, "Research brief: Hard SF, 1968.\n\nBook 2 (bookId: $second)"));
+        $this->assertTrue(str_contains($input, 'Notes from the reader, which come first: Orange and black.'));
+
+        // Every cover of the set is drawn with the plan, and its own words and motif from it.
+        $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(512, 768, [20, 20, 20]))]]])];
+        $model = self::body($call('POST', 'ai/generate-cover', ['id' => $first, 'metadata' => ['title' => '2001: A Space Odyssey', 'seriesName' => 'Space Odyssey'],
+            'version' => 'symbol', 'tags' => ['retro'], 'plan' => $plan]))['candidate'];
+        $prompt = $this->sent[1]['body']['prompt'];
+        $this->assertTrue(str_contains($prompt, "Typography, identical on every cover: Title numerals in Futura Bold, 30% of the width, top left; subtitle in Futura Medium.\n"));
+        $this->assertTrue(str_contains($prompt, "This cover, exactly as planned:\nTitle as set: 2001:\nSubtitle line: A Space Odyssey\nAuthor line: Arthur C. Clarke\nVolume mark: (none)\nMotif: The slab on the Moon.\n"));
+        $this->assertFalse(str_contains($prompt, 'The slab before Jupiter.'));
+        $this->assertFalse(str_contains($prompt, 'Direction for this version'));
+        $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(512, 768, [90, 50, 20]))]]])];
+        $call('POST', 'ai/generate-cover', ['id' => $second, 'metadata' => ['title' => '2010: Odyssey Two', 'seriesName' => 'Space Odyssey'],
+            'version' => 'symbol', 'plan' => $plan, 'model' => ['book' => $first, 'candidate' => $model['id']]]);
+        $this->assertSame('https://api.openai.com/v1/images/edits', $this->sent[2]['url']);
+        $this->assertTrue(str_contains($this->sent[2]['body']['prompt'], "Title as set: 2010:\nSubtitle line: Odyssey Two\n"));
+        $this->assertTrue(str_contains($this->sent[2]['body']['prompt'], 'in exactly the same typefaces, weights, sizes, case, letter-spacing, colours and places'));
+        $this->assertFalse(str_contains($this->sent[2]['body']['prompt'], 'Series visual reference'), 'the plan holds what the covers share');
+
+        // A plan that is not one is left out.
+        $this->assertSame(null, CoverDesign::plan(['covers' => []]));
+        $this->assertSame(400, $call('POST', 'ai/cover-plan', ['version' => 'symbol', 'books' => []])->status);
     }
 
     public function testCoverDownloadsOnlyGoToPublicAddresses(): void

@@ -234,10 +234,15 @@ export function AiError({ error }) {
 export function AiDataNotice({ kind = 'text' }) {
   const [open, setOpen] = useState(false);
   const status = useAiStatus();
-  const model = kind === 'image'
-    ? status?.imageModel || status?.inUse?.image
-    : status?.textModel || status?.inUse?.text;
-  const effort = kind === 'text' && status?.inUse?.reasoning !== false && status?.textEffort;
+  const textModel = status?.textModel || status?.inUse?.text;
+  const imageModel = status?.imageModel || status?.inUse?.image;
+  const model = kind === 'image' ? imageModel : textModel;
+  const effort = kind !== 'image' && status?.inUse?.reasoning !== false && status?.textEffort;
+  // Covers: the text model researches the book and plans the covers, the image model draws them.
+  const lines = kind === 'cover'
+    ? [textModel && (effort ? t('ai.planModelInUseEffort', { model: textModel, effort: effortLabel(effort) }) : t('ai.planModelInUse', { model: textModel })),
+      imageModel && t('ai.coverModelInUse', { model: imageModel })]
+    : [model && (effort ? t('ai.modelInUseEffort', { model, effort: effortLabel(effort) }) : t('ai.modelInUse', { model }))];
   return html`
     <div class="ai-data">
       <button type="button" class="ai-data-toggle" aria-expanded=${open} onClick=${() => setOpen(!open)}>
@@ -246,7 +251,7 @@ export function AiDataNotice({ kind = 'text' }) {
         <span class=${`icon ${open ? 'icon-expand-less' : 'icon-expand-more'}`} aria-hidden="true"></span>
       </button>
       ${open && html`
-        ${model && html`<p class="small">${effort ? t('ai.modelInUseEffort', { model, effort: effortLabel(effort) }) : t('ai.modelInUse', { model })}</p>`}
+        ${lines.filter(Boolean).map((line) => html`<p class="small">${line}</p>`)}
         <p class="small muted">${t('ai.disclosure')}</p>`}
     </div>`;
 }
