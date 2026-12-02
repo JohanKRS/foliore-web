@@ -98,7 +98,6 @@ export function LoginView({ state, onSignedIn }) {
         </div>
         <details class="forgot">
           <summary>${t('login.forgot')}</summary>
-          <p>${t('login.forgotUsername')}</p>
           <p>${t('login.forgotAccounts')}</p>
           <p><strong>${t('login.forgotInstaller')}</strong> ${t('login.forgotHelp')}</p>
         </details>

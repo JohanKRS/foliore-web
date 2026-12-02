@@ -114,6 +114,29 @@ final class Quarantine
         }
     }
 
+    /**
+     * Deletes every item in quarantine. Each one that could not go stays, and
+     * says so after the others went.
+     *
+     * @return int how many were deleted
+     */
+    public function deleteAll(): int
+    {
+        $deleted = 0;
+        $failed = [];
+        foreach ($this->list() as $entry) {
+            if (Tree::remove($this->dir() . '/' . $entry['id'])) {
+                $deleted++;
+            } else {
+                $failed[] = (string) $entry['path'];
+            }
+        }
+        if ($failed !== []) {
+            throw new UpdateError('update_cannot_write', 'Could not delete: ' . implode(', ', $failed), ['paths' => $failed]);
+        }
+        return $deleted;
+    }
+
     /** Only into Foliore's folder or its data folder. */
     private function allowed(string $path): bool
     {
