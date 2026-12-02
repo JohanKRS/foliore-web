@@ -197,11 +197,26 @@ final class App
         } catch (HttpError $error) {
             $response = $route === null ? Shell::errorPage($error->getMessage(), $error->status) : Response::error($error);
         } catch (\Throwable $error) {
-            error_log('[Foliore] ' . $error);
-            $response = $route === null
-                ? Shell::errorPage('Foliore Web hit an unexpected error. The details are in the server\'s PHP error log.', 500)
-                : Response::error(new HttpError(500, 'server_error', 'Unexpected server error. The details are in the PHP error log.'));
+            if (self::busy($error)) {
+                // Another request held the database longer than SQLite waits: nothing is wrong, a moment later it works.
+                error_log('[Foliore] The database was busy: ' . $error->getMessage());
+                $response = $route === null
+                    ? Shell::errorPage('Foliore Web is busy for a moment. Reload the page to try again.', 503)
+                    : Response::error(new HttpError(503, 'server_busy', 'The server is busy for a moment. Try again.'));
+                $response->headers['Retry-After'] = '2';
+            } else {
+                error_log('[Foliore] ' . $error);
+                $response = $route === null
+                    ? Shell::errorPage('Foliore Web hit an unexpected error. The details are in the server\'s PHP error log.', 500)
+                    : Response::error(new HttpError(500, 'server_error', 'Unexpected server error. The details are in the PHP error log.'));
+            }
         }
         return Headers::apply($response);
+    }
+
+    /** SQLite's "database is locked" (SQLITE_BUSY or SQLITE_LOCKED), which goes away on its own. */
+    private static function busy(\Throwable $error): bool
+    {
+        return $error instanceof \PDOException && in_array((int) ($error->errorInfo[1] ?? 0), [5, 6], true);
     }
 }

@@ -60,10 +60,31 @@ function postHeaders(type) {
   return headers;
 }
 
+// A GET that fails on the way, with no answer or a host that is briefly busy
+// (shared hosts answer 503 or 508 when too many requests arrive at once), is
+// asked again a moment later: the person only sees an error that lasts. POSTs
+// change things and are never repeated.
+const RETRY_DELAYS = [400, 1200];
+const RETRY_STATUSES = new Set([0, 500, 502, 503, 504, 508]);
+// Answers that may cost the server real work, which a repeat would only add to.
+const NO_RETRY = new Set(['books/read']);
+
+const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
 /** GET without a body, POST with a JSON one. */
 export async function api(route, body, params = {}) {
   if (body === undefined) {
-    return send(apiUrl(route, params), { method: 'GET', headers: { Accept: 'application/json' } });
+    const url = apiUrl(route, params);
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await send(url, { method: 'GET', headers: { Accept: 'application/json' } });
+      } catch (error) {
+        const again = error instanceof ApiError && RETRY_STATUSES.has(error.status) && !NO_RETRY.has(route)
+          && attempt < (error.status === 0 ? 1 : RETRY_DELAYS.length) && navigator.onLine !== false;
+        if (!again) throw error;
+        await pause(RETRY_DELAYS[attempt]);
+      }
+    }
   }
   return send(apiUrl(route, params), { method: 'POST', headers: postHeaders('application/json'), body: JSON.stringify(body) });
 }

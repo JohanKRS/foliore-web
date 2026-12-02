@@ -12,6 +12,7 @@ import { KindleBatchDialog, KindleProgress, KindleResult, kindleFailure } from '
 import { PublicDomainLinks } from './public-domain.js';
 import { SHARE_MAX_BOOKS, ShareFlow } from './share.js';
 import { pageReady } from '../transition.js';
+import { prefetchDetails } from '../books.js';
 
 // The library's display options are kept in this browser, like the app keeps them on the phone.
 const STORE = 'foliore.library';
@@ -194,6 +195,7 @@ function BookTile({ book, options, batch, selected, away, onPick }) {
         ? html`<button type="button" class=${`tile ${selected ? 'selected' : ''}`} aria-pressed=${selected}
             onClick=${(event) => onPick(book.id, event.shiftKey)}>${inner}</button>`
         : html`<a class=${`tile ${away ? 'away' : ''}`} href=${`#/book/${encodeURIComponent(book.id)}`} onClick=${link} onKeyDown=${key}
+            onPointerDown=${(event) => { if (event.button === 0) prefetchDetails(book.id); }}
             title=${away ? t('offline.notKept') : undefined}>${inner}</a>`}
     </li>`;
 }

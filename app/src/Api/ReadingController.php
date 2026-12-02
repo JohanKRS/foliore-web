@@ -98,9 +98,20 @@ final class ReadingController
     /** @param array{id: string, originalHashSha256: string} $book */
     private function view(array $book): array
     {
-        $position = $this->reading()->position($book['id'], $book['originalHashSha256']);
+        return $this->stateOf($book['id'], $book['originalHashSha256']);
+    }
+
+    /**
+     * Where the book was left and its bookmarks, as GET reading answers (the
+     * reader also gets them with books/read).
+     *
+     * @return array{contentHash: string, position: ?array, bookmarks: list<array>}
+     */
+    public function stateOf(string $bookId, string $contentHash): array
+    {
+        $position = $this->reading()->position($bookId, $contentHash);
         $exported = $position === null ? null : Reading::export($position);
-        return ['contentHash' => $book['originalHashSha256'], 'position' => $exported, 'bookmarks' => $this->bookmarks($book)];
+        return ['contentHash' => $contentHash, 'position' => $exported, 'bookmarks' => $this->bookmarks(['id' => $bookId, 'originalHashSha256' => $contentHash])];
     }
 
     /** @param array{id: string, originalHashSha256: string} $book */

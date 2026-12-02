@@ -713,6 +713,7 @@
   "error.prepare_failed": "Não foi possível preparar o EPUB. Os detalhes estão no log de erros do PHP.",
   "error.recovery_key_required": "Digite a chave de recuperação para que os livros continuem legíveis.",
   "error.requirements_not_met": "Falta no servidor algo de que o Foliore Web precisa. Volte para a verificação do servidor.",
+  "error.server_busy": "O servidor está ocupado agora. Espere um pouco e tente de novo.",
   "error.server_error": "Algo deu errado no servidor. Os detalhes estão no log de erros do PHP.",
   "error.title_required": "Digite um título antes de salvar.",
   "error.too_large": "O arquivo tem mais de 256 MB.",

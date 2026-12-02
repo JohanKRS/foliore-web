@@ -4,6 +4,23 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-02
+
+### Changed
+
+- **A book's page opens at once.** It shows what the library already knows (the cover, the title and the other details of the list) while the rest arrives, and a book opened a moment ago shows right away, without asking the server again. A tap on a book starts loading it while the finger is still down.
+- **Editing a book's details no longer makes the reader start over.** The reader shows the book's text, pictures and cover page, not the title, authors or description kept inside the file, so after an edit (by hand or with the AI) it opens the same EPUB as before: the server does not prepare the book again and the browser does not download it again. A new cover still goes into the book you read. Export, Kindle and share links send the book with its current details, as before.
+- **The reader opens with one request**, started as the page loads, while the copy kept in the browser and the reader's scripts are read at the same time.
+- **The library and the book on screen start loading with the page**, next to the check of who is signed in, so coming back from the reader takes one wait less.
+- The server does less on every visit: a book's page reads only that book's reading progress, the library's list checks the Trash's dates without reading its books, and the database's journal mode is set only once.
+
+### Fixed
+
+- **Opening and closing a book quickly, several times, no longer piles up work on the server.** Each opening decrypted the whole book, rebuilt it and encrypted it again, all at the same time, which on a small host could leave the page loading for a long time or end in an error. Now one request at a time prepares a book, and the others wait for it and use its EPUB.
+- A request that fails on the way, or that a busy host turns away for a moment, is asked again before an error shows. Only requests that change nothing are repeated.
+- When the database is held by another request for too long, the server now says it is busy for a moment, and the page asks again, instead of an unexpected error that pointed to the PHP error log.
+- Preparing or importing a large book may take up to five minutes on a slow host, instead of the host's default limit (often 30 seconds), where the host allows it.
+
 ## [0.9.0] - 2026-12-01
 
 ### Added

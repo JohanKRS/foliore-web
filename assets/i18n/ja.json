@@ -713,6 +713,7 @@
   "error.prepare_failed": "EPUB を準備できませんでした。詳細は PHP のエラーログにあります。",
   "error.recovery_key_required": "本を読めるようにしておくため、回復キーを入力してください。",
   "error.requirements_not_met": "Foliore Web に必要なものがサーバーに足りません。サーバーの確認に戻ってください。",
+  "error.server_busy": "サーバーが一時的に混み合っています。少し待ってからもう一度お試しください。",
   "error.server_error": "サーバーで問題が発生しました。詳細は PHP のエラーログにあります。",
   "error.title_required": "保存する前にタイトルを入力してください。",
   "error.too_large": "ファイルが 256 MB を超えています。",

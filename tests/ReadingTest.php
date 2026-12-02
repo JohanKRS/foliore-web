@@ -75,6 +75,11 @@ final class ReadingTest extends TestCase
         $this->assertSame($now + 5001, $activity['book-1']['lastReadAt'], 'the newest of this progress and the position');
         $reading->merge(ReadingState::of([self::position('book-2', self::locator('a.xhtml'), $now + 9000, 'android-1')]));
         $this->assertSame(['fraction' => null, 'lastReadAt' => $now + 9000], $reading->activity(['book-2' => self::HASH])['book-2']);
+        // One book's page reads only its own rows, with the same answer.
+        $this->assertSame($activity['book-1'], $reading->activityOf('book-1', self::HASH));
+        $this->assertSame(['fraction' => null, 'lastReadAt' => $now + 9000], $reading->activityOf('book-2', self::HASH));
+        $this->assertSame(null, $reading->activityOf('book-3', str_repeat('d', 64)), 'another edition');
+        $this->assertSame(null, $reading->activityOf('book-4', self::HASH), 'never read');
 
         // A position read offline comes later with its time: it only counts when nothing newer was saved since.
         $this->assertFalse($reading->savePosition('book-2', self::HASH, self::locator('b.xhtml'), $now + 8000), 'older than the saved one');

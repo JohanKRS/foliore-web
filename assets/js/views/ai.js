@@ -11,16 +11,32 @@ import { displayDescription, formatSeriesIndex } from '../format.js';
 import { Notice, PasswordField, Progress } from './common.js';
 
 let known = null;
+let asking = null;
+let generation = 0;
 
-/** Whether this server has an API key ({ hasApiKey }), or null until the server answered. */
+/** Forgets the answer, for the next account to sign in on this page. */
+export function resetAiStatus() {
+  known = null;
+  asking = null;
+  generation += 1;
+}
+
+/**
+ * Whether this account has an API key ({ hasApiKey }), or null until the
+ * server answered. Asked once per visit: Settings › AI updates it when the
+ * key changes here.
+ */
 export function useAiStatus() {
   const [status, setStatus] = useState(known);
   useEffect(() => {
+    if (known) return undefined;
     let alive = true;
-    api('ai').then((result) => {
-      known = result.ai;
-      if (alive) setStatus(result.ai);
-    }, () => {});
+    const mine = generation;
+    asking ??= api('ai').then((result) => {
+      if (mine === generation) known = result.ai;
+      return result.ai;
+    }).finally(() => { if (mine === generation) asking = null; });
+    asking.then((ai) => { if (alive) setStatus(ai); }, () => {});
     return () => { alive = false; };
   }, []);
   return status;
