@@ -451,7 +451,6 @@
   "login.forgotAccounts": "Pide a un administrador que la restablezca en Ajustes › Cuentas. Eliges una contraseña nueva en el próximo acceso, y tu clave de recuperación conserva tus libros.",
   "login.forgotHelp": "En el servidor, borra el archivo config.php que está junto a index.php y vuelve a abrir esta dirección. Elige la misma carpeta de datos, escribe la clave de recuperación que guardaste al instalar y elige una contraseña nueva. Sin la clave de recuperación, los libros ya no se pueden abrir.",
   "login.forgotInstaller": "Si instalaste Foliore Web:",
-  "login.forgotUsername": "¿Actualizaste desde Foliore Web 0.1.0, que pedía solo la contraseña? Tu usuario es admin, salvo que lo hayas cambiado después.",
   "login.introAccounts": "Escribe tu usuario y tu contraseña.",
   "login.recoveryHint": "Tus libros están cifrados con tu contraseña anterior. Escribe la clave de recuperación que guardaste para conservarlos.",
   "login.startOver": "No tengo la clave de recuperación: empezar de nuevo con la biblioteca vacía",
@@ -1069,5 +1068,9 @@
   "installation.runningHint": "Deja esta página abierta hasta que termine. Si se cierra a mitad, al volver aquí podrás continuar o deshacer la corrección.",
   "recovery.askPassword": "Para crear la clave, confirma con la contraseña con la que inicias sesión.",
   "recovery.passwordNeeded": "Escribe tu contraseña para crear la clave.",
-  "recovery.settingsConfirm": "Crear la clave"
+  "recovery.settingsConfirm": "Crear la clave",
+  "installation.deleteAll": "Borrar todo",
+  "installation.deleteAllTitle.one": "¿Borrar para siempre el elemento de la cuarentena?",
+  "installation.deleteAllTitle.other": "¿Borrar para siempre los {count} elementos de la cuarentena?",
+  "installation.deleteAllBody": "Después no se podrá reponer ninguno."
 }

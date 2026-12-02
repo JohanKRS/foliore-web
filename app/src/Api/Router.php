@@ -109,6 +109,7 @@ final class Router
             'POST updates/repair' => $updates->repair($request),
             'POST updates/quarantine-restore' => $updates->quarantineRestore($request),
             'POST updates/quarantine-delete' => $updates->quarantineDelete($request),
+            'POST updates/quarantine-delete-all' => $updates->quarantineDeleteAll($request),
             'GET shares' => $shares->list($request),
             'POST shares/create' => $shares->create($request),
             'POST shares/delete' => $shares->delete($request),

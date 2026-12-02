@@ -451,7 +451,6 @@
   "login.forgotAccounts": "Bitte einen Administrator, es unter Einstellungen › Konten zurückzusetzen. Bei der nächsten Anmeldung wählst du ein neues Passwort, und dein Wiederherstellungsschlüssel behält deine Bücher.",
   "login.forgotHelp": "Lösche auf dem Server die Datei config.php neben index.php und öffne diese Adresse erneut. Wähle denselben Datenordner, gib den bei der Installation gespeicherten Wiederherstellungsschlüssel ein und wähle ein neues Passwort. Ohne den Wiederherstellungsschlüssel lassen sich die Bücher nicht mehr öffnen.",
   "login.forgotInstaller": "Wenn du Foliore Web installiert hast:",
-  "login.forgotUsername": "Von Foliore Web 0.1.0 aktualisiert, das nur das Passwort verlangte? Dein Benutzername ist admin, außer du hast ihn seitdem geändert.",
   "login.introAccounts": "Gib deinen Benutzernamen und dein Passwort ein.",
   "login.recoveryHint": "Deine Bücher sind mit deinem bisherigen Passwort verschlüsselt. Gib den gespeicherten Wiederherstellungsschlüssel ein, um sie zu behalten.",
   "login.startOver": "Ich habe den Wiederherstellungsschlüssel nicht: mit leerer Bibliothek neu anfangen",
@@ -1069,5 +1068,9 @@
   "installation.runningHint": "Lass diese Seite bis zum Ende offen. Schließt sie sich mittendrin, kannst du hier weitermachen oder die Behebung rückgängig machen.",
   "recovery.askPassword": "Bestätige den neuen Schlüssel mit dem Passwort, mit dem du dich anmeldest.",
   "recovery.passwordNeeded": "Gib dein Passwort ein, um den Schlüssel zu erstellen.",
-  "recovery.settingsConfirm": "Schlüssel erstellen"
+  "recovery.settingsConfirm": "Schlüssel erstellen",
+  "installation.deleteAll": "Alles löschen",
+  "installation.deleteAllTitle.one": "Das Element in der Quarantäne endgültig löschen?",
+  "installation.deleteAllTitle.other": "Alle {count} Elemente in der Quarantäne endgültig löschen?",
+  "installation.deleteAllBody": "Danach lässt sich keines mehr zurücklegen."
 }

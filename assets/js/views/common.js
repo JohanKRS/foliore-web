@@ -16,12 +16,18 @@ export function Notice({ tone = 'info', title, children }) {
     </div>`;
 }
 
+/**
+ * A password field as wide as the others, with an eye inside it that shows
+ * or hides what was typed. The eye keeps the focus in the field, so a phone's
+ * keyboard stays open.
+ */
 export function PasswordField({ id, label, value, onInput, autocomplete, autofocus, hint, required = true, maxLength = 256 }) {
   const [visible, setVisible] = useState(false);
+  const toggle = visible ? t('action.hide') : t('action.show');
   return html`
     <div class="field">
       <label for=${id}>${label}</label>
-      <div class="input-row">
+      <div class="password-input">
         <input
           id=${id}
           type=${visible ? 'text' : 'password'}
@@ -35,8 +41,9 @@ export function PasswordField({ id, label, value, onInput, autocomplete, autofoc
           maxlength=${maxLength}
           required=${required}
         />
-        <button type="button" class="ghost" aria-pressed=${visible} onClick=${() => setVisible(!visible)}>
-          ${visible ? t('action.hide') : t('action.show')}
+        <button type="button" class="password-toggle" aria-pressed=${visible} aria-label=${toggle} title=${toggle}
+          aria-controls=${id} onMouseDown=${(event) => event.preventDefault()} onClick=${() => setVisible(!visible)}>
+          <span class=${`icon ${visible ? 'icon-visibility-off' : 'icon-visibility'}`} aria-hidden="true"></span>
         </button>
       </div>
       ${hint && html`<p class="hint">${hint}</p>`}

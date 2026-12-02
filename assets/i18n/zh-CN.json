@@ -451,7 +451,6 @@
   "login.forgotAccounts": "请管理员在“设置 › 账户”中重置。下次登录时你会选择新密码，恢复密钥可以保留你的书。",
   "login.forgotHelp": "在服务器上删除 index.php 旁边的 config.php 文件，然后重新打开此地址。选择同一个数据文件夹，输入安装时保存的恢复密钥，再设置新密码。没有恢复密钥，图书将无法再打开。",
   "login.forgotInstaller": "如果 Foliore Web 是你安装的：",
-  "login.forgotUsername": "从只需要密码的 Foliore Web 0.1.0 更新而来？除非之后改过，你的用户名是 admin。",
   "login.introAccounts": "请输入用户名和密码。",
   "login.recoveryHint": "你的书用之前的密码加密。要保留它们，请输入你保存的恢复密钥。",
   "login.startOver": "我没有恢复密钥：用空书库重新开始",
@@ -1069,5 +1068,9 @@
   "installation.runningHint": "请保持此页面打开直到完成。如果中途关闭，回到这里可以继续或撤销修复。",
   "recovery.askPassword": "要生成密钥，请输入你登录时使用的密码确认。",
   "recovery.passwordNeeded": "请输入密码以生成密钥。",
-  "recovery.settingsConfirm": "生成密钥"
+  "recovery.settingsConfirm": "生成密钥",
+  "installation.deleteAll": "全部删除",
+  "installation.deleteAllTitle.one": "要永久删除隔离区中的 1 项吗？",
+  "installation.deleteAllTitle.other": "要永久删除隔离区中的全部 {count} 项吗？",
+  "installation.deleteAllBody": "删除后都无法放回。"
 }

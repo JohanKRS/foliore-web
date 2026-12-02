@@ -8,6 +8,7 @@ use Foliore\App;
 use Foliore\Security\Sessions;
 use Foliore\Update\Maintenance;
 use Foliore\Update\ReleaseArchive;
+use Foliore\Update\Tree;
 use Foliore\Update\UpdateError;
 use Foliore\Version;
 
@@ -673,6 +674,18 @@ final class UpdateTest extends TestCase
         $this->assertSame(200, $deleted->status, $deleted->body);
         $this->assertSame(7, count(self::body($deleted)['quarantine']));
         $this->assertFalse(file_exists($root . '/data/updates/quarantine/' . $byPath['foliore-web/']));
+
+        $all = $this->request($this->app(), 'POST', 'updates/quarantine-delete-all', [], $cookies, $csrf);
+        $this->assertSame(200, $all->status, $all->body);
+        $this->assertSame([], self::body($all)['quarantine']);
+        $this->assertSame([], Tree::entries($root . '/data/updates/quarantine'));
+        $this->assertTrue(file_exists($root . '/shell.php'), 'what was put back stays');
+        $this->assertSame(['A book'], $this->titles($cookies));
+        $this->request($this->app(), 'POST', 'users/create', ['username' => 'ana', 'password' => 'temporary pass', 'role' => 'member'], $cookies, $csrf);
+        $member = $this->request($this->app(), 'POST', 'auth/login', ['username' => 'ana', 'password' => 'temporary pass', 'newPassword' => 'ana own password']);
+        $memberCookies = [Sessions::COOKIE => (string) self::cookieValue($member, Sessions::COOKIE)];
+        $memberCsrf = ['X-Foliore-CSRF' => self::body($member)['csrf']];
+        $this->assertSame(403, $this->request($this->app(), 'POST', 'updates/quarantine-delete-all', [], $memberCookies, $memberCsrf)->status);
     }
 
     public function testFixingOnlyWhatIsOutsideTheReleaseNeedsNoDownload(): void

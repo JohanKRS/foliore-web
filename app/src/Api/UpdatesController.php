@@ -186,6 +186,13 @@ final class UpdatesController
         return Response::json($this->describe());
     }
 
+    public function quarantineDeleteAll(Request $request): Response
+    {
+        Guard::admin($this->app, $request);
+        $this->run(fn () => $this->quarantine()->deleteAll());
+        return Response::json($this->describe());
+    }
+
     /** Hides what the last update did. */
     public function dismiss(Request $request): Response
     {

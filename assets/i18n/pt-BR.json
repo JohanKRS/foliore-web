@@ -451,7 +451,6 @@
   "login.forgotAccounts": "Peça a um administrador para redefinir em Configurações › Contas. Você escolhe uma senha nova no próximo acesso, e a sua chave de recuperação mantém os seus livros.",
   "login.forgotHelp": "No servidor, apague o arquivo config.php ao lado do index.php e abra este endereço de novo. Escolha a mesma pasta de dados, digite a chave de recuperação que você guardou na instalação e escolha uma senha nova. Sem a chave de recuperação, os livros não podem mais ser abertos.",
   "login.forgotInstaller": "Se foi você quem instalou o Foliore Web:",
-  "login.forgotUsername": "Atualizou do Foliore Web 0.1.0, que pedia só a senha? O seu usuário é admin, a não ser que você tenha mudado depois.",
   "login.introAccounts": "Digite seu usuário e sua senha.",
   "login.recoveryHint": "Os seus livros estão criptografados com a senha anterior. Digite a chave de recuperação que você guardou para mantê-los.",
   "login.startOver": "Não tenho a chave de recuperação: começar de novo com a biblioteca vazia",
@@ -1069,5 +1068,9 @@
   "installation.runningHint": "Deixe esta página aberta até terminar. Se ela fechar no meio, ao voltar aqui você continua ou desfaz a correção.",
   "recovery.askPassword": "Para criar a chave, confirme com a senha que você usa para entrar.",
   "recovery.passwordNeeded": "Digite a sua senha para criar a chave.",
-  "recovery.settingsConfirm": "Criar a chave"
+  "recovery.settingsConfirm": "Criar a chave",
+  "installation.deleteAll": "Excluir tudo",
+  "installation.deleteAllTitle.one": "Apagar de vez o 1 item da quarentena?",
+  "installation.deleteAllTitle.other": "Apagar de vez os {count} itens da quarentena?",
+  "installation.deleteAllBody": "Depois nenhum deles pode ser posto de volta."
 }
