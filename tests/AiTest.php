@@ -167,6 +167,85 @@ final class AiTest extends TestCase
         $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/metadata-chat', $ask(array_slice($next, 0, 3)))));
     }
 
+    public function testTheConversationInTheReaderLooksInTheBookThroughTheBrowser(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
+        $message = ['text' => 'O que ele quer dizer com isso?', 'quote' => "Olhos de  ressaca?\n Vá, de ressaca.", 'quoteSection' => 3,
+            'at' => ['section' => 3, 'title' => 'XXXII — Olhos de ressaca', 'percent' => 21], 'wholeBook' => false];
+
+        // The model asks to search the book: the call goes to the browser, with the items the conversation keeps.
+        $this->answers[] = ['status' => 200, 'body' => (string) json_encode(['output' => [
+            ['type' => 'reasoning', 'id' => 'rs_1', 'summary' => [], 'encrypted_content' => 'secret-1'],
+            ['type' => 'function_call', 'id' => 'fc_1', 'call_id' => 'call_1', 'name' => 'search_book', 'arguments' => '{"query":"olhos","section":null}'],
+        ]])];
+        $first = self::body($call('POST', 'ai/book-chat', ['id' => $bookId, 'sections' => 5, 'items' => [], 'message' => $message]))['answer'];
+        $this->assertSame([['callId' => 'call_1', 'name' => 'search_book', 'arguments' => ['query' => 'olhos', 'section' => null]]], $first['calls']);
+        $this->assertSame(null, $first['reply']);
+        $said = "[Reading section 3, \"XXXII — Olhos de ressaca\", 21% into the book. Look only up to where I have read.]\n"
+            . "[The passage I selected, in section 3: \"Olhos de ressaca? Vá, de ressaca.\"]\n\nO que ele quer dizer com isso?";
+        $this->assertSame([['role' => 'user', 'content' => $said], ['type' => 'reasoning', 'summary' => [], 'encrypted_content' => 'secret-1'],
+            ['type' => 'function_call', 'call_id' => 'call_1', 'name' => 'search_book', 'arguments' => '{"query":"olhos","section":null}']], $first['items']);
+        $request = $this->sent[0]['body'];
+        $this->assertFalse($request['store']);
+        $this->assertSame('auto', $request['tool_choice']);
+        $this->assertSame(['reasoning.encrypted_content'], $request['include']);
+        $this->assertSame(['search_book', 'read_section', 'table_of_contents'], array_column($request['tools'], 'name'));
+        $this->assertSame('foliore_book_chat', $request['text']['format']['name']);
+        $this->assertSame(1, preg_match('/^foliore_book_chat_[0-9a-f]{16}$/', $request['prompt_cache_key']));
+        $this->assertTrue(str_contains($request['instructions'], 'not even from your own knowledge of it'), 'no spoilers');
+        $this->assertTrue(str_contains($request['input'][0]['content'][0]['text'], 'It has 5 sections, numbered from 1'));
+        $this->assertSame(['role' => 'user', 'content' => [['type' => 'input_text', 'text' => $said]]], $request['input'][1]);
+
+        // The browser sends what it found; the answer points to passages. What was sent before goes first, unchanged, for the cache.
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'Ressaca é o mar agitado.', 'passages' => [
+            ['section' => 2, 'quote' => ' olhos de cigana oblíqua e dissimulada ', 'label' => 'Capítulo XXV'], ['section' => 2, 'quote' => ' ', 'label' => 'x']]])];
+        $second = self::body($call('POST', 'ai/book-chat', ['id' => $bookId, 'sections' => 5, 'items' => $first['items'],
+            'outputs' => [['callId' => 'call_1', 'output' => '{"matches":9}']]]))['answer'];
+        $this->assertSame('Ressaca é o mar agitado.', $second['reply']);
+        $this->assertSame([['section' => 2, 'quote' => 'olhos de cigana oblíqua e dissimulada', 'label' => 'Capítulo XXV']], $second['passages']);
+        $this->assertSame([], $second['calls']);
+        $next = $this->sent[1]['body'];
+        $this->assertSame([...$request['input'], ...array_slice($first['items'], 1)], array_slice($next['input'], 0, 4));
+        $this->assertSame(['type' => 'function_call_output', 'call_id' => 'call_1', 'output' => '{"matches":9}'], $next['input'][4]);
+        $this->assertSame(['type' => 'function_call_output', 'call_id' => 'call_1', 'output' => '{"matches":9}'], $second['items'][0]);
+        $this->assertSame('assistant', end($second['items'])['role']);
+
+        // The whole book when the reader says so; after too many calls the model answers with what it has.
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'Pronto.', 'passages' => []])];
+        $calls = [];
+        for ($i = 0; $i < 16; $i++) {
+            $calls[] = ['type' => 'function_call', 'call_id' => "c$i", 'name' => 'read_section', 'arguments' => '{"section":1,"start":null}'];
+            $calls[] = ['type' => 'function_call_output', 'call_id' => "c$i", 'output' => 'texto'];
+        }
+        $whole = ['wholeBook' => true, 'quote' => null, 'quoteSection' => null] + $message;
+        self::body($call('POST', 'ai/book-chat', ['id' => $bookId, 'sections' => 5, 'items' => [...$first['items'], ...$second['items']], 'message' => $whole]));
+        $this->assertTrue(str_contains($this->sent[2]['body']['input'][6]['content'][0]['text'], 'You may look at the whole book.]'));
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'Pronto.', 'passages' => []])];
+        self::body($call('POST', 'ai/book-chat', ['id' => $bookId, 'sections' => 5, 'items' => [['role' => 'user', 'content' => 'Oi'], ...array_slice($calls, 0, 31)],
+            'outputs' => [['callId' => 'c15', 'output' => 'texto']]]));
+        $this->assertSame('none', $this->sent[3]['body']['tool_choice']);
+
+        // Gone back to a passage read before, the limit stays where the reader had got to.
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'Ok.', 'passages' => []])];
+        self::body($call('POST', 'ai/book-chat', ['id' => $bookId, 'sections' => 5, 'items' => [],
+            'message' => ['at' => ['section' => 3, 'title' => '', 'percent' => 21, 'readTo' => 4]] + $message]));
+        $this->assertTrue(str_starts_with($this->sent[4]['body']['input'][1]['content'][0]['text'],
+            '[Reading section 3, 21% into the book. I went back here: I have read up to section 4. Look only up to there.]'));
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/book-chat', ['id' => $bookId, 'sections' => 5, 'items' => [],
+            'message' => ['at' => ['section' => 3, 'title' => '', 'percent' => 21, 'readTo' => 2]] + $message])));
+
+        // Only what this conversation makes is sent.
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/book-chat', ['id' => $bookId, 'sections' => 5, 'items' => [['type' => 'web_search_call']], 'message' => $message])));
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/book-chat', ['id' => $bookId, 'sections' => 5, 'items' => [],
+            'message' => ['text' => ' ', 'quote' => null] + $message])));
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/book-chat', ['id' => $bookId, 'sections' => 5, 'items' => [],
+            'message' => ['at' => ['section' => 9, 'title' => '', 'percent' => 50]] + $message])));
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/book-chat', ['id' => $bookId, 'sections' => 5, 'items' => [], 'outputs' => [['callId' => 'c1', 'output' => 'x']]])));
+        $this->assertSame(404, $call('POST', 'ai/book-chat', ['id' => 'missing', 'sections' => 5, 'items' => [], 'message' => $message])->status);
+        $this->assertSame(5, count($this->sent));
+    }
+
     public function testImagesPastedAsReferencesGoWithTheCovers(): void
     {
         [$app, $cookies, $csrf, $call] = $this->withKey();

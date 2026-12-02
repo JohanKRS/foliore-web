@@ -3,8 +3,10 @@
 // table of contents, search, bookmarks and reading options. Positions and
 // bookmarks are kept on the server; the book itself is also kept in this
 // browser (assets/js/offline.js), so it opens again without a connection.
+// With an OpenAI key, a conversation about the book (reader-chat.js) opens
+// beside it, from the bar or from a passage selected.
 
-import { assetUrl, html, setThemeColor, useEffect, useRef, useState } from '../lib.js';
+import { assetUrl, html, setThemeColor, useEffect, useMemo, useRef, useState } from '../lib.js';
 import { ApiError, api, apiKeepalive } from '../api.js';
 import { keepBook, keptBook, placeHere, rememberPlace, sendPending, touchBook, useOnline } from '../offline.js';
 import { errorText, t } from '../i18n.js';
@@ -12,6 +14,10 @@ import { ChoiceGroup, Dialog, Notice } from './common.js';
 import { Publication, parseBookLink } from '../reader/publication.js';
 import { loadReading } from '../books.js';
 import { ReaderFrame } from '../reader/frame.js';
+import { BookTools } from '../reader/book-tools.js';
+import { useAiStatus } from './ai.js';
+import { useChatBeside } from './ai-chat.js';
+import { ReaderChat } from './reader-chat.js';
 
 const PREFERENCES_KEY = 'foliore.reader.preferences';
 const SAVE_DELAY_MS = 1500;
@@ -109,13 +115,27 @@ export function ReaderView({ id, account: who }) {
   const [offline, setOffline] = useState(false);
   const online = useOnline();
   const [attempt, setAttempt] = useState(0);
+  // The conversation: open or not, kept once opened; the passage selected, and the one asked about.
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatKept, setChatKept] = useState(false);
+  const [selection, setSelection] = useState(null);
+  const [asked, setAsked] = useState(null);
+  const [focusChat, setFocusChat] = useState(0);
+  const [bars, setBars] = useState({ top: 0, bottom: 0 });
+  const ai = useAiStatus();
+  const beside = useChatBeside();
+  const tools = useMemo(() => (publication ? new BookTools(publication) : null), [publication]);
+  // The furthest place reached while the book is open: going back to a passage does not take the AI's limit back with it.
+  const furthest = useRef(null);
+  const topBar = useRef(null);
+  const bottomBar = useRef(null);
   const host = useRef(null);
   const frame = useRef(null);
   const latest = useRef({});
   const pending = useRef({ locator: null, fraction: null, timer: null });
   const scripts = useRef(null);
 
-  latest.current = { publication, nav, locator, prefs, highlight };
+  latest.current = { publication, nav, locator, prefs, highlight, pageInfo };
 
   useEffect(() => {
     document.documentElement.dataset.theme = prefs.theme === 'dark' ? 'dark' : 'light';
@@ -187,6 +207,7 @@ export function ReaderView({ id, account: who }) {
         const stored = here && (!server || here.at > (server.clock || 0)) ? here.locator : server?.locator;
         const section = Math.max(0, opening.sections.findIndex((item) => item.href === stored?.href));
         const start = stored && stored.href === opening.sections[section].href ? stored : startOf(opening.sections[section].href);
+        furthest.current = null;
         setPublication(opening);
         setBookmarks(saved?.bookmarks || []);
         setLocator(start);
@@ -213,6 +234,7 @@ export function ReaderView({ id, account: who }) {
       onImage: (src, alt) => { setImage({ src, alt }); setDialog('image'); },
       onEscape: () => setChrome(true),
       onError: (error) => setFailure(error),
+      onSelection: (passage) => setSelection(passage),
     }, { title: book?.title || t('reader.title'), imageOpenLabel: t('reader.imageOpen') });
     frame.current = controller;
     return () => {
@@ -223,7 +245,19 @@ export function ReaderView({ id, account: who }) {
 
   useEffect(() => {
     if (nav && frame.current) frame.current.navigate(nav, prefs, highlight);
+    setSelection(null);
   }, [nav && nav.token, publication]);
+
+  // The bars' heights, so the conversation's header and box line up with them.
+  useEffect(() => {
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const measure = () => setBars({ top: topBar.current?.offsetHeight || 0, bottom: bottomBar.current?.offsetHeight || 0 });
+    const watch = new ResizeObserver(measure);
+    if (topBar.current) watch.observe(topBar.current);
+    if (bottomBar.current) watch.observe(bottomBar.current);
+    measure();
+    return () => watch.disconnect();
+  }, [Boolean(publication && nav)]);
 
   useEffect(() => {
     frame.current?.updateSettings(prefs, latest.current.nav?.locator);
@@ -280,6 +314,12 @@ export function ReaderView({ id, account: who }) {
     if (section < 0) return;
     setLocator(value);
     setPageInfo({ page, pages });
+    const fixedSection = sections[section]?.fixed;
+    const reached = { section, offset: value.textOffset, fraction: latest.current.prefs.mode === 'pages' && !fixedSection && pages > 1 ? page / pages : 0 };
+    const before = furthest.current;
+    if (!before || section > before.section || (section === before.section && reached.offset > before.offset)) furthest.current = reached;
+    // A page turned leaves the passage selected behind.
+    if (user) setSelection(null);
     // Every measured place counts for the library's progress, as in the app; only the person's moves are positions.
     pending.current.fraction = Math.min(1, Math.max(0, (section + value.progression) / sections.length));
     if (user || section !== current.section) {
@@ -328,6 +368,50 @@ export function ReaderView({ id, account: who }) {
     go(next, startOf(sections[next].href, direction < 0 ? 1 : 0));
   }
 
+  /**
+   * Where the reader is, for the conversation: the section and how far in,
+   * and up to where the AI may look, the furthest place reached.
+   */
+  function where() {
+    const { publication: opened, nav: current, locator: place, prefs: options, pageInfo: shown } = latest.current;
+    const index = current?.section || 0;
+    const section = opened?.sections[index];
+    const fraction = wholeBook(latest.current) ?? 0;
+    const paged = options.mode === 'pages' && !section?.fixed;
+    const here = { section: index, offset: place?.textOffset || 0, fraction: paged && shown.pages > 1 ? shown.page / shown.pages : 0 };
+    const far = furthest.current;
+    const limit = far && (far.section > here.section || (far.section === here.section && far.offset > here.offset)) ? far : here;
+    return { section: index, title: section?.title || '', percent: Math.floor(fraction * 100), readTo: limit.section, limit };
+  }
+
+  function openChat() {
+    setChrome(true);
+    setChatKept(true);
+    setChatOpen(true);
+    setFocusChat((n) => n + 1);
+  }
+
+  /** "Ask the AI" on a passage selected: it goes above the box, and the conversation opens. */
+  function askAbout(passage) {
+    const sections = latest.current.publication?.sections || [];
+    const index = sections.findIndex((item) => item.href === passage.href);
+    if (index < 0) return;
+    setAsked({ text: passage.text.slice(0, 1000), section: index, offset: passage.offset, title: sections[index].title || '' });
+    setSelection(null);
+    // A phone's own menu for the selection would stay over the sheet.
+    if (!beside) frame.current?.clearSelection();
+    openChat();
+  }
+
+  /** A passage the AI pointed to, marked in the book; on a phone the sheet steps aside. */
+  function showPassage(passage) {
+    const sections = latest.current.publication?.sections;
+    if (!sections?.[passage.section]) return;
+    setHighlight(passage.quote);
+    go(passage.section, { href: sections[passage.section].href, progression: 0, textOffset: passage.offset, quote: passage.quote.slice(0, 100) });
+    if (!beside) setChatOpen(false);
+  }
+
   async function openLink(href) {
     const opened = latest.current.publication;
     const inside = parseBookLink(href);
@@ -370,17 +454,25 @@ export function ReaderView({ id, account: who }) {
   const progression = locator?.progression || 0;
   const overall = sections.length ? Math.max(0, Math.min(100, Math.floor(((section + progression) / sections.length) * 100))) : 0;
   const ready = Boolean(publication && nav);
+  const canAsk = ready && Boolean(ai?.hasApiKey) && Boolean(tools);
+  const chatShown = canAsk && chatOpen && chrome;
 
   return html`
-    <div class=${`reader theme-${prefs.theme} ${chrome ? '' : 'immersive'} ${paginated ? 'paginated' : 'flowing'}`}
-      style=${{ '--reader-paper': prefs.theme === 'dark' && document.documentElement.dataset.dark === 'darker' ? DARKER_PAPER : PAPER[prefs.theme] }}>
-      <header class="reader-bar top" inert=${!chrome}>
+    <div class=${`reader theme-${prefs.theme} ${chrome ? '' : 'immersive'} ${paginated ? 'paginated' : 'flowing'} ${chatShown && beside ? 'with-chat' : ''}`}
+      style=${{ '--reader-paper': prefs.theme === 'dark' && document.documentElement.dataset.dark === 'darker' ? DARKER_PAPER : PAPER[prefs.theme],
+        '--reader-top': `${bars.top}px`, '--reader-bottom': `${bars.bottom}px` }}>
+      <header class="reader-bar top" inert=${!chrome} ref=${topBar}>
         <a class="icon-button" href=${`./#/book/${encodeURIComponent(id)}`} aria-label=${t('reader.back')} title=${t('reader.back')}>
           <span class="icon icon-back" aria-hidden="true"></span>
         </a>
         <h1 class="reader-title">${book?.title || t('reader.title')}</h1>
         ${(offline || !online) && html`
           <span class="icon icon-cloud-off reader-offline" role="img" aria-label=${t('offline.reading')} title=${t('offline.reading')}></span>`}
+        ${canAsk && html`
+          <button type="button" class=${`icon-button reader-ai ${chatShown ? 'on' : ''}`} aria-label=${t('reader.chatOpen')} title=${t('reader.chatOpen')}
+            aria-pressed=${chatShown} onClick=${() => (chatShown ? setChatOpen(false) : openChat())}>
+            <span class="icon icon-auto-awesome" aria-hidden="true"></span>
+          </button>`}
         <${BarButton} icon="search" label=${t('reader.search')} disabled=${!ready} onClick=${() => setDialog('search')} />
         <${BarButton} icon="text" label=${t('reader.settings')} onClick=${() => setDialog('settings')} />
         <${BarButton} icon="fullscreen" label=${t('reader.fullscreen')} disabled=${!ready} onClick=${() => { setChrome(false); frame.current?.focus(); }} />
@@ -389,9 +481,10 @@ export function ReaderView({ id, account: who }) {
       <div class="reader-page">
         <div class="reader-host" ref=${host}></div>
         ${!ready && html`<div class="reader-loading" role="status"><span class="spinner" aria-hidden="true"></span><span>${t('reader.loading')}</span></div>`}
+        ${canAsk && selection && html`<${AskButton} passage=${selection} width=${host.current?.clientWidth || 0} onAsk=${() => askAbout(selection)} />`}
       </div>
 
-      <footer class="reader-bar bottom" inert=${!chrome}>
+      <footer class="reader-bar bottom" inert=${!chrome} ref=${bottomBar}>
         ${ready && html`
           <div class="reader-status">
             <span class="reader-section">${sections[section]?.title || ''}</span>
@@ -411,6 +504,10 @@ export function ReaderView({ id, account: who }) {
             <${BarButton} icon="bookmarks" label=${t('reader.bookmarks')} onClick=${() => setDialog('bookmarks')} />
           </div>`}
       </footer>
+
+      ${canAsk && chatKept && html`
+        <${ReaderChat} id=${id} tools=${tools} where=${where} attachment=${asked} onAttachment=${setAsked} onGo=${showPassage}
+          onClose=${() => setChatOpen(false)} focus=${beside ? focusChat : 0} beside=${beside} open=${chatShown} />`}
 
       ${dialog === 'toc' && html`
         <${Dialog} title=${t('reader.contents')} onClose=${() => setDialog(null)} className="reader-dialog">
@@ -463,6 +560,23 @@ export function ReaderView({ id, account: who }) {
           <div class="reader-image"><img src=${image.src} alt=${image.alt} /></div>
         <//>`}
     </div>`;
+}
+
+/**
+ * "Ask the AI" by a passage selected: above it, or under it on a touch
+ * screen, where the phone's own menu is above.
+ */
+function AskButton({ passage, width, onAsk }) {
+  const touch = window.matchMedia('(pointer: coarse)').matches;
+  const below = touch || passage.top < 56;
+  const top = below ? passage.bottom + 12 : passage.top - 50;
+  const middle = (passage.left + passage.right) / 2;
+  const left = Math.max(90, Math.min(width - 90, middle));
+  return html`
+    <button type="button" class=${`reader-ask ${below ? 'below' : 'above'}`} style=${{ top: `${top}px`, left: `${left}px`, '--arrow': `${middle - left}px` }}
+      onMouseDown=${(event) => event.preventDefault()} onClick=${onAsk}>
+      <span class="icon icon-auto-awesome" aria-hidden="true"></span>${t('reader.ask')}
+    </button>`;
 }
 
 function BarButton({ icon, label, onClick, disabled = false }) {

@@ -164,6 +164,20 @@ final class AiService
         return ['reply' => $reply, 'preview' => $changed];
     }
 
+    /**
+     * One step of the conversation about a book in the reader (BookChat):
+     * the calls of tools the browser runs, or the answer.
+     *
+     * @param array{title: string, authors: list<string>, language: ?string, series: ?string} $book
+     * @param list<array> $history the conversation so far, ending with the new message or the tools' answers
+     */
+    public function bookChat(array $book, int $sections, array $history, string $cacheKey): array
+    {
+        $body = BookChat::body($book, $sections, $history, BookChat::callsSinceMessage($history) >= BookChat::MAX_CALLS,
+            AiModels::reasons($this->openAi->textModel));
+        return BookChat::answer($this->openAi->response($body + ['prompt_cache_key' => $cacheKey]));
+    }
+
     /** A preview as the conversation sends it back: the answer's fields, in the schema's order. */
     private static function chatPreview(array $preview): array
     {

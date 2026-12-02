@@ -8,6 +8,7 @@ use Foliore\Ai\AiFailure;
 use Foliore\Ai\AiModels;
 use Foliore\Ai\AiService;
 use Foliore\Ai\AiSettings;
+use Foliore\Ai\BookChat;
 use Foliore\Ai\Candidates;
 use Foliore\Ai\CoverBriefs;
 use Foliore\Ai\CoverDesign;
@@ -223,6 +224,74 @@ final class AiController
         $references = $this->styleReferences($data['references'] ?? null, [$bookId]);
         $shown = $this->uiLanguage($data);
         return Response::json(['answer' => $this->call(static fn (): array => $service->metadataChat($draft, $prompt, $language, $tags, $sample, $references, $log, $shown))]);
+    }
+
+    /**
+     * One step of the conversation about a book in the reader: the reader's
+     * new message, or the answers of the tools the model asked for, after
+     * the conversation so far. The book's text stays in the browser; only
+     * what the tools found goes to OpenAI, as far as the reading limit.
+     */
+    public function bookChat(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        $data = $request->json();
+        $bookId = $this->requireBook($data['id'] ?? null);
+        $history = BookChat::history($data['items'] ?? []);
+        if ($history === null) {
+            throw new HttpError(400, 'invalid_field', 'items must be the conversation.', ['field' => 'items']);
+        }
+        $sections = $data['sections'] ?? null;
+        if (!is_int($sections) || $sections < 1 || $sections > 10000) {
+            throw new HttpError(400, 'invalid_field', 'sections must count the book\'s sections.', ['field' => 'sections']);
+        }
+        if (array_key_exists('message', $data)) {
+            $added = [$this->bookChatMessage($data['message'], $sections)];
+        } else {
+            $added = BookChat::outputs($data['outputs'] ?? null);
+            if ($added === null || $history === []) {
+                throw new HttpError(400, 'invalid_field', 'Send a message or the answers of the tools.', ['field' => 'outputs']);
+            }
+        }
+        $key = Guard::libraryKey($this->app, $session);
+        $service = $this->service($key, 'chat');
+        $metadata = (new Books($this->app->pdo()))->get($bookId)['metadata'];
+        $book = ['title' => $metadata['title'], 'authors' => $metadata['authors'], 'language' => $metadata['language'], 'series' => $metadata['seriesName']];
+        $answer = $this->call(static fn (): array => $service->bookChat($book, $sections, [...$history, ...$added], BookChat::cacheKey($bookId)));
+        $answer['items'] = [...$added, ...$answer['items']];
+        return Response::json(['answer' => $answer]);
+    }
+
+    /** The reader's message: what they wrote, the passage they selected, where they are and how far the model may look. */
+    private function bookChatMessage(mixed $message, int $sections): array
+    {
+        $invalid = static fn (string $what): HttpError => new HttpError(400, 'invalid_field', $what, ['field' => 'message']);
+        if (!is_array($message)) {
+            throw $invalid('message must be an object.');
+        }
+        $text = $message['text'] ?? '';
+        $quote = $message['quote'] ?? null;
+        $quoteSection = $message['quoteSection'] ?? null;
+        $at = $message['at'] ?? null;
+        if (!is_string($text) || mb_strlen($text) > BookChat::MAX_TEXT || ($quote !== null && (!is_string($quote) || mb_strlen($quote) > BookChat::MAX_QUOTE))
+            || ($quoteSection !== null && (!is_int($quoteSection) || $quoteSection < 1 || $quoteSection > $sections))) {
+            throw $invalid('The message or the passage is too long.');
+        }
+        $quote = $quote === null ? null : trim((string) preg_replace('/\s+/u', ' ', $quote));
+        if (trim($text) === '' && ($quote === null || $quote === '')) {
+            throw $invalid('The message is empty.');
+        }
+        if (!is_array($at) || !is_int($at['section'] ?? null) || $at['section'] < 1 || $at['section'] > $sections
+            || !is_int($at['percent'] ?? null) || $at['percent'] < 0 || $at['percent'] > 100 || !is_string($at['title'] ?? '')) {
+            throw $invalid('at must say where the reader is.');
+        }
+        $readTo = $at['readTo'] ?? $at['section'];
+        if (!is_int($readTo) || $readTo < $at['section'] || $readTo > $sections) {
+            throw $invalid('at.readTo must be a section from the one being read.');
+        }
+        $title = mb_substr(trim((string) preg_replace('/\s+/u', ' ', (string) ($at['title'] ?? ''))), 0, 200);
+        return BookChat::message(trim($text), $quote, $quoteSection, ['section' => $at['section'], 'title' => $title, 'percent' => $at['percent'], 'readTo' => $readTo],
+            ($message['wholeBook'] ?? false) === true);
     }
 
     /**

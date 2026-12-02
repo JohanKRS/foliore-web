@@ -11,7 +11,7 @@ export class ReaderFrame {
   /**
    * @param {HTMLElement} host where the frame goes
    * @param {object} events onPosition(locator, page, pages, user, token), onChapter(direction), onToggleChrome(),
-   *   onLink(href), onImage(src, alt), onEscape(), onError(error)
+   *   onLink(href), onImage(src, alt), onEscape(), onError(error), onSelection(passage or null)
    */
   constructor(host, publication, scripts, events, { title = '', imageOpenLabel = '' } = {}) {
     this.host = host;
@@ -102,6 +102,11 @@ export class ReaderFrame {
       if (event.key === 'Escape') this.events.onEscape();
     });
     doc.addEventListener('wheel', (event) => this.wheel(event), { passive: false });
+    // A passage selected, once the selection settles: a touch shows its handles as it goes.
+    doc.addEventListener('selectionchange', () => {
+      clearTimeout(this.selecting);
+      this.selecting = setTimeout(() => this.selected(), 220);
+    });
     this.loaded = true;
     this.fit();
     this.configure();
@@ -225,6 +230,35 @@ export class ReaderFrame {
     this.window?.FolioreReader.seek(Math.min(1, Math.max(0, value)));
   }
 
+  /** The passage selected in the page, with its lines in the host's coordinates; null when nothing is. */
+  selected() {
+    if (this.disposed || !this.events.onSelection) return;
+    const found = this.window?.FolioreReader.selection?.();
+    if (!found || !this.publication.sections.some((item) => item.href === found.href)) {
+      this.events.onSelection(null);
+      return;
+    }
+    // A fixed-layout page is scaled into the host; a reflowable one fills it.
+    const frame = this.frame.getBoundingClientRect();
+    const host = this.host.getBoundingClientRect();
+    const scale = this.frame.offsetWidth ? frame.width / this.frame.offsetWidth : 1;
+    const x = (value) => frame.left - host.left + value * scale;
+    const y = (value) => frame.top - host.top + value * scale;
+    this.events.onSelection({
+      href: found.href,
+      offset: Math.max(0, Math.floor(Number(found.offset) || 0)),
+      text: String(found.text || '').slice(0, 2000),
+      left: x(found.first.left),
+      right: x(found.first.right),
+      top: y(found.first.top),
+      bottom: y(found.last.bottom),
+    });
+  }
+
+  clearSelection() {
+    this.window?.FolioreReader.clearSelection?.();
+  }
+
   /** Reports a position the reader was about to save. */
   flush() {
     this.window?.FolioreReader.flush();
@@ -241,6 +275,7 @@ export class ReaderFrame {
 
   dispose() {
     this.disposed = true;
+    clearTimeout(this.selecting);
     this.resize.disconnect();
     this.frame.remove();
   }

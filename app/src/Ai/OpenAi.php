@@ -64,8 +64,10 @@ final class OpenAi
         if ($this->effort !== null && AiModels::reasons($this->textModel)) {
             $request['reasoning'] = ['effort' => $this->effort];
         }
-        $kind = $body['text']['format']['name'] ?? null;
-        if (is_string($kind) && !isset($request['prompt_cache_key'])) {
+        // A key given with the request (one conversation's), or else the schema's name.
+        $kind = $request['prompt_cache_key'] ?? $body['text']['format']['name'] ?? null;
+        unset($request['prompt_cache_key']);
+        if (is_string($kind)) {
             try {
                 return $this->post(self::RESPONSES, $request + ['prompt_cache_key' => $kind], self::MAX_BODY_BYTES);
             } catch (AiFailure $failure) {
@@ -79,12 +81,6 @@ final class OpenAi
         return $this->post(self::RESPONSES, $request, self::MAX_BODY_BYTES);
     }
 
-    /**
-     * The models the API key can use, as the Models API lists them.
-     *
-     * @return list<array{id: string, created: int}>
-     * @throws AiFailure
-     */
     /**
      * A short text spoken in one of the voices, as MP3: the samples of the
      * voices in Settings.
@@ -101,6 +97,12 @@ final class OpenAi
         return $bytes;
     }
 
+    /**
+     * The models the API key can use, as the Models API lists them.
+     *
+     * @return list<array{id: string, created: int}>
+     * @throws AiFailure
+     */
     public function models(): array
     {
         $answer = $this->post(self::MODELS, null, self::MAX_BODY_BYTES);

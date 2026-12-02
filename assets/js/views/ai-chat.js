@@ -48,16 +48,24 @@ export function AiMessage({ children }) {
  * line while the AI answers, and the box to write in. Enter sends,
  * Shift+Enter starts a new line. A message that could not be sent comes
  * back to the box. With pasted (usePasted), images pasted into the box,
- * dropped on it or picked go with the message.
+ * dropped on it or picked go with the message. The reader's conversation
+ * adds to the header (head), above the box (attachment) and in it (extra),
+ * and shows its own progress while the AI answers (working, with progress
+ * changing as it goes); focus puts the cursor in the box when it changes;
+ * allowEmpty sends with nothing written (a passage asked about alone).
  */
-export function AiChat({ empty, messages, sending, canSend, placeholder, error, draft, onDraft, onSend, onClose, beside, pasted = null }) {
+export function AiChat({ empty, messages, sending, canSend, placeholder, error, draft, onDraft, onSend, onClose, beside, pasted = null,
+  head = null, attachment = null, extra = null, working = null, progress = 0, focus = 0, className = '', allowEmpty = false }) {
   const log = useRef(null);
   const box = useRef(null);
   const count = messages.length;
   // The newest message is in sight: at the end whenever something is added.
   useLayoutEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [count, sending, error]);
+  }, [count, sending, error, progress]);
+  useEffect(() => {
+    if (focus) box.current?.focus({ preventScroll: true });
+  }, [focus]);
   // The box grows with what is written (or the hint, on a narrow column), up to a few lines; again when its width changes.
   const fit = () => {
     const area = box.current;
@@ -78,31 +86,33 @@ export function AiChat({ empty, messages, sending, canSend, placeholder, error, 
     return () => watch.disconnect();
   }, []);
   const text = draft.trim();
-  const ready = text && canSend && !sending && !pasted?.working;
+  const ready = (text || allowEmpty) && canSend && !sending && !pasted?.working;
   const send = () => {
     if (ready) onSend(text);
   };
   return html`
-    <aside class="ai-chat" aria-label=${t('ai.chatTitle')}>
+    <aside class=${`ai-chat ${className}`} aria-label=${t('ai.chatTitle')}>
       ${beside && html`
         <header class="ai-chat-head">
           <h3>${t('ai.chatTitle')}</h3>
+          ${head}
           ${onClose && html`
             <button type="button" class="icon-button" aria-label=${t('action.close')} onClick=${onClose}>
               <span class="icon icon-close" aria-hidden="true"></span>
             </button>`}
         </header>`}
       <div class="ai-chat-log" ref=${log} aria-live="polite">
-        ${count === 0 && html`<p class="ai-chat-empty">${empty}</p>`}
+        ${count === 0 && empty && html`<p class="ai-chat-empty">${empty}</p>`}
         ${messages.map((message) => (message.who === 'me'
           ? html`<div key=${message.key} class="chat-message me">${message.content}</div>`
           : html`<${AiMessage} key=${message.key}>${message.content}<//>`))}
-        ${sending && html`
-          <${AiMessage}><p class="chat-working"><span class="chat-dots" aria-hidden="true"><span></span><span></span><span></span></span>${t('ai.chatThinking')}</p><//>`}
+        ${sending && (working || html`
+          <${AiMessage}><p class="chat-working"><span class="chat-dots" aria-hidden="true"><span></span><span></span><span></span></span>${t('ai.chatThinking')}</p><//>`)}
         ${error && html`<div class="chat-error"><${AiError} error=${error} /></div>`}
       </div>
       <div class="ai-chat-compose" ...${pasted ? pasteHandlers(pasted, !canSend) : {}}>
         ${pasted && html`<${PastedImages} images=${pasted.images} onRemove=${pasted.remove} />`}
+        ${attachment}
         <div class="chat-box">
           <textarea ref=${box} rows="1" maxlength="2000" placeholder=${placeholder} aria-label=${placeholder} value=${draft}
             onInput=${(event) => onDraft(event.currentTarget.value)}
@@ -113,6 +123,7 @@ export function AiChat({ empty, messages, sending, canSend, placeholder, error, 
               }
             }}></textarea>
           ${pasted && html`<${AddImageButton} pasted=${pasted} disabled=${!canSend} />`}
+          ${extra}
           <button type="button" class="chat-send" aria-label=${t('ai.chatSend')} title=${t('ai.chatSend')} disabled=${!ready} onClick=${send}>
             <span class="icon icon-arrow-up" aria-hidden="true"></span>
           </button>
