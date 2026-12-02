@@ -668,7 +668,7 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
   async function plan(entries, mine) {
     const missing = entries.filter((entry) => !plans.current.has(entry.key));
     if (!missing.length) return true;
-    setBusy('planning');
+    setBusy({ planning: missing.length });
     const books = await Promise.all(ordered.map(async (book) => {
       const metadata = await draftOf(book);
       return { id: book.id, metadata, brief: (await coverBrief(book.id, metadata)) ?? undefined };
@@ -953,7 +953,7 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
       ${onChatTab ? conversation : html`
       ${busy?.research !== undefined && html`
         <${AiWorking} label=${t('aiBatch.researching', { done: busy.research, total: busy.total })} />`}
-      ${busy === 'planning' && html`<${AiWorking} label=${t('aiBatch.planning', { count: sets.length })} />`}
+      ${busy?.planning && html`<${AiWorking} label=${t('aiBatch.planning', { count: busy.planning })} />`}
       ${busy === 'drawing' && html`
         <${AiWorking} label=${t('aiBatch.progressSeries', { done: tiles.filter(finished).length, total: tiles.length })} />`}
       ${busy?.done !== undefined && html`<${AiWorking} label=${t('aiBatch.applying', { done: busy.done, total: busy.total })} />`}
