@@ -27,6 +27,7 @@ export function PasswordField({ id, label, value, onInput, autocomplete, autofoc
           type=${visible ? 'text' : 'password'}
           value=${value}
           onInput=${(event) => onInput(event.currentTarget.value)}
+          onChange=${(event) => onInput(event.currentTarget.value)}
           autocomplete=${autocomplete}
           autofocus=${autofocus}
           spellcheck="false"

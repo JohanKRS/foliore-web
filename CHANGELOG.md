@@ -4,6 +4,16 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-02
+
+### Fixed
+
+- **Updating and fixing the installation on hosts that turn off some PHP functions.** On servers where `link()` is turned off (as on some shared hosting), the copy kept before an update or a fix stopped with "Call to undefined function link()". The copy now leaves the books where they are (an update never changes them) and, going back to a copy, copies the files instead of linking them. `set_time_limit()`, `ignore_user_abort()`, `disk_free_space()`, `posix_geteuid()` and `tempnam()` being off no longer stops anything either.
+- After a step failed before any file changed, the page said everyone else saw "Updating". The site is open then; the page now says so, with Try again and Cancel.
+- An update or a fix that stopped before changing anything is dropped once another version is installed by hand, instead of offering Try again, which would have put the old version's files back.
+- Servers where 0.13.0 stopped with that error install this version by hand once; the others update from Settings › Updates.
+- **"Create a new recovery key" stayed greyed out** when the browser or a password manager filled the password without telling the page. The button is now always active, the password is read from the field itself, and the browser asks for it when the field is empty. The field is labelled "Current password". "Change password" reads its current password the same way.
+
 ## [0.13.0] - 2026-12-02
 
 ### Added

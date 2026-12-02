@@ -114,6 +114,33 @@ final class Updater
         @unlink($this->lastPath());
     }
 
+    /**
+     * Drops an update or a fix that stopped before its swap when the code was
+     * replaced since (a new version installed by hand): going on would put the
+     * files of the version it started from back. Nothing changed yet, so
+     * nothing is undone; its backup and download go.
+     */
+    public function dropOutdated(): void
+    {
+        if ($this->job() === null) {
+            return;
+        }
+        try {
+            $this->locked(function (): void {
+                $job = $this->job();
+                if ($job === null || $job['kind'] === 'restore' || in_array($job['step'], self::SWAPPED, true)
+                    || (string) $job['from'] === $this->app->runningVersion()) {
+                    return;
+                }
+                error_log('[Foliore] The ' . ($job['kind'] === 'repair' ? 'fix of the installation' : 'update') . ' started on '
+                    . $job['from'] . ' stopped before changing anything, and this is ' . $this->app->runningVersion() . ' now: it is dropped.');
+                $this->discard($job);
+            });
+        } catch (UpdateError) {
+            // A step is running: the next look decides.
+        }
+    }
+
     /** Work folders and rescue scripts left by an update that ended some other way (the rescue script, a crash). */
     public function cleanStale(): void
     {
@@ -265,8 +292,13 @@ final class Updater
      */
     public function step(string $token, int $now): array
     {
-        ignore_user_abort(true);
-        @set_time_limit(300);
+        // Hosts may turn these off (disable_functions): calling one then is a fatal error.
+        if (function_exists('ignore_user_abort')) {
+            ignore_user_abort(true);
+        }
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(300);
+        }
         return $this->locked(function () use ($token, $now): array {
             $job = $this->authorized($token);
             $job['error'] = null;

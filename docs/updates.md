@@ -40,7 +40,11 @@ administrator's page can take it over with `updates/resume`.
 3. **backup**: from here the site answers "Updating" (503) to everyone else,
    so the copy is all there is. `data/updates/backups/<date>-<version>/` gets
    `code/`, `config.php`, `db/<key>.sqlite` (`VACUUM INTO`) and `blobs/<key>/`
-   (hard links; none when the disk can't link). `backup.json` is written last.
+   (hard links; none when the disk can't link or the host turns `link()` off,
+   as some shared hosting does: going back then copies the files). `backup.json`
+   is written last. Functions a host may turn off (`link`, `set_time_limit`,
+   `ignore_user_abort`, `disk_free_space`, `posix_geteuid`, `tempnam`) are
+   checked with `function_exists` first; CI runs the update tests without them.
 4. **swap**: the old version writes the rescue script, loads every one of its
    classes, then renames `app/` and `assets/` out and the new ones in, and
    each other file over the old one. A failed rename puts back the ones done.

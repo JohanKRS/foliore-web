@@ -184,7 +184,9 @@ final class OpenAi
             throw new AiFailure('request_failed', 'PHP\'s curl extension is not available.');
         }
         // Waiting for the network does not count towards PHP's time limit on Linux; elsewhere, ask for more.
-        @set_time_limit(self::TIMEOUT + 30);
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(self::TIMEOUT + 30);
+        }
         $body = '';
         $tooLarge = false;
         $handle = curl_init($url);

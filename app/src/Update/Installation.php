@@ -158,6 +158,9 @@ final class Installation
     /** Free space where the backups go, in bytes, or null when the host does not say. */
     public function freeSpace(): ?int
     {
+        if (!function_exists('disk_free_space')) {
+            return null;
+        }
         $free = @disk_free_space(is_dir($this->workDir()) ? $this->workDir() : $this->dataDir);
         return $free === false ? null : (int) $free;
     }

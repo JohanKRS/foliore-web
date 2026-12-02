@@ -228,6 +228,7 @@ final class UpdatesController
         $mode = $installation->mode();
         $newest = $releases->newest($version);
         $libraries = $updater->libraries();
+        $updater->dropOutdated();
         $job = $updater->job();
         if ($job === null) {
             $updater->cleanStale();

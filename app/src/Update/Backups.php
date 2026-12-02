@@ -282,7 +282,7 @@ final class Backups
                     $target = $libraryDir . '/blobs/' . $blob;
                     if (!file_exists($target)) {
                         @mkdir($libraryDir . '/blobs', 0750, true);
-                        if (!@link($blobs . '/' . $blob, $target)) {
+                        if (!function_exists('link') || !@link($blobs . '/' . $blob, $target)) {
                             @copy($blobs . '/' . $blob, $target);
                         }
                     }
@@ -309,12 +309,19 @@ final class Backups
         return $pdo;
     }
 
-    /** Links every encrypted file into the backup. False when this disk can't link (nothing is copied then). */
+    /**
+     * Links every encrypted file into the backup. False when this disk can't
+     * link, or the host turned PHP's link() off (nothing is copied then: an
+     * update never changes the books).
+     */
     private static function linkBlobs(string $from, string $to): bool
     {
         $entries = Tree::entries($from);
         if ($entries === []) {
             return true;
+        }
+        if (!function_exists('link')) {
+            return false;
         }
         @mkdir($to, 0750, true);
         foreach ($entries as $entry) {

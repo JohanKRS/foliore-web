@@ -507,10 +507,12 @@ final class UpdateTest extends TestCase
         $this->assertSame([409, 'update_mode_docker'], [$start->status, self::errorCode($start)]);
         putenv('FOLIORE_DOCKER');
 
-        if (function_exists('posix_geteuid') && posix_geteuid() === 0) {
+        chmod($this->root, 0555);
+        clearstatcache();
+        if (is_writable($this->root)) {
+            chmod($this->root, 0755);
             return; // root may write anywhere
         }
-        chmod($this->root, 0555);
         $status = $this->status($cookies);
         $this->assertSame(['readonly', ['./']], [$status['mode'], $status['notWritable']]);
         chmod($this->root, 0755);
@@ -686,5 +688,59 @@ final class UpdateTest extends TestCase
         $this->assertFalse(file_exists($this->root . '/backup.sql'));
         $this->assertSame([], $this->asked, 'GitHub was not asked');
         $this->assertSame([], $this->status($cookies)['inspection']['findings']);
+    }
+    /**
+     * A backup that can't be made (here: something already where the backups
+     * go) stops the job before anything changes: the site opens again for
+     * everyone, and Cancel ends the job.
+     */
+    public function testAFailedBackupLeavesTheSiteOpenAndCancelEndsTheJob(): void
+    {
+        [$cookies, $csrf] = $this->installedSite();
+        $this->upload($cookies, $csrf, 'A book');
+        file_put_contents($this->root . '/backup.sql', 'DROP TABLE book;');
+        @mkdir($this->root . '/data/updates', 0750, true);
+        file_put_contents($this->root . '/data/updates/backups', 'in the way');
+        $found = self::findings(self::body($this->request($this->app(), 'POST', 'updates/inspect', [], $cookies, $csrf)));
+        $start = self::body($this->request($this->app(), 'POST', 'updates/repair', ['ids' => [$found['backup.sql']['id']]], $cookies, $csrf));
+        $job = $this->runSteps($start['token']);
+        $this->assertSame(['backup', 'update_cannot_write'], [$job['step'], $job['error']['code'] ?? null], json_encode($job));
+        $this->assertFalse(file_exists($this->root . '/' . Maintenance::FILE), 'the site is open again');
+        $this->assertSame(['A book'], $this->titles($cookies));
+        $this->assertTrue(file_exists($this->root . '/backup.sql'), 'nothing changed');
+
+        $cancel = $this->request($this->app(), 'POST', 'updates/cancel', [], [], [Maintenance::HEADER => $start['token']]);
+        $this->assertSame(200, $cancel->status, $cancel->body);
+        $status = $this->status($cookies);
+        $this->assertSame(null, $status['job']);
+        $this->assertSame([], $this->leftovers());
+
+        unlink($this->root . '/data/updates/backups');
+        $again = self::body($this->request($this->app(), 'POST', 'updates/repair', ['ids' => [$found['backup.sql']['id']]], $cookies, $csrf));
+        $this->assertTrue($this->runSteps($again['token'])['done'] ?? false);
+        $this->assertFalse(file_exists($this->root . '/backup.sql'));
+    }
+
+    public function testAFixThatStoppedIsDroppedOnceAnotherVersionIsInstalledByHand(): void
+    {
+        [$cookies, $csrf] = $this->installedSite();
+        $this->upload($cookies, $csrf, 'A book');
+        file_put_contents($this->root . '/backup.sql', 'DROP TABLE book;');
+        @mkdir($this->root . '/data/updates', 0750, true);
+        file_put_contents($this->root . '/data/updates/backups', 'in the way');
+        $found = self::findings(self::body($this->request($this->app(), 'POST', 'updates/inspect', [], $cookies, $csrf)));
+        $start = self::body($this->request($this->app(), 'POST', 'updates/repair', ['ids' => [$found['backup.sql']['id']]], $cookies, $csrf));
+        $job = $this->runSteps($start['token']);
+        $this->assertSame('update_cannot_write', $job['error']['code'] ?? null, json_encode($job));
+        $this->assertSame('repair', $this->status($cookies)['job']['kind'] ?? null, 'the same version still offers Try again');
+
+        // A newer version uploaded by hand: trying the fix again would put the old version's files back.
+        $this->running = '0.99.1';
+        $status = $this->status($cookies);
+        $this->assertSame(null, $status['job']);
+        $this->assertSame([], $this->leftovers());
+        $this->assertFalse(file_exists($this->root . '/' . Maintenance::FILE));
+        $this->assertTrue(file_exists($this->root . '/backup.sql'), 'nothing was done');
+        $this->assertSame(['A book'], $this->titles($cookies));
     }
 }
