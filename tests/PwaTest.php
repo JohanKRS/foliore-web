@@ -48,7 +48,9 @@ final class PwaTest extends TestCase
         $this->assertSame('standalone', $manifest['display']);
         // Android's status bar for the installed app, where the browser paints it: black.
         $this->assertSame('#000000', $manifest['theme_color']);
-        $this->assertSame(Pwa::LIGHT, $manifest['background_color']);
+        // Nobody chose a theme here: the app opens dark, as for "follow the system".
+        $this->assertSame(Pwa::DARK, $manifest['background_color']);
+        $this->assertSame('Cookie', $response->headers['Vary']);
         $sizes = [];
         foreach ($manifest['icons'] as $icon) {
             $file = $root . '/' . explode('?', $icon['src'])[0];
@@ -108,7 +110,7 @@ final class PwaTest extends TestCase
     public function testPageLinksTheManifest(): void
     {
         $response = $this->get($this->site(), []);
-        $this->assertTrue(str_contains($response->body, '<link rel="manifest" href="index.php?pwa=manifest">'));
+        $this->assertTrue(str_contains($response->body, '<link rel="manifest" href="index.php?pwa=manifest" crossorigin="use-credentials">'));
         $this->assertTrue(str_contains($response->body, '<meta name="theme-color" content="' . Pwa::LIGHT . '" media="(prefers-color-scheme: light)">'));
         $this->assertTrue(str_contains($response->body, 'apple-touch-icon'));
     }

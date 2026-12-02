@@ -253,6 +253,95 @@ final class SharesTest extends TestCase
         $this->assertSame(1, count(glob($this->root . '/data/shares/*') ?: []));
     }
 
+    public function testDeletingABookForGoodEndsItsLinks(): void
+    {
+        [$cookies, $csrf] = $this->installed();
+        $first = $this->upload($cookies, $csrf, ['title' => 'Iracema', 'authors' => ['José de Alencar'], 'identifier' => 'urn:uuid:11111111-1111-4111-8111-111111111111']);
+        $second = $this->upload($cookies, $csrf, ['title' => 'O Cortiço', 'text' => 'Outro livro.', 'identifier' => 'urn:uuid:22222222-2222-4222-8222-222222222222']);
+        $third = $this->upload($cookies, $csrf, ['title' => 'Helena', 'text' => 'Mais um livro.', 'identifier' => 'urn:uuid:33333333-3333-4333-8333-333333333333']);
+        $alone = self::body($this->request($this->app(), 'POST', 'shares/create', ['ids' => [$first]], $cookies, $csrf));
+        $several = self::body($this->request($this->app(), 'POST', 'shares/create', ['ids' => [$second, $first, $third]], $cookies, $csrf));
+        $aloneToken = self::token($alone['url']);
+        $token = self::token($several['url']);
+        $folder = $this->root . '/data/shares/' . $several['share']['id'];
+        $this->assertSame(6, count(glob("$folder/*") ?: []), 'three books and three covers');
+
+        // In the Trash the book can still come back: its links go on working.
+        $this->request($this->app(), 'POST', 'books/trash', ['ids' => [$first]], $cookies, $csrf);
+        $this->assertSame(200, $this->visit(['share' => $aloneToken, 'file' => '0'])->status);
+        $this->assertSame(200, $this->visit(['share' => $token, 'file' => '1'])->status);
+
+        // Deleted for good, it leaves them: the link that had only it ends, the other keeps its other books.
+        $this->assertSame(1, self::body($this->request($this->app(), 'POST', 'books/delete', ['ids' => [$first]], $cookies, $csrf))['deleted']);
+        $this->assertSame(404, $this->visit(['share' => $aloneToken])->status);
+        $this->assertSame(404, $this->visit(['share' => $aloneToken, 'file' => '0'])->status);
+        $this->assertFalse(is_dir($this->root . '/data/shares/' . $alone['share']['id']), 'the ended link keeps no copy');
+        $page = $this->visit(['share' => $token]);
+        $this->assertSame(200, $page->status);
+        $this->assertFalse(str_contains($page->body, 'Iracema'));
+        foreach (['O Cortiço', 'Helena', 'file=0', 'file=2', 'cover=2'] as $expected) {
+            $this->assertTrue(str_contains($page->body, $expected), "the page has $expected");
+        }
+        $this->assertFalse(str_contains($page->body, 'file=1'));
+        $this->assertSame(404, $this->visit(['share' => $token, 'file' => '1'])->status);
+        $this->assertSame(404, $this->visit(['share' => $token, 'cover' => '1'])->status);
+        $this->assertTrue(str_contains($this->visit(['share' => $token, 'file' => '0'])->headers['Content-Disposition'], 'O%20Corti%C3%A7o'));
+        $kept = $this->visit(['share' => $token, 'file' => '2']);
+        $this->assertSame(200, $kept->status);
+        $this->assertTrue(str_contains($kept->headers['Content-Disposition'], 'Helena'), 'each book that stays keeps its place');
+        $this->assertSame(200, $this->visit(['share' => $token, 'cover' => '2'])->status);
+        $this->assertSame(['0.book', '0.cover', '2.book', '2.cover'], array_map('basename', glob("$folder/*") ?: []), 'the deleted book\'s copy is gone');
+        $list = self::body($this->request($this->app(), 'GET', 'shares', null, $cookies))['shares'];
+        $this->assertSame([$several['share']['id']], array_column($list, 'id'));
+        $this->assertSame(['O Cortiço', 'Helena'], array_column($list[0]['books'], 'title'));
+
+        // Another account's links are not this account's to touch, whatever the book's id.
+        (new Shares(Database::open($this->root . '/data/foliore.sqlite'), $this->root . '/data'))->forgetBooks('someone-else', [$second, $third]);
+        $this->assertSame(200, $this->visit(['share' => $token, 'file' => '0'])->status);
+
+        // Emptying the Trash does the same; the last book gone, the link ends.
+        $this->request($this->app(), 'POST', 'books/trash', ['ids' => [$third]], $cookies, $csrf);
+        $this->assertSame(1, self::body($this->request($this->app(), 'POST', 'trash/empty', [], $cookies, $csrf))['deleted']);
+        $this->assertSame(404, $this->visit(['share' => $token, 'file' => '2'])->status);
+        $this->assertSame(200, $this->visit(['share' => $token, 'file' => '0'])->status);
+        $this->request($this->app(), 'POST', 'books/trash', ['ids' => [$second]], $cookies, $csrf);
+        $this->assertSame(1, self::body($this->request($this->app(), 'POST', 'trash/empty', [], $cookies, $csrf))['deleted']);
+        $this->assertSame(404, $this->visit(['share' => $token])->status);
+        $this->assertSame([], glob($this->root . '/data/shares/*') ?: []);
+        $main = Database::open($this->root . '/data/foliore.sqlite');
+        $this->assertSame(0, (int) $main->query('SELECT COUNT(*) FROM share')->fetchColumn() + (int) $main->query('SELECT COUNT(*) FROM share_item')->fetchColumn());
+    }
+
+    public function testAReplacedBookKeepsItsLinkUntilItIsDeleted(): void
+    {
+        [$cookies, $csrf] = $this->installed();
+        $old = $this->upload($cookies, $csrf, ['title' => 'Primeira edição']);
+        $made = self::body($this->request($this->app(), 'POST', 'shares/create', ['ids' => [$old]], $cookies, $csrf));
+        $token = self::token($made['url']);
+
+        // The same book in another file, taken in place of the library's.
+        $bytes = (string) file_get_contents($this->makeEpub(['title' => 'Segunda edição', 'cover' => self::jpeg(300, 450, [1, 2, 3])]));
+        $id = self::body($this->request($this->app(), 'POST', 'uploads/start', ['name' => 'edition.epub', 'size' => strlen($bytes)], $cookies, $csrf))['id'];
+        $this->rawRequest($this->app(), 'POST', ['api' => 'uploads/part', 'id' => $id, 'offset' => '0'], $bytes, $cookies, $csrf);
+        $review = self::body($this->request($this->app(), 'POST', 'uploads/finish', ['id' => $id], $cookies, $csrf))['result'];
+        $this->assertSame('review', $review['status']);
+        $new = self::body($this->request($this->app(), 'POST', 'uploads/resolve', ['id' => $review['review']['id'], 'choice' => 'use_imported'], $cookies, $csrf))['result'];
+        $this->assertSame('imported', $new['status']);
+        $this->assertTrue($new['bookId'] !== $old);
+
+        // The link still hands out the copy made then, and now belongs to the book that stayed.
+        $page = $this->visit(['share' => $token]);
+        $this->assertSame(200, $page->status);
+        $this->assertTrue(str_contains($page->body, 'Primeira edição'));
+        $this->assertSame(200, $this->visit(['share' => $token, 'file' => '0'])->status);
+        $this->assertSame([$new['bookId']], array_column(self::body($this->request($this->app(), 'GET', 'shares', null, $cookies))['shares'][0]['books'], 'id'));
+
+        $this->request($this->app(), 'POST', 'books/trash', ['ids' => [$new['bookId']]], $cookies, $csrf);
+        $this->assertSame(1, self::body($this->request($this->app(), 'POST', 'books/delete', ['ids' => [$new['bookId']]], $cookies, $csrf))['deleted']);
+        $this->assertSame(404, $this->visit(['share' => $token])->status);
+        $this->assertSame([], glob($this->root . '/data/shares/*') ?: []);
+    }
+
     public function testAccountsShareApart(): void
     {
         [$admin, $adminCsrf] = $this->installed();

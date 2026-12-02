@@ -10,7 +10,7 @@ import { resetAiStatus } from './ai.js';
 import { Notice, Snackbar } from './common.js';
 import { ChromeContext } from './chrome.js';
 import { BookView } from './book.js';
-import { LibraryView } from './library.js';
+import { LibraryView, forgetLibraryPlace } from './library.js';
 import { SettingsView } from './settings.js';
 import { TrashView } from './trash.js';
 import { DuplicatesDialog, UploadPanel } from './import.js';
@@ -130,6 +130,7 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
       whenSignedOut(null);
       // Whoever signs in next starts from nothing.
       forgetBooks();
+      forgetLibraryPlace();
       resetAiStatus();
     };
   }, []);

@@ -198,8 +198,29 @@ final class ApiTest extends TestCase
         $this->assertTrue(str_contains($page->body, 'assets/js/main.js?v='));
         // A dark theme chosen in Settings: one colour for the browser's bar, whatever the system's.
         $this->assertTrue(str_contains($page->body, '<meta name="theme-color" content="#111411">'));
-        $this->assertTrue(str_contains($page->body, '<link rel="manifest" href="index.php?pwa=manifest">'));
+        $this->assertTrue(str_contains($page->body, '<link rel="manifest" href="index.php?pwa=manifest" crossorigin="use-credentials">'));
         $this->assertFalse(str_contains($page->body, '<script>'), 'no inline scripts');
+    }
+
+    public function testInstalledAppOpensInTheAccountsTheme(): void
+    {
+        [$app, $cookies, $csrf] = $this->installed();
+        $opening = function (array $with) use ($app): string {
+            $response = $app->handle(new Request('GET', ['pwa' => 'manifest'], ['REQUEST_METHOD' => 'GET', 'SCRIPT_NAME' => '/index.php'], $with));
+            $this->assertSame(200, $response->status);
+            return json_decode($response->body, true, 512, JSON_THROW_ON_ERROR)['background_color'];
+        };
+        $choose = fn (array $preferences) => $this->request($app, 'POST', 'settings/preferences', $preferences, $cookies, ['X-Foliore-CSRF' => $csrf]);
+        // The dark theme, signed in or not (the sign-in page uses the first account's choices).
+        $this->assertSame('#111411', $opening($cookies));
+        $this->assertSame('#111411', $opening([]));
+        $choose(['darkBackground' => 'darker']);
+        $this->assertSame('#0B0C0B', $opening($cookies));
+        $choose(['theme' => 'light']);
+        $this->assertSame('#F8F3EA', $opening($cookies));
+        // One colour is kept with the installed app, so "follow the system" opens dark.
+        $choose(['theme' => 'system']);
+        $this->assertSame('#0B0C0B', $opening($cookies));
     }
 
     public function testShellUsesTheDarkerBackground(): void

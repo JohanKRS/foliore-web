@@ -53,7 +53,10 @@ export function Ornament({ className = '' }) {
 
 /**
  * FolioreTopLevelHeader: the title, the actions on the right, and what opens
- * under them. The library's title, Foliore, comes with the app's own icon.
+ * under them. On a phone or an upright tablet the header stands on the sides
+ * of what is under it: in the library the title starts where the first column
+ * of covers does and the last action ends where the last column does. The
+ * app's own icon stands next to Foliore only in the wide header.
  * page names the screen for the wide header: library, trash, settings or book.
  *
  * While books are being chosen, selection takes the header over, as an app's
@@ -62,7 +65,7 @@ export function Ornament({ className = '' }) {
  * bottom bar). selection: { title, hint, closeLabel, onClose, all, actions },
  * all and each action being { icon, label, onClick, disabled, pressed, danger }.
  */
-export function TopChrome({ title, actions, children, brand = false, page, selection = null }) {
+export function TopChrome({ title, actions, children, page, selection = null }) {
   const wide = useWide();
   const chrome = useContext(ChromeContext);
   // Coming back from a selection, the header's own row fades in instead of popping.
@@ -73,7 +76,7 @@ export function TopChrome({ title, actions, children, brand = false, page, selec
     return html`<${WideChrome} page=${page} title=${title} actions=${actions} selection=${selection} back=${back}>${children}<//>`;
   }
   return html`
-    <header class=${`top-chrome ${selection ? 'selecting' : ''}`}>
+    <header class=${`top-chrome ${page === 'library' ? 'on-library' : ''} ${selection ? 'selecting' : ''}`}>
       ${selection
         ? html`
           <div class="top-chrome-row selection-row" key="selection">
@@ -86,7 +89,6 @@ export function TopChrome({ title, actions, children, brand = false, page, selec
           </div>`
         : html`
           <div class=${`top-chrome-row ${back}`} key="title">
-            ${brand && html`<img class="chrome-icon" src=${assetUrl('assets/img/icon-96.png')} alt="" width="34" height="34" />`}
             <h1 class="chrome-title">${title}</h1>
             ${actions && html`<div class="chrome-actions">${actions}</div>`}
           </div>`}

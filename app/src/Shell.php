@@ -20,18 +20,7 @@ final class Shell
 
     public function render(Request $request): Response
     {
-        $language = 'en';
-        $theme = 'system';
-        $darkBackground = 'standard';
-        if ($this->app->config()->installed()) {
-            // The signed-in account's own choices; the sign-in page uses the first account's.
-            $settings = Api\Guard::currentSession($this->app, $request) !== null ? $this->app->settings() : $this->app->instanceSettings();
-            $language = (string) $settings->get('language', 'en');
-            $theme = (string) $settings->get('theme', 'system');
-            $darkBackground = Api\SettingsController::darkBackground($settings);
-        } else {
-            $language = Api\AuthController::preferredLanguage($request);
-        }
+        ['language' => $language, 'theme' => $theme, 'darkBackground' => $darkBackground] = self::look($this->app, $request);
         // index.php?read=<book>: the reader, a page of its own for its own policy.
         $reader = isset($request->query['read']) && is_string($request->query['read']);
         $assets = new Assets($this->app->root);
@@ -52,6 +41,26 @@ final class Shell
         $response->headers['Cache-Control'] = 'no-store';
         $response->headers['Content-Security-Policy'] = Security\Headers::csp($nonce, $reader);
         return $response;
+    }
+
+    /**
+     * The language and colours the page starts in: the signed-in account's own
+     * choices; the sign-in page, and a request without a session, get the first
+     * account's. Before Foliore is installed, the browser's language.
+     *
+     * @return array{language: string, theme: string, darkBackground: string}
+     */
+    public static function look(App $app, Request $request): array
+    {
+        if (!$app->config()->installed()) {
+            return ['language' => Api\AuthController::preferredLanguage($request), 'theme' => 'system', 'darkBackground' => 'standard'];
+        }
+        $settings = Api\Guard::currentSession($app, $request) !== null ? $app->settings() : $app->instanceSettings();
+        return [
+            'language' => (string) $settings->get('language', 'en'),
+            'theme' => (string) $settings->get('theme', 'system'),
+            'darkBackground' => Api\SettingsController::darkBackground($settings),
+        ];
     }
 
     public static function errorPage(string $message, int $status): Response

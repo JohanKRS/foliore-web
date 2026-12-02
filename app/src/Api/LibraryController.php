@@ -16,6 +16,7 @@ use Foliore\Library\Reading;
 use Foliore\Library\Trash;
 use Foliore\Metadata\Enricher;
 use Foliore\Metadata\HttpFailure;
+use Foliore\Sharing\Shares;
 use Foliore\Storage\BlobError;
 use Foliore\Storage\BlobStore;
 use Foliore\Storage\TempFiles;
@@ -404,6 +405,14 @@ final class LibraryController
             new TempFiles($app->libraryDir()),
             (string) $app->settings()->get('device_id', 'web'),
             $app->now(),
+            // A book deleted for good (from the Trash, with the Trash emptied or after its 30 days) leaves
+            // the account's share links, and its copies are deleted (docs/sharing.md).
+            static function (array $bookIds) use ($app): void {
+                $account = $app->account();
+                if ($account !== null) {
+                    (new Shares($app->instancePdo(), $app->config()->dataDir()))->forgetBooks($account->id, $bookIds);
+                }
+            },
         );
     }
 

@@ -181,7 +181,16 @@ final class App
         // index.php?pwa=manifest and index.php?pwa=sw: the app's manifest and service worker.
         $pwa = $request->query['pwa'] ?? null;
         if ($route === null && is_string($pwa)) {
-            $response = (new Pwa($this->root))->handle($pwa);
+            // The manifest carries the account's colours; the service worker is the same for everyone.
+            $look = ['theme' => 'system', 'darkBackground' => 'standard'];
+            if ($pwa === 'manifest') {
+                try {
+                    $look = Shell::look($this, $request);
+                } catch (\Throwable) {
+                    // The app must stay installable whatever happens to the settings.
+                }
+            }
+            $response = (new Pwa($this->root))->handle($pwa, $look['theme'], $look['darkBackground']);
             if ($response !== null) {
                 return Headers::apply($response);
             }

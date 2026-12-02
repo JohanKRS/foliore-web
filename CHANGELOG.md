@@ -13,6 +13,15 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 ### Changed
 
 - **The AI fills in every field to one standard**, also the ones that already have a value, as the person asked: the title as published, without the series or the volume, the authors written the same way in every book, the series as its publisher names it, the language as a code (shown by its name) and the tags as the book trade's Thema subject categories, by their readable names, with 1 to 3 genres and at most 3 subjects. Tags already in the library are reused with the same spelling. The preview still shows every change before it is saved.
+- **The installed app opens in the account's theme.** The screen Android shows while the app starts took the paper colour whatever the theme, and flashed light before a dark library. Now it is dark with the dark theme (and with the darker background, if chosen), light with the light one, and dark when the theme follows the system, because that screen has a single colour. An app already installed picks the colour up when the browser next refreshes its manifest (Chrome does it about once a day), or when it is installed again.
+- **On a phone and an upright tablet, the library's header stands on the sides of its books.** The title starts where the first column of covers does and the + of Import ends where the last column does; the books stay where they were. The app's icon next to "Foliore" stays only in the header of a computer. The search box and the header of a selection follow the same sides.
+
+### Fixed
+
+- **A share link no longer outlives its book.** Deleting a book for good (from the Trash, by emptying the Trash, or when its 30 days there run out) takes it out of the account's share links and deletes its copies from the server. A link left with no book stops working; in a link with several books, the others stay. A book in the Trash can still come back, so its links go on working until it is deleted for good.
+- **Coming back from a book, the library is exactly where it was.** The covers took their shape only when their images arrived again, which moved the rows after the list had been put back, a little up or down; with the browser's back button the book's page also jumped before leaving. The library now knows each cover's proportions beforehand, which also keeps the list still while covers load. The place is kept after reading the book too, and a list left at its top comes back at its top.
+- Chrome on Android no longer flashes a blue box over a book, a button or a tab when it is tapped.
+- While books are being selected, the line under the header is on the header's edge, not 4 px under it.
 
 ## [0.9.2] - 2026-12-02
 

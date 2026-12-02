@@ -16,8 +16,9 @@ use PDO;
  * its fingerprint as the link's id and derives the key of the copies from the
  * token itself, so the database and the data folder alone open nothing: the
  * copies in data/shares/<id>/ are encrypted, like the library's own files.
- * A copy is the book as it was when the link was made; editing or deleting
- * the book later does not change it, and ending the link deletes it.
+ * A copy is the book as it was when the link was made: editing the book or
+ * moving it to the Trash later does not change it. Ending the link deletes
+ * it, and so does deleting the book for good (forgetBooks).
  */
 final class Shares
 {
@@ -159,6 +160,64 @@ final class Shares
         }
         self::removeDir($this->dir . '/' . $id);
         return true;
+    }
+
+    /**
+     * Takes books that are being deleted for good out of an account's links and
+     * deletes their copies; a link left with no book ends. The books that stay
+     * keep their places, which their files are bound to.
+     *
+     * @param list<string> $bookIds
+     */
+    public function forgetBooks(string $userId, array $bookIds): void
+    {
+        $bookIds = array_values(array_unique($bookIds));
+        if ($bookIds === []) {
+            return;
+        }
+        $copies = [];
+        $ended = [];
+        Database::transaction($this->pdo, function () use ($userId, $bookIds, &$copies, &$ended): void {
+            foreach (array_chunk($bookIds, 500) as $chunk) {
+                $marks = implode(', ', array_fill(0, count($chunk), '?'));
+                $statement = $this->pdo->prepare(
+                    "SELECT share_id, position FROM share_item WHERE book_id IN ($marks) AND share_id IN (SELECT id FROM share WHERE user_id = ?)"
+                );
+                $statement->execute([...$chunk, $userId]);
+                foreach ($statement->fetchAll() as $row) {
+                    $copies[(string) $row['share_id']][] = (int) $row['position'];
+                }
+            }
+            $forget = $this->pdo->prepare('DELETE FROM share_item WHERE share_id = ? AND position = ?');
+            $left = $this->pdo->prepare('SELECT COUNT(*) FROM share_item WHERE share_id = ?');
+            $end = $this->pdo->prepare('DELETE FROM share WHERE id = ?');
+            foreach ($copies as $id => $positions) {
+                foreach ($positions as $position) {
+                    $forget->execute([$id, $position]);
+                }
+                $left->execute([$id]);
+                if ((int) $left->fetchColumn() === 0) {
+                    $end->execute([$id]);
+                    $ended[] = $id;
+                }
+            }
+        });
+        foreach ($copies as $id => $positions) {
+            foreach ($positions as $position) {
+                @unlink($this->dir . "/$id/$position.book");
+                @unlink($this->dir . "/$id/$position.cover");
+            }
+        }
+        foreach ($ended as $id) {
+            self::removeDir($this->dir . '/' . $id);
+        }
+    }
+
+    /** A book replaced by another file of itself: its place in the account's links passes to the book that stays. */
+    public function moveBook(string $userId, string $from, string $to): void
+    {
+        $this->pdo->prepare('UPDATE share_item SET book_id = ? WHERE book_id = ? AND share_id IN (SELECT id FROM share WHERE user_id = ?)')
+            ->execute([$to, $from, $userId]);
     }
 
     /** Deletes the links that expired, and the copies left by a link that was never finished. */
