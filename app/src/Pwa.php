@@ -39,18 +39,36 @@ final class Pwa
     {
     }
 
-    /** What index.php?pwa=<what> answers, or null for anything else. */
-    public function handle(string $what): ?Response
+    /**
+     * What index.php?pwa=<what> answers, or null for anything else. The theme
+     * and the dark background are the account's (Shell::look), for the manifest.
+     */
+    public function handle(string $what, string $theme = 'system', string $darkBackground = 'standard'): ?Response
     {
         return match ($what) {
-            'manifest' => $this->manifest(),
+            'manifest' => $this->manifest($theme, $darkBackground),
             'sw' => $this->serviceWorker(),
             default => null,
         };
     }
 
+    /**
+     * The colour behind the icon while the installed app opens: the paper for
+     * the light theme, else the dark theme's background. The browser keeps one
+     * colour with the installed app and cannot follow the system's theme, so
+     * "follow the system" opens dark: easier on the eyes at night than paper
+     * before a dark page.
+     */
+    public static function openingColor(string $theme, string $darkBackground): string
+    {
+        if ($theme === 'light') {
+            return self::LIGHT;
+        }
+        return $darkBackground === 'darker' ? self::DARKER : self::DARK;
+    }
+
     /** @return array<string, mixed> */
-    public function manifestData(): array
+    public function manifestData(string $theme = 'system', string $darkBackground = 'standard'): array
     {
         $stamp = rawurlencode((new Assets($this->root))->stamp());
         $icon = static fn (string $file, int $size, string $purpose): array => [
@@ -68,7 +86,7 @@ final class Pwa
             'scope' => './',
             'display' => 'standalone',
             'orientation' => 'any',
-            'background_color' => self::LIGHT,
+            'background_color' => self::openingColor($theme, $darkBackground),
             'theme_color' => self::STATUS_BAR,
             'categories' => ['books'],
             'icons' => [
@@ -80,14 +98,16 @@ final class Pwa
         ];
     }
 
-    private function manifest(): Response
+    private function manifest(string $theme, string $darkBackground): Response
     {
         $response = new Response(
             200,
-            json_encode($this->manifestData(), JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR),
+            json_encode($this->manifestData($theme, $darkBackground), JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR),
             'application/manifest+json; charset=utf-8',
         );
         $response->headers['Cache-Control'] = 'no-cache';
+        // The opening colour is the signed-in account's: the page asks for the manifest with its cookies.
+        $response->headers['Vary'] = 'Cookie';
         return $response;
     }
 

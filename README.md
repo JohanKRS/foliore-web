@@ -109,7 +109,7 @@ Port 465 uses TLS from the start; any other port must offer STARTTLS. The server
 - On an iPhone, iPad or Mac, in Safari, the **EPUB itself** goes to the share menu (up to 10 books and 150 MB at a time); more than that goes as a link.
 - On a computer, the link is shown to copy.
 
-A link works for 7 days and holds up to 50 books. **Settings → Sharing** lists your links and ends any of them at once. For a link the server keeps a copy of the book as it was then, encrypted with a key that only the link carries, so the data folder alone opens nothing; anyone who has the link can download the book, so send it only to people it is meant for. The format is in [docs/sharing.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/sharing.md). **Export**, on the book's page, still downloads the EPUB to your own device.
+A link works for 7 days and holds up to 50 books. **Settings → Sharing** lists your links and ends any of them at once, and deleting a book for good ends its links too. For a link the server keeps a copy of the book as it was then, encrypted with a key that only the link carries, so the data folder alone opens nothing; anyone who has the link can download the book, so send it only to people it is meant for. The format is in [docs/sharing.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/sharing.md). **Export**, on the book's page, still downloads the EPUB to your own device.
 
 ## On a tablet or a computer
 
@@ -288,7 +288,7 @@ A porta 465 usa TLS desde o início; qualquer outra porta precisa oferecer START
 - No iPhone, no iPad ou no Mac, pelo Safari, vai o **próprio EPUB** para o menu de compartilhar (até 10 livros e 150 MB por vez); acima disso, vai um link.
 - No computador, o link aparece para copiar.
 
-Um link funciona por 7 dias e leva até 50 livros. **Configurações → Compartilhamento** lista os seus links e encerra qualquer um na hora. Para cada link o servidor guarda uma cópia do livro como estava naquele momento, criptografada com uma chave que só o link carrega, então a pasta de dados sozinha não abre nada; quem tiver o link consegue baixar o livro, então mande só para quem deve receber. O formato está em [docs/sharing.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/sharing.md). **Exportar**, na página do livro, continua baixando o EPUB para o seu próprio aparelho.
+Um link funciona por 7 dias e leva até 50 livros. **Configurações → Compartilhamento** lista os seus links e encerra qualquer um na hora, e excluir um livro de vez também encerra os links dele. Para cada link o servidor guarda uma cópia do livro como estava naquele momento, criptografada com uma chave que só o link carrega, então a pasta de dados sozinha não abre nada; quem tiver o link consegue baixar o livro, então mande só para quem deve receber. O formato está em [docs/sharing.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/sharing.md). **Exportar**, na página do livro, continua baixando o EPUB para o seu próprio aparelho.
 
 ### No tablet e no computador
 

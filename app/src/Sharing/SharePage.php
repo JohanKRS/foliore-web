@@ -47,7 +47,14 @@ final class SharePage
             if ($position === null) {
                 continue;
             }
-            $item = is_string($position) && ctype_digit($position) ? ($share['items'][(int) $position] ?? null) : null;
+            // By its place, not its index: a book deleted for good leaves the link and the others keep theirs.
+            $item = null;
+            foreach (is_string($position) && ctype_digit($position) ? $share['items'] : [] as $candidate) {
+                if ((string) $candidate['position'] === $position) {
+                    $item = $candidate;
+                    break;
+                }
+            }
             if ($item === null || ($kind === 'cover' && !$item['hasCover'])) {
                 return $this->page($request, null, $token, 404);
             }

@@ -15,6 +15,7 @@ use Foliore\Library\Editor;
 use Foliore\Library\Importer;
 use Foliore\Security\LibraryKey;
 use Foliore\Security\Vault;
+use Foliore\Sharing\Shares;
 use Foliore\Storage\BlobStore;
 use Foliore\Storage\Database;
 use Foliore\Storage\TempFiles;
@@ -203,6 +204,9 @@ final class UploadController
             $temp->cleanUp();
         }
         if ($result['status'] === 'imported' && isset($review['existing']['id'])) {
+            // The book stays, as its new file: the links made of the old one pass to it, and end when it is deleted for good.
+            (new Shares($this->app->instancePdo(), $this->app->config()->dataDir()))
+                ->moveBook($session['account']->id, (string) $review['existing']['id'], (string) $result['bookId']);
             $this->editor()->delete([(string) $review['existing']['id']]);
         }
         $this->deleteUpload($upload['id']);
@@ -399,14 +403,6 @@ final class UploadController
 
     private function editor(): Editor
     {
-        $pdo = $this->app->pdo();
-        return new Editor(
-            $pdo,
-            new BlobStore($pdo, $this->app->libraryDir()),
-            new Books($pdo),
-            new TempFiles($this->app->libraryDir()),
-            (string) $this->app->settings()->get('device_id', 'web'),
-            $this->app->now(),
-        );
+        return LibraryController::editorFor($this->app);
     }
 }

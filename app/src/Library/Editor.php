@@ -35,6 +35,8 @@ final class Editor
         private readonly TempFiles $temp,
         private readonly string $deviceId,
         private readonly int $now,
+        /** Called with the ids of the books about to be deleted for good: what lives outside the library (share links) lets go of them. */
+        private readonly ?\Closure $beforeDelete = null,
     ) {
     }
 
@@ -340,10 +342,15 @@ final class Editor
      */
     public function delete(array $bookIds): int
     {
+        $bookIds = array_values(array_unique($bookIds));
+        // First, and outside the transaction: a book is never gone while a link still hands out its copy.
+        if ($this->beforeDelete !== null && $bookIds !== []) {
+            ($this->beforeDelete)($bookIds);
+        }
         $blobs = [];
         $deleted = Database::transaction($this->pdo, function () use ($bookIds, &$blobs): int {
             $count = 0;
-            foreach (array_unique($bookIds) as $bookId) {
+            foreach ($bookIds as $bookId) {
                 $removed = $this->books->delete($bookId);
                 if ($removed !== []) {
                     $blobs = array_merge($blobs, $removed);

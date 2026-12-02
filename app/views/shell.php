@@ -41,7 +41,7 @@ $v = rawurlencode($stamp);
 <link rel="icon" href="assets/img/icon-32.png?v=<?= $v ?>" sizes="32x32" type="image/png">
 <link rel="icon" href="assets/img/icon-192.png?v=<?= $v ?>" sizes="192x192" type="image/png">
 <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png?v=<?= $v ?>">
-<link rel="manifest" href="index.php?pwa=manifest">
+<link rel="manifest" href="index.php?pwa=manifest" crossorigin="use-credentials">
 <link rel="stylesheet" href="assets/css/app.css?v=<?= $v ?>">
 <script type="importmap" nonce="<?= Shell::e($nonce) ?>"><?= $importMap ?></script>
 <script type="module" src="assets/js/main.js?v=<?= $v ?>"></script>

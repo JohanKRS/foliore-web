@@ -18,8 +18,13 @@ It asks search engines not to index it and sends no referrer.
 - A link works for **7 days** and holds from 1 to **50 books**. An account can
   have up to 100 links at a time.
 - The copies are the books **as they were when the link was made**: the
-  prepared EPUB, with the metadata and cover shown then. Editing a book,
-  moving it to the Trash or deleting it later does not change a link.
+  prepared EPUB, with the metadata and cover shown then. Editing a book or
+  moving it to the Trash later does not change a link.
+- **Deleting a book for good** (from the Trash, by emptying the Trash, or
+  when its 30 days there run out) takes it out of the account's links and
+  deletes its copies. A link left with no book ends; in a link with other
+  books, the others stay. A book replaced by another file of itself on
+  import passes its links to the file that stays.
 - **Settings → Sharing** lists the account's links (the books, when each was
   made and until when it works) and ends any of them. Ending a link, its 7
   days running out, or the account being deleted removes its copies.

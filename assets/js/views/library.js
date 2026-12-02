@@ -70,9 +70,85 @@ function saveOptions(options) {
 const LONG_PRESS_MS = 450;
 const LONG_PRESS_SLOP = 10;
 
-// Kept while the person opens a book and comes back.
+// Kept while the person opens a book and comes back. The place in the list is kept for the session too,
+// because reading a book loads another page; a search is not, so with one on the list starts at its top.
+const PLACE = 'foliore.library.place';
 let rememberedQuery = '';
-let rememberedScroll = 0;
+let rememberedScroll = savedPlace();
+// Raised when the account signs out: a screen still closing then does not write its place back.
+let placeEpoch = 0;
+
+function savedPlace() {
+  try {
+    const place = Number(sessionStorage.getItem(PLACE));
+    return Number.isFinite(place) && place > 0 ? place : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function savePlace(place) {
+  try {
+    if (place > 0) sessionStorage.setItem(PLACE, String(Math.round(place)));
+    else sessionStorage.removeItem(PLACE);
+  } catch {
+    // Private windows may refuse; the place then lasts until the page closes.
+  }
+}
+
+/** Whoever signs in next starts at the top of their own list, with no search. */
+export function forgetLibraryPlace() {
+  rememberedQuery = '';
+  rememberedScroll = 0;
+  placeEpoch += 1;
+  savePlace(0);
+}
+
+// The proportions of the covers that have arrived, kept in this browser. A cover starts as 2:3 and takes
+// its own shape when its image arrives, which moves every row under it. Knowing the shape beforehand, the
+// grid is laid out the same before and after the images: the list is found exactly where it was left on
+// the way back from a book, and it does not move while the covers load.
+const SHAPES = 'foliore.library.covers';
+const shapes = savedShapes();
+let shapesTimer = 0;
+
+function savedShapes() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SHAPES) || '{}');
+    return new Map(Object.entries(saved && typeof saved === 'object' ? saved : {})
+      .filter(([, shape]) => typeof shape === 'string' && /^[1-9]\d{0,4}\/[1-9]\d{0,4}$/.test(shape)));
+  } catch {
+    return new Map();
+  }
+}
+
+function saveShapesSoon() {
+  clearTimeout(shapesTimer);
+  shapesTimer = setTimeout(() => {
+    try {
+      localStorage.setItem(SHAPES, JSON.stringify(Object.fromEntries(shapes)));
+    } catch {
+      // Private windows may refuse; the shapes then last until the page closes.
+    }
+  }, 1000);
+}
+
+function rememberShape(key, image) {
+  const { naturalWidth: width, naturalHeight: height } = image;
+  if (!key || !width || !height || shapes.get(key) === `${width}/${height}`) return;
+  shapes.set(key, `${width}/${height}`);
+  saveShapesSoon();
+}
+
+/** The covers that left the library are forgotten. */
+function keepShapesOf(books) {
+  const covers = new Set(books.map((book) => book.cover));
+  let forgot = false;
+  for (const key of shapes.keys()) {
+    if (!covers.has(key)) forgot = shapes.delete(key) || forgot;
+  }
+  if (forgot) saveShapesSoon();
+}
 
 const fold = (text) => String(text || '').normalize('NFD').replace(/\p{M}+/gu, '').toLocaleLowerCase();
 const hasSeries = (book) => Boolean(book.seriesName && book.seriesName.trim());
@@ -135,12 +211,19 @@ function gridBadge(book) {
   return null;
 }
 
-/** A cover, or a coloured stand-in with the title when the book has none (or it fails to load). */
-export function Cover({ title, authors, src, toneKey, alt = '', large = false }) {
+/**
+ * A cover, or a coloured stand-in with the title when the book has none (or it fails to load).
+ * With shapeKey (the cover's own id), the image keeps the place of its real proportions from the start
+ * once they are known (see rememberShape).
+ */
+export function Cover({ title, authors, src, toneKey, alt = '', large = false, shapeKey = null }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [src]);
   if (src && !failed) {
+    const shape = shapeKey ? shapes.get(shapeKey) : null;
     return html`<img class="cover" src=${src} alt=${alt} loading=${large ? 'eager' : 'lazy'} decoding="async"
+      style=${shape ? { aspectRatio: `auto ${shape.replace('/', ' / ')}` } : undefined}
+      onLoad=${shapeKey ? (event) => rememberShape(shapeKey, event.currentTarget) : undefined}
       onError=${() => setFailed(true)} />`;
   }
   return html`
@@ -167,7 +250,7 @@ function BookTile({ book, options, batch, selected, away, onPick }) {
   const inner = html`
     <span class="tile-cover">
       <${Cover} title=${book.title} authors=${book.authors} src=${coverUrl(book.id, book.cover)} toneKey=${book.id}
-        alt=${options.showTitle ? '' : t('book.coverOf', { title: book.title })} />
+        shapeKey=${book.cover} alt=${options.showTitle ? '' : t('book.coverOf', { title: book.title })} />
       ${badge && html`<span class=${`badge ${badge.tone}`}>${badge.label}</span>`}
       ${percent > 0 && html`
         <span class="tile-progress" aria-hidden="true"><span style=${{ width: `${percent}%` }}></span></span>
@@ -321,12 +404,34 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
     return sortBooks(filtered, options.sort);
   }, [books, options.filter, options.series, options.sort, words]);
 
+  // The list goes back where it was left, once: as the screen opens with the books or, when they arrive
+  // later (the page was loaded here), only if the person has not moved it yet.
+  const late = useRef(!books);
+  const placed = useRef(false);
   useLayoutEffect(() => {
-    if (books && rememberedScroll) window.scrollTo(0, rememberedScroll);
+    if (!books || placed.current) return;
+    placed.current = true;
+    if (!late.current || window.scrollY === 0) window.scrollTo(0, rememberedScroll);
+  }, [Boolean(books)]);
+
+  useLayoutEffect(() => {
+    const epoch = placeEpoch;
+    // The browser's own restoring, on the way back, would scroll the book's page (still on screen) to this
+    // list's place before the list is there. This screen's history entries are restored here instead.
+    const restoring = history.scrollRestoration;
+    if (restoring) history.scrollRestoration = 'manual';
     return () => {
+      // By now the address is the next screen's: its entry gets the browser's restoring back.
+      if (restoring) history.scrollRestoration = restoring;
+      if (!placed.current || epoch !== placeEpoch) return;
       rememberedScroll = window.scrollY;
+      savePlace(rememberedQuery === '' ? rememberedScroll : 0);
     };
   }, []);
+
+  useEffect(() => {
+    if (books) keepShapesOf(books);
+  }, [books]);
 
   // The slide back from a book shows the shelf as it was (see transition.js).
   useLayoutEffect(() => {
@@ -573,7 +678,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
   };
 
   return html`
-    <${TopChrome} title="Foliore" brand page="library" actions=${headerActions} selection=${selection || null}>
+    <${TopChrome} title="Foliore" page="library" actions=${headerActions} selection=${selection || null}>
       ${hasBooks && searching && html`
         <div class="chrome-search">
           <input ref=${searchInput} type="search" value=${query} placeholder=${t('library.searchPlaceholder')}

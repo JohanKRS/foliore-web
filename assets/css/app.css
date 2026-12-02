@@ -40,6 +40,8 @@
   --shadow: 0 1px 2px rgba(36, 35, 31, 0.06), 0 8px 28px rgba(36, 35, 31, 0.08);
   --radius: 8px;
   --bottom-bar: 64px;
+  /* The library's sides: around its grid and, on a phone or an upright tablet, its header (title and last button). */
+  --library-side: 28px;
   --fast-out-slow-in: cubic-bezier(0.4, 0, 0.2, 1);
   --chip-outline: #cac4d0;
   --serif: 'Cormorant Garamond', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
@@ -144,6 +146,8 @@
 
 html {
   -webkit-text-size-adjust: 100%;
+  /* Chrome on Android flashes a blue box over whatever is tapped; books, buttons and tabs show their own state. */
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
@@ -757,6 +761,34 @@ button.ghost:hover {
   align-items: center;
 }
 
+/*
+ * On a phone and an upright tablet a header stands on the sides of what is under it (--side): 16 px on
+ * most screens and the grid's own sides in the library, where the title starts with the first column
+ * of covers and the last button's drawing ends with the last column. A button is 40 px around a 21 px
+ * icon whose strokes (the + of Import) stop 4 px inside it, so the button itself goes 14 px further out.
+ */
+.top-chrome:not(.wide) {
+  --side: 16px;
+}
+
+.top-chrome.on-library:not(.wide) {
+  --side: var(--library-side);
+}
+
+.top-chrome.on-library:not(.wide) .top-chrome-row {
+  padding-left: var(--side);
+  padding-right: var(--side);
+}
+
+.top-chrome:not(.wide) .chrome-actions {
+  margin-right: -14px;
+}
+
+/* The title's first letter keeps a little air on its left in the font; taken back, its stem stands on the covers' edge. */
+.top-chrome:not(.wide) .top-chrome-row > .chrome-title:first-child {
+  margin-left: -1.5px;
+}
+
 .chrome-button {
   display: inline-grid;
   place-items: center;
@@ -824,9 +856,10 @@ button.ghost:hover {
   -webkit-appearance: none;
 }
 
+/* The search box is as wide as the grid under it. */
 .chrome-search {
   position: relative;
-  padding: 4px 20px 16px 28px;
+  padding: 4px var(--side, 16px) 16px;
 }
 
 .chrome-search input {
@@ -835,7 +868,7 @@ button.ghost:hover {
 
 .chrome-search .icon-button {
   position: absolute;
-  right: 24px;
+  right: calc(var(--side, 16px) + 4px);
   top: 8px;
 }
 
@@ -2933,8 +2966,9 @@ input[type='search'] {
   background: color-mix(in srgb, var(--accent) 9%, var(--chrome));
 }
 
-/* Under the tinted header the ornament is a plain hairline. */
+/* Under the tinted header the ornament is a plain hairline, on the header's own edge (without the diamond it has no height to centre). */
 .top-chrome.selecting .chrome-ornament {
+  bottom: 0;
   gap: 0;
 }
 
@@ -2946,6 +2980,16 @@ input[type='search'] {
   gap: 2px;
   padding-left: 8px;
   padding-right: 8px;
+}
+
+/* On the library's sides too: the X starts and "select all" ends there (their strokes stop 4 and 3 px inside the icon). */
+.top-chrome:not(.wide) .top-chrome-row.selection-row {
+  padding-left: calc(var(--side) - 14px);
+  padding-right: calc(var(--side) - 12px);
+}
+
+.top-chrome:not(.wide) .selection-row .chrome-actions {
+  margin-right: 0;
 }
 
 .selection-row > .chrome-button:first-child {
@@ -3124,14 +3168,15 @@ input[type='search'] {
 
 /*
  * The app's grid (ui/library/LibraryScreen.kt): 28 dp around and between the
- * books, columns at least 150 dp wide. Every cover is whole, in its own
+ * books (--library-side around them, which the library's header stands on
+ * too), columns at least 150 dp wide. Every cover is whole, in its own
  * proportions; each row's covers stand on one line, under a slot as tall as
  * the row's tallest cover, and the titles start together under it. Each book
  * takes two rows of the grid (the slot and the text) shared through subgrid.
  */
 .page-body.library {
-  padding-left: 28px;
-  padding-right: 28px;
+  padding-left: var(--library-side);
+  padding-right: var(--library-side);
 }
 
 .book-grid {
