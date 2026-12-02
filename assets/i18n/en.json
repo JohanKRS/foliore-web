@@ -1266,5 +1266,21 @@
   "installation.deleteAll": "Delete all",
   "installation.deleteAllTitle.one": "Delete the 1 item in quarantine for good?",
   "installation.deleteAllTitle.other": "Delete the {count} items in quarantine for good?",
-  "installation.deleteAllBody": "None of them can be put back after that."
+  "installation.deleteAllBody": "None of them can be put back after that.",
+  "shortcuts.title": "Keyboard shortcuts",
+  "shortcuts.book": "Book",
+  "shortcuts.covers": "Move between the covers",
+  "shortcuts.openBook": "Open the book",
+  "shortcuts.search": "Search",
+  "shortcuts.selectShown": "Select the books shown",
+  "shortcuts.leave": "Stop selecting, or close the search",
+  "shortcuts.otherBook": "Previous or next book",
+  "shortcuts.backToLibrary": "Back to the library",
+  "shortcuts.turnPage": "Turn the page",
+  "shortcuts.nextPage": "Next page",
+  "shortcuts.bars": "Hide or show the bars",
+  "shortcuts.searchBook": "Search the book",
+  "shortcuts.back": "Go back",
+  "shortcuts.space": "Space",
+  "shortcuts.ctrl": "Ctrl"
 }

@@ -7,6 +7,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 ### Added
 
 - **Continue reading on a computer.** The book you are reading now stands small in the header, beside Library, with how far you read along its foot, as the phone's bar shows it. One click opens it where you left it. It is there in the library, Settings, the Trash and the covers; on a book's page that book's own Read takes its place.
+- **Keyboard shortcuts on a computer.** On a book’s page, ← and → go to the book before or after it in the library’s order (its sort, filters and search), sliding the page the same way; Esc goes back to the library, with that book in view and under the keyboard; Enter opens the reader; Ctrl+S (⌘S) saves the changes. A book with unsaved changes asks first, as for a click. In the library the arrow keys move between the covers as they stand on the screen, with Home and End to the first and the last, and Esc also closes the search. In the reader Space and Shift+Space turn the page as the arrows do, F hides the bars or shows them again, / searches the book, and Esc steps back one thing at a time: the bars, the passage selected, the conversation, then the book’s page. Esc also goes back from the Trash and the covers, and **?** lists the shortcuts on any screen. No shortcut acts while you type in a box, and Esc closes a dialog first.
 
 ### Changed
 
@@ -15,6 +16,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 ### Removed
 
 - **The Status filter and the Select books button in "Organize library".** The statuses came from the Android app: "Prepared" only says that Foliore has already written the EPUB it sends and downloads, which it does on its own; "Review" and "Errors" are already marked on the book's cover. Books are still selected with the round marker on a cover, Ctrl-click or Space on a computer, and by holding a finger on a book on a phone or tablet.
+
+### Fixed
+
+- The reader no longer turns the page on Alt+← and Alt+→, so the browser’s own Back and Forward work while reading, and the arrows turn the page again after clicking a button in the reader’s bars.
 
 ## [0.15.0] - 2026-12-02
 

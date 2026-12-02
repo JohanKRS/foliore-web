@@ -20,6 +20,8 @@ import { BookTools } from '../reader/book-tools.js';
 import { useAiStatus } from './ai.js';
 import { useChatBeside } from './ai-chat.js';
 import { ReaderChat } from './reader-chat.js';
+import { dialogOpen, typing } from '../keys.js';
+import { useShortcutsList } from './shortcuts.js';
 
 const PREFERENCES_KEY = 'foliore.reader.preferences';
 const SAVE_DELAY_MS = 1500;
@@ -130,6 +132,8 @@ export function ReaderView({ id, account: who }) {
   const [moved, setMoved] = useState(null);
   const ai = useAiStatus();
   const beside = useChatBeside();
+  // "?" lists the keyboard shortcuts; readerKey passes it on, also from the book's frame.
+  const [shortcutsList, openShortcuts] = useShortcutsList({ listen: false });
   const tools = useMemo(() => (publication ? new BookTools(publication) : null), [publication]);
   // The furthest place reached while the book is open: going back to a passage does not take the AI's limit back with it.
   const furthest = useRef(null);
@@ -143,7 +147,7 @@ export function ReaderView({ id, account: who }) {
   const known = useRef({ clock: 0, sent: null, asked: 0 });
   const scripts = useRef(null);
 
-  latest.current = { publication, nav, locator, prefs, highlight, pageInfo };
+  latest.current = { publication, nav, locator, prefs, highlight, pageInfo, dialog, chrome, selection, chatOpen };
 
   useEffect(() => {
     document.documentElement.dataset.theme = prefs.theme === 'dark' ? 'dark' : 'light';
@@ -241,7 +245,7 @@ export function ReaderView({ id, account: who }) {
       onToggleChrome: () => setChrome((value) => !value),
       onLink: (href) => openLink(href),
       onImage: (src, alt) => { setImage({ src, alt }); setDialog('image'); },
-      onEscape: () => setChrome(true),
+      onKey: (event) => readerKey(event),
       onError: (error) => setFailure(error),
       onSelection: (passage) => setSelection(passage),
     }, { title: book?.title || t('reader.title'), imageOpenLabel: t('reader.imageOpen') });
@@ -349,23 +353,69 @@ export function ReaderView({ id, account: who }) {
     return () => clearTimeout(timer);
   }, [moved]);
 
-  // Keys work when the page, not the frame, has the focus.
+  // The keys, from the page or from the book's frame (whose script turns the pages itself, see frame.js).
   useEffect(() => {
-    const keys = (event) => {
-      if (dialog || event.defaultPrevented || event.target.closest?.('input, textarea, select, button, a, dialog')) return;
-      if (event.key === 'ArrowRight' || event.key === 'PageDown') {
-        event.preventDefault();
-        frame.current?.step(1);
-      } else if (event.key === 'ArrowLeft' || event.key === 'PageUp') {
-        event.preventDefault();
-        frame.current?.step(-1);
-      } else if (event.key === 'Escape') {
-        setChrome(true);
-      }
-    };
+    const keys = (event) => readerKey(event);
     window.addEventListener('keydown', keys);
     return () => window.removeEventListener('keydown', keys);
-  }, [dialog]);
+  }, []);
+
+  /**
+   * Arrows, Page Up and Page Down, and Space (Shift+Space back) turn the page;
+   * F hides the bars or shows them again; / searches the book; ? lists the
+   * keys. Esc steps back
+   * one thing at a time: the bars come back, then the passage selected is let
+   * go, then the conversation closes, then the reader goes back to the book's page.
+   */
+  function readerKey(event) {
+    const now = latest.current;
+    if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (now.dialog || dialogOpen() || typing(event.target)) return;
+    const turn = (direction) => {
+      event.preventDefault();
+      frame.current?.step(direction);
+    };
+    switch (event.key) {
+      case 'ArrowRight':
+      case 'PageDown':
+        turn(1);
+        break;
+      case 'ArrowLeft':
+      case 'PageUp':
+        turn(-1);
+        break;
+      case ' ':
+        // A button with the focus answers Space itself.
+        if (!event.target.closest?.('button, a[href]')) turn(event.shiftKey ? -1 : 1);
+        break;
+      case 'f':
+      case 'F':
+        if (!now.publication) break;
+        event.preventDefault();
+        setChrome(!now.chrome);
+        if (now.chrome) frame.current?.focus();
+        break;
+      case '/':
+        if (!now.publication) break;
+        event.preventDefault();
+        setDialog('search');
+        break;
+      case '?':
+        event.preventDefault();
+        openShortcuts();
+        break;
+      case 'Escape':
+        event.preventDefault();
+        if (!now.chrome) setChrome(true);
+        else if (now.selection) {
+          frame.current?.clearSelection();
+          setSelection(null);
+        } else if (now.chatOpen) setChatOpen(false);
+        else location.href = `./#/book/${encodeURIComponent(id)}`;
+        break;
+      default:
+    }
+  }
 
   /** A place the frame measured; token is the navigation it was showing, so a report from before the latest one is dropped. */
   function position(value, page, pages, user, token) {
@@ -634,6 +684,7 @@ export function ReaderView({ id, account: who }) {
         <${Dialog} title=${image.alt || t('reader.imageOpen')} onClose=${() => setDialog(null)} className="reader-dialog image">
           <div class="reader-image"><img src=${image.src} alt=${image.alt} /></div>
         <//>`}
+      ${shortcutsList}
     </div>`;
 }
 

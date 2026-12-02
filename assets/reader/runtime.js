@@ -423,6 +423,9 @@
   });
   document.addEventListener('keydown', e => {
     if ((e.key === 'Enter' || e.key === ' ') && openImage(e.target)) { e.preventDefault(); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input,textarea,select,[contenteditable="true"]')) return;
     if (e.key==='ArrowRight' || e.key==='PageDown') {e.preventDefault();step(1)} if (e.key==='ArrowLeft' || e.key==='PageUp') {e.preventDefault();step(-1)}
+    // Space turns the page, Shift+Space turns it back; a scroll moves by a screen, as the browser would.
+    if (e.key === ' ') {e.preventDefault();step(e.shiftKey ? -1 : 1)}
   });
 })();

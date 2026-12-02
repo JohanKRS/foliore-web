@@ -1266,5 +1266,21 @@
   "installation.deleteAll": "Alles löschen",
   "installation.deleteAllTitle.one": "Das Element in der Quarantäne endgültig löschen?",
   "installation.deleteAllTitle.other": "Alle {count} Elemente in der Quarantäne endgültig löschen?",
-  "installation.deleteAllBody": "Danach lässt sich keines mehr zurücklegen."
+  "installation.deleteAllBody": "Danach lässt sich keines mehr zurücklegen.",
+  "shortcuts.title": "Tastenkürzel",
+  "shortcuts.book": "Buch",
+  "shortcuts.covers": "Zwischen den Covern wechseln",
+  "shortcuts.openBook": "Buch öffnen",
+  "shortcuts.search": "Suchen",
+  "shortcuts.selectShown": "Angezeigte Bücher auswählen",
+  "shortcuts.leave": "Auswahl oder Suche beenden",
+  "shortcuts.otherBook": "Vorheriges oder nächstes Buch",
+  "shortcuts.backToLibrary": "Zurück zur Bibliothek",
+  "shortcuts.turnPage": "Umblättern",
+  "shortcuts.nextPage": "Nächste Seite",
+  "shortcuts.bars": "Leisten aus- oder einblenden",
+  "shortcuts.searchBook": "Im Buch suchen",
+  "shortcuts.back": "Zurück",
+  "shortcuts.space": "Leertaste",
+  "shortcuts.ctrl": "Strg"
 }
