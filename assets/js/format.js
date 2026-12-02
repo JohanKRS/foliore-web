@@ -91,23 +91,31 @@ const HTML_MARKUP = /<[a-zA-Z/!][^>]*>|&[a-zA-Z#][a-zA-Z0-9]*;/;
 const BLOCKS = new Set(['ADDRESS', 'ARTICLE', 'ASIDE', 'BLOCKQUOTE', 'DD', 'DIV', 'DL', 'DT', 'FIGCAPTION', 'FIGURE', 'FOOTER',
   'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'HEADER', 'HR', 'LI', 'OL', 'P', 'PRE', 'SECTION', 'TABLE', 'TR', 'UL']);
 
+// Where italics and bold begin and end, while the text is tidied: characters a description never holds.
+const EM_ON = '\u0001';
+const EM_OFF = '\u0002';
+const STRONG_ON = '\u0003';
+const STRONG_OFF = '\u0004';
+const MARKS = /[\u0001-\u0004]/g;
+
 /**
- * A description as the app shows it (toDisplayDescription): HTML from a book
- * or a catalog becomes plain text, with a blank line between paragraphs and a
- * line break for each <br>, as Android's Html.fromHtml (legacy mode) gives.
- * The markup is read by an inert parser: nothing in it runs or loads.
+ * The description as plain text with marks where italics and bold begin and
+ * end. HTML from a book, a catalog or the AI becomes text with a blank line
+ * between paragraphs and a line break for each <br>, as Android's
+ * Html.fromHtml (legacy mode) gives. The markup is read by an inert parser:
+ * nothing in it runs or loads.
  */
-export function displayDescription(raw) {
+function markedDescription(raw) {
   const text = String(raw || '').trim();
   if (!text) return '';
-  let plain = text;
+  let marked = text;
   if (HTML_MARKUP.test(text)) {
     const body = new DOMParser().parseFromString(text, 'text/html').body;
     let out = '';
     const walk = (node) => {
       for (const child of node.childNodes) {
         if (child.nodeType === Node.TEXT_NODE) {
-          out += child.data.replace(/[ \t\r\n\f]+/g, ' ');
+          out += child.data.replace(/[ \t\r\n\f]+/g, ' ').replace(MARKS, '');
         } else if (child.nodeType === Node.ELEMENT_NODE) {
           const name = child.nodeName;
           if (name === 'BR') {
@@ -118,6 +126,14 @@ export function displayDescription(raw) {
             out += '\n\n';
             walk(child);
             out += '\n\n';
+          } else if (name === 'EM' || name === 'I' || name === 'CITE') {
+            out += EM_ON;
+            walk(child);
+            out += EM_OFF;
+          } else if (name === 'STRONG' || name === 'B') {
+            out += STRONG_ON;
+            walk(child);
+            out += STRONG_OFF;
           } else {
             walk(child);
           }
@@ -125,10 +141,42 @@ export function displayDescription(raw) {
       }
     };
     walk(body);
-    plain = out;
+    marked = out;
+  } else {
+    marked = text.replace(MARKS, '');
   }
-  return plain.replace(/ /g, ' ')
-    .split('\n').map((line) => line.trim()).join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  // Each line without spaces at its edges (marks stay), at most one blank line, none at the ends.
+  const lines = marked.replace(/\u00a0/g, ' ').split('\n').map((line) => {
+    const start = line.match(/^[\s\u0001-\u0004]*/)[0];
+    const end = line.slice(start.length).match(/[\s\u0001-\u0004]*$/)[0];
+    return start.replace(/\s/g, '') + line.slice(start.length, line.length - end.length) + end.replace(/\s/g, '');
+  });
+  return lines.join('\n')
+    .replace(/\n(?:[\u0001-\u0004]*\n){2,}/g, (gap) => `\n\n${gap.replace(/\n/g, '')}`)
+    .replace(/^[\s\u0001-\u0004]+|[\s\u0001-\u0004]+$/g, (edge) => edge.replace(/\s/g, ''));
+}
+
+/** A description as the app shows it (toDisplayDescription): plain text, paragraphs kept. */
+export function displayDescription(raw) {
+  return markedDescription(raw).replace(MARKS, '');
+}
+
+/**
+ * A description as the book's page shows it: runs of text, each with its
+ * italics and bold, for the page to set as text (never as HTML).
+ *
+ * @returns {{ text: string, em: boolean, strong: boolean }[]}
+ */
+export function descriptionRuns(raw) {
+  const runs = [];
+  let em = 0;
+  let strong = 0;
+  for (const part of markedDescription(raw).split(/([\u0001-\u0004])/)) {
+    if (part === EM_ON) em += 1;
+    else if (part === EM_OFF) em = Math.max(0, em - 1);
+    else if (part === STRONG_ON) strong += 1;
+    else if (part === STRONG_OFF) strong = Math.max(0, strong - 1);
+    else if (part) runs.push({ text: part, em: em > 0, strong: strong > 0 });
+  }
+  return runs;
 }

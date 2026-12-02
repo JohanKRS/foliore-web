@@ -2,7 +2,7 @@ import { html, useEffect, useId, useLayoutEffect, useRef, useState } from '../li
 import { pageReady } from '../transition.js';
 import { api, apiBinary, apiUrl } from '../api.js';
 import { errorText, t } from '../i18n.js';
-import { coverUrl, displayDescription, formatBytes, formatDate, formatDateTime, seriesLabel } from '../format.js';
+import { coverUrl, descriptionRuns, displayDescription, formatBytes, formatDate, formatDateTime, seriesLabel } from '../format.js';
 import { ConfirmDialog, Dialog, Notice } from './common.js';
 import { BackChrome, BottomBar, ChromeButton, ChromeTextButton, Ornament, useWide } from './chrome.js';
 import { LanguageList, draftFrom, fieldOf, metadataFrom } from './edit.js';
@@ -148,7 +148,7 @@ function OriginalsDialog({ book, onChanged, onClose }) {
 
 /** DescriptionEditorDialog: the description is long, so it is edited on its own. */
 function DescriptionDialog({ value, onApply, onClose }) {
-  // Edited as the text it shows, as in the app.
+  // Edited as the text it shows, as in the app; unchanged, it keeps its HTML (italics and bold).
   const [text, setText] = useState(() => displayDescription(value));
   const id = useId();
   return html`
@@ -159,7 +159,9 @@ function DescriptionDialog({ value, onApply, onClose }) {
       </div>
       <div class="actions end">
         <button type="button" class="button" onClick=${onClose}>${t('action.cancel')}</button>
-        <button type="button" class="button primary" onClick=${() => { onApply(text); onClose(); }}>${t('action.apply')}</button>
+        <button type="button" class="button primary" onClick=${() => { onApply(text === displayDescription(value) ? value : text); onClose(); }}>
+          ${t('action.apply')}
+        </button>
       </div>
     <//>`;
 }
@@ -446,7 +448,11 @@ export function BookView({ id, onChanged, onTrash, banner }) {
   const series = seriesLabel({ seriesName: draft.seriesName, seriesIndex: draft.seriesIndex.trim() !== '' && Number.isFinite(seriesIndex) ? seriesIndex : null });
   const coverSrc = coverUrl(book.id, book.coverFull, true) || coverUrl(book.id, book.cover);
   const working = busy !== null || Boolean(sharing) || partial;
-  const description = displayDescription(draft.description);
+  // Italics and bold of the description stay; everything else of its HTML shows as text.
+  const description = descriptionRuns(draft.description).map((run) => {
+    const text = run.em ? html`<em>${run.text}</em>` : run.text;
+    return run.strong ? html`<strong>${text}</strong>` : text;
+  });
   const readLabel = t(book.reading?.fraction != null ? 'book.continueReading' : 'reader.read');
   const saveLabel = busy === 'save' ? t('status.saving') : t('action.save');
   const exportLabel = busy === 'download' ? t('book.preparing') : t('book.export');
@@ -505,7 +511,7 @@ export function BookView({ id, onChanged, onTrash, banner }) {
           </div>
           ${partial
             ? html`<p class="description muted">${t('status.loading')}</p>`
-            : description
+            : description.length
               ? html`<p class="description">${description}</p>`
               : html`<p class="description muted">${t('book.noDescription')}</p>`}
         </section>
