@@ -52,7 +52,7 @@ export function AiMessage({ children }) {
  * Shift+Enter starts a new line. A message that could not be sent comes
  * back to the box.
  */
-export function AiChat({ subtitle, empty, messages, sending, canSend, placeholder, hint, error, draft, onDraft, onSend, onClose, beside }) {
+export function AiChat({ empty, messages, sending, canSend, placeholder, error, draft, onDraft, onSend, onClose, beside }) {
   const log = useRef(null);
   const box = useRef(null);
   const count = messages.length;
@@ -75,10 +75,7 @@ export function AiChat({ subtitle, empty, messages, sending, canSend, placeholde
     <aside class="ai-chat" aria-label=${t('ai.chatTitle')}>
       ${beside && html`
         <header class="ai-chat-head">
-          <div>
-            <h3>${t('ai.chatTitle')}</h3>
-            ${subtitle && html`<p>${subtitle}</p>`}
-          </div>
+          <h3>${t('ai.chatTitle')}</h3>
           ${onClose && html`
             <button type="button" class="icon-button" aria-label=${t('action.close')} onClick=${onClose}>
               <span class="icon icon-close" aria-hidden="true"></span>
@@ -107,7 +104,6 @@ export function AiChat({ subtitle, empty, messages, sending, canSend, placeholde
             <span class="icon icon-arrow-up" aria-hidden="true"></span>
           </button>
         </div>
-        ${hint && html`<p class="chat-hint">${hint}</p>`}
       </div>
     </aside>`;
 }

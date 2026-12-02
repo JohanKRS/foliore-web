@@ -216,8 +216,6 @@ export function CoversView({ bookId = null, books, onChanged, banner }) {
       ${!data && !error && html`<p class="muted">${t('status.loading')}</p>`}
       ${only && html`
         <p class="covers-for">
-          <span class="icon icon-image" aria-hidden="true"></span>
-          <span>${t('covers.forBook')}</span>
           <a href=${`#/book/${encodeURIComponent(only.id)}`}>${t('covers.backToBook')}</a>
           <a href="#/covers">${t('covers.seeAll')}</a>
         </p>`}

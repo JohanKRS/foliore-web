@@ -581,8 +581,8 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
     }
   }
   const conversation = withChat && html`
-    <${AiChat} beside=${beside} subtitle=${t('ai.chatSubtitle')} empty=${t('ai.chatEmpty')} messages=${messages} sending=${busy === 'chat'}
-      canSend=${chat !== null && !working} placeholder=${t('ai.chatPlaceholder')} hint=${t('ai.chatHint')} error=${chatError}
+    <${AiChat} beside=${beside} empty=${t('ai.chatEmpty')} messages=${messages} sending=${busy === 'chat'}
+      canSend=${chat !== null && !working} placeholder=${t('ai.chatPlaceholder')} error=${chatError}
       draft=${message} onDraft=${setMessage} onSend=${ask} onClose=${onClose} />`;
   const onChatTab = withChat && !beside && tab === 'chat';
 

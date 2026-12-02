@@ -118,8 +118,8 @@ export function AiMetadataDialog({ title, header, bookId, draft, onApply, onClos
       entry.fields.length > 0 && html`<p class="chat-fields">${entry.fields.map((field) => html`<span key=${field}>${t(`edit.field.${field}`)}</span>`)}</p>`] };
   });
   const conversation = withChat && html`
-    <${AiChat} beside=${beside} subtitle=${t('ai.chatMetaSubtitle')} empty=${t('ai.chatMetaEmpty')} messages=${messages} sending=${asking}
-      canSend=${chat !== null && !working} placeholder=${t('ai.chatMetaPlaceholder')} hint=${t('ai.chatMetaHint')} error=${chatError}
+    <${AiChat} beside=${beside} empty=${t('ai.chatMetaEmpty')} messages=${messages} sending=${asking}
+      canSend=${chat !== null && !working} placeholder=${t('ai.chatMetaPlaceholder')} error=${chatError}
       draft=${message} onDraft=${setMessage} onSend=${ask} onClose=${onClose} />`;
 
   return html`

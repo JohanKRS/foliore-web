@@ -3125,16 +3125,9 @@ button.ghost:hover {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 14px;
+  gap: 6px 18px;
   margin: 0 0 16px;
-  padding: 9px 12px;
-  border-radius: var(--radius);
-  background: var(--surface-variant);
   font-size: 14px;
-}
-
-.covers-for > span:nth-child(2) {
-  margin-right: auto;
 }
 
 .covers-for a {
@@ -6330,7 +6323,7 @@ a.tile.away .tile-text {
 
 .ai-chat-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 1.1rem 0.9rem 0.8rem 1.25rem;
@@ -6338,20 +6331,14 @@ a.tile.away .tile-text {
 }
 
 .ai-chat-head h3 {
-  margin: 0.3rem 0 0.15rem;
+  margin: 0;
   font-family: var(--serif);
   font-size: 1.45rem;
   font-weight: 600;
 }
 
-.ai-chat-head p {
-  margin: 0;
-  font-size: 12.5px;
-  color: var(--muted);
-}
-
 .ai-chat-head .icon-button {
-  margin: -0.15rem -0.15rem 0 0;
+  margin: -0.15rem -0.15rem -0.15rem 0;
 }
 
 .ai-chat-log {
@@ -6635,13 +6622,6 @@ a.tile.away .tile-text {
 .chat-send:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
-}
-
-.chat-hint {
-  margin: 8px 6px 0;
-  font-size: 12px;
-  line-height: 1.35;
-  color: var(--muted);
 }
 
 /* The fields the conversation just changed, in the preview and in its answer. */
