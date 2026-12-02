@@ -269,32 +269,26 @@ export function SourceSwitch({ options, value, onChange, disabled = false }) {
     </div>`;
 }
 
-/** The text sent with the request, shown and edited only when asked (the app's "Edit prompt"). */
-export function PromptEditor({ id, label, value, onChange, open, onToggle, disabled }) {
-  return html`
-    <div class="ai-prompt">
-      <button type="button" class="link-button ai-prompt-toggle" disabled=${disabled} aria-expanded=${open} onClick=${onToggle}>
-        <span class="icon icon-edit" aria-hidden="true"></span>${open ? t('ai.hidePrompt') : t('ai.editPrompt')}
-      </button>
-      ${open && html`
-        <div class="field">
-          <label for=${id}>${label}</label>
-          <textarea id=${id} rows="7" maxlength="8000" value=${value} disabled=${disabled}
-            onInput=${(event) => onChange(event.currentTarget.value)}></textarea>
-        </div>`}
-    </div>`;
+// The notes stay as written while the page is open.
+let metadataNotes = '';
+
+/** The person's notes for the metadata, shared by one book's preview and the batch's. */
+export function useMetadataNotes() {
+  const [notes, setNotes] = useState(metadataNotes);
+  return [notes, (value) => {
+    metadataNotes = value;
+    setNotes(value);
+  }];
 }
 
-// The prompts stay as edited while the page is open, like in the app's editor.
-let metadataPrompt = null;
-
-/** The metadata prompt as last edited on this page, shared by one book's preview and the batch's. */
-export function useMetadataPrompt() {
-  const [prompt, setPrompt] = useState(() => metadataPrompt ?? t('ai.metadataDefaultPrompt'));
-  return [prompt, (value) => {
-    metadataPrompt = value;
-    setPrompt(value);
-  }];
+/** The person's notes, which add to the built-in instructions and come before them. */
+export function MetadataNotes({ id, value, onChange, disabled }) {
+  return html`
+    <div class="field ai-notes">
+      <label for=${id}>${t('ai.notesLabel')}</label>
+      <textarea id=${id} rows="2" maxlength="1000" placeholder=${t('ai.metadataNotesPlaceholder')} value=${value} disabled=${disabled}
+        onInput=${(event) => onChange(event.currentTarget.value)}></textarea>
+    </div>`;
 }
 
 /** Each field of a preview as it is shown, for one book's preview and the batch's. */
@@ -335,8 +329,7 @@ function PreviewRows({ preview }) {
  * field into the editor; saving keeps them.
  */
 export function AiMetadataPanel({ bookId, draft, onApply }) {
-  const [prompt, changePrompt] = useMetadataPrompt();
-  const [editing, setEditing] = useState(false);
+  const [notes, setNotes] = useMetadataNotes();
   const [preview, setPreview] = useState(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState(null);
@@ -347,7 +340,7 @@ export function AiMetadataPanel({ bookId, draft, onApply }) {
     setRunning(true);
     setError(null);
     try {
-      const result = await api('ai/metadata', { id: bookId, metadata: draft, prompt, uiLanguage: language() });
+      const result = await api('ai/metadata', { id: bookId, metadata: draft, prompt: t('ai.metadataDefaultPrompt'), notes, uiLanguage: language() });
       if (alive.current) setPreview(result.preview);
     } catch (failure) {
       if (alive.current) setError(failure);
@@ -363,8 +356,7 @@ export function AiMetadataPanel({ bookId, draft, onApply }) {
     ${running && html`<${AiWorking} label=${t('ai.progressMetadata')} hint=${t('ai.metadataHint')} />`}
     ${!running && error && html`<${AiError} error=${error} />`}
     ${!running && html`<${PreviewRows} preview=${preview} />`}
-    <${PromptEditor} id=${`${bookId}-ai-prompt`} label=${t('ai.metadataPromptLabel')} value=${prompt} onChange=${changePrompt}
-      open=${editing} onToggle=${() => setEditing(!editing)} disabled=${running} />
+    <${MetadataNotes} id=${`${bookId}-ai-notes`} value=${notes} onChange=${setNotes} disabled=${running} />
     <${AiDataNotice} />
     <div class="actions">
       ${ready && html`
@@ -377,7 +369,7 @@ export function AiMetadataPanel({ bookId, draft, onApply }) {
             <span class="icon icon-check" aria-hidden="true"></span>${t('ai.applyPreview')}
           </button>`
         : html`
-          <button type="button" class="button primary" disabled=${running || prompt.trim() === ''} onClick=${generate}>
+          <button type="button" class="button primary" disabled=${running} onClick=${generate}>
             <span class="icon icon-auto-awesome" aria-hidden="true"></span>${running ? t('ai.generating') : t('ai.generatePreview')}
           </button>`}
     </div>`;

@@ -51,6 +51,13 @@ final class App
     /** Tests answer GitHub here (see Update\GitHub), and say which version the code "runs" after an update. */
     public ?\Closure $updateFetch = null;
     public ?string $versionForTests = null;
+    /**
+     * Tests run a background job's separate process here (see Background\Jobs): given the job and the session's
+     * token, it returns whether a "process" was started.
+     *
+     * @var (\Closure(string $id, string $token): bool)|null
+     */
+    public ?\Closure $jobProcess = null;
 
     /** @param (\Closure(): int)|null $clock */
     public function __construct(public readonly string $root, ?\Closure $clock = null)

@@ -32,10 +32,9 @@ final class AiSettings
 
     /**
      * What the page shows and sends: the models chosen (null for the
-     * newest), the ones in use as last listed, and how many books a batch
-     * request takes with them.
+     * newest) and the ones in use as last listed.
      *
-     * @return array{hasApiKey: bool, textLanguage: string, textModel: ?string, textEffort: string, imageModel: ?string, imageQuality: string, inUse: array{text: ?string, image: ?string, reasoning: bool}, batchBooks: int}
+     * @return array{hasApiKey: bool, textLanguage: string, textModel: ?string, textEffort: string, imageModel: ?string, imageQuality: string, inUse: array{text: ?string, image: ?string, reasoning: bool}}
      */
     public function status(): array
     {
@@ -52,7 +51,6 @@ final class AiSettings
                 'image' => $models['imageModel'] ?? ($list === null ? null : AiModels::newest($list['image'])),
                 'reasoning' => $reasoning,
             ],
-            'batchBooks' => AiModels::batchBooks($models['textEffort'], $reasoning),
         ];
     }
 

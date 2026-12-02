@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Foliore\Api;
 
 use Foliore\App;
+use Foliore\Background\Jobs;
 use Foliore\Http\HttpError;
 use Foliore\Http\Request;
 use Foliore\Http\Response;
@@ -31,6 +32,10 @@ final class Router
             Guard::sameOrigin($request, in_array($route, self::BINARY, true));
         } elseif ($request->method !== 'GET') {
             throw new HttpError(405, 'method_not_allowed');
+        }
+        // A request that may take minutes, which the page follows with jobs/result.
+        if (Jobs::wanted($request, $route)) {
+            return (new Jobs($this->app))->start($request, $route);
         }
 
         $install = new InstallController($this->app);
@@ -144,6 +149,7 @@ final class Router
             'POST ai/reference' => $ai->reference($request),
             'GET ai/candidate' => $ai->candidate($request),
             'POST ai/use-cover' => $ai->useCover($request),
+            'POST jobs/result' => (new Jobs($this->app))->result($request),
             default => throw new HttpError(404, 'not_found', 'Unknown API route.'),
         };
     }

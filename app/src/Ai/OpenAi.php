@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Foliore\Ai;
 
+use Foliore\Background\Heartbeat;
 use Foliore\Metadata\Fetcher;
 
 /**
@@ -23,6 +24,8 @@ final class OpenAi
     /** A 1024 x 1536 PNG can take over 8 MiB once base64-encoded in JSON. */
     public const MAX_IMAGE_RESPONSE_BYTES = 16 * 1024 * 1024;
     private const TIMEOUT = 240;
+    /** In the background no web server or CDN cuts the wait, so OpenAI gets longer (a long answer with web searches). */
+    private const BACKGROUND_TIMEOUT = 600;
 
     /**
      * @param (\Closure(string $url, string $apiKey, string|array|null $body, int $maxBytes): array{status: int, body: string})|null $post
@@ -164,9 +167,11 @@ final class OpenAi
     {
         $multipart = $body !== null && array_filter($body, static fn (mixed $value): bool => $value instanceof \CURLStringFile) !== [];
         $payload = $body === null || $multipart ? $body : json_encode($body, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        Heartbeat::tick();
         ['status' => $status, 'body' => $text] = $this->post !== null
             ? ($this->post)($url, $this->apiKey, $payload, $maxBytes)
             : self::curl($url, $this->apiKey, $payload, $maxBytes);
+        Heartbeat::tick();
         if ($status < 200 || $status > 299) {
             throw AiFailure::fromResponse($status, $text);
         }
@@ -183,9 +188,10 @@ final class OpenAi
         if (!extension_loaded('curl')) {
             throw new AiFailure('request_failed', 'PHP\'s curl extension is not available.');
         }
+        $timeout = Heartbeat::active() ? self::BACKGROUND_TIMEOUT : self::TIMEOUT;
         // Waiting for the network does not count towards PHP's time limit on Linux; elsewhere, ask for more.
         if (function_exists('set_time_limit')) {
-            @set_time_limit(self::TIMEOUT + 30);
+            @set_time_limit($timeout + 30);
         }
         $body = '';
         $tooLarge = false;
@@ -203,7 +209,13 @@ final class OpenAi
             CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_CONNECTTIMEOUT => 20,
-            CURLOPT_TIMEOUT => self::TIMEOUT,
+            CURLOPT_TIMEOUT => $timeout,
+            // Called about once a second while the request waits: a background job shows it is alive.
+            CURLOPT_NOPROGRESS => false,
+            CURLOPT_XFERINFOFUNCTION => static function (): int {
+                Heartbeat::tick();
+                return 0;
+            },
             CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$body, &$tooLarge, $maxBytes): int {
                 if (strlen($body) + strlen($chunk) > $maxBytes) {
                     $tooLarge = true;

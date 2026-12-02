@@ -44,7 +44,10 @@ async function send(url, options) {
   try {
     data = await response.json();
   } catch {
-    throw new ApiError(response.status, response.status === 413 ? 'payload_too_large' : 'bad_response', `HTTP ${response.status}`);
+    // No JSON: the web server, a proxy or a CDN answered instead of Foliore, which on a 5xx usually means it stopped
+    // the request (a time limit) or could not reach PHP.
+    const code = response.status === 413 ? 'payload_too_large' : response.status >= 500 ? 'server_cut_off' : 'bad_response';
+    throw new ApiError(response.status, code, `HTTP ${response.status}`);
   }
   if (!response.ok) {
     const error = (data && data.error) || {};
@@ -58,6 +61,34 @@ function postHeaders(type) {
   const headers = { Accept: 'application/json', 'Content-Type': type, 'X-Foliore-Request': '1' };
   if (csrfToken) headers['X-Foliore-CSRF'] = csrfToken;
   return headers;
+}
+
+// Requests that may take minutes (the AI's) run in the background on the server, which answers at once with a job:
+// hosts stop long PHP requests (LiteSpeed at 120 seconds on Hostinger) and CDNs cut silent ones. The page then asks
+// for the job's answer until it is there, and gets exactly the answer the request would have had.
+const BACKGROUND_HEADER = 'X-Foliore-Background';
+const FOLLOW_DELAYS = [1000, 1500, 2000, 3000];
+// A poll that fails on the way is asked again; an answer of the job itself never is.
+const FOLLOW_RETRIES = 6;
+const FOLLOW_RETRY_CODES = new Set(['network_error', 'bad_response', 'server_cut_off', 'server_busy']);
+
+async function follow(job) {
+  let failures = 0;
+  for (let poll = 0; ; poll += 1) {
+    await pause(FOLLOW_DELAYS[Math.min(poll, FOLLOW_DELAYS.length - 1)]);
+    let data;
+    try {
+      data = await send(apiUrl('jobs/result'), { method: 'POST', headers: postHeaders('application/json'), body: JSON.stringify({ id: job.id }) });
+    } catch (error) {
+      if (error instanceof ApiError && FOLLOW_RETRY_CODES.has(error.code) && failures < FOLLOW_RETRIES) {
+        failures += 1;
+        continue;
+      }
+      throw error;
+    }
+    failures = 0;
+    if (!data || !data.background) return data;
+  }
 }
 
 // A GET that fails on the way, with no answer or a host that is briefly busy
@@ -86,7 +117,9 @@ export async function api(route, body, params = {}) {
       }
     }
   }
-  return send(apiUrl(route, params), { method: 'POST', headers: postHeaders('application/json'), body: JSON.stringify(body) });
+  const headers = { ...postHeaders('application/json'), [BACKGROUND_HEADER]: '1' };
+  const data = await send(apiUrl(route, params), { method: 'POST', headers, body: JSON.stringify(body) });
+  return data && data.background && data.background.id ? follow(data.background) : data;
 }
 
 /**
