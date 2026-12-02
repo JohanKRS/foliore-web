@@ -24,6 +24,12 @@ if (preg_match($blocked, $path) === 1 || str_contains($path, '/..')) {
     return true;
 }
 
+// The script an update leaves to put the previous version back (see app/src/Update/Rescue.php).
+if (preg_match('~^/foliore-rescue-[a-f0-9]{32}\.php$~', $path) === 1 && is_file($root . $path)) {
+    require $root . $path;
+    return true;
+}
+
 $types = [
     'js' => 'text/javascript; charset=utf-8',
     'css' => 'text/css; charset=utf-8',

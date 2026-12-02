@@ -89,6 +89,16 @@ export async function api(route, body, params = {}) {
   return send(apiUrl(route, params), { method: 'POST', headers: postHeaders('application/json'), body: JSON.stringify(body) });
 }
 
+/**
+ * A step of the update this page started: only the update's token, which no
+ * other page has, in X-Foliore-Update. The server may be between two versions
+ * then, so the session is not part of it.
+ */
+export async function apiUpdate(route, token) {
+  const headers = { ...postHeaders('application/json'), 'X-Foliore-Update': token };
+  return send(apiUrl(route), { method: 'POST', headers, body: '{}' });
+}
+
 /** A POST the browser finishes even while the page closes; nothing waits for its answer. */
 export function apiKeepalive(route, body) {
   try {

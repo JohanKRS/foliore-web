@@ -39,7 +39,18 @@ respond @foliorePrivate 403
 
 ## Update
 
-Upload the new files over the old ones, keeping `config.php` and the data folder. The database is updated on the next visit, after a backup copy in `data/backups/`.
+**From Settings › Updates.** An administrator sees the versions on GitHub with what changes in each, and updates in place with one button. Foliore Web downloads the release ZIP, checks it against the SHA-256 GitHub publishes, keeps a copy of its code, `config.php` and every account's database, replaces its files, brings every database up to date and checks that each one opens. Anyone else using Foliore meanwhile sees "Updating" for a few seconds. If something fails once the files have changed, the update undoes itself.
+
+- The copies are in `data/updates/backups/` (the last three are kept). Each one can be gone back to from the same page, and going back keeps a copy of the present first. The books aren't copied: they are linked where the disk allows, and an update never changes them.
+- It needs PHP's `curl` and `zip` extensions and permission for PHP to write the Foliore folder. Without them, the page says what is missing and how to update by hand. In Docker, or in a Git clone, it says how to update those.
+- Foliore asks GitHub (`api.github.com`) for the list only when an administrator checks, and once a day while "Look for new versions once a day" is on. `'updates' => false` in `config.php` turns all of it off.
+
+**By hand.** Upload the new files over the old ones, keeping `config.php` and the data folder. The database is updated on the next visit, after a backup copy in `data/backups/`.
+
+### If an update goes wrong
+
+- If the new version doesn't even start, the page calls a script the old version left next to `index.php` (`foliore-rescue-<random>.php`), which puts the old code and databases back. It answers only the update's own token, works for an hour and deletes itself.
+- If that fails too, put the copy back by hand. It is in `data/updates/backups/<date>-<version>/`: copy what is in its `code/` folder over the Foliore folder (replacing `app/` and `assets/` whole), copy each `db/<key>.sqlite` back (`main.sqlite` to `data/foliore.sqlite`, the others to `data/users/<key>/foliore.sqlite`, deleting the `-wal` and `-shm` files next to them), and delete `.foliore-updating` next to `config.php`.
 
 ## Docker (optional)
 
@@ -51,7 +62,7 @@ docker compose up -d        # then open http://localhost:8080
 ```
 
 - The code stays read-only in the image. `config.php` and the library live in the `foliore-web` volume, mounted at `/var/lib/foliore`; the installer offers `/var/lib/foliore/data` as the data folder.
-- To update, put the new release's files in the folder and run `docker compose up -d --build`. The volume is kept.
+- To update, put the new release's files in the folder and run `docker compose up -d --build`. The volume is kept. Settings › Updates shows the new versions and these steps.
 - Forgot the password: `docker compose exec foliore-web rm /var/lib/foliore/config.php`, then follow [Forgot the password](#forgot-the-password).
 - Put it behind a reverse proxy that serves HTTPS before reaching it from the internet. Set `FOLIORE_TRUSTED_PROXIES` to the proxy's addresses (for example `172.16.0.0/12` on a Docker network) so wrong passwords are slowed down per visitor; it is commented out in `compose.yaml`.
 - Outside Docker, the `FOLIORE_CONFIG_DIR` environment variable does the same: it moves `config.php`, and the default data folder, out of the code's folder.
@@ -219,7 +230,18 @@ O instalador não termina se o navegador conseguir abrir um arquivo de teste den
 
 ### Atualização
 
-Envie os arquivos novos por cima dos antigos, mantendo o `config.php` e a pasta de dados. O banco é atualizado na visita seguinte, depois de uma cópia de segurança em `data/backups/`.
+**Em Configurações › Atualizações.** Um administrador vê as versões do GitHub com o que muda em cada uma e atualiza no lugar com um botão. O Foliore Web baixa o ZIP do release, confere com o SHA-256 que o GitHub publica, guarda uma cópia do código, do `config.php` e do banco de cada conta, troca os arquivos, atualiza todos os bancos e confere que cada um abre. Quem estiver usando o Foliore nessa hora vê "Atualizando" por alguns segundos. Se algo falhar depois que os arquivos mudaram, a atualização se desfaz sozinha.
+
+- As cópias ficam em `data/updates/backups/` (as três últimas são mantidas). Dá para voltar a qualquer uma na mesma página, e voltar guarda antes uma cópia de agora. Os livros não são copiados: são ligados quando o disco permite, e uma atualização nunca mexe neles.
+- Precisa das extensões `curl` e `zip` do PHP e de permissão para o PHP gravar na pasta do Foliore. Sem isso, a página diz o que falta e como atualizar à mão. No Docker, ou num clone do Git, ela diz como atualizar esses.
+- O Foliore só pergunta a lista ao GitHub (`api.github.com`) quando um administrador manda verificar, e uma vez por dia enquanto "Procurar versões novas uma vez por dia" estiver ligado. `'updates' => false` no `config.php` desliga tudo isso.
+
+**À mão.** Envie os arquivos novos por cima dos antigos, mantendo o `config.php` e a pasta de dados. O banco é atualizado na visita seguinte, depois de uma cópia de segurança em `data/backups/`.
+
+#### Se uma atualização der errado
+
+- Se a versão nova nem abrir, a página chama um script que a versão antiga deixou ao lado do `index.php` (`foliore-rescue-<aleatório>.php`), que põe de volta o código e os bancos antigos. Ele só responde ao token da própria atualização, vale por uma hora e se apaga.
+- Se isso também falhar, ponha a cópia de volta à mão. Ela está em `data/updates/backups/<data>-<versão>/`: copie o que está na pasta `code/` por cima da pasta do Foliore (trocando `app/` e `assets/` inteiras), copie cada `db/<chave>.sqlite` de volta (`main.sqlite` para `data/foliore.sqlite`, os outros para `data/users/<chave>/foliore.sqlite`, apagando os arquivos `-wal` e `-shm` ao lado) e apague o `.foliore-updating` ao lado do `config.php`.
 
 ### Docker (opcional)
 
@@ -231,7 +253,7 @@ docker compose up -d        # depois abra http://localhost:8080
 ```
 
 - O código fica somente leitura na imagem. O `config.php` e a biblioteca ficam no volume `foliore-web`, montado em `/var/lib/foliore`; o instalador sugere `/var/lib/foliore/data` como pasta de dados.
-- Para atualizar, coloque os arquivos do release novo na pasta e rode `docker compose up -d --build`. O volume é mantido.
+- Para atualizar, coloque os arquivos do release novo na pasta e rode `docker compose up -d --build`. O volume é mantido. Configurações › Atualizações mostra as versões novas e estes passos.
 - Esqueceu a senha: `docker compose exec foliore-web rm /var/lib/foliore/config.php` e siga [Esqueci a senha](#esqueci-a-senha).
 - Antes de abrir para a internet, coloque um proxy reverso com HTTPS na frente. Defina `FOLIORE_TRUSTED_PROXIES` com os endereços do proxy (por exemplo `172.16.0.0/12` numa rede Docker) para que senhas erradas sejam freadas por visitante; a linha está comentada no `compose.yaml`.
 - Fora do Docker, a variável de ambiente `FOLIORE_CONFIG_DIR` faz o mesmo: tira o `config.php`, e a pasta de dados padrão, da pasta do código.
