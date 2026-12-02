@@ -72,10 +72,12 @@ Tap **Read** and the book opens right there. Your place in the book follows you 
 
 On a phone, a tablet or a computer, Foliore goes on the home screen with its own icon and opens in its own window, without the browser’s bar. No store and no download: the app is your server. On a phone, the bar at the bottom shows the cover of the book you are reading, so you can carry on with one tap.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/phones-en-dark.webp">
-  <img src="docs/images/phones-en-light.webp" alt="The library and a book’s page on a phone, with Kindle, Continue and Share in the bar at the bottom">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/phones-en-dark.webp">
+    <img src="docs/images/phones-en-light.webp" width="680" alt="The library and a book’s page on a phone, with Kindle, Continue and Share in the bar at the bottom">
+  </picture>
+</p>
 
 ### Everything else a personal library needs
 
@@ -372,10 +374,12 @@ Toque em **Ler** e o livro abre ali mesmo. O ponto de leitura vale em todos os a
 
 No celular, no tablet ou no computador, o Foliore vai para a tela inicial com o próprio ícone e abre na própria janela, sem a barra do navegador. Sem loja e sem download: o app é o seu servidor. No celular, a barra de baixo traz a capa do livro que você está lendo, para continuar com um toque.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/phones-pt-dark.webp">
-  <img src="docs/images/phones-pt-light.webp" alt="A biblioteca e a página de um livro no celular, com Kindle, Continuar e Compartilhar na barra de baixo">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/phones-pt-dark.webp">
+    <img src="docs/images/phones-pt-light.webp" width="680" alt="A biblioteca e a página de um livro no celular, com Kindle, Continuar e Compartilhar na barra de baixo">
+  </picture>
+</p>
 
 #### Tudo o que uma biblioteca pessoal precisa
 
