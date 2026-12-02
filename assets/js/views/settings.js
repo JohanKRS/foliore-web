@@ -294,11 +294,13 @@ function ChangePassword({ onChanged }) {
 
   async function submit(event) {
     event.preventDefault();
+    // What the field holds: a password manager may fill it without telling the page.
+    const typed = fieldValue(event.currentTarget, 'current-password', current);
     setBusy(true);
     setError(null);
     setDone(null);
     try {
-      const result = await api('settings/password', { current, new: next, confirm });
+      const result = await api('settings/password', { current: typed, new: next, confirm });
       setCurrent('');
       setNext('');
       setConfirm('');
@@ -329,7 +331,7 @@ function ChangePassword({ onChanged }) {
       <//>`}
       <div class="actions">
         <button type="submit" class="button primary"
-          disabled=${busy || wait > 0 || current === '' || next.length < 8 || mismatch || confirm === ''}>
+          disabled=${busy || wait > 0 || next.length < 8 || mismatch || confirm === ''}>
           ${t('settings.changePassword')}
         </button>
       </div>
@@ -345,10 +347,11 @@ function RecoveryKeyCard() {
 
   async function submit(event) {
     event.preventDefault();
+    const typed = fieldValue(event.currentTarget, 'recovery-password', password);
     setBusy(true);
     setError(null);
     try {
-      const result = await api('settings/recovery-key', { password });
+      const result = await api('settings/recovery-key', { password: typed });
       setPassword('');
       setCreated(result.recoveryKey);
     } catch (failure) {
@@ -370,15 +373,25 @@ function RecoveryKeyCard() {
     <form class="settings-section" onSubmit=${submit}>
       <h2 class="section-title">${t('recovery.settingsTitle')}</h2>
       <p>${t('recovery.settingsBody')}</p>
-      <${PasswordField} id="recovery-password" label=${t('field.password')} value=${password} onInput=${setPassword}
+      <${PasswordField} id="recovery-password" label=${t('field.currentPassword')} value=${password} onInput=${setPassword}
         autocomplete="current-password" />
       ${error && html`<${Notice} tone="danger">
         ${errorText(error)}${wait > 0 ? ` ${t('login.waitFor', { time: formatWait(wait) })}` : ''}
       <//>`}
       <div class="actions">
-        <button type="submit" class="button" disabled=${busy || wait > 0 || password === ''}>${t('recovery.settingsCreate')}</button>
+        <button type="submit" class="button" disabled=${busy || wait > 0}>${t('recovery.settingsCreate')}</button>
       </div>
     </form>`;
+}
+
+/**
+ * The value a form's field shows. A password manager or the phone's autofill
+ * may fill a field without the events the page listens to; the field is
+ * required, so the browser asks for it when it is empty.
+ */
+function fieldValue(form, id, fallback) {
+  const field = form.querySelector(`#${id}`);
+  return field ? field.value : fallback;
 }
 
 function SessionsCard({ settings, onChanged, onSignedOut }) {
