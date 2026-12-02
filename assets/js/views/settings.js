@@ -16,11 +16,13 @@ import { AboutSection } from './about.js';
 import { PublicDomainLinks } from './public-domain.js';
 import { AccountsSection, roleLabel } from './accounts.js';
 import { SharesSection } from './share.js';
+import { UpdatesSection } from './updates.js';
 
 // The section shown on a computer, kept while the page stays open.
 let lastSection = 'profile';
 
 export function SettingsView({ banner, bookCount = 0, trashCount = 0, onSignedOut, onLanguage }) {
+  const chrome = useContext(ChromeContext);
   const [settings, setSettings] = useState(null);
   const [error, setError] = useState(null);
   const [current, setCurrent] = useState(lastSection);
@@ -85,6 +87,8 @@ export function SettingsView({ banner, bookCount = 0, trashCount = 0, onSignedOu
       ] },
     settings.account.role === 'admin' && { id: 'accounts', icon: 'group', label: t('accounts.title'),
       parts: [html`<${AccountsSection} onSignedOut=${onSignedOut} />`] },
+    settings.account.role === 'admin' && { id: 'updates', icon: 'update', label: t('updates.title'), dot: Boolean(chrome.update),
+      parts: [html`<${UpdatesSection} />`] },
     { id: 'about', icon: 'info', label: t('settings.about'),
       parts: [html`<${AboutSection} settings=${settings} />`, bookCount > 0 && html`<${PublicDomainLinks} />`].filter(Boolean) },
   ].filter(Boolean);
@@ -100,6 +104,7 @@ export function SettingsView({ banner, bookCount = 0, trashCount = 0, onSignedOu
                 onClick=${() => { show(group.id); window.scrollTo({ top: 0 }); }}>
                 <span class=${`icon icon-${group.icon}`} aria-hidden="true"></span>
                 <span>${group.label}</span>
+                ${group.dot && html`<span class="nav-dot" aria-label=${t('updates.footer', { version: chrome.update.version })}></span>`}
               </button>
             </li>`)}
         </ul>

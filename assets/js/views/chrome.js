@@ -412,7 +412,7 @@ export function BottomBar({ active, actions = null, selection = null, onLeave })
         ${chrome && html`
           <button type="button" class=${`nav-item nav-account ${mine ? 'active' : ''}`} aria-haspopup="menu" aria-expanded=${Boolean(menu)}
             aria-label=${t('nav.account', { name })} onClick=${(event) => setMenu(event.currentTarget.getBoundingClientRect())}>
-            <span class="nav-icon"><${Avatar} account=${account} size="small" /></span>
+            <span class="nav-icon"><${Avatar} account=${account} size="small" />${chrome.update && html`<span class="nav-dot on-avatar"></span>`}</span>
             <span class="nav-label" aria-hidden="true">${name}</span>
           </button>`}
       </nav>
@@ -512,6 +512,12 @@ function AccountSheet({ chrome, active, from, onClose, onLeave }) {
           </span>
         </div>
         ${link('settings', 'settings', t('nav.settings'))}
+        ${chrome.update && html`
+          <a role="menuitem" class="menu-item menu-update" href="#/settings"
+            onClick=${(event) => { event.preventDefault(); close(() => openSettingsAt('updates-settings')); }}>
+            <span class="icon icon-update" aria-hidden="true"></span>
+            <span class="menu-label">${t('updates.footer', { version: chrome.update.version })}</span>
+          </a>`}
         ${link('trash', 'delete', t('nav.trash'), count > 0 && html`
           <span class="menu-count" aria-label=${t('trash.openCount', { count })}>${count > 99 ? '99+' : count}</span>`)}
         ${install.canPrompt && !install.installed && html`
@@ -546,6 +552,10 @@ function FooterStrip({ chrome, active, online, onLeave }) {
           </span>`}
         <span class="chrome-spacer"></span>
         <span class="footer-version">Foliore ${chrome.version}</span>
+        ${chrome.update && html`
+          <a class="footer-update" href="#/settings" onClick=${(event) => { event.preventDefault(); openSettingsAt('updates-settings'); }}>
+            <span class="icon icon-update" aria-hidden="true"></span>${t('updates.footer', { version: chrome.update.version })}
+          </a>`}
         <a class=${`footer-trash ${inTrash ? 'current' : ''}`} href="#/trash" aria-current=${inTrash ? 'page' : undefined}
           aria-label=${count > 0 ? t('trash.openCount', { count }) : undefined} onClick=${openTrash}>
           <span class="icon icon-delete" aria-hidden="true"></span>${t('nav.trash')}

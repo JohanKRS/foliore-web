@@ -207,7 +207,7 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
 
   // For the header and the bottom bar or strip: the account's menu, the Trash's count, the version and the book being read.
   const chrome = {
-    account, trashCount, version: state.version, onSignedOut, reading: bookBeingRead(books),
+    account, trashCount, version: state.version, update: state.update || null, onSignedOut, reading: bookBeingRead(books),
     onAccount: (changes) => setAccount((current) => ({ ...current, ...changes })),
   };
 
