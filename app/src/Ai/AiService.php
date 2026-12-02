@@ -295,15 +295,18 @@ final class AiService
      * set, the new cover is drawn from it as its sibling (an image edit), so
      * a series keeps one look; if OpenAI cannot draw from an image, it is
      * drawn from the words alone. $set lists the books of the set, for the
-     * look to suit all of them.
+     * look to suit all of them. With $references, covers the reader chose
+     * from the library for other books of the series, the new cover is drawn
+     * from them instead, as one more volume of theirs.
      *
      * @param array{title: string, style: string, prompt: string}|null $reference
      * @param list<string> $set
-     * @return array{bytes: string, prompt: string}
+     * @param list<array{title: string, seriesIndex: ?float, bytes: string}> $references
+     * @return array{bytes: string, prompt: string, fromModel: bool}
      * @throws AiFailure
      */
     public function generateCover(array $draft, string $prompt, string $style, ?array $reference, ?string $model = null, array $set = [],
-        ?string $brief = null, array $tags = [], ?string $notes = null, array $planLines = []): array
+        ?string $brief = null, array $tags = [], ?string $notes = null, array $planLines = [], array $references = []): array
     {
         $series = trim((string) ($draft['seriesName'] ?? ''));
         // The instructions are the same for every cover; what is kept with a cover (and followed by the next ones) is the rest.
@@ -319,6 +322,8 @@ final class AiService
         if ($planLines !== []) {
             // The set's plan carries its direction, and the type every cover shares.
             array_push($lines, ...$planLines);
+        } elseif ($references !== []) {
+            array_push($lines, '', 'Direction for this version, for its motif only (the look comes from the attached covers): ' . $style);
         } else {
             array_push($lines, '', 'Direction for this version: ' . $style);
         }
@@ -331,14 +336,17 @@ final class AiService
                 $lines[] = ($index + 1) . '. ' . $title;
             }
         }
-        // A set's plan already holds what every cover shares.
-        if ($reference !== null && $planLines === []) {
+        // A set's plan, or the covers the reader chose, already hold what every cover shares.
+        if ($reference !== null && $planLines === [] && $references === []) {
             array_push($lines, '', 'Series visual reference to follow in spirit, without copying:',
                 'Reference book: ' . $reference['title'], 'Reference style: ' . $reference['style'], 'Reference prompt: ' . $reference['prompt']);
         }
         array_push($lines, '', 'A strict 2:3 vertical ratio, the cover filling the whole image.');
         $kept = implode("\n", $lines) . "\n";
         $final = CoverDesign::INSTRUCTIONS . "\n\n" . $kept;
+        if ($references !== []) {
+            return $this->fromReferences($final, $kept, $references);
+        }
         if ($model === null) {
             return ['bytes' => $this->openAi->image($final), 'prompt' => $kept, 'fromModel' => false];
         }
@@ -353,6 +361,37 @@ final class AiService
                 throw $failure;
             }
             error_log('[Foliore] AI cover from the model image failed, drawing from words: ' . ($failure->detail ?? ''));
+            return ['bytes' => $this->openAi->image($final), 'prompt' => $kept, 'fromModel' => false];
+        }
+    }
+
+    /**
+     * A cover drawn from the covers the reader chose from the library, as
+     * one more volume of their series; from words alone when the image
+     * model can't take them (fromModel false).
+     *
+     * @param list<array{title: string, seriesIndex: ?float, bytes: string}> $references
+     * @return array{bytes: string, prompt: string, fromModel: bool}
+     */
+    private function fromReferences(string $final, string $kept, array $references): array
+    {
+        $prompt = $final . CoverDesign::drawReferences($references);
+        $images = array_map(static fn (array $reference): string => $reference['bytes'], $references);
+        try {
+            try {
+                return ['bytes' => $this->openAi->editImages($prompt, $images, ['input_fidelity' => 'high']), 'prompt' => $kept, 'fromModel' => true];
+            } catch (AiFailure $failure) {
+                if ($failure->reason !== 'request_failed') {
+                    throw $failure;
+                }
+                // An image model without input_fidelity refuses the parameter.
+                return ['bytes' => $this->openAi->editImages($prompt, $images), 'prompt' => $kept, 'fromModel' => true];
+            }
+        } catch (AiFailure $failure) {
+            if ($failure->reason !== 'request_failed') {
+                throw $failure;
+            }
+            error_log('[Foliore] AI cover from the series\' covers failed, drawing from words: ' . ($failure->detail ?? ''));
             return ['bytes' => $this->openAi->image($final), 'prompt' => $kept, 'fromModel' => false];
         }
     }
@@ -378,8 +417,9 @@ final class AiService
      *
      * @param list<array{id: string, draft: array, brief: ?string}> $books in reading order
      * @param list<string> $tags as CoverDesign::tags() gives them
+     * @param list<array{title: string, seriesIndex: ?float, bytes: string}> $references covers the reader chose from the library as the series' look
      */
-    public function coverPlan(array $books, string $direction, array $tags, ?string $notes): array
+    public function coverPlan(array $books, string $direction, array $tags, ?string $notes, array $references = []): array
     {
         $lines = ['Plan the covers of this set of ' . count($books) . ' books, in this order.', 'Direction for this set: ' . $direction];
         array_push($lines, ...CoverDesign::direction(null, $tags, $notes));
@@ -396,8 +436,14 @@ final class AiService
                 array_push($lines, 'Research brief: ' . trim($book['brief']));
             }
         }
+        if ($references !== []) {
+            array_push($lines, '', CoverDesign::planReferences($references));
+        }
         $instructions = CoverDesign::PLAN_INSTRUCTIONS . "\n\nThe standard every cover of the set meets:\n" . CoverDesign::INSTRUCTIONS . "\n" . CoverDesign::SERIES;
         $body = self::responsesBody($instructions, implode("\n", $lines) . "\n", 'foliore_cover_plan', CoverDesign::planSchema());
+        foreach ($references as $reference) {
+            $body['input'][0]['content'][] = ['type' => 'input_image', 'image_url' => OpenAi::dataUrl($reference['bytes']), 'detail' => 'high'];
+        }
         // The books were researched already: the plan needs no search.
         unset($body['tools'], $body['tool_choice']);
         $plan = CoverDesign::plan(self::payload($this->openAi->response($body)));

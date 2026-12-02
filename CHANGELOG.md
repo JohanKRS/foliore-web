@@ -2,17 +2,20 @@
 
 All notable changes to Foliore Web are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.14.0] - 2026-12-02
 
 ### Added
 
+- **Covers from your library as a series' look.** When covers are drawn for a book of a series, or for several in "Edit in batch", the covers the library already has for the series' other books show up, and you can tick up to four that have the look you want. The plan of the set reads them and keeps their typography, layout, palette, technique and numbering, and every new cover is drawn from them as one more volume, continuing the numbering. This is the only time a cover from the library is shown to the AI, and only the ones you tick. Useful when books of a series arrive at different times, or a new volume comes out. Without any ticked, covers are drawn as before.
 - **A resolution for "Improve cover"**: the same as the cover's, 1.5 times or twice as large, each with the size it makes, next to the cover's own size. A cover smaller than the image API's standard size (1024 × 1536 for a 2:3 cover) comes out at least that large, and the larger scales start from there. Sizes beyond what the API draws (3840 pixels on the longer side, 8.3 megapixels) are turned off, and so are the larger scales with an image model before GPT Image 2, which draws only its standard size. Covers larger than 1024 × 1536 come back as JPEG, so they fit the answer.
 - **The server's PHP in Settings › Updates › Installation**: its version and the checks of the installer again (the extensions Foliore needs and the ones it uses, the limits on memory, time and request size), plus the command line PHP that runs AI requests in the background. Hosts change PHP after Foliore is installed, and choosing another PHP version often turns extensions off: Foliore notes what changed (for example "8.3.14 → 8.4.28 · sodium turned off") and shows it there for 30 days.
 - **A banner when PHP is missing an extension Foliore needs**, on every screen and on the sign-in page, saying which one and where to turn it on; and, for administrators, one when a change of PHP turned off an extension Foliore uses, until one of them opens Settings › Updates. An update doesn't start while an extension Foliore needs is off.
 - **Delete all** in the quarantine (Settings › Updates › Installation), after a confirmation, when it holds more than one item.
+- Servers on 0.12.0 or newer update to this version from Settings › Updates; older ones install it by hand once.
 
 ### Fixed
 
+- **The bottom bar's glass blurred nothing behind it** on phones whenever a book stood in its middle (Continue in the library, Read on a book's page): the glass around the book was drawn inside the bar, which the page transition's name cut off from the page behind it. The bar is now named only while the screen changes, and its glass blurs exactly like the header's.
 - **"Something went wrong on the server" when PHP lacks an extension.** After a host moved to PHP 8.4 with `sodium` turned off, large covers showed the generic cover and no EPUB downloaded, with only "The details are in the PHP error log". Errors now name the extension to turn on ("This server's PHP is missing its sodium extension…"). Nothing was lost: the books open again as soon as it is on.
 - **AI requests cut short by the host.** "Fill in with AI" in "Edit in batch" could end with "The server sent an unexpected answer" and books without a preview. Hostinger's LiteSpeed stops every PHP process of the web server at 120 seconds, whatever `max_execution_time` says, and a request with a web search on a recent model at medium effort takes longer. AI requests now run in the background: the server answers the page at once and does the work in a command line PHP process of its own, which the web server doesn't stop, and the page follows it until it ends. Where that process can't start (no `proc_open` or command line PHP), the work goes on after the answer in the web server, and on LiteSpeed the included `.htaccess` keeps it going (`noabort`). See "Hosting notes" in the README.
 - A request the server or a CDN stopped now says so ("The server ended the request without an answer…", "The server stopped this request before it ended…") instead of "unexpected answer".
@@ -26,6 +29,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 - **The result of an update, a going back or a fix closes by itself.** Once it has been on screen for a moment it stays while the page is open, and the next visit doesn't show it again. A failure stays until it is closed.
 - **Password fields have an eye inside them** that shows or hides the password, instead of a "Show" button beside them, and they are as wide as the other fields. The eye leaves the focus in the field, so a phone's keyboard stays open.
 - The sign-in help no longer says that 0.1.0's user name was "admin".
+- **The header and the bottom bar stay put at the ends of the page** on phones and tablets: the page no longer stretches or bounces past its top or bottom (which also turns off pull-to-refresh in a browser tab).
 - **Covers are kept up to 2560 × 3840** instead of 1400 × 2100, so an improved cover keeps its resolution. This applies to covers set from now on, imported or uploaded; the thumbnails in the grid stay as they were.
 
 ## [0.13.2] - 2026-12-02

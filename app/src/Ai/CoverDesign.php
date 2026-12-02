@@ -62,6 +62,8 @@ final class CoverDesign
     ];
     /** How many versions, or series sets, one request of the page asks for at most. */
     public const MAX_VERSIONS = 4;
+    /** How many covers of the library the person can choose as the series' look. */
+    public const MAX_REFERENCES = 4;
 
     /** Instructions for the research that comes before the drawing. */
     public const BRIEF_INSTRUCTIONS = <<<'TEXT'
@@ -111,6 +113,51 @@ final class CoverDesign
         }
         if ($notes !== null && trim($notes) !== '') {
             array_push($lines, '', 'Notes from the reader, which come first: ' . trim($notes));
+        }
+        return $lines;
+    }
+
+    /**
+     * What the plan of a set makes of the covers the reader chose from the
+     * library as the series' look (attached in this order): the only time a
+     * cover from the library is shown to the AI.
+     *
+     * @param list<array{title: string, seriesIndex: ?float}> $references
+     */
+    public static function planReferences(array $references): string
+    {
+        return "The attached images are covers the reader already has for other books of this series, chosen as the look every new cover must keep, in this order:\n"
+            . self::referenceList($references)
+            . "Base the plan on them instead of inventing a system. Read them closely and write in concept, typography, layout, palette, technique, recurringElement and volumeMark exactly what they show: "
+            . "the typefaces, weights, case, sizes, colours and places of the title, the author's name, the series' name and the volume mark; the grid and margins; the colours; the image-making technique and its finish; the element they repeat; and how each volume is numbered or marked. "
+            . "Continue their numbering for the new books, in the same style, from each book's number in the series, and set the same kinds of words they show (the series' name, for example) and no others. "
+            . "The direction, the style asked for and the notes only shape each new cover's motif, within that system.\n";
+    }
+
+    /**
+     * What the image model makes of the covers the reader chose from the
+     * library, attached to the request in this order.
+     *
+     * @param list<array{title: string, seriesIndex: ?float}> $references
+     */
+    public static function drawReferences(array $references): string
+    {
+        return "\nThe attached images are covers the reader already has for other books of this series, chosen as the look this cover must keep:\n"
+            . self::referenceList($references)
+            . "Draw this book's cover as one more volume of that series: set its words in exactly the same typefaces, weights, sizes, case, letter-spacing, colours and places as the attached covers' words; "
+            . 'keep the same layout grid, palette, illustration technique, recurring graphic element, framing and level of detail; '
+            . "mark the volume as they do, continuing their numbering with this book's own number, and show the same kinds of words they show and no others. "
+            . "Change only the motif, so it fits this book's own story, and the words. Do not copy any attached cover's title or image.\n";
+    }
+
+    /** @param list<array{title: string, seriesIndex: ?float}> $references */
+    private static function referenceList(array $references): string
+    {
+        $lines = '';
+        foreach (array_values($references) as $index => $reference) {
+            $number = $reference['seriesIndex'] ?? null;
+            $lines .= ($index + 1) . '. ' . $reference['title']
+                . ($number === null ? '' : ' (#' . rtrim(rtrim(number_format((float) $number, 2, '.', ''), '0'), '.') . ')') . "\n";
         }
         return $lines;
     }

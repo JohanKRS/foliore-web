@@ -148,10 +148,17 @@ html {
   -webkit-text-size-adjust: 100%;
   /* Chrome on Android flashes a blue box over whatever is tapped; books, buttons and tabs show their own state. */
   -webkit-tap-highlight-color: transparent;
+  /*
+   * No stretch or bounce at the ends of the page: on phones and tablets it
+   * pulls the header and the bottom bar along with the books, and they should
+   * stay put. Lists that scroll inside the page keep their own.
+   */
+  overscroll-behavior-y: none;
 }
 
 body {
   margin: 0;
+  overscroll-behavior-y: none;
   min-height: 100vh;
   font-family: var(--sans);
   font-size: 16px;
@@ -2492,7 +2499,12 @@ button.ghost:hover {
  * in 220 ms); on a tablet Library and the account move aside 54 ms
  * apart and the actions fade in after 220 ms.
  */
-.bottom-bar {
+/*
+ * Named only while the screen changes: a named element isolates what is inside
+ * it, and the bar's glass around the book (its ::before) would then blur
+ * nothing behind it. transition.js sets data-navigation for that time.
+ */
+:root[data-navigation] .bottom-bar {
   view-transition-name: fl-bar;
 }
 
@@ -5154,6 +5166,117 @@ a.tile.away .tile-text {
 }
 
 /* The cover's style: tags that mix and the person's notes, open until closed. */
+/* The covers of a series' other books, to choose as the look of the new ones: one row that scrolls sideways. */
+.series-references {
+  margin: 0.5rem 0 0.75rem;
+  padding: 0.7rem 0.85rem 0.6rem;
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  border-radius: 8px;
+}
+
+.series-references-title {
+  margin: 0 0 0.2rem;
+  font-family: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: normal;
+}
+
+.series-references .hint {
+  margin: 0 0 0.6rem;
+}
+
+.series-references-row {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scroll-snap-type: x proximity;
+}
+
+.series-reference {
+  flex: none;
+  width: 84px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: center;
+  cursor: pointer;
+  scroll-snap-align: start;
+}
+
+.series-reference:disabled {
+  cursor: default;
+}
+
+.series-reference:disabled:not(.selected) .series-reference-frame {
+  opacity: 0.45;
+}
+
+.series-reference-frame {
+  position: relative;
+  display: block;
+  aspect-ratio: 2 / 3;
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+.series-reference img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.series-reference.selected .series-reference-frame {
+  border: 2px solid var(--primary);
+}
+
+.series-reference:focus-visible {
+  outline: none;
+}
+
+.series-reference:focus-visible .series-reference-frame {
+  outline: 3px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.series-reference-check {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--on-accent);
+}
+
+.series-reference-check .icon {
+  width: 15px;
+  height: 15px;
+}
+
+.series-reference-label {
+  display: block;
+  margin-top: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.series-reference.selected .series-reference-label {
+  color: var(--primary);
+  font-weight: 600;
+}
+
 .cover-style {
   margin: 0.5rem 0 0.75rem;
   padding: 0.15rem 0.85rem;
