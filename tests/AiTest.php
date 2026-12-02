@@ -358,39 +358,42 @@ final class AiTest extends TestCase
     public function testEachVoiceHasASampleInTheLanguageItSpeaks(): void
     {
         [$app, $cookies, $csrf, $call] = $this->withKey();
-        $get = fn (array $query) => $this->request($app, 'GET', 'ai/voice-sample', null, $cookies, [], '203.0.113.7', $query);
-        $this->listed[] = ['id' => 'gpt-4o-mini-tts', 'created' => 8];
-        $this->listed[] = ['id' => 'gpt-5-mini-tts', 'created' => 9];
-        $mp3 = 'ID3' . str_repeat("\x00\xff", 200);
+        $offer = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\n";
+        $sample = static fn (array $extra = []): array => $extra + ['voice' => 'cedar', 'language' => 'pt-BR', 'sdp' => $offer];
 
-        // Spoken by the newest speech model the key lists, in the language asked for, with the voice's name.
-        $this->answers[] = ['status' => 200, 'body' => $mp3];
-        $response = $get(['voice' => 'cedar', 'language' => 'pt-BR']);
-        $this->assertSame(200, $response->status, $response->body);
-        $this->assertSame($mp3, $response->body);
-        $this->assertSame('audio/mpeg', $response->headers['Content-Type']);
-        $sent = $this->sent[array_key_last($this->sent)];
-        $this->assertSame('https://api.openai.com/v1/audio/speech', $sent['url']);
-        $this->assertSame(['gpt-5-mini-tts', 'cedar', 'mp3'], [$sent['body']['model'], $sent['body']['voice'], $sent['body']['response_format']]);
-        $this->assertSame('Olá! Eu sou Cedar. Pode me perguntar o que quiser sobre o livro que você está lendo.', $sent['body']['input']);
-        $this->assertTrue(str_starts_with($sent['body']['instructions'], 'Speak in Brazilian Portuguese,'));
+        // A key that lists no voice model has no samples, as it has no voice conversation.
+        self::body($call('GET', 'ai/models'));
+        $this->assertSame('ai_no_voice_model', self::errorCode($call('POST', 'ai/voice-sample', $sample())));
 
-        // Kept: the same voice and language again asks OpenAI nothing.
-        $count = count($this->sent);
-        $this->assertSame($mp3, $get(['voice' => 'cedar', 'language' => 'pt-br'])->body);
-        $this->assertSame($count, count($this->sent));
+        // Spoken by the voice conversation's own model, which only listens and says the sentence in the language asked for.
+        array_push($this->listed, ['id' => 'gpt-realtime', 'created' => 7], ['id' => 'gpt-realtime-mini', 'created' => 8], ['id' => 'gpt-4o-mini-tts', 'created' => 9]);
+        self::body($call('GET', 'ai/models'));
+        $this->answers[] = ['status' => 201, 'body' => "v=0\r\no=OpenAI 1 1 IN IP4 0.0.0.0\r\n"];
+        $this->assertSame(['sdp' => "v=0\r\no=OpenAI 1 1 IN IP4 0.0.0.0\r\n"], self::body($call('POST', 'ai/voice-sample', $sample())));
+        $sent = end($this->sent);
+        $this->assertSame([OpenAi::REALTIME_CALLS, $offer], [$sent['url'], $sent['body']['sdp']]);
+        $session = json_decode($sent['body']['session'], true);
+        $this->assertSame(['realtime', 'gpt-realtime', 'cedar', null], [$session['type'], $session['model'], $session['audio']['output']['voice'],
+            $session['audio']['input']['turn_detection']]);
+        $this->assertTrue(str_contains($session['instructions'], 'say exactly this sentence in Brazilian Portuguese'));
+        $this->assertTrue(str_ends_with($session['instructions'], 'Olá! Eu sou Cedar. Pode me perguntar o que quiser sobre o livro que você está lendo.'));
+        $this->assertFalse(isset($session['tools']), 'a sample looks at no book');
 
-        // A language without its region is the usual one; one Foliore has no sentence for is English.
-        $this->answers[] = ['status' => 200, 'body' => $mp3];
-        $get(['voice' => 'marin', 'language' => 'pt']);
-        $this->assertTrue(str_starts_with($this->sent[array_key_last($this->sent)]['body']['input'], 'Olá! Eu sou Marin.'));
-        $this->answers[] = ['status' => 200, 'body' => $mp3];
-        $get(['voice' => 'marin', 'language' => 'xx-YY']);
-        $this->assertSame("Hi! I'm Marin. Ask me anything about the book you're reading.", $this->sent[array_key_last($this->sent)]['body']['input']);
+        // The model chosen in Settings; a language without its region is the usual one, and one Foliore has no sentence for is English.
+        self::body($call('POST', 'ai/models', ['voiceModel' => 'gpt-realtime-mini']));
+        $this->answers[] = ['status' => 201, 'body' => "v=0\r\n"];
+        self::body($call('POST', 'ai/voice-sample', $sample(['voice' => 'marin', 'language' => 'pt'])));
+        $session = json_decode(end($this->sent)['body']['session'], true);
+        $this->assertSame('gpt-realtime-mini', $session['model']);
+        $this->assertTrue(str_ends_with($session['instructions'], 'Olá! Eu sou Marin. Pode me perguntar o que quiser sobre o livro que você está lendo.'));
+        $this->answers[] = ['status' => 201, 'body' => "v=0\r\n"];
+        self::body($call('POST', 'ai/voice-sample', $sample(['voice' => 'marin', 'language' => 'xx-YY'])));
+        $this->assertTrue(str_ends_with(json_decode(end($this->sent)['body']['session'], true)['instructions'], "Hi! I'm Marin. Ask me anything about the book you're reading."));
 
-        $this->assertSame('invalid_field', self::errorCode($get(['voice' => 'robot', 'language' => 'en'])));
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/voice-sample', $sample(['voice' => 'robot']))));
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/voice-sample', $sample(['sdp' => 'hello']))));
         $this->answers[] = ['status' => 400, 'body' => '{"error":{"message":"Invalid voice."}}'];
-        $this->assertSame('ai_request_failed', self::errorCode($get(['voice' => 'ash', 'language' => 'de'])));
+        $this->assertSame('ai_request_failed', self::errorCode($call('POST', 'ai/voice-sample', $sample(['voice' => 'ash', 'language' => 'de']))));
     }
 
     public function testTheConversationBesideABatchChangesTheBooksAsked(): void

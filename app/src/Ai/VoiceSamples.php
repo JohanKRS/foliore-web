@@ -7,7 +7,7 @@ namespace Foliore\Ai;
 /**
  * What each voice says as its sample in Settings › AI, in the language the
  * voice conversation speaks, so the person hears it as they will in the
- * reader. Spoken once per voice and language, then kept.
+ * reader. The voice conversation's own model says it.
  */
 final class VoiceSamples
 {
@@ -67,17 +67,12 @@ final class VoiceSamples
         return (self::SENTENCES[$language] ?? self::SENTENCES['en-US'])[0];
     }
 
-    /**
-     * What the voice says, and how, for a language as language() gives it.
-     *
-     * @return array{input: string, instructions: string}
-     */
-    public static function sample(string $voice, string $language): array
+    /** What the voice conversation's model is told for a sample: the one sentence to say, and how. */
+    public static function instructions(string $voice, string $language): string
     {
         [$name, $sentence] = self::SENTENCES[$language] ?? self::SENTENCES['en-US'];
-        return [
-            'input' => str_replace('{voice}', ucfirst($voice), $sentence),
-            'instructions' => 'Speak in ' . $name . ', naturally and warmly, as a friendly companion talking about a book, at an easy pace.',
-        ];
+        return 'You are a voice sample in an app\'s settings. When asked to respond, say exactly this sentence in ' . $name
+            . ', naturally and warmly, as a friendly companion talking about a book, at an easy pace, and say nothing else: '
+            . str_replace('{voice}', ucfirst($voice), $sentence);
     }
 }

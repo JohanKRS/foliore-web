@@ -118,33 +118,58 @@ final class AiController
     }
 
     /**
-     * A voice's sample for Settings › AI, as MP3: a sentence in the language
-     * the voice conversation speaks, read by the speech model the key lists.
-     * Each voice and language is spoken once and kept.
+     * A voice's sample for Settings › AI, spoken by the voice conversation's
+     * own model, so it sounds as it will in the reader: a short conversation
+     * that only listens, started here with the key like ai/voice-call, in
+     * which the model says one sentence in the language chosen.
      */
     public function voiceSample(Request $request): Response
     {
         $session = Guard::session($this->app, $request);
-        $voice = $request->query['voice'] ?? null;
+        $data = $request->json();
+        $voice = $data['voice'] ?? null;
         if (!is_string($voice) || !in_array($voice, AiSettings::VOICES, true)) {
             throw new HttpError(400, 'invalid_field', 'Unknown voice.', ['field' => 'voice']);
         }
-        $language = VoiceSamples::language(is_string($request->query['language'] ?? null) ? $request->query['language'] : '');
-        $dir = $this->app->libraryDir() . '/tmp/ai/voices';
-        $path = $dir . '/' . $voice . '-' . $language . '.mp3';
-        $bytes = is_file($path) ? (string) @file_get_contents($path) : '';
-        if ($bytes === '') {
-            $apiKey = $this->apiKey(Guard::libraryKey($this->app, $session));
-            $model = $this->modelList($apiKey, false)['speech'][0]['id'] ?? OpenAi::FALLBACK_SPEECH;
-            $sample = VoiceSamples::sample($voice, $language);
-            $bytes = $this->call(fn (): string => (new OpenAi($apiKey, $this->app->openAiPost))->speech($model, $voice, $sample['input'], $sample['instructions']));
-            if ((is_dir($dir) || @mkdir($dir, 0750, true)) && @file_put_contents($path . '.part', $bytes, LOCK_EX) === strlen($bytes)) {
-                @rename($path . '.part', $path);
-            }
+        $offer = self::offer($data);
+        $language = VoiceSamples::language(is_string($data['language'] ?? null) ? $data['language'] : '');
+        $apiKey = $this->apiKey(Guard::libraryKey($this->app, $session));
+        [$model] = $this->voiceModel($apiKey);
+        $config = [
+            'type' => 'realtime',
+            'model' => $model,
+            'instructions' => VoiceSamples::instructions($voice, $language),
+            'audio' => ['input' => ['turn_detection' => null], 'output' => ['voice' => $voice]],
+        ];
+        $answer = $this->call(fn (): string => (new OpenAi($apiKey, $this->app->openAiPost))->realtimeCall($offer, $config));
+        return Response::json(['sdp' => $answer]);
+    }
+
+    /** The browser's WebRTC offer, which goes to OpenAI as it is. */
+    private static function offer(array $data): string
+    {
+        $offer = $data['sdp'] ?? null;
+        if (!is_string($offer) || strlen($offer) > 32768 || !str_starts_with($offer, 'v=0')) {
+            throw new HttpError(400, 'invalid_field', 'sdp must be the offer.', ['field' => 'sdp']);
         }
-        $response = new Response(200, $bytes, 'audio/mpeg');
-        $response->headers['Cache-Control'] = 'private, max-age=86400';
-        return $response;
+        return $offer;
+    }
+
+    /**
+     * The voice conversation's model: the one chosen, or the newest the key
+     * lists; and the key's list when it was read.
+     *
+     * @return array{0: string, 1: ?array}
+     */
+    private function voiceModel(string $apiKey): array
+    {
+        $chosen = $this->settings()->models();
+        $list = $chosen['voiceModel'] === null ? $this->modelList($apiKey, false) : null;
+        $model = $chosen['voiceModel'] ?? ($list['voice'][0]['id'] ?? null);
+        if ($model === null) {
+            throw new HttpError(409, 'ai_no_voice_model');
+        }
+        return [$model, $list];
     }
 
     /** The text model and its effort, and the image model and its quality. */
@@ -318,10 +343,7 @@ final class AiController
         $session = Guard::session($this->app, $request);
         $data = $request->json();
         $bookId = $this->requireBook($data['id'] ?? null);
-        $offer = $data['sdp'] ?? null;
-        if (!is_string($offer) || strlen($offer) > 32768 || !str_starts_with($offer, 'v=0')) {
-            throw new HttpError(400, 'invalid_field', 'sdp must be the offer.', ['field' => 'sdp']);
-        }
+        $offer = self::offer($data);
         $sections = $data['sections'] ?? null;
         if (!is_int($sections) || $sections < 1 || $sections > 10000) {
             throw new HttpError(400, 'invalid_field', 'sections must count the book\'s sections.', ['field' => 'sections']);
@@ -340,11 +362,7 @@ final class AiController
         $key = Guard::libraryKey($this->app, $session);
         $apiKey = $this->apiKey($key);
         $chosen = $this->settings()->models();
-        $list = $chosen['voiceModel'] === null ? $this->modelList($apiKey, false) : null;
-        $model = $chosen['voiceModel'] ?? ($list['voice'][0]['id'] ?? null);
-        if ($model === null) {
-            throw new HttpError(409, 'ai_no_voice_model');
-        }
+        [$model, $list] = $this->voiceModel($apiKey);
         $transcribe = ($list ?? $this->modelList($apiKey, false))['transcribe'][0]['id'] ?? OpenAi::FALLBACK_TRANSCRIBE;
         $metadata = (new Books($this->app->pdo()))->get($bookId)['metadata'];
         $book = ['title' => $metadata['title'], 'authors' => $metadata['authors'], 'language' => $metadata['language'], 'series' => $metadata['seriesName']];
