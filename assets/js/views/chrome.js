@@ -13,8 +13,9 @@
 // desktop apps have it: Foliore and the screen's name on the left; Library, the
 // screen's own actions, the AI's work (see ai-activity.js) and the account's
 // menu (All covers, the Conversations, Settings, Install and Sign out) on the
-// right. A thin strip at the bottom shows the connection, the version and the
-// Trash. Both edges line up with the library's grid.
+// right. The book being read is at the top of the library there (see
+// ContinueShelf in library.js). A thin strip at the bottom shows the
+// connection, the version and the Trash. Both edges line up with the library's grid.
 
 import { assetUrl, createContext, html, useContext, useEffect, useRef, useState } from '../lib.js';
 import { api } from '../api.js';

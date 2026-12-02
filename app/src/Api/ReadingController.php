@@ -11,6 +11,7 @@ use Foliore\Http\Response;
 use Foliore\Library\Books;
 use Foliore\Json\JsonObject;
 use Foliore\Library\Reading;
+use Foliore\Storage\Database;
 
 /**
  * The reader's positions and bookmarks, in the Foliore app's records. The
@@ -35,6 +36,9 @@ final class ReadingController
      * The reader moved through the book (locator), or only measured where it
      * is after laying the chapter out (fraction, for the library's progress).
      * at: when a position read offline was taken, in epoch milliseconds.
+     * The answer has the clock of the position the server now keeps (null
+     * without one), so that an open reader can tell a place saved later by
+     * another browser from its own.
      */
     public function position(Request $request): Response
     {
@@ -42,7 +46,42 @@ final class ReadingController
         $data = $request->json();
         $book = $this->book($data['id'] ?? null);
         $saved = $this->save($book, $data);
-        return Response::json(['saved' => $saved]);
+        $kept = $this->reading()->position($book['id'], $book['originalHashSha256']);
+        return Response::json(['saved' => $saved, 'clock' => $kept === null ? null : (int) $kept->int('clock')]);
+    }
+
+    /**
+     * POST reading/finished { ids, finished }: marks books read, or not read
+     * (which takes their progress and place away). Answers with each book's
+     * reading activity as the library lists it.
+     */
+    public function finished(Request $request): Response
+    {
+        Guard::session($this->app, $request);
+        $data = $request->json();
+        $ids = $data['ids'] ?? null;
+        if (!is_array($ids) || $ids === [] || count($ids) > 10000) {
+            throw new HttpError(400, 'invalid_field', 'ids must be a list of books.', ['field' => 'ids']);
+        }
+        if (!is_bool($data['finished'] ?? null)) {
+            throw new HttpError(400, 'invalid_field', 'finished must be true or false.', ['field' => 'finished']);
+        }
+        $books = array_map(fn (mixed $id): array => $this->book($id), array_values($ids));
+        $reading = $this->reading();
+        $out = [];
+        Database::transaction($this->app->pdo(), function () use ($books, $reading, $data): void {
+            foreach ($books as $book) {
+                if ($data['finished']) {
+                    $reading->markFinished($book['id'], $book['originalHashSha256']);
+                } else {
+                    $reading->markUnread($book['id']);
+                }
+            }
+        });
+        foreach ($books as $book) {
+            $out[$book['id']] = $reading->activityOf($book['id'], $book['originalHashSha256']);
+        }
+        return Response::json(['reading' => $out]);
     }
 
     public function addBookmark(Request $request): Response

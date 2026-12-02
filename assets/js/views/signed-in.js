@@ -11,7 +11,7 @@ import { resetAiStatus } from './ai.js';
 import { Notice, PhpMissingNotice, Snackbar } from './common.js';
 import { ChromeContext, openSettingsAt } from './chrome.js';
 import { BookView } from './book.js';
-import { LibraryView, forgetLibraryPlace, libraryNeighbours, returningFrom } from './library.js';
+import { LibraryView, booksBeingRead, forgetLibraryPlace, libraryNeighbours, returningFrom } from './library.js';
 import { SettingsView } from './settings.js';
 import { TrashView } from './trash.js';
 import { CoversView } from './covers.js';
@@ -29,11 +29,10 @@ function routeFromHash() {
   return { page: PAGES.includes(path) ? path : 'library' };
 }
 
-/** The book being read: the one opened last that is not at its end yet. For the bottom bar's Continue. */
+/** The book being read: the one opened last that is not finished. For the bottom bar's Continue. */
 function bookBeingRead(books) {
-  const open = (books || []).filter((book) => book.reading && book.reading.lastReadAt && !(book.reading.fraction >= 0.995));
-  if (!open.length) return null;
-  const book = open.reduce((latest, next) => (next.reading.lastReadAt > latest.reading.lastReadAt ? next : latest));
+  const [book] = booksBeingRead(books);
+  if (!book) return null;
   return { id: book.id, title: book.title, cover: coverUrl(book.id, book.cover), fraction: book.reading.fraction ?? null };
 }
 
@@ -79,11 +78,13 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
   const [shortcutsList] = useShortcutsList();
   const reloadTimer = useRef(null);
   const reloading = useRef(null);
+  const loadedAt = useRef(0);
 
   const loadBooks = useCallback(async (first = false) => {
     try {
       // The first list may already be on its way, asked for as the page started (see books.js).
       const result = await (first === true ? loadList() : api('books'));
+      loadedAt.current = Date.now();
       rememberSummaries(result.books);
       setBooks(result.books);
       setTrashCount(result.trash || 0);
@@ -143,6 +144,22 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
       resetAiStatus();
     };
   }, []);
+
+  // Back to this tab or app: the books may have been read, added or changed in another browser meanwhile.
+  useEffect(() => {
+    const back = () => {
+      if (document.visibilityState !== 'visible' || navigator.onLine === false) return;
+      if (Date.now() - loadedAt.current < 15000) return;
+      loadedAt.current = Date.now();
+      loadBooks();
+    };
+    document.addEventListener('visibilitychange', back);
+    window.addEventListener('focus', back);
+    return () => {
+      document.removeEventListener('visibilitychange', back);
+      window.removeEventListener('focus', back);
+    };
+  }, [loadBooks]);
 
   // The screen shown, for the hash listener (the library and a book slide into each other).
   const shown = useRef(route);

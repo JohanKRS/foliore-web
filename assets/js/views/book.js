@@ -14,7 +14,7 @@ import { Cover } from './library.js';
 import { sendToKindle } from '../kindle.js';
 import { KindleProgress, KindleResult, kindleFailure } from './kindle.js';
 import { ShareFlow } from './share.js';
-import { knownBook, loadDetails, prefetchDetails, rememberDetails } from '../books.js';
+import { isFinished, isReread, knownBook, loadDetails, markFinished, prefetchDetails, rememberDetails } from '../books.js';
 import { dialogOpen, nothingFocused, shortcut, typing, usingKeyboard } from '../keys.js';
 
 // Covers go up as JPEG no larger than the server keeps (2560 × 3840,
@@ -534,7 +534,14 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     const text = run.em ? html`<em>${run.text}</em>` : run.text;
     return run.strong ? html`<strong>${text}</strong>` : text;
   });
-  const readLabel = t(book.reading?.fraction != null ? 'book.continueReading' : 'reader.read');
+  // Read or not, by hand: not read, its progress and its place go, and it opens from the start.
+  const finished = isFinished(book);
+  const toggleFinished = () => run('finished', async () => {
+    const reading = await markFinished([book.id], !finished);
+    updated({ ...book, reading: reading[book.id] || null });
+  });
+  const finishedLabel = t(finished ? 'book.markUnread' : 'book.markRead');
+  const readLabel = t(book.reading?.fraction != null && (!finished || isReread(book)) ? 'book.continueReading' : 'reader.read');
   const saveLabel = busy === 'save' ? t('status.saving') : t('action.save');
   const exportLabel = busy === 'download' ? t('book.preparing') : t('book.export');
 
@@ -543,7 +550,11 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     { icon: 'mail', label: t('kindle.button'), onClick: sendKindle, disabled: working },
     dirty
       ? { icon: 'save', label: t('action.save'), form: formId, primary: true, disabled: working }
-      : { icon: 'read', label: readLabel, href: readHref, primary: true, cover: coverUrl(book.id, book.cover), progress: book.reading?.fraction ?? null },
+      : {
+        icon: 'read', label: readLabel, href: readHref, primary: true, cover: coverUrl(book.id, book.cover),
+        // A book read shows no progress around its cover, as in the library.
+        progress: finished && !isReread(book) ? null : book.reading?.fraction ?? null,
+      },
     { icon: 'share', label: t('share.button'), onClick: share, disabled: working },
   ];
 
@@ -552,6 +563,8 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     <${ChromeButton} icon="download" label=${exportLabel} disabled=${working} onClick=${downloadEpub} />
     <${ChromeButton} icon="share" label=${t('share.button')} disabled=${working} onClick=${share} />
     <${ChromeButton} icon="mail" label=${t('kindle.button')} disabled=${working} onClick=${sendKindle} />
+    <${ChromeButton} icon=${finished ? 'done' : 'done-outline'} label=${finishedLabel} pressed=${finished}
+      disabled=${working} onClick=${toggleFinished} />
     ${dirty
       ? html`<${ChromeTextButton} icon="save" label=${saveLabel} form=${formId} disabled=${working} />`
       : html`<${ChromeTextButton} icon="read" label=${readLabel} href=${readHref} />`}`;
@@ -564,13 +577,20 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
           <${Cover} title=${book.title} authors=${book.authors} src=${coverSrc}
             toneKey=${book.id} large=${true} alt=${t('book.coverOf', { title: book.title })} />
         </a>
-        <div class="book-headline">
-          <h2 class="headline-title">${draft.title.trim() || book.title}</h2>
-          <p class="headline-author">${firstAuthor || t('book.unknownAuthor')}</p>
-          ${series && html`
-            <p class="headline-series">
-              <span class="icon icon-bookmark" aria-label=${t('edit.field.series')}></span><span>${series}</span>
-            </p>`}
+        <div class=${wide ? 'book-headline' : 'book-headline-row'}>
+          <div class=${wide ? undefined : 'book-headline'}>
+            <h2 class="headline-title">${draft.title.trim() || book.title}</h2>
+            <p class="headline-author">${firstAuthor || t('book.unknownAuthor')}</p>
+            ${series && html`
+              <p class="headline-series">
+                <span class="icon icon-bookmark" aria-label=${t('edit.field.series')}></span><span>${series}</span>
+              </p>`}
+          </div>
+          ${!wide && html`
+            <button type="button" class="done-toggle" aria-pressed=${finished} title=${finishedLabel}
+              disabled=${working} onClick=${toggleFinished}>
+              <span class=${`icon icon-${finished ? 'done' : 'done-outline'}`} aria-hidden="true"></span>${t('book.finished')}
+            </button>`}
         </div>
       </div>
 

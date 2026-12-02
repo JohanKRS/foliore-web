@@ -7,7 +7,7 @@ import { BatchEditDialog } from './edit.js';
 import { AiBatchFillDialog, AiSeriesCoversDialog } from './ai-batch.js';
 import { useOpening } from '../conversations.js';
 import { useAiStatus } from './ai.js';
-import { BottomBar, ChromeButton, TopChrome, openSettingsAt } from './chrome.js';
+import { BottomBar, ChromeButton, TopChrome, openSettingsAt, useWide } from './chrome.js';
 import { useInstall } from '../pwa.js';
 import { useKeptIds, useOnline } from '../offline.js';
 import { sendToKindle } from '../kindle.js';
@@ -15,7 +15,7 @@ import { KindleBatchDialog, KindleProgress, KindleResult, kindleFailure } from '
 import { PublicDomainLinks } from './public-domain.js';
 import { SHARE_MAX_BOOKS, ShareFlow } from './share.js';
 import { pageReady } from '../transition.js';
-import { prefetchDetails } from '../books.js';
+import { FINISHED, isFinished, isReread, markFinished, prefetchDetails } from '../books.js';
 import { dialogOpen, shortcut, typing, usingKeyboard } from '../keys.js';
 
 // The library's display options are kept in this browser, like the app keeps them on the phone.
@@ -176,7 +176,8 @@ function sortBooks(books, sort) {
   const byTitle = (a, b) => collator.compare(a.title || '', b.title || '');
   const missingLast = (a, b) => (a === null) - (b === null);
   const newest = (a, b) => (b.importedAt || '').localeCompare(a.importedAt || '') || byTitle(a, b);
-  const readAt = (book) => book.reading?.lastReadAt ?? null;
+  // A book marked read by hand without being opened here has no time it was read.
+  const readAt = (book) => book.reading?.lastReadAt || null;
   const compare = {
     importedNewest: newest,
     // Books never opened keep the newest-first order below the ones being read.
@@ -317,8 +318,91 @@ export function Cover({ title, authors, src, toneKey, alt = '', large = false, s
     </span>`;
 }
 
-/** The share of the book read here, as a whole percent; 0 hides the bar, as in the app. */
-const readPercent = (book) => (typeof book.reading?.fraction === 'number' ? Math.min(100, Math.max(0, Math.floor(book.reading.fraction * 100))) : 0);
+/** A book opened and not finished: the ones Continue offers, the last read first. */
+export function booksBeingRead(books) {
+  return (books || [])
+    .filter((book) => book.reading && book.reading.lastReadAt && !(book.reading.fraction >= FINISHED)
+      && (!isFinished(book) || isReread(book)))
+    .sort((a, b) => b.reading.lastReadAt - a.reading.lastReadAt);
+}
+
+/**
+ * Continue reading, on a computer: the book read last or, when more than one
+ * is being read, the last two side by side, each opening the reader where it
+ * was left. The phone has the book being read in its bottom bar instead.
+ */
+function ContinueShelf({ books }) {
+  const shown = booksBeingRead(books).slice(0, 2);
+  if (!shown.length) return null;
+  return html`
+    <div class=${`continue-shelf ${shown.length > 1 ? 'two' : ''}`} style=${{ '--shelf': shown.length }}>
+      ${shown.map((book) => {
+        const fraction = typeof book.reading.fraction === 'number' ? Math.min(1, Math.max(0, book.reading.fraction)) : null;
+        const percent = fraction === null ? null : Math.floor(fraction * 100);
+        const author = authorsLabel(book.authors);
+        return html`
+          <a key=${book.id} class="continue-card" href=${`index.php?read=${encodeURIComponent(book.id)}`}
+            aria-label=${t('book.continueTitle', { title: book.title })}>
+            <span class="continue-cover">
+              <${Cover} title=${book.title} authors=${book.authors} src=${coverUrl(book.id, book.cover)} toneKey=${book.id} />
+            </span>
+            <span class="continue-text">
+              <span class="continue-title">${book.title}</span>
+              <span class="continue-author">${[author, percent !== null && t('reader.percent', { percent })].filter(Boolean).join(' · ')}</span>
+              ${fraction !== null && html`<span class="continue-progress" style=${{ '--read': fraction }} aria-hidden="true"></span>`}
+            </span>
+            <span class="continue-go" aria-hidden="true">
+              <span class="icon icon-read"></span><span class="continue-go-label">${t('book.continueReading')}</span>
+            </span>
+          </a>`;
+      })}
+    </div>`;
+}
+
+/**
+ * The share of the book read here, as a whole percent; 0 hides the bar, as in
+ * the app. A book read has its ✓ instead, until it is opened again.
+ */
+const readPercent = (book) => {
+  if (isFinished(book) && !isReread(book)) return 0;
+  return typeof book.reading?.fraction === 'number' ? Math.min(100, Math.max(0, Math.floor(book.reading.fraction * 100))) : 0;
+};
+
+/**
+ * The title, and a ✓ in a full circle right after its last word when the book
+ * is read. A title cut at two lines would cut its ✓ too: the ✓ then stands
+ * after the two lines instead (the class cut, set as the tile's width changes).
+ */
+function TileTitle({ book }) {
+  const ref = useRef(null);
+  const done = isFinished(book);
+  useLayoutEffect(() => {
+    const title = ref.current;
+    if (!done || !title) return undefined;
+    let width = -1;
+    const fit = () => {
+      if (title.clientWidth === width) return;
+      width = title.clientWidth;
+      title.classList.remove('cut');
+      const text = title.firstElementChild;
+      title.classList.toggle('cut', text.scrollHeight > text.clientHeight + 1 || text.scrollWidth > text.clientWidth + 1);
+    };
+    fit();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const watch = new ResizeObserver(fit);
+    watch.observe(title);
+    return () => watch.disconnect();
+  }, [done, book.title]);
+  if (!done) return html`<span class="tile-title">${book.title}</span>`;
+  const title = String(book.title || '').trim();
+  const at = title.lastIndexOf(' ');
+  const mark = html`<span class="icon icon-done tile-done" aria-hidden="true"></span>`;
+  return html`
+    <span ref=${ref} class="tile-title done">
+      <span>${at > 0 ? title.slice(0, at + 1) : ''}<span class="tile-title-end">${at > 0 ? title.slice(at + 1) : title}${mark}</span></span>${mark}
+      <span class="visually-hidden">${t('book.finished')}</span>
+    </span>`;
+}
 
 /**
  * One book. Outside selection it is a link to the book's page, with a round
@@ -342,7 +426,7 @@ function BookTile({ book, options, batch, selected, away, onPick }) {
       <span class="tile-check" aria-hidden="true" title=${batch ? undefined : t('library.selectBook')}></span>
     </span>
     <span class=${`tile-text ${showText ? '' : 'bare'}`}>
-      ${options.showTitle && html`<span class="tile-title">${book.title}</span>`}
+      ${options.showTitle && html`<${TileTitle} book=${book} />`}
       ${options.showAuthor && html`<span class="tile-author">${authorsLabel(book.authors)}</span>`}
       ${series && html`<span class="tile-series">${series}</span>`}
     </span>`;
@@ -460,10 +544,12 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
   // A series' covers or a batch opened again from the AI's list: its own dialog, on the books still here.
   const [reopened, setReopened] = useState(null);
   const [notice, setNotice] = useState(null);
+  const [marking, setMarking] = useState(false);
   const [kindle, setKindle] = useState(null);
   // The books being shared (see share.js), from the tap on Share until its menu or dialog closes.
   const [sharing, setSharing] = useState(null);
   const ai = useAiStatus();
+  const wide = useWide();
   useOpening((conversation) => conversation.kind === 'series-covers' || conversation.kind === 'batch', setReopened);
   // Without a connection, the books not kept in this browser are shown faded: they do not open.
   const online = useOnline();
@@ -734,6 +820,21 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
     }
   }
 
+  /** Marks the books chosen read, or not read (their progress and place go: they open from the start). */
+  async function finishSelected(finished) {
+    setNotice(null);
+    setMarking(true);
+    try {
+      await markFinished(selectedIds, finished);
+      endBatch();
+      await onReload();
+    } catch (failure) {
+      setNotice({ tone: 'danger', text: errorText(failure) });
+    } finally {
+      setMarking(false);
+    }
+  }
+
   /** Shares the selection: the phone's share menu, or a link to copy (see share.js). */
   function shareSelected() {
     setNotice(null);
@@ -741,7 +842,6 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
       setNotice({ tone: 'danger', text: t('share.limit', { max: SHARE_MAX_BOOKS }) });
       return;
     }
-    const byId = new Map((books || []).map((book) => [book.id, book]));
     setSharing(selectedIds.map((id) => byId.get(id)).filter(Boolean).map((book) => ({ id: book.id, title: book.title, authors: book.authors })));
   }
 
@@ -755,7 +855,10 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
 
   // While books are being chosen the header counts them and the bars hold what to do with them (see TopChrome).
   const none = selected.size === 0;
-  const working = Boolean(kindle && kindle.progress) || Boolean(sharing);
+  const working = Boolean(kindle && kindle.progress) || Boolean(sharing) || marking;
+  // Read, or Not read when every book chosen is read already.
+  const byId = useMemo(() => new Map((books || []).map((book) => [book.id, book])), [books]);
+  const allRead = !none && selectedIds.every((id) => isFinished(byId.get(id)));
   const selection = batch && {
     label: t('library.selectBooks'),
     title: none ? t('library.selectBooks') : t('batch.selected', { count: selected.size }),
@@ -770,6 +873,10 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
       { icon: 'edit', label: t('batch.edit'), short: t('action.edit'), disabled: none || working, onClick: () => setDialog('edit') },
       { icon: 'mail', label: t('kindle.button'), disabled: none || working, onClick: sendSelected },
       { icon: 'share', label: t('share.button'), disabled: none || working, onClick: shareSelected },
+      {
+        icon: allRead ? 'remove-done' : 'done-outline', label: t(allRead ? 'book.unfinished' : 'book.finished'),
+        disabled: none || working, onClick: () => finishSelected(!allRead),
+      },
       { icon: 'delete', label: t('action.delete'), danger: true, disabled: none, onClick: trashSelected },
     ],
   };
@@ -801,6 +908,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
       ${books && books.length === 0 && html`<${EmptyLibrary} onPick=${pickFiles} />`}
 
       ${hasBooks && html`
+        ${wide && !batch && !searching && html`<${ContinueShelf} books=${books} />`}
         ${filtered && html`
           <p class="filters-line">
             ${t('library.filteredBy', { filters: t(`seriesFilter.${options.series}`) })}
@@ -837,7 +945,6 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
           onAi=${(kind) => setDialog(`ai-${kind}`)}
           onDone=${async (count) => { setDialog(null); endBatch(); await onReload(); setNotice(t('batch.done', { count })); }} />`}
       ${(dialog === 'ai-fill' || dialog === 'ai-covers') && (() => {
-        const byId = new Map((books || []).map((book) => [book.id, book]));
         const chosen = selectedIds.map((id) => byId.get(id)).filter(Boolean);
         const done = (message) => async (count) => { setDialog(null); endBatch(); await onReload(); setNotice(t(message, { count })); };
         return dialog === 'ai-fill'

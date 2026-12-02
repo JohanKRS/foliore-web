@@ -174,16 +174,45 @@ export function useKeptIds(enabled) {
   return enabled ? ids : null;
 }
 
-/** Where the book was left in this browser: { locator, at }. */
+/**
+ * Where the book was left in this browser: { locator, at, waiting }. waiting
+ * is true while the place, read without a connection, has not reached the
+ * server; false once it went there (places kept by older versions have none).
+ */
 export function placeHere(account, id) {
   return read(`${PLACE_KEY}${account}.${id}`);
+}
+
+/**
+ * The place to open the book at: the server's, which holds the latest place
+ * read in any browser, unless the one left here was read offline after it
+ * and has not reached the server yet. server is GET reading's position.
+ */
+export function placeToOpen(here, server) {
+  if (!here) return server?.locator || null;
+  // A place the server had and no longer has: the book was marked not read, from the start.
+  if (!server) return here.waiting === false ? null : here.locator;
+  // Older versions did not say whether the place was sent: the newer of the two, as before.
+  const unsent = here.waiting === true || here.waiting === undefined;
+  return unsent && here.at > (server.clock || 0) ? here.locator : server.locator;
+}
+
+/** Forgets where these books were in this browser, read or waiting: they were marked not read. */
+export function forgetPlaces(account, ids) {
+  if (!account) return;
+  const pending = read(PENDING_KEY) || {};
+  for (const id of ids) {
+    write(`${PLACE_KEY}${account}.${id}`, null);
+    delete pending[`${account}:${id}`];
+  }
+  write(PENDING_KEY, pending);
 }
 
 /** Remembers where the book is in this browser; offline, the place also waits for the server. */
 export function rememberPlace(account, id, { locator, fraction }, offline) {
   if (!account) return;
   const at = Date.now();
-  if (locator) write(`${PLACE_KEY}${account}.${id}`, { locator, at });
+  if (locator) write(`${PLACE_KEY}${account}.${id}`, { locator, at, waiting: Boolean(offline) });
   if (!offline) return;
   const pending = read(PENDING_KEY) || {};
   const key = `${account}:${id}`;
@@ -232,6 +261,10 @@ export function sendPending(account) {
       // A newer place read meanwhile stays for the next time.
       if (now[key] && now[key].at === item.at && now[key].fraction === item.fraction) delete now[key];
       write(PENDING_KEY, now);
+      // The place kept here reached the server: from now on the server's place, maybe newer from elsewhere, counts.
+      const placeKey = `${PLACE_KEY}${account}.${item.id}`;
+      const place = read(placeKey);
+      if (place && place.waiting && place.at === item.at) write(placeKey, { ...place, waiting: false });
     }
   })().finally(() => { sending = null; });
   return sending;

@@ -4594,6 +4594,136 @@ a.tile.away .tile-text {
 }
 
 /*
+ * Continue reading, on a computer: the books being read, the last one or the
+ * last two side by side, above the grid and as wide as it. The phone has the
+ * book being read in its bottom bar instead.
+ */
+.continue-shelf {
+  display: grid;
+  grid-template-columns: repeat(var(--shelf, 1), minmax(0, 1fr));
+  gap: 28px;
+  margin: 0 0 28px;
+}
+
+.continue-card {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-width: 0;
+  padding: 14px 18px 14px 14px;
+  border: 1px solid color-mix(in srgb, var(--line) 50%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--surface-variant) 55%, transparent);
+  color: inherit;
+  text-decoration: none;
+  transition: background-color 120ms var(--fast-out-slow-in);
+}
+
+.continue-card:hover {
+  background: color-mix(in srgb, var(--surface-variant) 85%, transparent);
+}
+
+.continue-cover {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 54px;
+  height: 80px;
+  overflow: hidden;
+  border-radius: 3px;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 20%);
+}
+
+.continue-cover .cover {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.continue-cover .cover.placeholder {
+  padding: 8px;
+}
+
+.continue-cover .placeholder-title {
+  font-size: 9px;
+  line-height: 1.15;
+}
+
+.continue-cover .placeholder-author {
+  display: none;
+}
+
+.continue-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.continue-title {
+  overflow: hidden;
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.continue-author {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.continue-progress {
+  width: min(220px, 100%);
+  height: 4px;
+  margin-top: 8px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--brass) calc(var(--read, 0) * 100%), color-mix(in srgb, var(--line) 70%, transparent) 0);
+}
+
+.continue-go {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 18px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.continue-go .icon {
+  width: 20px;
+  height: 20px;
+}
+
+/* Two side by side in a narrower window: the button keeps only its icon. */
+@media (max-width: 1099px) {
+  .continue-shelf.two .continue-go {
+    padding: 0 11px;
+  }
+
+  .continue-shelf.two .continue-go .continue-go-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+}
+
+/*
  * The round marker on a cover, top left (the status badge is top right). While
  * books are being chosen it is on every book; before that, on a computer, it
  * appears under the mouse, and clicking it starts choosing.
@@ -4677,6 +4807,54 @@ a.tile.away .tile-text {
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
+}
+
+/*
+ * A book read: a ✓ in a full circle right after the title's last word. When
+ * the title is cut at two lines (cut), the ✓ stands after the two lines.
+ */
+.tile-title.done {
+  display: block;
+}
+
+.tile-title.done > span:first-child {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.tile-title-end {
+  white-space: nowrap;
+}
+
+.tile-done {
+  display: inline-block;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-left: 5px;
+  vertical-align: -2px;
+  color: var(--moss);
+}
+
+.tile-title.done > .tile-done,
+.tile-title.done.cut .tile-title-end > .tile-done {
+  display: none;
+}
+
+.tile-title.done.cut {
+  display: flex;
+  align-items: flex-end;
+}
+
+.tile-title.done.cut > span:first-child {
+  min-width: 0;
+}
+
+.tile-title.done.cut > .tile-done {
+  display: block;
+  margin-bottom: 2px;
 }
 
 .tile-author,
@@ -5046,6 +5224,50 @@ a.tile.away .tile-text {
 
 .book-headline {
   margin-top: 16px;
+}
+
+/* Phone and tablet: Read, to mark the book by hand, beside its title (a computer has it in the header). */
+.book-headline-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.book-headline-row > .book-headline {
+  margin-top: 0;
+}
+
+.done-toggle {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 48px;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--nav-muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.done-toggle[aria-pressed='true'] {
+  color: var(--moss);
+}
+
+.done-toggle .icon {
+  width: 26px;
+  height: 26px;
+}
+
+.done-toggle:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 
 .headline-title {
@@ -5432,6 +5654,21 @@ a.tile.away .tile-text {
     text-align: center;
   }
 
+  /* The title stays centred under the cover, Read at its side. */
+  .book-side .book-headline-row {
+    flex: none;
+    width: min(100%, 720px);
+    grid-template-columns: 48px minmax(0, 1fr) 48px;
+  }
+
+  .book-side .book-headline-row::before {
+    content: '';
+  }
+
+  .book-side .book-headline-row > .book-headline {
+    width: auto;
+  }
+
   .book-side .headline-series {
     justify-content: center;
   }
@@ -5598,6 +5835,18 @@ a.tile.away .tile-text {
 
 .icon-check {
   --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z'/%3E%3C/svg%3E");
+}
+
+.icon-done {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2m-2 15-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8z'/%3E%3C/svg%3E");
+}
+
+.icon-done-outline {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2m0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8m4.59-12.42L10 14.17l-2.59-2.58L6 13l4 4 8-8z'/%3E%3C/svg%3E");
+}
+
+.icon-remove-done {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M1.79 12l5.58 5.59L5.96 19 .37 13.41 1.79 12zm.45-7.78L12.9 14.89l-1.28 1.28L7.44 12l-1.41 1.41L11.62 19l2.69-2.69 4.89 4.89 1.41-1.41L3.65 2.81 2.24 4.22zm14.9 9.27L23.62 7 22.2 5.59l-6.48 6.48 1.42 1.42zM17.96 7l-1.41-1.41-3.65 3.66 1.41 1.41L17.96 7z'/%3E%3C/svg%3E");
 }
 
 .ai-key-link {
@@ -7574,6 +7823,15 @@ a.tile.away .tile-text {
   gap: 0;
   border-top: 1px solid var(--reader-line);
   padding-bottom: max(0.15rem, env(safe-area-inset-bottom));
+}
+
+/* Moved to where another browser left the book: the note stands over the reader's bottom bar, or the page's foot without it. */
+.reader .snackbar {
+  bottom: calc(var(--reader-bottom, 0px) + 16px);
+}
+
+.reader.immersive .snackbar {
+  bottom: calc(16px + env(safe-area-inset-bottom));
 }
 
 .reader .icon-button {
