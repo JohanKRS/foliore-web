@@ -142,26 +142,42 @@ final class AiService
         TEXT;
 
     /**
+     * The resolutions the cover can be improved to with the image model in
+     * use (ImageSizes::enhance).
+     *
+     * @return list<array{scale: string, width: ?int, height: ?int, kind: ?string, unavailable: ?string}>
+     */
+    public function enhanceSizes(string $image): array
+    {
+        $size = @getimagesizefromstring($image);
+        return ImageSizes::enhance($size === false ? 0 : (int) $size[0], $size === false ? 0 : (int) $size[1], AiModels::anySize($this->openAi->imageModel));
+    }
+
+    /**
      * The book's cover redrawn at a better quality, as it is, or with only
      * the changes the reader asks for (a publisher's logo, a price sticker,
-     * stains of a scan taken off).
+     * stains of a scan taken off), at the resolution of the scale chosen
+     * (or the largest one below it the model can draw).
      *
      * @return array{bytes: string, prompt: string}
      * @throws AiFailure
      */
-    public function enhanceCover(string $image, ?string $notes): array
+    public function enhanceCover(string $image, ?string $notes, string $scale = '1'): array
     {
         $prompt = self::ENHANCE_INSTRUCTIONS;
         if ($notes !== null && trim($notes) !== '') {
             $prompt .= "\nChange only this, as the reader asks: " . trim($notes) . "\nEverything else stays exactly as it is.\n";
         }
-        $size = @getimagesizefromstring($image);
-        $ratio = $size === false || $size[0] <= 0 ? 1.5 : $size[1] / $size[0];
+        [$width, $height] = ImageSizes::chosen($this->enhanceSizes($image), $scale);
         $options = [
-            'size' => $ratio >= 1.2 ? '1024x1536' : ($ratio <= 0.83 ? '1536x1024' : '1024x1024'),
+            'size' => $width . 'x' . $height,
             'quality' => 'high',
             'input_fidelity' => 'high',
         ];
+        if ($width * $height > ImageSizes::STANDARD_PIXELS) {
+            // A large PNG would not fit in the answer (MAX_IMAGE_RESPONSE_BYTES); the cover is kept as a JPEG anyway.
+            $options += ['output_format' => 'jpeg', 'output_compression' => '95'];
+        }
         try {
             return ['bytes' => $this->openAi->editImage($prompt, $image, $options), 'prompt' => $prompt];
         } catch (AiFailure $failure) {

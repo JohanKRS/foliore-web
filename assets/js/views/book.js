@@ -15,10 +15,10 @@ import { KindleProgress, KindleResult, kindleFailure } from './kindle.js';
 import { ShareFlow } from './share.js';
 import { knownBook, loadDetails, rememberDetails } from '../books.js';
 
-// Covers go up as JPEG no larger than the server keeps (1400 × 2100), so a
-// photo from a phone fits any host's upload limit.
-const COVER_WIDTH = 1400;
-const COVER_HEIGHT = 2100;
+// Covers go up as JPEG no larger than the server keeps (2560 × 3840,
+// CoverImage), so a photo from a phone fits any host's upload limit.
+const COVER_WIDTH = 2560;
+const COVER_HEIGHT = 3840;
 
 async function coverForUpload(file) {
   let bitmap;
