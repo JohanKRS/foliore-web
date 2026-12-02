@@ -4045,6 +4045,7 @@ input[type='search'] {
 
 .dialog .actions {
   position: sticky;
+  z-index: 2;
   bottom: -1.5rem;
   margin-bottom: -1.5rem;
   padding: 0.75rem 0 1.5rem;
@@ -6532,6 +6533,68 @@ a.tile.away .tile-text {
   height: 100%;
 }
 
+/* A series' sets in the conversation: each a row of small covers. */
+.chat-sets {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0 8px;
+}
+
+.chat-set {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  font-size: 13px;
+}
+
+.chat-set strong {
+  font-weight: 600;
+}
+
+.chat-set-covers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chat-set-cover {
+  position: relative;
+  display: block;
+  width: 40px;
+  aspect-ratio: 2 / 3;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--surface-variant);
+  cursor: zoom-in;
+}
+
+.chat-set-cover:disabled {
+  cursor: default;
+}
+
+.chat-set-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.chat-set-issue {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+  box-shadow: 0 0 0 1.5px var(--bg);
+}
+
 .chat-cover-wait.running {
   background: color-mix(in srgb, var(--primary) 22%, transparent);
   animation: chat-pulse 1.4s ease-in-out infinite;
@@ -6615,6 +6678,21 @@ a.tile.away .tile-text {
 .ai-chat-compose {
   padding: 6px 14px 14px;
   background: var(--surface);
+}
+
+/* The box comes in once the AI has answered for the first time. */
+.ai-chat-compose.arriving {
+  animation: chat-compose-in 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes chat-compose-in {
+  from { opacity: 0; transform: translateY(14px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-chat-compose.arriving {
+    animation: none;
+  }
 }
 
 .chat-box {

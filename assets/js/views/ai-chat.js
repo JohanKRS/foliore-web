@@ -53,17 +53,21 @@ export function AiMessage({ children }) {
  * and shows its own progress while the AI answers (working, with progress
  * changing as it goes); focus puts the cursor in the box when it changes;
  * allowEmpty sends with nothing written (a passage asked about alone);
- * compose takes the box's place (a voice conversation).
+ * compose takes the box's place (a voice conversation). Without open, the
+ * box waits: it comes in once the AI has answered for the first time, so
+ * the options' own button is the only one to press until then.
  */
 export function AiChat({ empty, messages, sending, canSend, placeholder, error, draft, onDraft, onSend, onClose, beside, pasted = null,
-  head = null, attachment = null, extra = null, working = null, progress = 0, focus = 0, className = '', allowEmpty = false, compose = null }) {
+  head = null, attachment = null, extra = null, working = null, progress = 0, focus = 0, className = '', allowEmpty = false, compose = null, open = true }) {
   const log = useRef(null);
   const box = useRef(null);
+  // A box that was waiting comes in moving; one there from the start just is.
+  const waited = useRef(!open);
   const count = messages.length;
   // The newest message is in sight: at the end whenever something is added.
   useLayoutEffect(() => {
     if (log.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [count, sending, error, progress]);
+  }, [count, sending, error, progress, open]);
   useEffect(() => {
     if (focus) box.current?.focus({ preventScroll: true });
   }, [focus]);
@@ -85,8 +89,9 @@ export function AiChat({ empty, messages, sending, canSend, placeholder, error, 
       fit();
     });
     watch.observe(box.current);
+    fit();
     return () => watch.disconnect();
-  }, [Boolean(compose)]);
+  }, [Boolean(compose), open]);
   const text = draft.trim();
   const ready = (text || allowEmpty) && canSend && !sending && !pasted?.working;
   const send = () => {
@@ -112,7 +117,7 @@ export function AiChat({ empty, messages, sending, canSend, placeholder, error, 
           <${AiMessage}><p class="chat-working"><span class="chat-dots" aria-hidden="true"><span></span><span></span><span></span></span>${t('ai.chatThinking')}</p><//>`)}
         ${error && html`<div class="chat-error"><${AiError} error=${error} /></div>`}
       </div>
-      <div class="ai-chat-compose" ...${pasted ? pasteHandlers(pasted, !canSend) : {}}>
+      ${open && html`<div class=${`ai-chat-compose ${waited.current ? 'arriving' : ''}`} ...${pasted ? pasteHandlers(pasted, !canSend) : {}}>
         ${pasted && html`<${PastedImages} images=${pasted.images} onRemove=${pasted.remove} />`}
         ${attachment}
         ${compose || html`<div class="chat-box">
@@ -130,6 +135,6 @@ export function AiChat({ empty, messages, sending, canSend, placeholder, error, 
             <span class="icon icon-arrow-up" aria-hidden="true"></span>
           </button>
         </div>`}
-      </div>
+      </div>`}
     </aside>`;
 }

@@ -456,6 +456,43 @@ final class AiService
      */
     public function coverChat(string $context, array $log, array $versions, array $pasted = []): array
     {
+        return $this->designChat(CoverDesign::CHAT_INSTRUCTIONS, 'foliore_cover_chat', CoverDesign::chatSchema(), $context, $log, $pasted,
+            static fn (array $entry): array => [CoverDesign::chatCovers(array_map(static fn (array $cover): array => ['image' => $cover['preview'] !== null] + $cover,
+                $entry['covers'])), array_column($entry['covers'], 'preview')],
+            static fn (mixed $answer): ?array => CoverDesign::chatAnswer($answer, $versions));
+    }
+
+    /**
+     * The conversation beside a series' covers: the same as a book's, with
+     * the sets drawn so far as previews, set by set.
+     *
+     * @param list<int> $sets the numbers of the sets in the log
+     */
+    public function seriesCoverChat(string $context, array $log, array $sets, int $books, array $pasted = []): array
+    {
+        return $this->designChat(CoverDesign::SERIES_CHAT_INSTRUCTIONS, 'foliore_series_cover_chat', CoverDesign::seriesChatSchema(), $context, $log, $pasted,
+            static function (array $entry): array {
+                $described = array_map(static fn (array $set): array => ['covers' => array_map(
+                    static fn (array $cover): array => ['image' => $cover['preview'] !== null] + $cover, $set['covers'])] + $set, $entry['sets']);
+                $previews = [];
+                foreach ($entry['sets'] as $set) {
+                    array_push($previews, ...array_column($set['covers'], 'preview'));
+                }
+                return [CoverDesign::chatSets($described), $previews];
+            },
+            static fn (mixed $answer): ?array => CoverDesign::seriesChatAnswer($answer, $sets, $books));
+    }
+
+    /**
+     * A conversation beside covers: the context first, then the log in
+     * order (the reader's messages with their images, the answers as they
+     * were given, and the covers drawn as previews), answered as JSON.
+     *
+     * @param callable(array): array{0: string, 1: list<?string>} $describe a log entry of covers: its words, and its previews in order
+     * @param callable(mixed): ?array $check the answer as it may be, or null
+     */
+    private function designChat(string $instructions, string $name, array $schema, string $context, array $log, array $pasted, callable $describe, callable $check): array
+    {
         $input = [['role' => 'user', 'content' => [['type' => 'input_text', 'text' => $context], ...self::pastedParts($pasted)]]];
         foreach ($log as $entry) {
             if ($entry['kind'] === 'user') {
@@ -464,21 +501,21 @@ final class AiService
                 // What it answered, as it answered it, for the conversation to stay one.
                 $input[] = ['role' => 'assistant', 'content' => json_encode($entry['answer'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)];
             } else {
-                $content = [['type' => 'input_text', 'text' => CoverDesign::chatCovers(array_map(
-                    static fn (array $cover): array => ['image' => $cover['preview'] !== null] + $cover, $entry['covers']))]];
-                foreach ($entry['covers'] as $cover) {
-                    if ($cover['preview'] !== null) {
-                        $content[] = ['type' => 'input_image', 'image_url' => OpenAi::dataUrl($cover['preview']), 'detail' => 'low'];
+                [$words, $previews] = $describe($entry);
+                $content = [['type' => 'input_text', 'text' => $words]];
+                foreach ($previews as $preview) {
+                    if ($preview !== null) {
+                        $content[] = ['type' => 'input_image', 'image_url' => OpenAi::dataUrl($preview), 'detail' => 'low'];
                     }
                 }
                 $input[] = ['role' => 'user', 'content' => $content];
             }
         }
-        $answer = CoverDesign::chatAnswer(self::payload($this->openAi->response([
-            'instructions' => CoverDesign::CHAT_INSTRUCTIONS,
+        $answer = $check(self::payload($this->openAi->response([
+            'instructions' => $instructions,
             'input' => $input,
-            'text' => ['format' => ['type' => 'json_schema', 'name' => 'foliore_cover_chat', 'strict' => true, 'schema' => CoverDesign::chatSchema()]],
-        ])), $versions);
+            'text' => ['format' => ['type' => 'json_schema', 'name' => $name, 'strict' => true, 'schema' => $schema]],
+        ])));
         if ($answer === null) {
             throw new AiFailure('request_failed', 'Empty answer in the conversation');
         }

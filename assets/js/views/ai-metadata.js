@@ -120,7 +120,7 @@ export function AiMetadataDialog({ title, header, bookId, draft, onApply, onClos
   const conversation = withChat && html`
     <${AiChat} beside=${beside} empty=${t('ai.chatMetaEmpty')} messages=${messages} sending=${asking}
       canSend=${chat !== null && !working} placeholder=${t('ai.chatMetaPlaceholder')} error=${chatError}
-      draft=${message} onDraft=${setMessage} onSend=${ask} onClose=${onClose} />`;
+      draft=${message} onDraft=${setMessage} onSend=${ask} onClose=${onClose} open=${chat !== null} />`;
 
   return html`
     <${Dialog} title=${title} onClose=${onClose}

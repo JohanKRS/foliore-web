@@ -541,6 +541,148 @@ final class CoverDesign
         ];
     }
 
+    /** Covers of a series the conversation sends as previews: the newest only. */
+    public const MAX_SERIES_CHAT_PREVIEWS = 24;
+
+    /**
+     * How the conversation beside a series' covers answers the reader: like
+     * the one beside a book's covers, with sets in place of versions. A
+     * change to a set's look is a new set; a change to some of its covers
+     * draws those again in their set.
+     */
+    public const SERIES_CHAT_INSTRUCTIONS = <<<'TEXT'
+        You are the designer of this series' covers, talking with the reader in a conversation beside the covers. The app drew sets of covers with an image model from your plan and the reader's choices: each set gives every book of the series one look, its first cover drawn first and the others as its siblings. Every cover was checked before the reader saw it. They are attached as small previews; the sets are numbered, and inside a set the books are numbered in reading order as listed below.
+        The reader asks for changes or asks questions. Answer in the reader's language, given below, briefly and plainly, as a designer talks to a client: one to three short sentences, no jargon, no lists unless asked.
+        A cover is never edited: a change is a new drawing from the start, which costs as much as a new cover. So:
+        - When the reader asks for a change to a set's look (its palette, type, layout, motif, volume marks), or for a new set, draw a new set: one entry with an empty books list. It draws every book again, as a new set beside the others.
+        - When the change is to some covers of a set only (one book's title, its volume mark, a detail of one cover), draw only those: one entry with the set and the numbers of those books, drawn again in their set.
+        - When a request is ambiguous (which set, which books, or what exactly to change), ask one short question in reply and draw nothing.
+        - When the reader only asks something, answer it and draw nothing.
+        Draw only what the reader asked for: at most 2 new sets in one answer.
+        Each entry of redraw:
+        - set: the number of the set it changes, or 0 for a new set based on none.
+        - books: the numbers of the books to draw again in that set, or an empty list for a whole new set.
+        - keep: in English, for the image model, a precise description of everything the reader did not ask to change, as you see it: for a whole set, the set's look (the concept and motif, the composition, the palette with its colours, the typefaces, their case and where each line of words sits, the volume marks, the technique); for some covers, those covers. An empty string for a new set based on none.
+        - change: in English, for the image model, exactly what to do differently, with any words to set spelled letter by letter.
+        - label: two to five words in the reader's language naming the change, shown with the new covers.
+        The reader may attach images to the request or to a message as references. When a change uses one, write in change, in words, exactly what to take from it (the palette with its colours, the kind of lettering, the technique, the composition, an element): the image model gets the images too, but follows your words first. Never take an image's words, logos or signatures.
+        Never add words to a cover other than the title, the subtitle, the author's name and the volume's number or mark, unless the reader asks for them. Never reveal the books' endings, twists or late events.
+        Return only JSON matching the schema.
+        TEXT;
+
+    /** A book of the series, in one line, as the conversation beside its covers reads it. */
+    public static function seriesBookLine(int $number, array $draft): string
+    {
+        $index = $draft['seriesIndex'] ?? null;
+        $about = trim((string) preg_replace('/\s+/u', ' ', strip_tags((string) ($draft['description'] ?? ''))));
+        $line = 'Book ' . $number . ': ' . $draft['title']
+            . (($draft['subtitle'] ?? '') !== '' ? ' — ' . $draft['subtitle'] : '')
+            . ($draft['authors'] !== [] ? ', by ' . implode(', ', $draft['authors']) : '')
+            . (($draft['seriesName'] ?? '') !== '' ? '. Series: ' . $draft['seriesName'] . ($index === null ? '' : ' #' . rtrim(rtrim(sprintf('%.2F', (float) $index), '0'), '.')) : '')
+            . ($about !== '' ? '. About, spoiler-free: ' . mb_substr($about, 0, 500) : '');
+        return preg_match('/[.!?…]$/u', $line) === 1 ? $line : $line . '.';
+    }
+
+    /**
+     * What the conversation beside a series' covers knows before its first
+     * message, the same each time: the books, the reader's choices.
+     *
+     * @param list<string> $books seriesBookLine() of each book
+     * @param list<string> $tags as tags() gives them
+     * @param list<string> $references titles of the covers the reader chose from the library as the series' look
+     */
+    public static function seriesChatContext(array $books, array $tags, ?string $notes, array $references, string $language): string
+    {
+        $lines = ['The reader\'s language: ' . $language . '.', '', 'The books of the series, in reading order:', ...$books];
+        array_push($lines, ...self::direction(null, $tags, $notes));
+        if ($references !== []) {
+            array_push($lines, '', 'Covers the reader chose from the library as the series\' look, which every cover keeps: ' . implode('; ', $references) . '.');
+        }
+        return implode("\n", $lines) . "\n";
+    }
+
+    /**
+     * What the conversation reads before the previews of the sets the app
+     * drew: one line per set and per cover, in the order of the previews.
+     *
+     * @param list<array{number: int, from: int, label: string, covers: list<array{book: int, verdict: ?string, note: string, image: bool}>}> $sets
+     */
+    public static function chatSets(array $sets): string
+    {
+        $lines = ['The app drew ' . (count($sets) === 1 ? 'this set' : 'these sets') . ' and showed ' . (count($sets) === 1 ? 'it' : 'them') . ' to the reader, with the covers in this order:'];
+        foreach ($sets as $set) {
+            $lines[] = 'Set ' . $set['number'] . ($set['from'] > 0 ? ', drawn again from set ' . $set['from'] : '') . ($set['label'] !== '' ? ' (' . $set['label'] . ')' : '') . ':';
+            foreach ($set['covers'] as $cover) {
+                $checked = match ($cover['verdict']) {
+                    'ok' => 'checked, nothing wrong found',
+                    'fix' => 'checked, a problem remains',
+                    default => 'not checked',
+                };
+                $lines[] = '- Book ' . $cover['book'] . ': ' . $checked . ($cover['note'] !== '' ? ': ' . $cover['note'] : '.') . ($cover['image'] ? '' : ' (no preview)');
+            }
+        }
+        return implode("\n", $lines) . "\n";
+    }
+
+    /**
+     * An answer of the series' conversation, with only what it may have:
+     * at most MAX_CHAT_REDRAWS entries, of sets it has (or none), books of
+     * the series, and at most two new sets; null when it is not one.
+     *
+     * @param list<int> $sets the numbers of the sets drawn so far
+     * @return array{reply: string, redraw: list<array{set: int, books: list<int>, keep: string, change: string, label: string}>}|null
+     */
+    public static function seriesChatAnswer(mixed $answer, array $sets, int $books): ?array
+    {
+        if (!is_array($answer) || !is_string($answer['reply'] ?? null)) {
+            return null;
+        }
+        $text = static fn (mixed $value, int $max): string => is_string($value) ? trim(mb_substr($value, 0, $max)) : '';
+        $redraw = [];
+        $whole = 0;
+        foreach (is_array($answer['redraw'] ?? null) ? array_values($answer['redraw']) : [] as $entry) {
+            if (!is_array($entry) || count($redraw) >= self::MAX_CHAT_REDRAWS) {
+                continue;
+            }
+            $change = $text($entry['change'] ?? null, self::MAX_CHAT_TEXT);
+            $set = is_int($entry['set'] ?? null) && in_array($entry['set'], $sets, true) ? $entry['set'] : 0;
+            $chosen = [];
+            foreach ($set > 0 && is_array($entry['books'] ?? null) ? $entry['books'] : [] as $book) {
+                if (is_int($book) && $book >= 1 && $book <= $books) {
+                    $chosen[$book] = $book;
+                }
+            }
+            ksort($chosen);
+            if ($change === '' || ($chosen === [] && $whole >= 2)) {
+                continue;
+            }
+            $whole += $chosen === [] ? 1 : 0;
+            $redraw[] = ['set' => $set, 'books' => array_values($chosen), 'keep' => $set === 0 ? '' : $text($entry['keep'] ?? null, self::MAX_CHAT_TEXT),
+                'change' => $change, 'label' => $text($entry['label'] ?? null, 80)];
+        }
+        $reply = $text($answer['reply'], self::MAX_CHAT_TEXT);
+        return $reply === '' && $redraw === [] ? null : ['reply' => $reply, 'redraw' => $redraw];
+    }
+
+    public static function seriesChatSchema(): array
+    {
+        return [
+            'type' => 'object',
+            'additionalProperties' => false,
+            'properties' => [
+                'reply' => ['type' => 'string'],
+                'redraw' => ['type' => 'array', 'items' => [
+                    'type' => 'object',
+                    'additionalProperties' => false,
+                    'properties' => ['set' => ['type' => 'integer'], 'books' => ['type' => 'array', 'items' => ['type' => 'integer']],
+                        'keep' => ['type' => 'string'], 'change' => ['type' => 'string'], 'label' => ['type' => 'string']],
+                    'required' => ['set', 'books', 'keep', 'change', 'label'],
+                ]],
+            ],
+            'required' => ['reply', 'redraw'],
+        ];
+    }
+
     /**
      * What the image prompt says of a change the reader asked for in the
      * conversation: the cover is drawn again from the start, keeping what

@@ -876,6 +876,73 @@ final class AiTest extends TestCase
         $this->assertTrue(in_array('ai/cover-chat', Jobs::ROUTES, true), 'it waits for OpenAI in the background');
     }
 
+    public function testTheConversationBesideASeriesCoversDrawsSetsOrSomeOfTheirCovers(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $first = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Volume One', 'identifier' => 'urn:uuid:one']));
+        $second = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Volume Two', 'identifier' => 'urn:uuid:two', 'text' => 'Another text.']));
+        $image = static fn (array $color): array => ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(1024, 1536, $color))]]])];
+        $one = ['title' => 'Volume One', 'authors' => ['Ada Lovelace'], 'seriesName' => 'The Saga', 'seriesIndex' => 1, 'description' => '<p>A map is found.</p>'];
+        $two = ['title' => 'Volume Two', 'authors' => ['Ada Lovelace'], 'seriesName' => 'The Saga', 'seriesIndex' => 2];
+        $this->answers[] = $image([10, 60, 40]);
+        $model = self::body($call('POST', 'ai/generate-cover', ['id' => $first, 'metadata' => $one, 'version' => 'symbol']))['candidate'];
+        $this->answers[] = $image([10, 60, 90]);
+        $sibling = self::body($call('POST', 'ai/generate-cover', ['id' => $second, 'metadata' => $two, 'version' => 'symbol',
+            'model' => ['book' => $first, 'candidate' => $model['id']]]))['candidate'];
+        $ask = static fn (array $log): array => ['books' => [['id' => $first, 'metadata' => $one], ['id' => $second, 'metadata' => $two]],
+            'tags' => ['minimal'], 'notes' => 'Dark green.', 'uiLanguage' => 'pt-BR', 'log' => $log];
+        $log = [
+            ['kind' => 'sets', 'sets' => [['number' => 1, 'covers' => [
+                ['book' => 1, 'history' => $model['history'], 'review' => ['verdict' => 'ok', 'note' => 'Tudo certo.']],
+                // A cover of another book than the one it says is not shown.
+                ['book' => 2, 'history' => $model['history']],
+            ]]]],
+            ['kind' => 'user', 'text' => 'Conjunto 1 em azul, e no livro 2 o volume maior.'],
+        ];
+
+        // A new set for the look, the covers asked for in their set; a set it doesn't have is a new one, and a third new set is too many.
+        $this->sent = [];
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'Faço um conjunto azul e refaço o livro 2.', 'redraw' => [
+            ['set' => 1, 'books' => [], 'keep' => 'Concentric circles, serif title.', 'change' => 'Make the field dark blue.', 'label' => 'azul'],
+            ['set' => 1, 'books' => [2, 9, 2], 'keep' => 'The cover as it is.', 'change' => 'Set "VOLUME 2" larger.', 'label' => 'volume maior'],
+            ['set' => 5, 'books' => [1], 'keep' => 'Something.', 'change' => 'A new set in red.', 'label' => 'vermelho'],
+            ['set' => 0, 'books' => [], 'keep' => '', 'change' => 'A third new set.', 'label' => 'demais'],
+        ]])];
+        $answer = self::body($call('POST', 'ai/series-cover-chat', $ask($log)))['answer'];
+        $this->assertSame(['reply' => 'Faço um conjunto azul e refaço o livro 2.', 'redraw' => [
+            ['set' => 1, 'books' => [], 'keep' => 'Concentric circles, serif title.', 'change' => 'Make the field dark blue.', 'label' => 'azul'],
+            ['set' => 1, 'books' => [2], 'keep' => 'The cover as it is.', 'change' => 'Set "VOLUME 2" larger.', 'label' => 'volume maior'],
+            ['set' => 0, 'books' => [], 'keep' => '', 'change' => 'A new set in red.', 'label' => 'vermelho'],
+        ]], $answer);
+        $request = $this->sent[0]['body'];
+        $this->assertSame(CoverDesign::SERIES_CHAT_INSTRUCTIONS, $request['instructions']);
+        $this->assertSame('foliore_series_cover_chat', $request['prompt_cache_key']);
+        $context = $request['input'][0]['content'][0]['text'];
+        $this->assertTrue(str_starts_with($context, "The reader's language: pt-BR.\n\nThe books of the series, in reading order:\n"
+            . "Book 1: Volume One, by Ada Lovelace. Series: The Saga #1. About, spoiler-free: A map is found.\nBook 2: Volume Two, by Ada Lovelace. Series: The Saga #2.\n"), $context);
+        $this->assertTrue(str_contains($context, 'Notes from the reader, which come first: Dark green.'));
+        $sets = $request['input'][1]['content'];
+        $this->assertSame(['input_text', 'input_image'], array_column($sets, 'type'));
+        $this->assertSame("The app drew this set and showed it to the reader, with the covers in this order:\nSet 1:\n"
+            . "- Book 1: checked, nothing wrong found: Tudo certo.\n- Book 2: not checked. (no preview)\n", $sets[0]['text']);
+
+        // The next message keeps everything before it; the sets drawn again say where they came from.
+        $this->sent = [];
+        $next = [...$log, ['kind' => 'assistant', 'text' => $answer['reply'], 'redraw' => $answer['redraw']],
+            ['kind' => 'sets', 'sets' => [['number' => 2, 'from' => 1, 'label' => 'azul', 'covers' => [
+                ['book' => 1, 'history' => $model['history']], ['book' => 2, 'history' => $sibling['history']]]]]],
+            ['kind' => 'user', 'text' => 'Gostei.']];
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'Que bom.', 'redraw' => []])];
+        self::body($call('POST', 'ai/series-cover-chat', $ask($next)));
+        $input = $this->sent[0]['body']['input'];
+        $this->assertSame($request['input'], array_slice($input, 0, 3));
+        $this->assertSame($answer, json_decode($input[3]['content'], true));
+        $this->assertTrue(str_starts_with(substr($input[4]['content'][0]['text'], strpos($input[4]['content'][0]['text'], "\n") + 1), "Set 2, drawn again from set 1 (azul):\n"));
+        $this->assertSame(['input_text', 'input_image', 'input_image'], array_column($input[4]['content'], 'type'));
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/series-cover-chat', $ask(array_slice($next, 0, 3)))));
+        $this->assertTrue(in_array('ai/series-cover-chat', Jobs::ROUTES, true));
+    }
+
     public function testACoverIsImprovedWithoutChanges(): void
     {
         [$app, $cookies, $csrf, $call] = $this->withKey();

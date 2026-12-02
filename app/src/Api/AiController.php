@@ -529,11 +529,7 @@ final class AiController
         [$log, $versions] = $this->chatLog($data['log'] ?? null, $bookId, $key);
         $pasted = $this->pasted($data['images'] ?? null, $key);
         $plan = CoverDesign::plan($data['plan'] ?? null);
-        $books = new Books($this->app->pdo());
-        $chosen = [];
-        foreach (is_array($data['references'] ?? null) ? array_slice(array_values(array_unique(array_filter($data['references'], 'is_string'))), 0, CoverDesign::MAX_REFERENCES) : [] as $id) {
-            $chosen[] = (string) ($books->get($this->requireBook($id))['metadata']['title'] ?? '');
-        }
+        $chosen = $this->referenceTitles($data['references'] ?? null);
         $series = trim((string) ($draft['seriesName'] ?? ''));
         $index = $draft['seriesIndex'] ?? null;
         $book = [
@@ -604,15 +600,7 @@ final class AiController
         if ($log === [] || end($log)['kind'] !== 'user') {
             throw new HttpError(400, 'invalid_field', 'The conversation must end with a message.', ['field' => 'log']);
         }
-        // The images the person pasted in their messages go with them, the newest MAX_CHAT_PASTED only.
-        $left = CoverDesign::MAX_CHAT_PASTED;
-        for ($at = count($log) - 1; $at >= 0; $at--) {
-            if ($log[$at]['kind'] === 'user') {
-                $images = $left > 0 ? $this->pasted($log[$at]['images'], $key) : [];
-                $log[$at]['images'] = array_slice($images, 0, $left);
-                $left -= count($log[$at]['images']);
-            }
-        }
+        $log = $this->messageImages($log, $key);
         // The newest covers go as previews; the older ones by their words only.
         $history = $this->history();
         $blobs = new BlobStore($this->app->pdo(), $this->app->libraryDir());
@@ -630,6 +618,154 @@ final class AiController
             }
         }
         return [$log, array_values(array_unique($versions))];
+    }
+
+    /** The images the person pasted in their messages go with them, the newest MAX_CHAT_PASTED only. */
+    private function messageImages(array $log, LibraryKey $key): array
+    {
+        $left = CoverDesign::MAX_CHAT_PASTED;
+        for ($at = count($log) - 1; $at >= 0; $at--) {
+            if ($log[$at]['kind'] === 'user') {
+                $images = $left > 0 ? $this->pasted($log[$at]['images'], $key) : [];
+                $log[$at]['images'] = array_slice($images, 0, $left);
+                $left -= count($log[$at]['images']);
+            }
+        }
+        return $log;
+    }
+
+    /**
+     * The titles of the covers the person chose from the library as the
+     * series' look, for the conversation to know them by.
+     *
+     * @return list<string>
+     */
+    private function referenceTitles(mixed $ids): array
+    {
+        $books = new Books($this->app->pdo());
+        $titles = [];
+        foreach (is_array($ids) ? array_slice(array_values(array_unique(array_filter($ids, 'is_string'))), 0, CoverDesign::MAX_REFERENCES) : [] as $id) {
+            $titles[] = (string) ($books->get($this->requireBook($id))['metadata']['title'] ?? '');
+        }
+        return $titles;
+    }
+
+    /**
+     * The conversation beside a series' covers in "Edit in batch": the
+     * same as beside a book's, with sets in place of versions. The page
+     * sends the books in the order of the sets, each with its details as
+     * the covers were drawn from them; an answer either draws new sets or
+     * some covers again in their set.
+     */
+    public function seriesCoverChat(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        $data = $request->json();
+        $list = $data['books'] ?? null;
+        if (!is_array($list) || $list === [] || !array_is_list($list) || count($list) > self::MAX_SET) {
+            throw new HttpError(400, 'invalid_field', 'books must list 1 to ' . self::MAX_SET . ' books.', ['field' => 'books']);
+        }
+        $ids = [];
+        $lines = [];
+        foreach ($list as $index => $item) {
+            $ids[] = $this->requireBook(is_array($item) ? ($item['id'] ?? null) : null);
+            $lines[] = CoverDesign::seriesBookLine($index + 1, $this->draft(is_array($item) ? $item : []));
+        }
+        $key = Guard::libraryKey($this->app, $session);
+        [$log, $sets] = $this->seriesChatLog($data['log'] ?? null, $ids, $key);
+        $pasted = $this->pasted($data['images'] ?? null, $key);
+        $context = CoverDesign::seriesChatContext($lines, CoverDesign::tags($data['tags'] ?? null),
+            is_string($data['notes'] ?? null) ? mb_substr($data['notes'], 0, CoverDesign::MAX_NOTES) : null,
+            $this->referenceTitles($data['references'] ?? null), $this->uiLanguage($data));
+        $service = $this->service($key);
+        $count = count($ids);
+        return Response::json(['answer' => $this->call(static fn (): array => $service->seriesCoverChat($context, $log, $sets, $count, $pasted))]);
+    }
+
+    /**
+     * The series' conversation as the page sends it, in order: the person's
+     * messages, the AI's answers, and the sets drawn, each cover with the
+     * preview of its entry in its book's history (the newest
+     * MAX_SERIES_CHAT_PREVIEWS only); it ends with the person's message.
+     *
+     * @param list<string> $ids the books, in the order the sets number them
+     * @return array{0: list<array>, 1: list<int>} the log, and the numbers of the sets in it
+     */
+    private function seriesChatLog(mixed $entries, array $ids, LibraryKey $key): array
+    {
+        if (!is_array($entries) || $entries === [] || !array_is_list($entries) || count($entries) > self::MAX_CHAT_ENTRIES) {
+            throw new HttpError(400, 'invalid_field', 'log must list the conversation.', ['field' => 'log']);
+        }
+        $text = static fn (mixed $value, int $max = CoverDesign::MAX_CHAT_TEXT): string => is_string($value) ? trim(mb_substr($value, 0, $max)) : '';
+        $log = [];
+        $numbers = [];
+        foreach ($entries as $entry) {
+            $kind = is_array($entry) ? ($entry['kind'] ?? null) : null;
+            if ($kind === 'user' && $text($entry['text'] ?? null) !== '') {
+                $log[] = ['kind' => 'user', 'text' => $text($entry['text']), 'images' => $entry['images'] ?? null];
+            } elseif ($kind === 'assistant') {
+                $answer = CoverDesign::seriesChatAnswer(['reply' => $entry['text'] ?? '', 'redraw' => $entry['redraw'] ?? []], $numbers, count($ids));
+                if ($answer !== null) {
+                    $log[] = ['kind' => 'assistant', 'answer' => $answer];
+                }
+            } elseif ($kind === 'sets' && is_array($entry['sets'] ?? null)) {
+                $sets = [];
+                foreach (array_slice(array_values($entry['sets']), 0, 2 * CoverDesign::MAX_VERSIONS) as $set) {
+                    $number = is_array($set) && is_int($set['number'] ?? null) && $set['number'] > 0 ? $set['number'] : null;
+                    if ($number === null || !is_array($set['covers'] ?? null)) {
+                        continue;
+                    }
+                    $covers = [];
+                    foreach (array_slice(array_values($set['covers']), 0, count($ids)) as $cover) {
+                        $book = is_array($cover) && is_int($cover['book'] ?? null) && $cover['book'] >= 1 && $cover['book'] <= count($ids) ? $cover['book'] : null;
+                        if ($book === null) {
+                            continue;
+                        }
+                        $verdict = $cover['review']['verdict'] ?? null;
+                        $covers[] = [
+                            'book' => $book,
+                            'verdict' => in_array($verdict, ['ok', 'fix', 'unchecked'], true) ? $verdict : null,
+                            'note' => $text($cover['review']['note'] ?? null, 400),
+                            'history' => is_string($cover['history'] ?? null) ? $cover['history'] : null,
+                            'preview' => null,
+                        ];
+                    }
+                    if ($covers === []) {
+                        continue;
+                    }
+                    $sets[] = ['number' => $number, 'from' => is_int($set['from'] ?? null) && in_array($set['from'], $numbers, true) ? $set['from'] : 0,
+                        'label' => $text($set['label'] ?? null, 80), 'covers' => $covers];
+                    $numbers[] = $number;
+                }
+                if ($sets !== []) {
+                    $log[] = ['kind' => 'sets', 'sets' => $sets];
+                }
+            }
+        }
+        if ($log === [] || end($log)['kind'] !== 'user') {
+            throw new HttpError(400, 'invalid_field', 'The conversation must end with a message.', ['field' => 'log']);
+        }
+        $log = $this->messageImages($log, $key);
+        // The newest covers go as previews, each only from its own book's history; the older ones by their words only.
+        $history = $this->history();
+        $blobs = new BlobStore($this->app->pdo(), $this->app->libraryDir());
+        $left = CoverDesign::MAX_SERIES_CHAT_PREVIEWS;
+        for ($at = count($log) - 1; $at >= 0 && $left > 0; $at--) {
+            if ($log[$at]['kind'] !== 'sets') {
+                continue;
+            }
+            for ($set = count($log[$at]['sets']) - 1; $set >= 0 && $left > 0; $set--) {
+                for ($one = count($log[$at]['sets'][$set]['covers']) - 1; $one >= 0 && $left > 0; $one--) {
+                    $cover = $log[$at]['sets'][$set]['covers'][$one];
+                    $left--;
+                    $found = $cover['history'] === null ? null : $history->get($cover['history']);
+                    if ($found !== null && $found['bookId'] === $ids[$cover['book'] - 1]) {
+                        $log[$at]['sets'][$set]['covers'][$one]['preview'] = $blobs->readString($found['thumb'], $key, EpubArchive::ENTRY_BYTES);
+                    }
+                }
+            }
+        }
+        return [$log, array_values(array_unique($numbers))];
     }
 
     /**

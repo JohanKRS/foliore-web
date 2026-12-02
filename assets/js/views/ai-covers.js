@@ -282,7 +282,7 @@ function ResearchToggle({ brief }) {
 const sameStyle = (a, b) => JSON.stringify([a.tags, a.notes || '', a.images || []]) === JSON.stringify([b.tags, b.notes || '', b.images || []]);
 
 /** The images of a cover drawn again: its own, then the ones of the message that asked for it, the newest MAX_PASTED. */
-const withImages = (style, images) => {
+export const withImages = (style, images) => {
   const all = [...new Set([...(style.images || []), ...images])].slice(-MAX_PASTED);
   return { ...style, images: all.length ? all : undefined };
 };
@@ -608,7 +608,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
   const conversation = withChat && html`
     <${AiChat} beside=${beside} empty=${t('ai.chatEmpty')} messages=${messages} sending=${busy === 'chat'}
       canSend=${chat !== null && !working} placeholder=${t('ai.chatPlaceholder')} error=${chatError}
-      draft=${message} onDraft=${setMessage} onSend=${ask} onClose=${onClose} pasted=${chatPasted} />`;
+      draft=${message} onDraft=${setMessage} onSend=${ask} onClose=${onClose} pasted=${chatPasted} open=${chat !== null} />`;
   const onChatTab = withChat && !beside && tab === 'chat';
 
   return html`
