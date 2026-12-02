@@ -1066,5 +1066,8 @@
   "error.repair_nothing": "Cochez quelque chose à corriger.",
   "error.quarantine_not_found": "Cet élément n’est plus en quarantaine.",
   "error.quarantine_taken": "Autre chose occupe déjà sa place. Déplacez-le d’abord.",
-  "installation.runningHint": "Gardez cette page ouverte jusqu’à la fin. Si elle se ferme en cours, revenir ici permet de continuer ou d’annuler la correction."
+  "installation.runningHint": "Gardez cette page ouverte jusqu’à la fin. Si elle se ferme en cours, revenir ici permet de continuer ou d’annuler la correction.",
+  "recovery.askPassword": "Pour créer la clé, confirmez avec le mot de passe qui vous sert à vous connecter.",
+  "recovery.passwordNeeded": "Saisissez votre mot de passe pour créer la clé.",
+  "recovery.settingsConfirm": "Créer la clé"
 }

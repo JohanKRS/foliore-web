@@ -338,21 +338,50 @@ function ChangePassword({ onChanged }) {
     </form>`;
 }
 
+/**
+ * A new recovery key, in two steps: the button first, then the password, in a
+ * field of its own that opens focused, so it is never mistaken for the one of
+ * "Change password" just above.
+ */
 function RecoveryKeyCard() {
+  const [asking, setAsking] = useState(false);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [empty, setEmpty] = useState(false);
   const [created, setCreated] = useState(null);
   const [wait, startWait] = useCountdown();
+
+  const focusField = () => requestAnimationFrame(() => document.getElementById('recovery-password')?.focus());
+
+  function ask() {
+    setAsking(true);
+    setError(null);
+    setEmpty(false);
+    focusField();
+  }
+
+  function stop() {
+    setAsking(false);
+    setPassword('');
+    setError(null);
+    setEmpty(false);
+  }
 
   async function submit(event) {
     event.preventDefault();
     const typed = fieldValue(event.currentTarget, 'recovery-password', password);
+    if (typed === '') {
+      setEmpty(true);
+      focusField();
+      return;
+    }
     setBusy(true);
     setError(null);
+    setEmpty(false);
     try {
       const result = await api('settings/recovery-key', { password: typed });
-      setPassword('');
+      stop();
       setCreated(result.recoveryKey);
     } catch (failure) {
       setError(failure);
@@ -369,17 +398,31 @@ function RecoveryKeyCard() {
       </section>`;
   }
 
+  if (!asking) {
+    return html`
+      <section class="settings-section">
+        <h2 class="section-title">${t('recovery.settingsTitle')}</h2>
+        <p>${t('recovery.settingsBody')}</p>
+        <div class="actions">
+          <button type="button" class="button" onClick=${ask}>${t('recovery.settingsCreate')}</button>
+        </div>
+      </section>`;
+  }
+
   return html`
-    <form class="settings-section" onSubmit=${submit}>
+    <form class="settings-section" onSubmit=${submit} novalidate>
       <h2 class="section-title">${t('recovery.settingsTitle')}</h2>
-      <p>${t('recovery.settingsBody')}</p>
-      <${PasswordField} id="recovery-password" label=${t('field.currentPassword')} value=${password} onInput=${setPassword}
-        autocomplete="current-password" />
+      <p>${t('recovery.askPassword')}</p>
+      <${PasswordField} id="recovery-password" label=${t('field.password')} value=${password}
+        onInput=${(value) => { setPassword(value); if (value !== '') setEmpty(false); }}
+        autocomplete="current-password" required=${false} />
+      ${empty && html`<${Notice} tone="danger">${t('recovery.passwordNeeded')}<//>`}
       ${error && html`<${Notice} tone="danger">
         ${errorText(error)}${wait > 0 ? ` ${t('login.waitFor', { time: formatWait(wait) })}` : ''}
       <//>`}
       <div class="actions">
-        <button type="submit" class="button" disabled=${busy || wait > 0}>${t('recovery.settingsCreate')}</button>
+        <button type="submit" class="button primary" disabled=${busy || wait > 0}>${t('recovery.settingsConfirm')}</button>
+        <button type="button" class="button" disabled=${busy} onClick=${stop}>${t('action.cancel')}</button>
       </div>
     </form>`;
 }

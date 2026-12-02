@@ -1066,5 +1066,8 @@
   "error.repair_nothing": "Kreuze etwas zum Beheben an.",
   "error.quarantine_not_found": "Dieses Element ist nicht mehr in der Quarantäne.",
   "error.quarantine_taken": "An seiner Stelle liegt schon etwas anderes. Verschiebe das zuerst.",
-  "installation.runningHint": "Lass diese Seite bis zum Ende offen. Schließt sie sich mittendrin, kannst du hier weitermachen oder die Behebung rückgängig machen."
+  "installation.runningHint": "Lass diese Seite bis zum Ende offen. Schließt sie sich mittendrin, kannst du hier weitermachen oder die Behebung rückgängig machen.",
+  "recovery.askPassword": "Bestätige den neuen Schlüssel mit dem Passwort, mit dem du dich anmeldest.",
+  "recovery.passwordNeeded": "Gib dein Passwort ein, um den Schlüssel zu erstellen.",
+  "recovery.settingsConfirm": "Schlüssel erstellen"
 }

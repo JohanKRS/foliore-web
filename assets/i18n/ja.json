@@ -1066,5 +1066,8 @@
   "error.repair_nothing": "修正するものをチェックしてください。",
   "error.quarantine_not_found": "その項目はもう隔離にありません。",
   "error.quarantine_taken": "元の場所にすでに別のものがあります。先にそれを移動してください。",
-  "installation.runningHint": "終わるまでこのページを開いたままにしてください。途中で閉じても、ここに戻れば続けるか修正を元に戻せます。"
+  "installation.runningHint": "終わるまでこのページを開いたままにしてください。途中で閉じても、ここに戻れば続けるか修正を元に戻せます。",
+  "recovery.askPassword": "キーを作るには、サインインに使うパスワードで確認してください。",
+  "recovery.passwordNeeded": "キーを作るには、パスワードを入力してください。",
+  "recovery.settingsConfirm": "キーを作る"
 }

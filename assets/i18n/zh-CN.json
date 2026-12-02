@@ -1066,5 +1066,8 @@
   "error.repair_nothing": "请勾选要修复的项目。",
   "error.quarantine_not_found": "该项目已不在隔离区中。",
   "error.quarantine_taken": "原位置已有其他内容。请先移走它。",
-  "installation.runningHint": "请保持此页面打开直到完成。如果中途关闭，回到这里可以继续或撤销修复。"
+  "installation.runningHint": "请保持此页面打开直到完成。如果中途关闭，回到这里可以继续或撤销修复。",
+  "recovery.askPassword": "要生成密钥，请输入你登录时使用的密码确认。",
+  "recovery.passwordNeeded": "请输入密码以生成密钥。",
+  "recovery.settingsConfirm": "生成密钥"
 }

@@ -1066,5 +1066,8 @@
   "error.repair_nothing": "Seleziona qualcosa da correggere.",
   "error.quarantine_not_found": "Quell’elemento non è più in quarantena.",
   "error.quarantine_taken": "Al suo posto c’è già qualcos’altro. Spostalo prima.",
-  "installation.runningHint": "Tieni aperta questa pagina finché non finisce. Se si chiude a metà, tornando qui puoi continuare o annullare la correzione."
+  "installation.runningHint": "Tieni aperta questa pagina finché non finisce. Se si chiude a metà, tornando qui puoi continuare o annullare la correzione.",
+  "recovery.askPassword": "Per creare la chiave, conferma con la password che usi per accedere.",
+  "recovery.passwordNeeded": "Scrivi la tua password per creare la chiave.",
+  "recovery.settingsConfirm": "Crea la chiave"
 }
