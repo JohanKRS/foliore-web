@@ -17,8 +17,7 @@ final class OpenAi
     public const RESPONSES = 'https://api.openai.com/v1/responses';
     public const IMAGES = 'https://api.openai.com/v1/images/generations';
     public const IMAGE_EDITS = 'https://api.openai.com/v1/images/edits';
-    public const TEXT_MODEL = 'gpt-5.5';
-    public const IMAGE_MODEL = 'gpt-image-1.5';
+    public const MODELS = 'https://api.openai.com/v1/models';
     public const IMAGE_SIZE = '1024x1536';
     public const MAX_BODY_BYTES = 4 * 1024 * 1024;
     /** A 1024 x 1536 PNG can take over 8 MiB once base64-encoded in JSON. */
@@ -26,24 +25,52 @@ final class OpenAi
     private const TIMEOUT = 240;
 
     /**
-     * @param (\Closure(string $url, string $apiKey, string|array $body, int $maxBytes): array{status: int, body: string})|null $post
-     *   tests answer here instead of OpenAI; $body is the JSON, or the
-     *   multipart form's fields for an image edit
+     * @param (\Closure(string $url, string $apiKey, string|array|null $body, int $maxBytes): array{status: int, body: string})|null $post
+     *   tests answer here instead of OpenAI; $body is the JSON, the
+     *   multipart form's fields for an image edit, or null for a GET
+     * @param string|null $effort the reasoning effort, for models that have one
+     * @param string $quality the Images API's quality; auto is not sent
      */
-    public function __construct(private readonly string $apiKey, private readonly ?\Closure $post = null)
-    {
+    public function __construct(
+        private readonly string $apiKey,
+        private readonly ?\Closure $post = null,
+        public readonly string $textModel = AiModels::FALLBACK_TEXT,
+        public readonly ?string $effort = AiModels::DEFAULT_EFFORT,
+        public readonly string $imageModel = AiModels::FALLBACK_IMAGE,
+        public readonly string $quality = AiModels::DEFAULT_QUALITY,
+    ) {
     }
 
     /**
-     * A Responses API request with the API key's text model, answered whole.
+     * A Responses API request with the chosen text model and effort, answered whole.
      *
      * @throws AiFailure
      */
     public function response(array $body): array
     {
-        $request = $body + ['model' => self::TEXT_MODEL];
-        $answer = $this->post(self::RESPONSES, $request, self::MAX_BODY_BYTES);
-        return $answer;
+        $request = $body + ['model' => $this->textModel];
+        if ($this->effort !== null && AiModels::reasons($this->textModel)) {
+            $request['reasoning'] = ['effort' => $this->effort];
+        }
+        return $this->post(self::RESPONSES, $request, self::MAX_BODY_BYTES);
+    }
+
+    /**
+     * The models the API key can use, as the Models API lists them.
+     *
+     * @return list<array{id: string, created: int}>
+     * @throws AiFailure
+     */
+    public function models(): array
+    {
+        $answer = $this->post(self::MODELS, null, self::MAX_BODY_BYTES);
+        $models = [];
+        foreach (is_array($answer['data'] ?? null) ? $answer['data'] : [] as $model) {
+            if (is_array($model) && is_string($model['id'] ?? null)) {
+                $models[] = ['id' => $model['id'], 'created' => is_int($model['created'] ?? null) ? $model['created'] : 0];
+            }
+        }
+        return $models;
     }
 
     /**
@@ -54,11 +81,11 @@ final class OpenAi
     public function image(string $prompt): string
     {
         return self::imageBytes($this->post(self::IMAGES, [
-            'model' => self::IMAGE_MODEL,
+            'model' => $this->imageModel,
             'prompt' => $prompt,
             'size' => self::IMAGE_SIZE,
             'n' => 1,
-        ], self::MAX_IMAGE_RESPONSE_BYTES));
+        ] + $this->imageQuality(), self::MAX_IMAGE_RESPONSE_BYTES));
     }
 
     /**
@@ -78,12 +105,18 @@ final class OpenAi
             default => 'png',
         };
         return self::imageBytes($this->post(self::IMAGE_EDITS, [
-            'model' => self::IMAGE_MODEL,
+            'model' => $this->imageModel,
             'prompt' => $prompt,
             'size' => self::IMAGE_SIZE,
             'n' => '1',
             'image' => new \CURLStringFile($image, 'reference.' . $extension, $type),
-        ], self::MAX_IMAGE_RESPONSE_BYTES));
+        ] + $this->imageQuality(), self::MAX_IMAGE_RESPONSE_BYTES));
+    }
+
+    /** @return array<string, string> */
+    private function imageQuality(): array
+    {
+        return $this->quality === 'auto' ? [] : ['quality' => $this->quality];
     }
 
     /** @throws AiFailure */
@@ -122,13 +155,13 @@ final class OpenAi
     }
 
     /**
-     * @param array<string, mixed> $body JSON, or a multipart form when a field is a file
+     * @param array<string, mixed>|null $body JSON, a multipart form when a field is a file, or null for a GET
      * @throws AiFailure
      */
-    private function post(string $url, array $body, int $maxBytes): array
+    private function post(string $url, ?array $body, int $maxBytes): array
     {
-        $multipart = array_filter($body, static fn (mixed $value): bool => $value instanceof \CURLStringFile) !== [];
-        $payload = $multipart ? $body : json_encode($body, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $multipart = $body !== null && array_filter($body, static fn (mixed $value): bool => $value instanceof \CURLStringFile) !== [];
+        $payload = $body === null || $multipart ? $body : json_encode($body, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         ['status' => $status, 'body' => $text] = $this->post !== null
             ? ($this->post)($url, $this->apiKey, $payload, $maxBytes)
             : self::curl($url, $this->apiKey, $payload, $maxBytes);
@@ -143,7 +176,7 @@ final class OpenAi
     }
 
     /** @return array{status: int, body: string} */
-    private static function curl(string $url, string $apiKey, string|array $payload, int $maxBytes): array
+    private static function curl(string $url, string $apiKey, string|array|null $payload, int $maxBytes): array
     {
         if (!extension_loaded('curl')) {
             throw new AiFailure('request_failed', 'PHP\'s curl extension is not available.');
@@ -153,10 +186,11 @@ final class OpenAi
         $body = '';
         $tooLarge = false;
         $handle = curl_init($url);
-        curl_setopt_array($handle, [
-            CURLOPT_POST => true,
+        if ($payload !== null) {
             // An array is sent as multipart/form-data, with its own boundary in the type.
-            CURLOPT_POSTFIELDS => $payload,
+            curl_setopt_array($handle, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $payload]);
+        }
+        curl_setopt_array($handle, [
             CURLOPT_HTTPHEADER => array_merge(
                 ['Authorization: Bearer ' . $apiKey, 'Accept: application/json'],
                 is_string($payload) ? ['Content-Type: application/json'] : [],

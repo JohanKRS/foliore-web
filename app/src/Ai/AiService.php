@@ -23,11 +23,14 @@ final class AiService
         You help Foliore prepare clean EPUB metadata.
         Return only JSON matching the schema.
         Do not invent bibliographic facts. When a fact cannot be verified, keep the current value if it is plausible, cleaned to the standard below, or return null.
-        The description/about field must be elegant, brief, and spoiler-free: do not reveal endings, twists, deaths, secret identities, or late-story revelations.
-        Write the description/about with literary quality in the book's general tone and register, using the title, author, existing description, tags, and language as cues. Avoid generic marketing copy, hype, melodrama, cringe, or embarrassing phrasing.
-        If there is not enough reliable context to write a genuinely good description/about, preserve the current description or return null. Never fill the field with vague catalog copy, stock phrases, or a generic "invites the reader" summary.
+        The description/about field is an original back-cover text, written as if by the book's own author: in the author's voice, diction, rhythm and register, so that it reads like the book itself. When a passage of the book is given, take the voice from it; otherwise from what is reliably known of the author's style, or the book's genre and period.
+        The passage is only a sample of the voice. Never tell, quote or hint at its events, characters' fates or revelations: it comes from the middle of the book.
+        The description/about must be spoiler-free: present the premise, the main characters and what is at stake at the start of the story, and stop there. Do not reveal endings, twists, deaths, secret identities, or late-story revelations.
+        Keep it brief: one paragraph of 2 to 4 sentences. Avoid generic marketing copy, hype, superlatives, rhetorical questions, melodrama, stock phrases such as "a gripping tale" or "invites the reader", and anything cringe or embarrassing.
+        Write it yourself. Do not copy or paraphrase publisher blurbs, reviews or summaries found on the web; use the web only to check facts.
+        Only when neither the passage nor reliable sources give enough to write a genuinely good description/about, keep the current one or return null rather than vague catalog copy.
         When the current EPUB metadata is incomplete, ambiguous, missing ISBN, or lacks enough context for the about field, use web search to verify public bibliographic facts from reliable sources before filling fields.
-        Prefer publisher, author, library, ISBN registry, Open Library, WorldCat, or other reputable book pages. Do not copy copyrighted blurbs; synthesize a short original about text.
+        Prefer publisher, author, library, ISBN registry, Open Library, WorldCat, or other reputable book pages.
         publishedDate must be only a four-digit year when known.
         Inspect isbn and every identifier. If any identifier is an ISBN-10 or ISBN-13, return it in isbn.
         TEXT;
@@ -56,11 +59,11 @@ final class AiService
      * @param list<string> $libraryTags
      * @throws AiFailure
      */
-    public function metadataPreview(array $draft, string $prompt, ?string $textLanguage = null, array $libraryTags = []): array
+    public function metadataPreview(array $draft, string $prompt, ?string $textLanguage = null, array $libraryTags = [], ?string $sample = null): array
     {
         $instructions = self::METADATA_INSTRUCTIONS . "\n" . MetadataStandard::instructions($textLanguage, $libraryTags)
             . "\nAnswer with a single JSON object with these keys: " . self::FIELDS . '.';
-        $user = $prompt . "\n\nCurrent EPUB metadata:\n" . self::describe($draft);
+        $user = $prompt . "\n\nCurrent EPUB metadata:\n" . self::describe($draft) . self::sample($sample);
         $answer = $this->openAi->response(self::responsesBody($instructions, $user, 'foliore_metadata', self::metadataSchema()));
         $payload = self::payload($answer);
         if ($payload === null || !is_string($payload['title'] ?? null)) {
@@ -92,7 +95,7 @@ final class AiService
             $number++;
             $parts[] = '';
             $parts[] = "Book $number (id: $id)";
-            $parts[] = rtrim(self::describe($draft));
+            $parts[] = rtrim(self::describe($draft) . self::sample($samples[$id] ?? null));
         }
         if ($examples !== []) {
             $parts[] = '';
@@ -118,6 +121,16 @@ final class AiService
             throw new AiFailure('request_failed', 'Empty metadata response');
         }
         return $previews;
+    }
+
+    /** The passage of the book for the author's voice, after its metadata. */
+    private static function sample(?string $sample): string
+    {
+        if ($sample === null || trim($sample) === '') {
+            return '';
+        }
+        return "Passage from the middle of the book, only as a sample of the author's voice (never tell its events):\n\"\"\"\n"
+            . trim($sample) . "\n\"\"\"\n";
     }
 
     /** A book already filled in, in one line, as an example of the batch's style. */
@@ -315,7 +328,6 @@ final class AiService
             'input' => [['role' => 'user', 'content' => [['type' => 'input_text', 'text' => $user]]]],
             'tools' => [['type' => 'web_search']],
             'tool_choice' => 'auto',
-            'reasoning' => ['effort' => 'low'],
             'text' => ['format' => ['type' => 'json_schema', 'name' => $schemaName, 'strict' => true, 'schema' => $schema]],
         ];
     }
