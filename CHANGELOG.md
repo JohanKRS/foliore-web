@@ -13,6 +13,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 - **The About text is written as if by the book's own author**: original, in the author's voice and rhythm, and without spoilers. For that the AI also reads a passage from the middle of the book (not the beginning, which is often a foreword or someone else's introduction), only as a sample of the voice: it is told never to tell what happens in it. It no longer copies or paraphrases publisher blurbs or reviews from the web.
 - **The text is written with a medium effort** by default, instead of low, so it is better but a little slower. "Fill in with AI" for several books now sends three books per request with a medium effort and two with a high one (four with a low effort, as before), to finish within the server's time limit.
+- **No row of buttons ends in a gap.** Where buttons or choices sit side by side and the last ones wrap onto a row of their own, they share that row's whole width: the cover's buttons on a book's page (a third one takes the whole line), the choices of "Organize library" (Series under the sorts), and, on a phone, every row of several buttons or choices, such as the reader's font choices or the two buttons under Connected browsers in Settings.
 
 ### Fixed
 
