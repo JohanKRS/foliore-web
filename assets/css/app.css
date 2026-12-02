@@ -4629,9 +4629,12 @@ a.tile.away .tile-text {
   gap: 6px;
 }
 
+/* The chips of a row share its whole width, so no row ends in a gap. */
 .style-tag {
   display: inline-flex;
+  flex: 1 1 auto;
   align-items: center;
+  justify-content: center;
   gap: 4px;
   min-height: 34px;
   padding: 0.3rem 0.75rem;
@@ -4692,6 +4695,8 @@ a.tile.away .tile-text {
 }
 
 .cover-count .choices {
+  flex: 1 1 auto;
+  min-width: 0;
   margin: 0;
 }
 
