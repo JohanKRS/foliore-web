@@ -61,6 +61,8 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
   // The account as the page shows it: a photo chosen in Settings appears at once.
   const [account, setAccount] = useState(state.account);
   const [dataExposed, setDataExposed] = useState(false);
+  // A newer version on GitHub, for the dot on Settings (administrators only).
+  const [update, setUpdate] = useState(state.update || null);
   const [books, setBooks] = useState(null);
   const [trashCount, setTrashCount] = useState(0);
   // The books just moved to the Trash, for the snackbar's Undo.
@@ -156,6 +158,11 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
   }, [state.dataProbeUrl]);
 
   useEffect(() => {
+    // The daily check for a new version, in the background: the server asks GitHub at most once a day.
+    if (state.updateCheckDue) api('updates/daily', {}).then((answer) => setUpdate(answer.update || null), () => {});
+  }, [state.updateCheckDue]);
+
+  useEffect(() => {
     if (route.page !== 'book') document.title = `${t(`nav.${route.page}`)} · Foliore`;
   }, [route.page]);
 
@@ -207,7 +214,7 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
 
   // For the header and the bottom bar or strip: the account's menu, the Trash's count, the version and the book being read.
   const chrome = {
-    account, trashCount, version: state.version, update: state.update || null, onSignedOut, reading: bookBeingRead(books),
+    account, trashCount, version: state.version, update, onUpdate: setUpdate, onSignedOut, reading: bookBeingRead(books),
     onAccount: (changes) => setAccount((current) => ({ ...current, ...changes })),
   };
 

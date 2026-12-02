@@ -2,42 +2,237 @@
 // newer ones on GitHub with what changes in each, updating in place with a
 // backup taken first, and the backups to go back to.
 //
+// The browser drives an update: one short request per step, so that no
+// request comes near the host's time limit. The update's token stays in this
+// tab (sessionStorage); a page closed halfway can carry on or undo later.
 // Where the server can't replace its own files (a Docker image, a folder PHP
-// may not write), the page says how to update by hand instead.
+// may not write, a Git clone), the page says how to update instead.
 
-import { html, useEffect, useState } from '../lib.js';
-import { api } from '../api.js';
+import { html, useContext, useEffect, useRef, useState } from '../lib.js';
+import { ApiError, api, apiUpdate } from '../api.js';
 import { errorText, t } from '../i18n.js';
-import { Dialog, ExternalLink, Notice, Progress } from './common.js';
-import { Ornament } from './chrome.js';
+import { ConfirmDialog, Dialog, ExternalLink, Notice, Progress } from './common.js';
+import { ChromeContext, Ornament } from './chrome.js';
 import { formatBytes, formatDate, formatDateTime } from '../format.js';
 
-const RELEASES_URL = 'https://github.com/JohanKRS/foliore-web/releases';
-const STEPS = ['download', 'verify', 'backup', 'swap', 'migrate', 'check'];
 // How many versions older than the installed one show before "Show older versions".
 const OLDER_SHOWN = 3;
+const TOKEN_KEY = 'foliore.updateToken';
+// Steps after which the new version answers: if it doesn't, the rescue script puts the old one back.
+const AFTER_SWAP = ['migrate', 'check'];
+
+const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+function savedToken() {
+  try {
+    return sessionStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function saveToken(token) {
+  try {
+    if (token) sessionStorage.setItem(TOKEN_KEY, token);
+    else sessionStorage.removeItem(TOKEN_KEY);
+  } catch {
+    // Private windows may refuse: the update still runs, it just can't carry on after a reload.
+  }
+}
 
 export function UpdatesSection() {
+  const chrome = useContext(ChromeContext);
   const [status, setStatus] = useState(null);
   const [error, setError] = useState(null);
   const [checking, setChecking] = useState(false);
   const [restoring, setRestoring] = useState(null);
+  const [deleting, setDeleting] = useState(null);
+  const [job, setJob] = useState(null);
+  const [running, setRunning] = useState(false);
+  const [rescuing, setRescuing] = useState(null);
+  const started = useRef(false);
+
+  function show(next) {
+    setStatus(next);
+    setJob(next.job);
+    const latest = next.releases.find((release) => release.newer && release.download);
+    chrome.onUpdate?.(latest ? { version: latest.version } : null);
+  }
 
   async function load(check = false) {
     setChecking(check);
     setError(null);
     try {
-      setStatus(await api(check ? 'updates/check' : 'updates', check ? {} : undefined));
+      const next = await api(check ? 'updates/check' : 'updates', check ? {} : undefined);
+      show(next);
+      return next;
     } catch (failure) {
       setError(failure);
+      return null;
     } finally {
       setChecking(false);
     }
   }
 
   useEffect(() => {
-    load();
+    load().then((next) => {
+      // This tab started the update and was reloaded halfway: carry on.
+      if (next?.job && !next.job.error && savedToken() && !started.current) run(savedToken(), next.job);
+    });
   }, []);
+
+  /** Asks for each step in turn until the job ends, stops with an error, or the new version needs rescuing. */
+  async function run(token, first) {
+    started.current = true;
+    setRunning(true);
+    setError(null);
+    let current = first;
+    setJob(current);
+    let failures = 0;
+    try {
+      for (;;) {
+        let answer;
+        try {
+          answer = await apiUpdate('updates/step', token);
+        } catch (failure) {
+          if (!(failure instanceof ApiError)) throw failure;
+          const retryAfter = Number(failure.details?.retryAfter) || 2;
+          if (['update_stale_code', 'update_busy', 'server_busy'].includes(failure.code) && failures < 20) {
+            failures += 1;
+            await pause(retryAfter * 1000);
+            continue;
+          }
+          const silent = failure.status === 0 || failure.status >= 500 || failure.code === 'bad_response';
+          if (silent && current.kind === 'update' && AFTER_SWAP.includes(current.step) && current.rescue) {
+            // The new version may be starting up; if it keeps failing, put the old one back.
+            failures += 1;
+            if (failures < 4) {
+              await pause(2000);
+              continue;
+            }
+            await rescue(current, token);
+            return;
+          }
+          throw failure;
+        }
+        failures = 0;
+        current = answer.job;
+        setJob(current);
+        if (current.done) {
+          saveToken(null);
+          // The code changed: the page itself comes from the version now installed.
+          window.location.reload();
+          return;
+        }
+        if (current.error) break;
+      }
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  /** The new version does not answer: the script the old one left puts it back. */
+  async function rescue(current, token) {
+    setRescuing(current.from);
+    try {
+      const response = await fetch(current.rescue, {
+        method: 'POST', cache: 'no-store', credentials: 'same-origin',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Foliore-Update': token }, body: '{}',
+      });
+      const result = await response.json();
+      if (!response.ok || !result.version) throw new Error(`HTTP ${response.status}`);
+      saveToken(null);
+      window.location.reload();
+    } catch {
+      setRescuing(null);
+      setError(new ApiError(0, 'update_rescue_failed', ''));
+    }
+  }
+
+  async function start(version) {
+    setError(null);
+    try {
+      const { job: first, token } = await api('updates/start', { version });
+      saveToken(token);
+      await run(token, first);
+    } catch (failure) {
+      setError(failure);
+    }
+  }
+
+  /** The page that started the job is gone: this one takes it over. */
+  async function takeOver() {
+    const { job: first, token } = await api('updates/resume', {});
+    saveToken(token);
+    return { first, token };
+  }
+
+  async function carryOn() {
+    setError(null);
+    try {
+      let token = savedToken();
+      let first = job;
+      if (!token) ({ first, token } = await takeOver());
+      await run(token, first);
+    } catch (failure) {
+      setError(failure);
+    }
+  }
+
+  async function cancel() {
+    setError(null);
+    setRunning(true);
+    try {
+      let token = savedToken();
+      if (!token) ({ token } = await takeOver());
+      let answer;
+      try {
+        answer = await apiUpdate('updates/cancel', token);
+      } catch (failure) {
+        if (failure.code !== 'update_other_page') throw failure;
+        ({ token } = await takeOver());
+        answer = await apiUpdate('updates/cancel', token);
+      }
+      saveToken(null);
+      if (answer.job?.done) {
+        window.location.reload();
+        return;
+      }
+      await load();
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  async function restore(backup) {
+    const { job: first, token } = await api('updates/restore', { id: backup.id });
+    saveToken(token);
+    setRestoring(null);
+    await run(token, first);
+  }
+
+  async function dismiss() {
+    try {
+      await api('updates/dismiss', {});
+      setStatus({ ...status, last: null });
+    } catch (failure) {
+      setError(failure);
+    }
+  }
+
+  async function setAutoCheck(on) {
+    setStatus({ ...status, autoCheck: on });
+    try {
+      await api('updates/auto-check', { on });
+    } catch (failure) {
+      setStatus({ ...status, autoCheck: !on });
+      setError(failure);
+    }
+  }
 
   if (!status) {
     return html`
@@ -47,50 +242,55 @@ export function UpdatesSection() {
       </section>`;
   }
 
-  const newer = status.releases.filter((release) => release.newer);
+  const newer = status.releases.filter((release) => release.newer && release.download);
+  const actions = { start, carryOn, cancel, dismiss, onRestore: setRestoring, reload: () => load(false) };
   return html`
     <section class="settings-section" id="updates-settings">
       <h2 class="section-title">${t('updates.title')}</h2>
-      <${UpdateCard} status=${status} newer=${newer} onRestore=${setRestoring} />
+      ${rescuing
+        ? html`<${Rescuing} version=${rescuing} />`
+        : html`<${UpdateCard} status=${status} newer=${newer} job=${job} running=${running} actions=${actions} />`}
       ${error && html`<${Notice} tone="danger">${errorText(error)}<//>`}
-      <p class="update-checked muted">
-        ${status.checkedAt ? t('updates.checkedAt', { time: formatDateTime(status.checkedAt) }) : t('updates.neverChecked')}
-        <span aria-hidden="true"> · </span>
-        <button type="button" class="link-button" disabled=${checking} onClick=${() => load(true)}>
-          ${checking ? t('updates.checking') : t('updates.checkNow')}
-        </button>
-      </p>
-      <label class="check-row">
-        <input type="checkbox" checked=${status.autoCheck} />
-        <span>${t('updates.autoCheck')}</span>
-      </label>
+      ${status.mode !== 'disabled' && !job && html`
+        <p class="update-checked muted">
+          ${status.checkedAt ? t('updates.checkedAt', { time: formatDateTime(status.checkedAt) }) : t('updates.neverChecked')}
+          <span aria-hidden="true"> · </span>
+          <button type="button" class="link-button" disabled=${checking} onClick=${() => load(true)}>
+            ${checking ? t('updates.checking') : t('updates.checkNow')}
+          </button>
+        </p>
+        <label class="check-row">
+          <input type="checkbox" checked=${status.autoCheck} onChange=${(event) => setAutoCheck(event.currentTarget.checked)} />
+          <span>${t('updates.autoCheck')}</span>
+        </label>`}
     </section>
-    <${Ornament} className="section-ornament" />
-    <${VersionList} status=${status} />
-    ${status.mode === 'files' && html`
+    ${status.releases.length > 0 && html`
       <${Ornament} className="section-ornament" />
-      <${BackupList} backups=${status.backups} onRestore=${setRestoring} />`}
-    ${restoring && html`<${RestoreDialog} backup=${restoring} current=${status.version} onClose=${() => setRestoring(null)} />`}`;
+      <${VersionList} status=${status} />`}
+    ${(status.backups.length > 0 || status.mode === 'files') && html`
+      <${Ornament} className="section-ornament" />
+      <${BackupList} backups=${status.backups} busy=${Boolean(job)} onRestore=${setRestoring} onDelete=${setDeleting} />`}
+    ${restoring && html`
+      <${RestoreDialog} backup=${restoring} current=${status.version} onConfirm=${restore} onClose=${() => setRestoring(null)} />`}
+    ${deleting && html`
+      <${ConfirmDialog}
+        title=${t('updates.deleteTitle', { version: deleting.version })}
+        body=${t('updates.deleteBody')}
+        confirmLabel=${t('action.delete')}
+        onConfirm=${async () => { show(await api('updates/backup-delete', { id: deleting.id })); setDeleting(null); }}
+        onClose=${() => setDeleting(null)} />`}`;
 }
 
-/** The top of the page: up to date, a newer version and its button, an update under way, or how to update by hand. */
-function UpdateCard({ status, newer, onRestore }) {
+/** The top of the page: an update under way, what the last one did, a newer version, or how to update by other means. */
+function UpdateCard({ status, newer, job, running, actions }) {
   const latest = newer[0];
-  if (status.job) return html`<${UpdateProgress} job=${status.job} />`;
-  if (status.lastUpdate) {
-    const backup = status.backups.find((item) => item.id === status.lastUpdate.backup);
+  if (job) return html`<${UpdateProgress} job=${job} running=${running} actions=${actions} />`;
+  if (status.last) return html`<${LastResult} status=${status} last=${status.last} actions=${actions} />`;
+  if (status.mode === 'disabled') {
     return html`
-      <div class="update-card done">
-        <p class="update-eyebrow"><span class="icon icon-check" aria-hidden="true"></span>${t('updates.doneEyebrow')}</p>
+      <div class="update-card current">
         <p class="update-version">Foliore ${status.version}</p>
-        <p class="update-lede">${t('updates.doneBody', { count: status.lastUpdate.accounts, from: status.lastUpdate.from })}</p>
-        ${backup && html`
-          <div class="actions">
-            <button type="button" class="button" onClick=${() => onRestore(backup)}>
-              <span class="icon icon-restore" aria-hidden="true"></span>${t('updates.goBackTo', { version: status.lastUpdate.from })}
-            </button>
-          </div>
-          <p class="hint">${t('updates.doneHint')}</p>`}
+        <p class="update-lede">${t('updates.disabledBody')}</p>
       </div>`;
   }
   if (!latest) {
@@ -111,23 +311,29 @@ function UpdateCard({ status, newer, onRestore }) {
       ${status.mode === 'files' && html`
         <${ReadyChecks} ready=${status.ready} />
         <div class="actions">
-          <button type="button" class="button primary" disabled=${!status.ready.ok}>
+          <button type="button" class="button primary" disabled=${!status.ready?.ok || running} onClick=${() => actions.start(latest.version)}>
             <span class="icon icon-update" aria-hidden="true"></span>${t('updates.install', { version: latest.version })}
           </button>
           <${ExternalLink} href=${latest.url}>${t('updates.onGitHub')}<//>
         </div>
         <p class="hint">${t('updates.installHint')}</p>`}
-      ${status.mode === 'readonly' && html`<${ReadOnlyHelp} status=${status} latest=${latest} />`}
+      ${status.mode === 'readonly' && html`<${ReadOnlyHelp} status=${status} latest=${latest} onCheck=${actions.reload} />`}
       ${status.mode === 'docker' && html`<${DockerHelp} latest=${latest} />`}
+      ${status.mode === 'git' && html`
+        <p class="update-body">${t('updates.gitBody')}</p>
+        <pre class="update-command" translate="no">git pull</pre>
+        <div class="actions"><${ExternalLink} href=${latest.url}>${t('updates.onGitHub')}<//></div>`}
     </div>`;
 }
 
 /** What is checked before the button works: that the files can be replaced, the space for the backup, PHP. */
 function ReadyChecks({ ready }) {
+  if (!ready) return null;
   const items = [
     { ok: ready.writable, text: t('updates.readyWritable') },
-    { ok: ready.space, text: t('updates.readySpace', { free: formatBytes(ready.freeSpace), backup: formatBytes(ready.backupSize) }) },
+    { ok: ready.space, text: t('updates.readySpace', { free: ready.freeSpace === null ? '?' : formatBytes(ready.freeSpace), backup: formatBytes(ready.needed) }) },
     { ok: ready.php, text: t('updates.readyPhp', { version: ready.phpVersion, needs: ready.phpNeeds }) },
+    ...(ready.missing.length > 0 ? [{ ok: false, text: t('updates.readyExtensions', { list: ready.missing.join(', ') }) }] : []),
     { ok: true, text: t('updates.readyAccounts', { count: ready.accounts }) },
   ];
   return html`
@@ -139,7 +345,7 @@ function ReadyChecks({ ready }) {
     </ul>`;
 }
 
-function ReadOnlyHelp({ status, latest }) {
+function ReadOnlyHelp({ status, latest, onCheck }) {
   return html`
     <${Notice} tone="warning" title=${t('updates.readOnlyTitle')}>
       <p>${t('updates.readOnlyBody')}</p>
@@ -157,7 +363,7 @@ function ReadOnlyHelp({ status, latest }) {
       <a class="button primary" href=${latest.download}>
         <span class="icon icon-download" aria-hidden="true"></span>${t('updates.downloadZip', { version: latest.version })}
       </a>
-      <button type="button" class="button">${t('updates.checkAgain')}</button>
+      <button type="button" class="button" onClick=${onCheck}>${t('updates.checkAgain')}</button>
     </div>`;
 }
 
@@ -170,34 +376,126 @@ function DockerHelp({ latest }) {
     </ol>
     <p class="hint">${t('updates.dockerHint')}</p>
     <div class="actions">
-      <a class="button primary" href=${latest.dockerDownload}>
-        <span class="icon icon-download" aria-hidden="true"></span>${t('updates.downloadDocker', { version: latest.version })}
-      </a>
+      ${latest.dockerDownload && html`
+        <a class="button primary" href=${latest.dockerDownload}>
+          <span class="icon icon-download" aria-hidden="true"></span>${t('updates.downloadDocker', { version: latest.version })}
+        </a>`}
       <${ExternalLink} href=${latest.url}>${t('updates.onGitHub')}<//>
     </div>`;
 }
 
-/** An update under way: each step with its state, the browser driving one short request per step. */
-function UpdateProgress({ job }) {
-  const index = STEPS.indexOf(job.step);
+function stepText(job, step) {
+  const values = { version: job.to, from: job.from, size: job.size ? formatBytes(job.size) : '…', count: job.accounts ?? 1 };
+  if (job.kind === 'restore') return t(step === 'backup' ? 'updates.step.restoreBackup' : 'updates.step.restoreSwap', values);
+  return t(`updates.step.${step}`, values);
+}
+
+/** An update or a restore under way, or stopped at a step: each step with its state. */
+function UpdateProgress({ job, running, actions }) {
+  const steps = job.steps;
+  const index = job.done ? steps.length : steps.indexOf(job.step);
+  const stopped = !running && !job.done;
+  const title = job.undoing ? t('updates.undoing') : job.kind === 'restore' ? t('updates.restoring') : t('updates.running');
+  // Before the files change, cancelling drops the download and the copy; after, it undoes the update.
+  const swapped = job.kind === 'update' && AFTER_SWAP.includes(job.step);
   return html`
     <div class="update-card running" aria-live="polite">
-      <p class="update-eyebrow">${t('updates.running')}</p>
+      <p class="update-eyebrow">${title}</p>
       <p class="update-version">Foliore ${job.from} → ${job.to}</p>
-      <${Progress} value=${(index + 0.5) / STEPS.length} label=${t('updates.running')} />
+      ${running && html`<${Progress} value=${(index + 0.5) / steps.length} label=${title} />`}
       <ol class="update-steps">
-        ${STEPS.map((step, position) => {
-          const state = position < index ? 'done' : position === index ? 'current' : 'waiting';
+        ${steps.map((step, position) => {
+          const failed = stopped && position === index && job.error;
+          const state = position < index ? 'done' : position === index ? (failed ? 'failed' : running ? 'current' : 'waiting') : 'waiting';
           return html`
             <li key=${step} class=${state}>
               <span class="update-step-mark" aria-hidden="true">
-                ${state === 'done' ? html`<span class="icon icon-check"></span>` : state === 'current' ? html`<span class="spinner"></span>` : null}
+                ${state === 'done' ? html`<span class="icon icon-check"></span>`
+                  : state === 'current' ? html`<span class="spinner"></span>`
+                    : state === 'failed' ? html`<span class="icon icon-close"></span>` : null}
               </span>
-              <span>${t(`updates.step.${step}`, { version: job.to, size: formatBytes(job.size), count: job.accounts })}</span>
+              <span>${stepText(job, step)}</span>
             </li>`;
         })}
       </ol>
-      <p class="hint">${t('updates.runningHint')}</p>
+      ${running && html`<p class="hint">${t('updates.runningHint')}</p>`}
+      ${stopped && job.error && html`
+        <${Notice} tone="danger" title=${t('updates.stoppedTitle')}>
+          <p>${errorText(job.error)}</p>
+          ${job.error.message && job.error.message !== errorText(job.error) && html`<p class="muted"><code>${job.error.message}</code></p>`}
+          <p>${job.kind === 'update' && !swapped ? t('updates.stoppedBefore', { from: job.from }) : t('updates.stoppedAfter')}</p>
+        <//>`}
+      ${stopped && !job.error && html`
+        <${Notice} tone="warning" title=${t('updates.interruptedTitle')}>${t('updates.interruptedBody')}<//>`}
+      ${stopped && html`
+        <div class="actions">
+          <button type="button" class="button primary" onClick=${actions.carryOn}>
+            ${job.error ? t('updates.tryAgain') : t('updates.carryOn')}
+          </button>
+          ${!job.undoing && html`
+            <button type="button" class="button" onClick=${actions.cancel}>
+              ${swapped ? t('updates.undo') : t('updates.cancelUpdate')}
+            </button>`}
+        </div>`}
+    </div>`;
+}
+
+function Rescuing({ version }) {
+  return html`
+    <div class="update-card running" aria-live="polite">
+      <p class="update-eyebrow">${t('updates.undoing')}</p>
+      <${Progress} label=${t('updates.undoing')} />
+      <p class="update-lede">${t('updates.rescuing', { version })}</p>
+    </div>`;
+}
+
+/** What the last update or restore did. */
+function LastResult({ status, last, actions }) {
+  const close = html`<button type="button" class="button" onClick=${actions.dismiss}>${t('action.close')}</button>`;
+  if (last.kind === 'update') {
+    const backup = status.backups.find((item) => item.id === last.backup);
+    return html`
+      <div class="update-card done">
+        <p class="update-eyebrow"><span class="icon icon-check" aria-hidden="true"></span>${t('updates.doneEyebrow')}</p>
+        <p class="update-version">Foliore ${last.to}</p>
+        <p class="update-lede">${t('updates.doneBody', { count: last.accounts, from: last.from })}</p>
+        ${last.kept?.length > 0 && html`<p class="hint">${t('updates.keptFiles', { files: last.kept.join(', ') })}</p>`}
+        <div class="actions">
+          ${backup && html`
+            <button type="button" class="button" onClick=${() => actions.onRestore(backup)}>
+              <span class="icon icon-restore" aria-hidden="true"></span>${t('updates.goBackTo', { version: last.from })}
+            </button>`}
+          ${close}
+        </div>
+        ${backup && html`<p class="hint">${t('updates.doneHint')}</p>`}
+      </div>`;
+  }
+  if (last.kind === 'restore') {
+    return html`
+      <div class="update-card done">
+        <p class="update-eyebrow"><span class="icon icon-restore" aria-hidden="true"></span>${t('updates.restoredEyebrow')}</p>
+        <p class="update-version">Foliore ${last.to}</p>
+        <p class="update-lede">
+          ${t('updates.restoredBody', { version: last.to, from: last.from })}
+          ${last.databases ? ` ${t('updates.restoredDatabases')}` : ''}
+        </p>
+        <div class="actions">${close}</div>
+      </div>`;
+  }
+  // undone (by itself, or cancelled after the swap) or rescued (the new version did not start)
+  const cancelled = last.kind === 'undone' && last.error?.code === 'update_cancelled';
+  const body = last.kind === 'rescued'
+    ? t(last.complete ? 'updates.rescuedBody' : 'updates.rescuedIncomplete', { version: last.from, from: last.to })
+    : t(cancelled ? 'updates.undoneCancelled' : 'updates.undoneBody', { version: last.to, from: last.from });
+  return html`
+    <div class=${`update-card ${last.kind === 'rescued' && !last.complete ? 'failed' : 'done'}`}>
+      <p class="update-eyebrow"><span class="icon icon-restore" aria-hidden="true"></span>${t('updates.undoneEyebrow')}</p>
+      <p class="update-version">Foliore ${status.version}</p>
+      <p class="update-lede">${body}</p>
+      ${last.kind === 'undone' && !cancelled && last.error && html`
+        <p class="hint">${t('updates.undoneReason', { reason: errorText(last.error) })}</p>
+        ${last.error.message && html`<p class="hint"><code>${last.error.message}</code></p>`}`}
+      <div class="actions">${close}</div>
     </div>`;
 }
 
@@ -228,22 +526,22 @@ function VersionList({ status }) {
               <span class="version-name">${release.version}</span>
               ${release.newer && html`<span class="account-tag">${t('updates.tagNew')}</span>`}
               ${release.version === status.version && html`<span class="account-tag you">${t('updates.tagInstalled')}</span>`}
-              <span class="version-date muted">${formatDate(release.publishedAt)}</span>
+              <span class="version-date muted">${release.publishedAt ? formatDate(release.publishedAt) : ''}</span>
               <span class=${`icon ${open.has(release.version) ? 'icon-expand-less' : 'icon-expand-more'}`} aria-hidden="true"></span>
             </button>
-            ${open.has(release.version) && html`<div class="release-notes">${markdown(release.notes)}</div>`}
+            ${open.has(release.version) && html`<div class="release-notes" lang="en">${markdown(release.notes)}</div>`}
           </li>`)}
       </ul>
       <p class="links">
         ${!all && shown.length < status.releases.length && html`
           <button type="button" class="link-button" onClick=${() => setAll(true)}>${t('updates.showOlder')}</button>`}
-        <${ExternalLink} href=${RELEASES_URL}>${t('updates.allOnGitHub')}<//>
+        <${ExternalLink} href=${status.repository}>${t('updates.allOnGitHub')}<//>
       </p>
     </section>`;
 }
 
 /** The copies taken before each update (and before going back), newest first. */
-function BackupList({ backups, onRestore }) {
+function BackupList({ backups, busy, onRestore, onDelete }) {
   return html`
     <section class="settings-section" id="backups">
       <h2 class="section-title">${t('updates.backups')}</h2>
@@ -260,10 +558,10 @@ function BackupList({ backups, onRestore }) {
                 <br />${formatDateTime(backup.createdAt)} · ${formatBytes(backup.size)}
               </p>
               <div class="actions tight">
-                <button type="button" class="button small" onClick=${() => onRestore(backup)}>
+                <button type="button" class="button small" disabled=${busy} onClick=${() => onRestore(backup)}>
                   <span class="icon icon-restore" aria-hidden="true"></span>${t('updates.restore', { version: backup.version })}
                 </button>
-                <button type="button" class="button small quiet">${t('action.delete')}</button>
+                <button type="button" class="button small quiet" disabled=${busy} onClick=${() => onDelete(backup)}>${t('action.delete')}</button>
               </div>
             </li>`)}
         </ul>`}
@@ -272,13 +570,33 @@ function BackupList({ backups, onRestore }) {
 }
 
 /** Going back to a backup: what returns, what is kept, and that the present is saved first. */
-function RestoreDialog({ backup, current, onClose }) {
-  const since = backup.since || {};
-  const changes = (since.books || 0) + (since.edits || 0) + (since.positions || 0);
+function RestoreDialog({ backup, current, onConfirm, onClose }) {
+  const [what, setWhat] = useState(null);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api('updates/backup', undefined, { id: backup.id }).then(setWhat, setError);
+  }, [backup.id]);
+
+  async function confirm() {
+    setBusy(true);
+    setError(null);
+    try {
+      await onConfirm(backup);
+    } catch (failure) {
+      setError(failure);
+      setBusy(false);
+    }
+  }
+
+  const since = what?.since || {};
+  const changes = (since.books || 0) + (since.edits || 0) + (since.positions || 0) + (since.accounts || 0);
   return html`
-    <${Dialog} title=${t('updates.restoreTitle', { version: backup.version })} onClose=${onClose} className="small">
+    <${Dialog} title=${t('updates.restoreTitle', { version: backup.version })} onClose=${busy ? () => {} : onClose} className="small">
       <p>${t('updates.restoreCode', { from: current, version: backup.version })}</p>
-      ${backup.schemaChanged
+      ${!what && !error && html`<p class="muted">${t('status.loading')}</p>`}
+      ${what && (what.schemaChanged
         ? html`
           <p>${t('updates.restoreDatabases', { date: formatDateTime(backup.createdAt) })}</p>
           ${changes > 0 && html`
@@ -287,14 +605,16 @@ function RestoreDialog({ backup, current, onClose }) {
                 ${since.books > 0 && html`<li>${t('updates.sinceBooks', { count: since.books })}</li>`}
                 ${since.edits > 0 && html`<li>${t('updates.sinceEdits', { count: since.edits })}</li>`}
                 ${since.positions > 0 && html`<li>${t('updates.sincePositions', { count: since.positions })}</li>`}
+                ${since.accounts > 0 && html`<li>${t('updates.sinceAccounts', { count: since.accounts })}</li>`}
               </ul>
               <p>${t('updates.restoreSinceKept')}</p>
             <//>`}`
-        : html`<${Notice} tone="success">${t('updates.restoreSameSchema')}<//>`}
+        : html`<${Notice} tone="success">${t('updates.restoreSameSchema')}<//>`)}
       <p class="muted">${t('updates.restoreSafety', { version: current })}</p>
+      ${error && html`<${Notice} tone="danger">${errorText(error)}<//>`}
       <div class="actions end">
-        <button type="button" class="button" onClick=${onClose}>${t('action.cancel')}</button>
-        <button type="button" class="button primary" autofocus>
+        <button type="button" class="button" onClick=${onClose} disabled=${busy}>${t('action.cancel')}</button>
+        <button type="button" class="button primary" autofocus disabled=${!what || busy} onClick=${confirm}>
           <span class="icon icon-restore" aria-hidden="true"></span>${t('updates.restore', { version: backup.version })}
         </button>
       </div>
@@ -302,8 +622,9 @@ function RestoreDialog({ backup, current, onClose }) {
 }
 
 /**
- * The release notes are the CHANGELOG's Markdown: headings, lists, bold,
- * code and links. They become elements, never HTML, so nothing in them runs.
+ * The release notes are the CHANGELOG's Markdown, in English: headings,
+ * lists, bold, code and links. They become elements, never HTML, so nothing
+ * in them runs.
  */
 export function markdown(text) {
   const blocks = [];
@@ -319,22 +640,20 @@ export function markdown(text) {
       list.push(item[1]);
       continue;
     }
+    if (list && /^\s{2,}\S/.test(line)) {
+      // A list item that goes on in the next line.
+      list[list.length - 1] += ` ${line.trim()}`;
+      continue;
+    }
     list = null;
     if (heading) blocks.push({ heading: heading[1] });
     else if (line.trim() !== '') blocks.push({ paragraph: line.trim() });
   }
   return blocks.map((block) => {
-    if (block.heading) return html`<h3>${noteHeading(block.heading)}</h3>`;
+    if (block.heading) return html`<h3>${inline(block.heading)}</h3>`;
     if (block.list) return html`<ul>${block.list.map((item) => html`<li>${inline(item)}</li>`)}</ul>`;
     return html`<p>${inline(block.paragraph)}</p>`;
   });
-}
-
-/** The CHANGELOG's own headings, in the interface's language. */
-function noteHeading(text) {
-  const key = `updates.heading.${text.trim().toLowerCase()}`;
-  const translated = t(key);
-  return translated === key ? text : translated;
 }
 
 function inline(text) {
