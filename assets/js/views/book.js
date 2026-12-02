@@ -54,8 +54,20 @@ function download(url, fileName) {
   link.remove();
 }
 
-/** TabletMetadataField: the field's icon and name on the left, the box on the right. */
-function MetaRow({ id, icon, label, error, children }) {
+/**
+ * TabletMetadataField: the field's icon and name on the left, then its value
+ * as text, or the box to change it while the metadata is being edited.
+ */
+function MetaRow({ id, icon, label, error, editing, value, children }) {
+  const shown = (value || '').trim();
+  if (!editing) {
+    return html`
+      <div class="meta-row reading">
+        <span class=${`icon icon-${icon}`} aria-hidden="true"></span>
+        <span class="meta-label">${label}</span>
+        <span class=${`meta-value ${shown ? '' : 'blank'}`}>${shown || '—'}</span>
+      </div>`;
+  }
   return html`
     <div class=${`meta-row ${error ? 'invalid' : ''}`}>
       <span class=${`icon icon-${icon}`} aria-hidden="true"></span>
@@ -200,6 +212,8 @@ export function BookView({ id, onChanged, onTrash, banner }) {
   const [kindle, setKindle] = useState(null);
   // The book as it goes to share.js, from the tap on Share until its menu or dialog closes.
   const [sharing, setSharing] = useState(null);
+  // The metadata shows as text; Edit opens the boxes, and saving closes them again.
+  const [editing, setEditing] = useState(false);
   const ai = useAiStatus();
   const aiReady = Boolean(ai && ai.hasApiKey);
   const coverInput = useRef(null);
@@ -287,6 +301,7 @@ export function BookView({ id, onChanged, onTrash, banner }) {
     if (event) event.preventDefault();
     if (draft.title.trim() === '') {
       setSaveError({ code: 'title_required' });
+      setEditing(true);
       return false;
     }
     setBusy('save');
@@ -296,11 +311,14 @@ export function BookView({ id, onChanged, onTrash, banner }) {
       const result = await api('books/update', { id: book.id, metadata: metadataFrom(draft, book) });
       setBook(result.book);
       setDraft(draftFrom(result.book));
+      setEditing(false);
       setNotice(t('edit.saved'));
       onChanged();
       return true;
     } catch (failure) {
       setSaveError(failure);
+      // A field the server refused opens the boxes, to show the error under it.
+      if (fieldOf(failure)) setEditing(true);
       return false;
     } finally {
       setBusy(null);
@@ -417,6 +435,8 @@ export function BookView({ id, onChanged, onTrash, banner }) {
   // Until the details arrive the fields show the library's values and cannot change yet.
   const partial = Boolean(book.partial);
   const bind = (name) => ({ id: fieldId(name), value: draft[name], onInput: set(name), readOnly: partial });
+  // The props every row takes: its value as text, or its box while editing.
+  const row = (name) => ({ id: fieldId(name), editing, value: draft[name], error: fieldError(name) });
   const errorField = fieldOf(saveError);
   const fieldError = (name) => (errorField === name ? errorText(saveError) : null);
 
@@ -493,12 +513,17 @@ export function BookView({ id, onChanged, onTrash, banner }) {
         <form id=${formId} class="book-section metadata" onSubmit=${save} novalidate>
           <div class="section-head">
             <h2 class="section-heading">${t('book.metadata')}</h2>
-            <button type="button" class="text-action" disabled=${working || draft.title.trim() === ''} onClick=${() => setDialog('lookup')}>
-              <span class="icon icon-auto-awesome" aria-hidden="true"></span>${t('lookup.button')}
+            <button type="button" class=${`edit-toggle ${editing ? 'on' : ''}`} aria-pressed=${editing} disabled=${partial}
+              onClick=${() => setEditing((value) => !value)}>
+              <span class=${`icon icon-${editing ? 'check' : 'edit'}`} aria-hidden="true"></span>${editing ? t('action.done') : t('action.edit')}
             </button>
           </div>
           <${Ornament} />
-          <div class="cover-actions">
+          ${editing && html`
+            <button type="button" class="button lookup" disabled=${working || draft.title.trim() === ''} onClick=${() => setDialog('lookup')}>
+              <span class="icon icon-auto-awesome" aria-hidden="true"></span>${t('lookup.button')}
+            </button>`}
+          ${editing && html`<div class="cover-actions">
             <input ref=${coverInput} type="file" accept="image/*" class="visually-hidden" tabindex="-1" aria-hidden="true"
               onChange=${(event) => { const file = event.currentTarget.files[0]; event.currentTarget.value = ''; if (file) replaceCover(file); }} />
             <button type="button" class="button" disabled=${working} onClick=${() => coverInput.current?.click()}>
@@ -511,40 +536,40 @@ export function BookView({ id, onChanged, onTrash, banner }) {
             <button type="button" class="button quiet" disabled=${working} onClick=${recoverCover} title=${t('book.recoverCoverHint')}>
               <span class="icon icon-restore" aria-hidden="true"></span>${busy === 'recover' ? t('status.saving') : t('book.recoverCover')}
             </button>
-          </div>
-          <div class="meta-rows">
-            <${MetaRow} id=${fieldId('title')} icon="read" label=${t('edit.field.title')} error=${fieldError('title')}>
+          </div>`}
+          <div class=${`meta-rows ${editing ? 'editing' : 'reading'}`}>
+            <${MetaRow} ...${row('title')} icon="read" label=${t('edit.field.title')}>
               <input ...${bind('title')} required maxlength="1000" />
             <//>
-            <${MetaRow} id=${fieldId('subtitle')} icon="short-text" label=${t('edit.field.subtitle')} error=${fieldError('subtitle')}>
+            <${MetaRow} ...${row('subtitle')} icon="short-text" label=${t('edit.field.subtitle')}>
               <input ...${bind('subtitle')} maxlength="1000" />
             <//>
-            <${MetaRow} id=${fieldId('authors')} icon="person" label=${t('edit.field.authors')} error=${fieldError('authors')}>
+            <${MetaRow} ...${row('authors')} icon="person" label=${t('edit.field.authors')}>
               <input ...${bind('authors')} title=${t('edit.authorsHint')} />
             <//>
-            <${MetaRow} id=${fieldId('sortAuthor')} icon="sort" label=${t('edit.field.sortAuthor')} error=${fieldError('sortAuthor')}>
+            <${MetaRow} ...${row('sortAuthor')} icon="sort" label=${t('edit.field.sortAuthor')}>
               <input ...${bind('sortAuthor')} maxlength="1000" placeholder=${firstAuthor || ''} title=${t('edit.sortAuthorHint')} />
             <//>
-            <${MetaRow} id=${fieldId('seriesName')} icon="bookmark" label=${t('edit.field.series')} error=${fieldError('seriesName')}>
+            <${MetaRow} ...${row('seriesName')} icon="bookmark" label=${t('edit.field.series')}>
               <input ...${bind('seriesName')} maxlength="1000" />
             <//>
-            <${MetaRow} id=${fieldId('seriesIndex')} icon="numbers" label=${t('edit.field.seriesIndex')} error=${fieldError('seriesIndex')}>
+            <${MetaRow} ...${row('seriesIndex')} icon="numbers" label=${t('edit.field.seriesIndex')}>
               <input ...${bind('seriesIndex')} inputmode="decimal" maxlength="16" />
             <//>
-            <${MetaRow} id=${fieldId('language')} icon="language" label=${t('edit.field.language')} error=${fieldError('language')}>
+            <${MetaRow} ...${row('language')} icon="language" label=${t('edit.field.language')}>
               <input ...${bind('language')} list=${fieldId('languages')} autocomplete="off" title=${t('edit.languageHint')} />
               <${LanguageList} id=${fieldId('languages')} />
             <//>
-            <${MetaRow} id=${fieldId('publisher')} icon="business" label=${t('edit.field.publisher')} error=${fieldError('publisher')}>
+            <${MetaRow} ...${row('publisher')} icon="business" label=${t('edit.field.publisher')}>
               <input ...${bind('publisher')} maxlength="1000" />
             <//>
-            <${MetaRow} id=${fieldId('publishedDate')} icon="calendar" label=${t('edit.field.publishedDate')} error=${fieldError('publishedDate')}>
+            <${MetaRow} ...${row('publishedDate')} icon="calendar" label=${t('edit.field.publishedDate')}>
               <input ...${bind('publishedDate')} maxlength="64" placeholder="1899-03-01" title=${t('edit.publishedDateHint')} />
             <//>
-            <${MetaRow} id=${fieldId('tags')} icon="tag" label=${t('edit.field.tags')} error=${fieldError('tags')}>
+            <${MetaRow} ...${row('tags')} icon="tag" label=${t('edit.field.tags')}>
               <input ...${bind('tags')} title=${t('edit.tagsHint')} />
             <//>
-            <${MetaRow} id=${fieldId('isbn')} icon="description" label=${t('edit.field.isbn')} error=${fieldError('isbn')}>
+            <${MetaRow} ...${row('isbn')} icon="description" label=${t('edit.field.isbn')}>
               <input ...${bind('isbn')} inputmode="numeric" maxlength="64" />
             <//>
           </div>
@@ -583,8 +608,8 @@ export function BookView({ id, onChanged, onTrash, banner }) {
     ${dialog === 'lookup' && html`
       <${MetadataLookupDialog} bookId=${book.id} draft=${metadataFrom(draft, book)} aiReady=${aiReady} onClose=${() => setDialog(null)}
         onCoverChanged=${(next) => updated(next, t('book.coverUpdated'))}
-        onApply=${(metadata, chosen) => setDraft((current) => applyLookup(current, metadata, chosen))}
-        onApplyPreview=${(preview) => setDraft((current) => applyPreview(current, preview))} />`}
+        onApply=${(metadata, chosen) => { setDraft((current) => applyLookup(current, metadata, chosen)); setEditing(true); }}
+        onApplyPreview=${(preview) => { setDraft((current) => applyPreview(current, preview)); setEditing(true); }} />`}
     ${dialog === 'covers' && html`
       <${AiCoverDialog} bookId=${book.id} draft=${metadataFrom(draft, book)} onClose=${() => setDialog(null)}
         onUsed=${(next) => updated(next, t('book.coverUpdated'))} />`}

@@ -3861,6 +3861,47 @@ a.tile.away .tile-text {
   min-height: 60px;
 }
 
+/* Opens the metadata's boxes, and closes them again (Done). */
+.edit-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 14px 0 11px;
+  border: 1px solid color-mix(in srgb, var(--brass) 62%, transparent);
+  border-radius: 17px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.edit-toggle .icon {
+  width: 17px;
+  height: 17px;
+}
+
+.edit-toggle:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--brass) 8%, transparent);
+}
+
+.edit-toggle.on {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.edit-toggle.on:hover:not(:disabled) {
+  background: var(--accent);
+  filter: brightness(1.12);
+}
+
+.edit-toggle:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .section-heading {
   margin: 0;
   font-family: var(--serif);
@@ -3871,34 +3912,6 @@ a.tile.away .tile-text {
 
 .section-heading.accent {
   color: var(--primary);
-}
-
-.text-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 0;
-  border: 0;
-  background: none;
-  color: var(--primary);
-  font: inherit;
-  font-size: 14px;
-  cursor: pointer;
-}
-
-.text-action .icon {
-  width: 17px;
-  height: 17px;
-}
-
-.text-action:hover:not(:disabled) {
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
-}
-
-.text-action:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 .description {
@@ -3924,6 +3937,17 @@ a.tile.away .tile-text {
 
 .cover-actions .button {
   min-height: 44px;
+}
+
+/* Looking the metadata up gets a line of its own, above the cover's buttons. */
+.book-section.metadata .button.lookup {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 20px;
+}
+
+.book-section.metadata .button.lookup + .cover-actions {
+  margin-top: 8px;
 }
 
 .meta-rows,
@@ -3952,6 +3976,7 @@ a.tile.away .tile-text {
 }
 
 .meta-row label,
+.meta-label,
 .info-label {
   padding-right: 8px;
   color: var(--muted);
@@ -3965,6 +3990,28 @@ a.tile.away .tile-text {
 .meta-input input {
   min-height: 48px;
   padding: 0.6rem 0.85rem;
+}
+
+/* The metadata as text, until Edit: the value in ink, an empty field as a dash. */
+.meta-rows.reading {
+  gap: 0;
+  margin-top: 8px;
+}
+
+.meta-row.reading {
+  min-height: 40px;
+  padding: 6px 0;
+}
+
+.meta-value {
+  color: color-mix(in srgb, var(--ink) 88%, transparent);
+  font-size: 15px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.meta-value.blank {
+  color: color-mix(in srgb, var(--muted) 70%, transparent);
 }
 
 .meta-row.invalid input {
