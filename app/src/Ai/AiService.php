@@ -81,10 +81,11 @@ final class AiService
      * @param array<string, array> $drafts the books' current metadata by id
      * @param list<string> $libraryTags
      * @param list<array> $examples
+     * @param array<string, string> $samples a passage of each book, by id, for the author's voice
      * @return array<string, array> the preview of each book the answer covered, by id
      * @throws AiFailure
      */
-    public function metadataBatchPreview(array $drafts, string $prompt, ?string $textLanguage, array $libraryTags, array $examples = []): array
+    public function metadataBatchPreview(array $drafts, string $prompt, ?string $textLanguage, array $libraryTags, array $examples = [], array $samples = []): array
     {
         $instructions = self::METADATA_INSTRUCTIONS . "\n" . MetadataStandard::instructions($textLanguage, $libraryTags)
             . "\n" . self::BATCH_INSTRUCTIONS . "\n"

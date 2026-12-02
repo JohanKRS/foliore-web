@@ -748,7 +748,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
         const chosen = selectedIds.map((id) => byId.get(id)).filter(Boolean);
         const done = (message) => async (count) => { setDialog(null); endBatch(); await onReload(); setNotice(t(message, { count })); };
         return dialog === 'ai-fill'
-          ? html`<${AiBatchFillDialog} books=${chosen} batchSize=${ai?.batchBooks || undefined} onClose=${() => setDialog('edit')} onDone=${done('batch.done')} />`
+          ? html`<${AiBatchFillDialog} books=${chosen} onClose=${() => setDialog('edit')} onDone=${done('batch.done')} />`
           : html`<${AiSeriesCoversDialog} books=${chosen} onClose=${() => setDialog('edit')} onDone=${done('aiBatch.coversDone')} />`;
       })()}
       ${sharing && html`

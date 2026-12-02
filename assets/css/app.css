@@ -4971,39 +4971,22 @@ a.tile.away .tile-text {
   overflow: hidden;
 }
 
-.ai-prompt {
-  margin: 0.5rem 0;
+.field.ai-notes {
+  margin: 0.75rem 0 0.25rem;
 }
 
-.ai-prompt .field {
-  margin-top: 0.5rem;
-}
-
-.ai-prompt textarea {
+.ai-notes textarea {
   width: 100%;
-  min-height: 9rem;
+  min-height: 4.5rem;
   font-size: 14px;
   line-height: 1.45;
 }
 
-.link-button.ai-prompt-toggle,
 .ai-data-toggle {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-height: 40px;
-}
-
-.link-button.ai-prompt-toggle {
-  text-decoration: none;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--primary);
-}
-
-.ai-prompt-toggle .icon {
-  width: 1rem;
-  height: 1rem;
 }
 
 .ai-data {

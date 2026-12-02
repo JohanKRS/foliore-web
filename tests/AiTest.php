@@ -8,6 +8,8 @@ use Foliore\Ai\CoverDownload;
 use Foliore\Ai\CoverDesign;
 use Foliore\Ai\CoverPrompts;
 use Foliore\App;
+use Foliore\Background\Jobs;
+use Foliore\Background\Spawn;
 use Foliore\Security\Sessions;
 use Foliore\Storage\Database;
 use Foliore\Storage\Settings;
@@ -471,7 +473,6 @@ final class AiTest extends TestCase
         $this->assertSame(['gpt-image-2.6', 'gpt-image-1.5'], array_column($listed['models']['image'], 'id'));
         $this->assertSame(['text' => 'gpt-6', 'image' => 'gpt-image-2.6'], $listed['models']['newest']);
         $this->assertSame(['text' => 'gpt-6', 'image' => 'gpt-image-2.6', 'reasoning' => true], $listed['ai']['inUse']);
-        $this->assertSame(3, $listed['ai']['batchBooks']);
 
         // A request uses the list kept for a day, without asking for it again.
         $listings = $this->listings;
@@ -482,8 +483,8 @@ final class AiTest extends TestCase
 
         // The chosen model and effort, and the chosen image quality.
         $saved = self::body($call('POST', 'ai/models', ['textModel' => 'gpt-5.5', 'textEffort' => 'high', 'imageModel' => 'gpt-image-1.5', 'imageQuality' => 'high']))['ai'];
-        $this->assertSame(['gpt-5.5', 'high', 'gpt-image-1.5', 'high', 2],
-            [$saved['textModel'], $saved['textEffort'], $saved['imageModel'], $saved['imageQuality'], $saved['batchBooks']]);
+        $this->assertSame(['gpt-5.5', 'high', 'gpt-image-1.5', 'high'],
+            [$saved['textModel'], $saved['textEffort'], $saved['imageModel'], $saved['imageQuality']]);
         $this->answers[] = ['status' => 200, 'body' => self::answer(self::emptyMetadata())];
         $fill();
         $request = $this->sent[array_key_last($this->sent)]['body'];
@@ -539,12 +540,107 @@ final class AiTest extends TestCase
         $this->answers[] = ['status' => 200, 'body' => self::answer(self::emptyMetadata())];
         $call('POST', 'ai/metadata', ['id' => $short, 'metadata' => ['title' => 'Book'], 'prompt' => 'Fill.']);
         $this->assertFalse(str_contains($this->sent[1]['body']['input'][0]['content'][0]['text'], 'Passage from the middle'));
+
+        // In a batch too, with the person's notes after the prompt.
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['books' => [['id' => $bookId] + self::emptyMetadata()]])];
+        $call('POST', 'ai/metadata-batch', ['ids' => [$bookId], 'prompt' => 'Fill.', 'notes' => '  Tags in Portuguese.  ']);
+        $text = $this->sent[2]['body']['input'][0]['content'][0]['text'];
+        $this->assertTrue(str_contains($text, 'The river kept its own counsel'), 'the passage reaches a batch');
+        $this->assertTrue(str_starts_with($text, "Fill.\n\nNotes from the reader, which come first: Tags in Portuguese.\n"));
     }
 
     private static function emptyMetadata(): array
     {
         return ['title' => 'Book', 'subtitle' => null, 'authors' => [], 'sortAuthor' => null, 'language' => null, 'publisher' => null,
             'publishedDate' => null, 'description' => null, 'tags' => [], 'isbn' => null, 'seriesName' => null, 'seriesIndex' => null];
+    }
+
+    public function testAiRequestsRunInTheBackgroundAndThePageFollowsThem(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
+        $background = $csrf + [Jobs::HEADER => '1'];
+        $ask = ['id' => $bookId, 'metadata' => ['title' => 'Dom Casmurro'], 'prompt' => 'A secret prompt about Bentinho.'];
+        $fill = ['title' => 'Dom Casmurro', 'subtitle' => null, 'authors' => ['Machado de Assis'], 'sortAuthor' => null, 'language' => 'pt',
+            'publisher' => null, 'publishedDate' => null, 'description' => null, 'tags' => [], 'isbn' => null, 'seriesName' => null, 'seriesIndex' => null];
+
+        // In a separate process: the request is answered with the job, and the job's answer is the request's own.
+        $worker = new App($this->root, fn (): int => $this->now);
+        $worker->openAiPost = $app->openAiPost;
+        $app->jobProcess = fn (string $id, string $token): bool => (new Jobs($worker))->work($id, $token);
+        $this->answers[] = ['status' => 200, 'body' => self::answer($fill)];
+        $started = $this->request($app, 'POST', 'ai/metadata', $ask, $cookies, $background);
+        $this->assertSame(202, $started->status, $started->body);
+        $id = self::body($started)['background']['id'];
+        $stored = Database::open($app->config()->databasePath())->query('SELECT request || answer FROM background_job')->fetchColumn();
+        $this->assertFalse(str_contains((string) $stored, 'Bentinho') || str_contains((string) $stored, 'Machado'), 'what was asked and answered is encrypted');
+        $done = $call('POST', 'jobs/result', ['id' => $id]);
+        $this->assertSame(200, $done->status, $done->body);
+        $this->assertSame('Machado de Assis', self::body($done)['preview']['authors'][0]);
+        $this->assertSame('process', Database::open($app->config()->databasePath())->query('SELECT runner FROM background_job')->fetchColumn());
+        // Only the browser that asked can read it.
+        [, $otherCookies, $otherCsrf] = $this->signIn($app);
+        $this->assertSame('job_not_found', self::errorCode($this->request($app, 'POST', 'jobs/result', ['id' => $id], $otherCookies, $otherCsrf)));
+        // Without the header, the same request answers as before.
+        $this->answers[] = ['status' => 200, 'body' => self::answer($fill)];
+        $this->assertSame('Machado de Assis', self::body($call('POST', 'ai/metadata', $ask))['preview']['authors'][0]);
+
+        // No separate process and no way to answer first (as here): the work runs while the request waits, and its
+        // answer, an error too, waits for the page in the job.
+        $app->jobProcess = static fn (string $id, string $token): bool => false;
+        $this->answers[] = ['status' => 429, 'body' => '{"error":{"code":"insufficient_quota","message":"You exceeded your quota."}}'];
+        $waited = $this->request($app, 'POST', 'ai/metadata', $ask, $cookies, $background);
+        $this->assertSame(200, $waited->status);
+        $id = json_decode(trim($waited->output()), true)['background']['id'];
+        $failed = $call('POST', 'jobs/result', ['id' => $id]);
+        $this->assertSame(['ai_quota', 402], [self::errorCode($failed), $failed->status]);
+    }
+
+    public function testABackgroundRequestTheServerStoppedSaysSo(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        // A process that took the job and was stopped: on Linux its end shows at once, elsewhere after five minutes of silence.
+        $pid = 0;
+        $app->jobProcess = function (string $id) use ($app, &$pid): bool {
+            Database::open($app->config()->databasePath())->prepare("UPDATE background_job SET state = 'running', runner = 'process', pid = ?, beat_at = ? WHERE id = ?")
+                ->execute([$pid ?: null, $this->now, $id]);
+            return true;
+        };
+        foreach ([4_194_000, 0] as $pid) {
+            $started = $this->request($app, 'POST', 'ai/metadata', ['id' => 'x', 'prompt' => 'Fill.'], $cookies, $csrf + [Jobs::HEADER => '1']);
+            $id = self::body($started)['background']['id'];
+            $this->assertSame(['running', 202], [self::body($call('POST', 'jobs/result', ['id' => $id]))['background']['state'], 202]);
+            $this->now += $pid > 0 && is_dir('/proc/self') ? 30 : 301;
+            $stopped = $call('POST', 'jobs/result', ['id' => $id]);
+            $this->assertSame(['request_interrupted', 500], [self::errorCode($stopped), $stopped->status]);
+        }
+        $this->assertSame('job_not_found', self::errorCode($call('POST', 'jobs/result', ['id' => str_repeat('0', 32)])));
+    }
+
+    public function testABackgroundRequestRunsInARealSeparateProcess(): void
+    {
+        if (Spawn::unavailable() !== null || Spawn::missing() !== []) {
+            return;
+        }
+        // The process keeps the real time, so the site does too.
+        $this->now = time();
+        [$app, $cookies, $csrf] = $this->installed();
+        $call = fn (string $route, array $body) => $this->request($app, 'POST', $route, $body, $cookies, $csrf);
+        $direct = $call('ai/metadata', ['id' => 'missing', 'prompt' => 'Fill.']);
+        $started = $this->request($app, 'POST', 'ai/metadata', ['id' => 'missing', 'prompt' => 'Fill.'], $cookies, $csrf + [Jobs::HEADER => '1']);
+        $this->assertSame(202, $started->status, $started->body);
+        $id = self::body($started)['background']['id'];
+        $this->assertSame('process', Database::open($app->config()->databasePath())->query('SELECT runner FROM background_job')->fetchColumn(),
+            'the command line PHP took the job: ' . (Spawn::lastFailure($app->config()->dataDir()) ?? ''));
+        for ($tries = 0; $tries < 100; $tries++) {
+            $this->now = time();
+            $result = $call('jobs/result', ['id' => $id]);
+            if ($result->status !== 202) {
+                break;
+            }
+            usleep(100_000);
+        }
+        $this->assertSame([$direct->status, $direct->body], [$result->status, $result->body]);
     }
 
     /** @return array{0: App, 1: array<string, string>, 2: array<string, string>, 3: \Closure} */
@@ -587,6 +683,14 @@ final class AiTest extends TestCase
         ]);
         $this->assertSame(200, $response->status, $response->body);
         return [$app, [Sessions::COOKIE => (string) self::cookieValue($response, Sessions::COOKIE)], ['X-Foliore-CSRF' => self::body($response)['csrf']]];
+    }
+
+    /** Another browser's session of the same account. @return array{0: null, 1: array<string, string>, 2: array<string, string>} */
+    private function signIn(App $app): array
+    {
+        $response = $this->request($app, 'POST', 'auth/login', ['username' => 'admin', 'password' => 'correct horse battery']);
+        $this->assertSame(200, $response->status, $response->body);
+        return [null, [Sessions::COOKIE => (string) self::cookieValue($response, Sessions::COOKIE)], ['X-Foliore-CSRF' => self::body($response)['csrf']]];
     }
 
     private function upload(App $app, array $cookies, array $csrf, string $path): string

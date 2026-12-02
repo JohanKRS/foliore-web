@@ -37,6 +37,13 @@ location = /books/config.php { deny all; }
 respond @foliorePrivate 403
 ```
 
+## Hosting notes
+
+- **AI requests run in the background.** An AI request can take a few minutes: the model checks the book on the web, and a cover takes long to draw. Many hosts stop every PHP process of the web server after a fixed time, whatever `max_execution_time` says. LiteSpeed's `LSAPI_MAX_PROCESS_TIME`, 120 seconds on Hostinger, is the usual one, and it can't be changed in the control panel. So Foliore answers the page at once and runs the request in a command line PHP process of its own, which the web server doesn't stop, and the page follows it until it ends. This needs `proc_open` and the command line PHP, ideally the same version as the site (Hostinger has both). Without them, the request goes on after the answer in the web server's own process (PHP-FPM and LiteSpeed), where such a limit can still cut a long one short; the page then says the server stopped it. If the separate process fails, the reason is in the PHP error log, and Foliore tries it again an hour later. `'separate_process' => false` in `config.php` turns it off.
+- **PHP limits**: the included `.user.ini` (and `.htaccess`, for PHP inside Apache) asks for `max_execution_time = 300` and `memory_limit = 256M`. Nothing else needs to change: books go up in parts, and updates go in short steps.
+- **CDN or proxy** in front of the site (Cloudflare, the host's own CDN): many cut a request that stays without an answer for 100 to 120 seconds (on Cloudflare, error 524). AI requests don't stay open, so this doesn't affect them. If requests still fail after about the same time, turn the CDN off for the site's address.
+- **LiteSpeed**: the included `.htaccess` turns on `noabort` for the AI requests only, so one that runs in the web server isn't stopped as soon as the page has its answer.
+
 ## Update
 
 **From Settings › Updates.** An administrator sees the versions on GitHub with what changes in each, and updates in place with one button. Foliore Web downloads the release ZIP, checks it against the SHA-256 GitHub publishes, keeps a copy of its code, `config.php` and every account's database, replaces its files, brings every database up to date and checks that each one opens. Anyone else using Foliore meanwhile sees "Updating" for a few seconds. If something fails once the files have changed, the update undoes itself.
@@ -105,10 +112,10 @@ Kindle books in MOBI or AZW3 are imported too, as in the app. They are converted
 
 Foliore Web works fully without AI. With your own OpenAI API key, added in **Settings → Artificial intelligence**, it does what the app does with one:
 
-- **Search metadata** opens on an **AI** tab: a preview of the book's details, filled in and checked on the web from what is in the editor (this can take up to a minute). **Apply preview** puts them into the form, and nothing is kept until you save. The open catalogs stay on their own tab.
+- **Search metadata** opens on an **AI** tab: a preview of the book's details, filled in and checked on the web from what is in the editor, and from your notes (this can take a minute or two). **Apply preview** puts them into the form, and nothing is kept until you save. The open catalogs stay on their own tab.
 - **Generate covers** on the book page draws one to four new covers, finds covers already published for the book, or **improves** the cover it has. New covers start from what the AI researches about the book on the web, and from the style tags you mix (classic, retro, typographic and more) and your notes; each version starts from its own kind of idea, so they differ, and the book's current cover is never used. **Improve** redraws the current cover at a high quality without changing it, or with only the changes you write (a publisher's logo or a price sticker to remove, for example). Found covers are downloaded and checked by the server (only from public `https` addresses), and belong to their rights holders: use them only in your personal library. **Use cover** replaces the book's cover right away.
 - **AI covers** in "Edit in batch" draws a series in one to four sets, each with its own theme. The text model plans each set before drawing (the exact lettering, grid, palette, technique, and each cover's words and motif), and every cover of a set is drawn from its first one. Keep the set you like best.
-- The book's details, the metadata prompt (which you can edit) and your cover tags and notes go to OpenAI with your key, and the usage is billed to your OpenAI account. The key is sealed with the library key on the server, never comes back to the browser, and travels to your other installations only encrypted with the settings passphrase.
+- The book's details, the metadata prompt with your notes, and your cover tags and notes go to OpenAI with your key, and the usage is billed to your OpenAI account. The key is sealed with the library key on the server, never comes back to the browser, and travels to your other installations only encrypted with the settings passphrase.
 
 ## Send to Kindle
 
@@ -234,6 +241,13 @@ O Foliore Web agora é o Foliore principal: o app para Android foi descontinuado
 
 O instalador não termina se o navegador conseguir abrir um arquivo de teste dentro da pasta de dados. No Apache, o `.htaccess` incluído já bloqueia. Em outros servidores, escolha uma pasta de dados fora da pasta pública (por exemplo `../foliore-data`) ou bloqueie a pasta como nos exemplos de Nginx e Caddy acima.
 
+### Observações de hospedagem
+
+- **Os pedidos de IA rodam em segundo plano.** Um pedido de IA pode levar alguns minutos: o modelo confere o livro na web, e uma capa demora a ser desenhada. Muitas hospedagens encerram todo processo PHP do servidor web depois de um tempo fixo, seja qual for o `max_execution_time`. O mais comum é o `LSAPI_MAX_PROCESS_TIME` do LiteSpeed, de 120 segundos na Hostinger, que não muda pelo painel. Por isso o Foliore responde à página na hora e roda o pedido num processo PHP de linha de comando separado, que o servidor web não encerra, e a página acompanha até ele terminar. Isso precisa do `proc_open` e do PHP de linha de comando, de preferência na mesma versão do site (a Hostinger tem os dois). Sem eles, o pedido continua depois da resposta no próprio processo do servidor web (PHP-FPM e LiteSpeed), onde esse limite ainda pode cortar um pedido longo; a página então avisa que o servidor o interrompeu. Se o processo separado falhar, o motivo fica no log de erros do PHP, e o Foliore tenta de novo uma hora depois. `'separate_process' => false` no `config.php` desliga o processo separado.
+- **Limites do PHP**: o `.user.ini` incluído (e o `.htaccess`, para o PHP dentro do Apache) pede `max_execution_time = 300` e `memory_limit = 256M`. Não precisa mudar mais nada: os livros sobem em partes, e as atualizações vão em passos curtos.
+- **CDN ou proxy** na frente do site (Cloudflare, o CDN da própria hospedagem): muitos cortam um pedido que fica sem resposta por 100 a 120 segundos (na Cloudflare, erro 524). Os pedidos de IA não ficam abertos, então isso não os afeta. Se os pedidos ainda falharem sempre depois de mais ou menos o mesmo tempo, desligue o CDN para o endereço do site.
+- **LiteSpeed**: o `.htaccess` incluído liga o `noabort` só para os pedidos de IA, para que um que rode no servidor web não seja encerrado assim que a página recebe a resposta.
+
 ### Atualização
 
 **Em Configurações › Atualizações.** Um administrador vê as versões do GitHub com o que muda em cada uma e atualiza no lugar com um botão. O Foliore Web baixa o ZIP do release, confere com o SHA-256 que o GitHub publica, guarda uma cópia do código, do `config.php` e do banco de cada conta, troca os arquivos, atualiza todos os bancos e confere que cada um abre. Quem estiver usando o Foliore nessa hora vê "Atualizando" por alguns segundos. Se algo falhar depois que os arquivos mudaram, a atualização se desfaz sozinha.
@@ -302,10 +316,10 @@ Livros do Kindle em MOBI ou AZW3 também são importados, como no app. Eles são
 
 O Foliore Web funciona por completo sem IA. Com a sua própria chave de API da OpenAI, adicionada em **Configurações → Inteligência artificial**, ele faz o que o app faz com uma:
 
-- **Buscar metadados** abre na aba **IA**: uma prévia dos dados do livro, preenchidos e conferidos na web a partir do que está no editor (pode levar até um minuto). **Aplicar prévia** coloca os dados no formulário, e nada fica gravado até você salvar. Os catálogos abertos continuam na aba deles.
+- **Buscar metadados** abre na aba **IA**: uma prévia dos dados do livro, preenchidos e conferidos na web a partir do que está no editor e das suas observações (pode levar um ou dois minutos). **Aplicar prévia** coloca os dados no formulário, e nada fica gravado até você salvar. Os catálogos abertos continuam na aba deles.
 - **Gerar capas**, na página do livro, desenha de uma a quatro capas novas, encontra capas já publicadas do livro ou **melhora** a capa que ele tem. As capas novas partem do que a IA pesquisa sobre o livro na web, das tags de estilo que você mistura (clássico, retrô, tipográfico e outras) e das suas observações; cada versão parte de um tipo de ideia, para que fiquem diferentes, e a capa atual do livro nunca é usada. **Melhorar** refaz a capa atual em alta qualidade sem mudá-la, ou só com as mudanças que você escrever (tirar o logo da editora ou uma etiqueta de preço, por exemplo). As capas encontradas são baixadas e conferidas pelo servidor (só de endereços `https` públicos) e pertencem aos seus titulares: use-as só na sua biblioteca pessoal. **Usar capa** troca a capa do livro na hora.
 - **Capas com IA**, em "Editar em lote", desenha uma série em um a quatro conjuntos, cada um com um tema. O modelo de texto planeja cada conjunto antes de desenhar (as letras exatas, a grade, as cores, a técnica e as palavras e o motivo de cada capa), e todas as capas de um conjunto partem da primeira. Fique com o conjunto de que mais gostar.
-- Os dados do livro, o prompt dos metadados (que você pode editar) e as tags e observações das capas vão para a OpenAI com a sua chave, e o uso é cobrado na sua conta da OpenAI. A chave fica selada com a chave da biblioteca no servidor, nunca volta para o navegador e só vai para as suas outras instalações criptografada com a frase-senha dos ajustes.
+- Os dados do livro, o prompt dos metadados com as suas observações e as tags e observações das capas vão para a OpenAI com a sua chave, e o uso é cobrado na sua conta da OpenAI. A chave fica selada com a chave da biblioteca no servidor, nunca volta para o navegador e só vai para as suas outras instalações criptografada com a frase-senha dos ajustes.
 
 ### Enviar para o Kindle
 

@@ -45,3 +45,13 @@ DirectoryIndex index.php
     php_value memory_limit 256M
     php_value max_execution_time 300
 </IfModule>
+
+# LiteSpeed: an AI request that runs in the web server (where the separate
+# process can't start, see README, "Hosting notes") goes on after its answer.
+# Without noabort, LiteSpeed stops the process as soon as the answer is sent.
+# Only these requests: LiteSpeed advises against noabort for all of them.
+<IfModule Litespeed>
+    RewriteEngine On
+    RewriteCond %{QUERY_STRING} (^|&)api=ai(/|%2F) [NC]
+    RewriteRule ^(index\.php)?$ - [E=noabort:1,E=noconntimeout:1]
+</IfModule>

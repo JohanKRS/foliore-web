@@ -12,6 +12,8 @@ final class Response
     public array $cookies = [];
     /** @var (\Closure(callable(string): void): void)|null writes the body in parts, for large files */
     public ?\Closure $stream = null;
+    /** @var (\Closure(): void)|null work that goes on once the answer is sent (see Background\Jobs) */
+    public ?\Closure $after = null;
 
     public function __construct(
         public int $status = 200,
@@ -101,6 +103,9 @@ final class Response
         }
         if ($this->stream === null) {
             echo $this->body;
+            if ($this->after !== null) {
+                ($this->after)();
+            }
             return;
         }
         if (function_exists('set_time_limit')) {

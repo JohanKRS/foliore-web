@@ -24,8 +24,6 @@ final class AiModels
      */
     public const FALLBACK_TEXT = 'gpt-5.5';
     public const FALLBACK_IMAGE = 'gpt-image-1.5';
-    /** Books one batch request fills in, by effort, so a request ends before the server's time limit. */
-    public const BATCH_BOOKS = ['low' => 4, 'medium' => 3, 'high' => 2];
 
     /**
      * The tiers of OpenAI's general-purpose models, best first: a bare
@@ -113,11 +111,6 @@ final class AiModels
     public static function validId(string $id): bool
     {
         return preg_match('/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/', $id) === 1;
-    }
-
-    public static function batchBooks(string $effort, bool $reasoning): int
-    {
-        return $reasoning ? (self::BATCH_BOOKS[$effort] ?? 3) : 4;
     }
 
     /** A model for everything, of a known tier: "gpt-6.2-sol", "gpt-5.5", "o3", "gpt-image-2.6-sunburst"; not "gpt-6.2-health". */

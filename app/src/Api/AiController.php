@@ -130,8 +130,10 @@ final class AiController
     }
 
     /**
-     * Several books filled in together, so a series comes out alike: one
-     * request for up to BATCH_BOOKS books, from what each has now. The page
+     * Books of a batch filled in from what each has now, with books of the
+     * batch already filled in as examples, so a series comes out alike. The
+     * page asks for one book at a time (each request waits for OpenAI, which
+     * takes long with a web search); up to BATCH_BOOKS can go together. It
      * shows the previews; nothing is saved until the person applies them.
      */
     public function metadataBatch(Request $request): Response
@@ -542,13 +544,15 @@ final class AiController
         return $draft;
     }
 
+    /** The metadata prompt, with the person's notes, which come first. */
     private function prompt(array $data): string
     {
         $prompt = trim(Guard::string($data, 'prompt', 8000));
         if ($prompt === '') {
             throw new HttpError(400, 'invalid_field', 'The prompt is empty.', ['field' => 'prompt']);
         }
-        return $prompt;
+        $notes = trim(Guard::string($data, 'notes', 4 * CoverDesign::MAX_NOTES));
+        return $notes === '' ? $prompt : $prompt . "\n\nNotes from the reader, which come first: " . mb_substr($notes, 0, CoverDesign::MAX_NOTES);
     }
 
     private function requireBook(mixed $id): string

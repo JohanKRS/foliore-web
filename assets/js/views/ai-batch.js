@@ -10,13 +10,13 @@ import { authorsLabel, coverUrl, seriesLabel } from '../format.js';
 import { loadDetails, rememberDetails } from '../books.js';
 import { Dialog } from './common.js';
 import { Cover } from './library.js';
-import { AiDataNotice, AiError, AiWorking, FINAL_FAILURES, PREVIEW_ROWS, PromptEditor, useMetadataPrompt } from './ai.js';
+import { AiDataNotice, AiError, AiWorking, FINAL_FAILURES, MetadataNotes, PREVIEW_ROWS, useMetadataNotes } from './ai.js';
 import { COVERS_AT_ONCE, CountPicker, CoverStyle, coverBrief, inTurns, nextVersions, styleOf, useCoverChoices } from './ai-covers.js';
 
-/** Books in one request (AiController::BATCH_BOOKS): each one makes it longer, and it must end before the time limit. */
-export const BATCH_BOOKS = 4;
 /** Books already filled in that each request gets as examples of the batch's style. */
 const EXAMPLES = 6;
+/** Books filled in at the same time, one per request. */
+const BOOKS_AT_ONCE = 2;
 
 const fold = (text) => String(text || '').normalize('NFD').replace(/\p{M}+/gu, '').replace(/\s+/g, ' ').trim().toLowerCase();
 
@@ -49,33 +49,14 @@ export function inSets(books) {
 }
 
 /**
- * The requests for a batch: up to BATCH_BOOKS books each, and a set is not
- * split between two requests when it fits in one.
+ * The order the books are filled in, one per request: the first book of each
+ * set (its series, or else its author) before the others, which then follow
+ * its series name, title pattern, tags and tone.
  */
-export function batchParts(books, size = BATCH_BOOKS) {
-  const parts = [];
-  let current = [];
-  let currentKey = null;
+export function fillOrder(books) {
   const ordered = inSets(books);
-  ordered.forEach((book, index) => {
-    const key = setKey(book);
-    if (key !== currentKey) {
-      currentKey = key;
-      const setSize = ordered.slice(index).findIndex((next) => setKey(next) !== key);
-      const remaining = setSize === -1 ? ordered.length - index : setSize;
-      if (current.length && current.length + remaining > size && remaining <= size) {
-        parts.push(current);
-        current = [];
-      }
-    }
-    if (current.length === size) {
-      parts.push(current);
-      current = [];
-    }
-    current.push(book);
-  });
-  if (current.length) parts.push(current);
-  return parts;
+  const firsts = ordered.filter((book, index) => ordered.findIndex((other) => setKey(other) === setKey(book)) === index);
+  return [...firsts, ...ordered.filter((book) => !firsts.includes(book))];
 }
 
 /** The preview as the metadata books/update takes. */
@@ -161,10 +142,9 @@ function BatchBookPreview({ book, result, started, waiting, included, open, disa
  * carrying the style of the books before it; then shows each book's preview
  * and saves the ones kept.
  */
-export function AiBatchFillDialog({ books, batchSize = BATCH_BOOKS, onDone, onClose }) {
+export function AiBatchFillDialog({ books, onDone, onClose }) {
   const ordered = useRef(inSets(books)).current;
-  const [prompt, setPrompt] = useMetadataPrompt();
-  const [editing, setEditing] = useState(false);
+  const [notes, setNotes] = useMetadataNotes();
   const [results, setResults] = useState(() => new Map());
   const [included, setIncluded] = useState(() => new Set());
   const [open, setOpen] = useState(() => new Set());
@@ -175,41 +155,54 @@ export function AiBatchFillDialog({ books, batchSize = BATCH_BOOKS, onDone, onCl
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
 
+  /**
+   * One request per book: the very first alone, then two at a time, the
+   * first book of each set before the others. Each request gets the books
+   * already filled in as examples, those of its own set first, so a set
+   * comes out alike even when its books did not look like one.
+   */
   async function generate(ids) {
     const chosen = ordered.filter((book) => ids.includes(book.id));
-    const parts = batchParts(chosen, batchSize);
     const done = [...results.values()].filter((result) => result.preview && !ids.includes(result.id));
+    let count = 0;
+    let stop = false;
     setError(null);
     setResults((current) => new Map([...current].filter(([id]) => !ids.includes(id))));
     setRunning({ done: 0, total: chosen.length });
-    let count = 0;
-    for (const part of parts) {
-      const keys = new Set(part.map(setKey));
-      const examples = [...done.filter((result) => keys.has(setKey(result.book))), ...done.filter((result) => !keys.has(setKey(result.book)))]
+    const fill = async (book) => {
+      if (stop) return false;
+      const key = setKey(book);
+      const examples = [...done.filter((result) => setKey(result.book) === key), ...done.filter((result) => setKey(result.book) !== key)]
         .slice(0, EXAMPLES).map((result) => metadataOf(result.preview));
-      let answered = null;
+      let entry = null;
       let failure = null;
       try {
-        answered = (await api('ai/metadata-batch', { ids: part.map((book) => book.id), prompt, uiLanguage: language(), examples })).books;
+        entry = (await api('ai/metadata-batch', {
+          ids: [book.id], prompt: t('ai.metadataDefaultPrompt'), notes, uiLanguage: language(), examples,
+        })).books.find((item) => item.id === book.id);
       } catch (caught) {
         failure = caught;
       }
-      if (!alive.current) return;
-      const entries = part.map((book) => {
-        const entry = answered?.find((item) => item.id === book.id);
-        return [book.id, { id: book.id, book, current: entry?.current ?? book, preview: entry?.preview ?? null }];
-      });
-      for (const [, result] of entries) if (result.preview) done.push(result);
-      setResults((current) => new Map([...current, ...entries]));
-      setIncluded((current) => new Set([...current, ...entries.filter(([, result]) => result.preview).map(([id]) => id)]));
-      count += part.length;
+      if (!alive.current) return false;
+      const result = { id: book.id, book, current: entry?.current ?? book, preview: entry?.preview ?? null };
+      if (result.preview) done.push(result);
+      setResults((current) => new Map([...current, [book.id, result]]));
+      if (result.preview) setIncluded((current) => new Set([...current, book.id]));
+      count += 1;
       setRunning({ done: count, total: chosen.length });
       if (failure) {
         setError(failure);
-        if (FINAL_FAILURES.has(failure.code)) break;
+        if (FINAL_FAILURES.has(failure.code)) stop = true;
       }
-    }
-    if (alive.current) setRunning(null);
+      return !stop;
+    };
+    const [lead, ...others] = fillOrder(chosen);
+    if (lead && await fill(lead)) await inTurns(others, BOOKS_AT_ONCE, fill);
+    if (!alive.current) return;
+    // Books a final failure left unasked show as missing, to try again.
+    setResults((current) => new Map([...current, ...chosen.filter((book) => !current.has(book.id))
+      .map((book) => [book.id, { id: book.id, book, current: book, preview: null }])]));
+    setRunning(null);
   }
 
   /** The books the person kept whose preview changes something. */
@@ -273,14 +266,13 @@ export function AiBatchFillDialog({ books, batchSize = BATCH_BOOKS, onDone, onCl
             onInclude=${toggle(setIncluded)} onOpen=${toggle(setOpen)} />`)}
       </ul>
 
-      <${PromptEditor} id="batch-ai-prompt" label=${t('ai.metadataPromptLabel')} value=${prompt} onChange=${setPrompt}
-        open=${editing} onToggle=${() => setEditing(!editing)} disabled=${working} />
+      <${MetadataNotes} id="batch-ai-notes" value=${notes} onChange=${setNotes} disabled=${working} />
       <${AiDataNotice} />
       <div class="actions">
         ${!working && missing.length > 0 && results.size === ordered.length && html`
           <button type="button" class="button" onClick=${() => generate(missing)}>${t('aiBatch.retryMissing')}</button>`}
         ${started && !working && html`
-          <button type="button" class="button" disabled=${prompt.trim() === ''} onClick=${() => generate(ordered.map((book) => book.id))}>
+          <button type="button" class="button" onClick=${() => generate(ordered.map((book) => book.id))}>
             <span class="icon icon-auto-awesome" aria-hidden="true"></span>${t('ai.regeneratePreview')}
           </button>`}
         ${started && !running
@@ -289,7 +281,7 @@ export function AiBatchFillDialog({ books, batchSize = BATCH_BOOKS, onDone, onCl
               <span class="icon icon-check" aria-hidden="true"></span>${kept ? t('aiBatch.apply', { count: kept }) : t('action.apply')}
             </button>`
           : html`
-            <button type="button" class="button primary" disabled=${working || prompt.trim() === ''} onClick=${() => generate(ordered.map((book) => book.id))}>
+            <button type="button" class="button primary" disabled=${working} onClick=${() => generate(ordered.map((book) => book.id))}>
               <span class="icon icon-auto-awesome" aria-hidden="true"></span>${running ? t('ai.generating') : t('ai.generatePreview')}
             </button>`}
       </div>

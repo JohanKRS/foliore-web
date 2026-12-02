@@ -48,6 +48,12 @@ final class Request
         return $value === null ? null : (string) $value;
     }
 
+    /** The body as it came, for a request that runs again in the background (see Background\Jobs). */
+    public function rawBody(): string
+    {
+        return $this->body;
+    }
+
     /** The raw body of a file upload. */
     public function binary(): string
     {
