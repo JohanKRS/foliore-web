@@ -100,6 +100,35 @@ permissions) and whether it comes ticked:
 The result is kept in `data/updates/inspection.json`; the page checks again
 when the version changed or the result is a day old, and when asked.
 
+### The server's PHP
+
+Hosts change PHP after Foliore is installed: choosing another PHP version in
+the control panel often brings that version's own list of extensions. On
+Hostinger, moving to PHP 8.4 turned `sodium` off, and every book file, large
+cover, download and the OpenAI key stopped opening with "Something went
+wrong". `Install\PhpEnvironment` covers that:
+
+- **Installation** shows PHP's version and the installer's checks again (the
+  extensions Foliore needs and the ones it uses, SQLite, `post_max_size`,
+  `memory_limit`, `max_execution_time`), plus the command line PHP that runs
+  AI requests in the background (`Background\Spawn`: why it can't start, or
+  why it last failed). What is fine folds under "Show every check".
+- **What changed**: PHP's version and which of those extensions are on are
+  kept in the installation's settings (`php.environment`). When they differ,
+  the change (from, to, turned off, turned on) is noted with its time and
+  shows in Installation for 30 days. Several changes before an administrator
+  looks count as one.
+- **Banners**: everyone sees a danger banner (and the sign-in page a notice)
+  while an extension Foliore needs is off (`state.phpMissing`).
+  Administrators see a warning while one Foliore uses was turned off by a
+  change (`state.phpTurnedOff`), until one of them opens Settings › Updates.
+- **Errors**: an unexpected error whose function, class or constant belongs
+  to an extension that is off, or any while one Foliore needs is off, answers
+  503 `php_extension_missing` with the extensions (a page: the same, in
+  English) instead of 500 `server_error`. Kindle's per-book errors do too.
+- **Updates** don't start while an extension Foliore needs is off
+  (`ready.missing`).
+
 `updates/repair` takes the ids of the ticked findings, looks at the folder
 again and keeps only what it finds now (a path never comes from the page). It
 is a job like an update's: `download` and `verify` (the running version, only

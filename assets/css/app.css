@@ -1397,6 +1397,39 @@ button.ghost:hover {
   font-weight: 600;
 }
 
+/* Settings › Updates › Installation: the server's PHP */
+.php-checks {
+  margin: 16px 0 18px;
+}
+
+.php-checks .php-title {
+  margin: 0 0 8px;
+  font-size: 1rem;
+}
+
+.php-checks .notice {
+  margin: 0 0 10px;
+}
+
+.php-checks .checks {
+  margin: 0 0 8px;
+}
+
+.php-ok {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+}
+
+.php-ok .icon {
+  color: var(--moss);
+}
+
+.php-checks .install-details .checks {
+  margin: 8px 0 0;
+}
+
 .install-list {
   list-style: none;
   margin: 0;

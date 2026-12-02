@@ -10,6 +10,7 @@ use Foliore\Api\Router;
 use Foliore\Http\HttpError;
 use Foliore\Http\Request;
 use Foliore\Http\Response;
+use Foliore\Install\PhpEnvironment;
 use Foliore\Metadata\Fetcher;
 use Foliore\Security\Headers;
 use Foliore\Sharing\SharePage;
@@ -236,12 +237,26 @@ final class App
                 $response->headers['Retry-After'] = '2';
             } else {
                 error_log('[Foliore] ' . $error);
-                $response = $route === null
-                    ? Shell::errorPage('Foliore Web hit an unexpected error. The details are in the server\'s PHP error log.', 500)
-                    : Response::error(new HttpError(500, 'server_error', 'Unexpected server error. The details are in the PHP error log.'));
+                $response = self::failure($error, $route === null);
             }
         }
         return Headers::apply($response);
+    }
+
+    /**
+     * The answer for an unexpected error: what to turn on when a PHP
+     * extension Foliore uses is off (a host's new PHP version often has
+     * fewer), otherwise a pointer to the PHP error log.
+     */
+    public static function failure(\Throwable $error, bool $page): Response
+    {
+        $missing = PhpEnvironment::error($error);
+        if ($missing !== null) {
+            return $page ? Shell::errorPage($missing->getMessage(), 503) : Response::error($missing);
+        }
+        return $page
+            ? Shell::errorPage('Foliore Web hit an unexpected error. The details are in the server\'s PHP error log.', 500)
+            : Response::error(new HttpError(500, 'server_error', 'Unexpected server error. The details are in the PHP error log.'));
     }
 
     /** SQLite's "database is locked" (SQLITE_BUSY or SQLITE_LOCKED), which goes away on its own. */

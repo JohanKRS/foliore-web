@@ -2,7 +2,7 @@ import { html, useEffect, useState } from '../lib.js';
 import { api, setCsrf } from '../api.js';
 import { errorText, t } from '../i18n.js';
 import {
-  InsecureNotice, Notice, PasswordField, Wordmark, formatWait, rememberedUsername, useCountdown,
+  InsecureNotice, Notice, PasswordField, PhpMissingNotice, Wordmark, formatWait, rememberedUsername, useCountdown,
 } from './common.js';
 import { RecoveryKeyPanel } from './recovery.js';
 
@@ -80,6 +80,7 @@ export function LoginView({ state, onSignedIn }) {
         <${Wordmark} />
         <p class="lede">${t('login.introAccounts')}</p>
         <${InsecureNotice} state=${state} />
+        ${(state.phpMissing || []).length > 0 && html`<${PhpMissingNotice} missing=${state.phpMissing} />`}
         <div class="field">
           <label for="username">${t('field.username')}</label>
           <input id="username" value=${username} onInput=${(event) => setUsername(event.currentTarget.value)}
