@@ -5,7 +5,7 @@
 // style tags and notes the person chose; it never starts from the cover in
 // the library. Using one replaces the book's cover right away, as in the app.
 
-import { html, useEffect, useRef, useState } from '../lib.js';
+import { html, useEffect, useLayoutEffect, useRef, useState } from '../lib.js';
 import { api, apiUrl } from '../api.js';
 import { language, t } from '../i18n.js';
 import { ChoiceGroup, Dialog } from './common.js';
@@ -17,8 +17,13 @@ import { AddImageButton, MAX_PASTED, PastedImages, pasteHandlers, usePasted } fr
 /** Covers drawn at the same time: each one holds one of the host's PHP processes for up to a minute or two. */
 export const COVERS_AT_ONCE = 2;
 /** The style tags (CoverDesign::TAGS), which mix. */
-const TAGS = ['classic', 'retro', 'typographic', 'minimal', 'illustrated', 'photographic', 'painterly', 'collage',
-  'modernist', 'artdeco', 'pulp', 'gothic', 'printmaking', 'surreal', 'abstract', 'playful'];
+const TAGS = [
+  'classic', 'retro', 'victorian', 'artnouveau', 'artdeco', 'bauhaus', 'constructivist', 'modernist',
+  'retrofuturist', 'popart', 'psychedelic', 'brutalist', 'pulp', 'gothic', 'noir', 'typographic',
+  'illustrated', 'painterly', 'watercolour', 'lineart', 'printmaking', 'woodblock', 'risograph', 'collage',
+  'papercut', 'photographic', 'cinematic', 'botanical', 'cartographic', 'minimal', 'abstract', 'surreal',
+  'playful', 'pastel', 'monochrome', 'neon',
+];
 /** The kinds of idea of the versions drawn together (CoverDesign::VERSIONS), taken in turns. */
 const VERSIONS = ['symbol', 'lettering', 'place', 'pattern', 'metaphor', 'detail'];
 const COUNTS = [1, 2, 3, 4];
@@ -111,8 +116,73 @@ export async function inTurns(items, limit, work) {
 }
 
 /** The style tags to mix and the person's notes, with images pasted as references (usePasted), open until they close it. */
+/**
+ * Where the rows of chips break, so that every row is about as full as the
+ * others: the chips then grow a little to fill their rows, and no row is
+ * left with two chips stretched across it. Fewest rows that fit, then the
+ * least uneven (the sum of the squares of what each row leaves empty).
+ */
+function balancedBreaks(widths, room, gap) {
+  const count = widths.length;
+  const width = (from, to) => widths.slice(from, to).reduce((sum, value) => sum + value, 0) + gap * (to - from - 1);
+  // best[i]: [rows, cost, start of the last row] of the best layout of the first i chips.
+  const best = [[0, 0, 0]];
+  for (let end = 1; end <= count; end += 1) {
+    let pick = null;
+    for (let start = end - 1; start >= 0; start -= 1) {
+      const used = width(start, end);
+      if (used > room && start < end - 1) break;
+      const [rows, cost] = best[start];
+      const candidate = [rows + 1, cost + (room - Math.min(used, room)) ** 2, start];
+      if (!pick || candidate[0] < pick[0] || (candidate[0] === pick[0] && candidate[1] < pick[1])) pick = candidate;
+    }
+    best.push(pick);
+  }
+  const breaks = new Set();
+  for (let end = count; end > 0; end = best[end][2]) {
+    if (best[end][2] > 0) breaks.add(best[end][2]);
+  }
+  return breaks;
+}
+
+/** The breaks of a row of chips (style-tag) that fills its rows evenly, again when its width or its chips change. */
+function useBalancedRows(row, key) {
+  const [breaks, setBreaks] = useState(() => new Set());
+  useLayoutEffect(() => {
+    const element = row.current;
+    if (!element || typeof ResizeObserver === 'undefined') return undefined;
+    let width = -1;
+    const measure = () => {
+      // A phone slides the chips sideways in a band: no rows to balance there.
+      if (getComputedStyle(element).display !== 'flex') {
+        setBreaks((current) => (current.size ? new Set() : current));
+        return;
+      }
+      element.classList.add('measuring');
+      const chips = [...element.querySelectorAll('.style-tag')];
+      const widths = chips.map((chip) => chip.getBoundingClientRect().width);
+      element.classList.remove('measuring');
+      const gap = parseFloat(getComputedStyle(element).columnGap) || 0;
+      const next = balancedBreaks(widths, element.clientWidth, gap);
+      setBreaks((current) => (current.size === next.size && [...next].every((index) => current.has(index)) ? current : next));
+    };
+    const watch = new ResizeObserver(() => {
+      if (element.clientWidth === width) return;
+      width = element.clientWidth;
+      measure();
+    });
+    watch.observe(element);
+    document.fonts?.ready.then(measure, () => {});
+    measure();
+    return () => watch.disconnect();
+  }, [key]);
+  return breaks;
+}
+
 export function CoverStyle({ id, choices, onChange, disabled, pasted = null }) {
   const [open, setOpen] = useState(true);
+  const tagRow = useRef(null);
+  const breaks = useBalancedRows(tagRow, `${open}/${choices.tags.join()}`);
   const toggle = (key) => onChange({ tags: choices.tags.includes(key) ? choices.tags.filter((tag) => tag !== key) : [...choices.tags, key] });
   const summary = [...choices.tags.map((key) => t(`ai.tag.${key}`)), choices.notes.trim() ? t('ai.withNotes') : null,
     pasted && pasted.images.length ? t('ai.withImages', { count: pasted.images.length }) : null].filter(Boolean).join(', ');
@@ -126,10 +196,11 @@ export function CoverStyle({ id, choices, onChange, disabled, pasted = null }) {
       </button>
       ${open && html`
         <div id=${`${id}-style`} class="cover-style-body">
-          <div class="style-tags" role="group" aria-label=${t('ai.styleHeading')}>
-            ${TAGS.map((key) => {
+          <div class="style-tags" role="group" aria-label=${t('ai.styleHeading')} ref=${tagRow}>
+            ${TAGS.map((key, index) => {
               const on = choices.tags.includes(key);
               return html`
+                ${breaks.has(index) && html`<span key=${`break-${key}`} class="style-break" aria-hidden="true"></span>`}
                 <button type="button" key=${key} class="style-tag" aria-pressed=${on} disabled=${disabled} onClick=${() => toggle(key)}>
                   ${on && html`<span class="icon icon-check" aria-hidden="true"></span>`}${t(`ai.tag.${key}`)}
                 </button>`;
