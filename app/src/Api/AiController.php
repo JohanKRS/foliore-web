@@ -16,6 +16,7 @@ use Foliore\Ai\CoverPrompts;
 use Foliore\Ai\ImageSizes;
 use Foliore\Ai\MetadataStandard;
 use Foliore\Ai\OpenAi;
+use Foliore\Ai\VoiceSamples;
 use Foliore\App;
 use Foliore\Http\HttpError;
 use Foliore\Http\Request;
@@ -111,8 +112,38 @@ final class AiController
         $apiKey = $this->apiKey(Guard::libraryKey($this->app, $session));
         $choices = $this->call(fn (): array => $this->modelList($apiKey, true));
         return Response::json(['models' => $choices + [
-            'newest' => ['text' => AiModels::newest($choices['text']), 'image' => AiModels::newest($choices['image'])],
+            'newest' => ['text' => AiModels::newest($choices['text']), 'image' => AiModels::newest($choices['image']), 'voice' => $choices['voice'][0]['id'] ?? null],
         ], 'ai' => $this->settings()->status()]);
+    }
+
+    /**
+     * A voice's sample for Settings › AI, as MP3: a sentence in the language
+     * the voice conversation speaks, read by the speech model the key lists.
+     * Each voice and language is spoken once and kept.
+     */
+    public function voiceSample(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        $voice = $request->query['voice'] ?? null;
+        if (!is_string($voice) || !in_array($voice, AiSettings::VOICES, true)) {
+            throw new HttpError(400, 'invalid_field', 'Unknown voice.', ['field' => 'voice']);
+        }
+        $language = VoiceSamples::language(is_string($request->query['language'] ?? null) ? $request->query['language'] : '');
+        $dir = $this->app->libraryDir() . '/tmp/ai/voices';
+        $path = $dir . '/' . $voice . '-' . $language . '.mp3';
+        $bytes = is_file($path) ? (string) @file_get_contents($path) : '';
+        if ($bytes === '') {
+            $apiKey = $this->apiKey(Guard::libraryKey($this->app, $session));
+            $model = $this->modelList($apiKey, false)['speech'][0]['id'] ?? OpenAi::FALLBACK_SPEECH;
+            $sample = VoiceSamples::sample($voice, $language);
+            $bytes = $this->call(fn (): string => (new OpenAi($apiKey, $this->app->openAiPost))->speech($model, $voice, $sample['input'], $sample['instructions']));
+            if ((is_dir($dir) || @mkdir($dir, 0750, true)) && @file_put_contents($path . '.part', $bytes, LOCK_EX) === strlen($bytes)) {
+                @rename($path . '.part', $path);
+            }
+        }
+        $response = new Response(200, $bytes, 'audio/mpeg');
+        $response->headers['Cache-Control'] = 'private, max-age=86400';
+        return $response;
     }
 
     /** The text model and its effort, and the image model and its quality. */
@@ -134,7 +165,7 @@ final class AiController
         $draft = $this->draft($data);
         $prompt = $this->prompt($data);
         $key = Guard::libraryKey($this->app, $session);
-        $service = $this->service($key);
+        $service = $this->service($key, 'metadata');
         $language = $this->textLanguage($data);
         $books = new Books($this->app->pdo());
         $tags = MetadataStandard::libraryTags($books);
@@ -184,7 +215,7 @@ final class AiController
             throw new HttpError(400, 'invalid_field', 'The conversation must end with a message.', ['field' => 'log']);
         }
         $key = Guard::libraryKey($this->app, $session);
-        $service = $this->service($key);
+        $service = $this->service($key, 'metadata');
         $language = $this->textLanguage($data);
         $books = new Books($this->app->pdo());
         $tags = MetadataStandard::libraryTags($books);
@@ -231,7 +262,7 @@ final class AiController
         }
         $prompt = $this->prompt($data);
         $key = Guard::libraryKey($this->app, $session);
-        $service = $this->service($key);
+        $service = $this->service($key, 'metadata');
         $language = $this->textLanguage($data);
         $tags = MetadataStandard::libraryTags($books);
         $samples = [];
@@ -306,7 +337,7 @@ final class AiController
             throw new HttpError(400, 'invalid_field', 'The conversation must end with a message.', ['field' => 'log']);
         }
         $key = Guard::libraryKey($this->app, $session);
-        $service = $this->service($key);
+        $service = $this->service($key, 'metadata');
         $prompt = $this->prompt($data);
         $language = $this->textLanguage($data);
         $tags = MetadataStandard::libraryTags($books);
@@ -926,18 +957,21 @@ final class AiController
     }
 
     /** The AI with the models chosen in Settings, or the newest the key lists. */
-    private function service(LibraryKey $key): AiService
+    /** The AI with the models of one use (AiSettings::USES): its text model and effort, and the covers' image model. */
+    private function service(LibraryKey $key, string $use = 'covers'): AiService
     {
         $apiKey = $this->apiKey($key);
-        $chosen = $this->settings()->models();
-        $text = $chosen['textModel'];
+        $settings = $this->settings();
+        $chosen = $settings->models();
+        $usage = $settings->forUse($use);
+        $text = $usage['model'];
         $image = $chosen['imageModel'];
         if ($text === null || $image === null) {
             $list = $this->modelList($apiKey, false);
             $text ??= AiModels::newest($list['text'] ?? []) ?? AiModels::FALLBACK_TEXT;
             $image ??= AiModels::newest($list['image'] ?? []) ?? AiModels::FALLBACK_IMAGE;
         }
-        return new AiService(new OpenAi($apiKey, $this->app->openAiPost, $text, $chosen['textEffort'], $image, $chosen['imageQuality']));
+        return new AiService(new OpenAi($apiKey, $this->app->openAiPost, $text, $usage['effort'], $image, $chosen['imageQuality']));
     }
 
     private function apiKey(LibraryKey $key): string
@@ -957,7 +991,7 @@ final class AiController
      * the list can't be had (a key restricted to some endpoints), the last
      * one, or null, and the AI falls back to the models Foliore knows.
      *
-     * @return array{text: list<array{id: string, reasoning: bool}>, image: list<array{id: string}>}|null
+     * @return array{text: list<array{id: string, reasoning: bool}>, image: list<array{id: string}>, voice: list<array{id: string}>}|null
      * @throws AiFailure when $fresh
      */
     private function modelList(string $apiKey, bool $fresh): ?array

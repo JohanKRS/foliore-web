@@ -230,6 +230,44 @@ final class AiTest extends TestCase
         $this->assertTrue(str_contains($this->sent[0]['body']['instructions'], 'The reader may attach images to the request or to a message as references.'));
     }
 
+    public function testEachVoiceHasASampleInTheLanguageItSpeaks(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $get = fn (array $query) => $this->request($app, 'GET', 'ai/voice-sample', null, $cookies, [], '203.0.113.7', $query);
+        $this->listed[] = ['id' => 'gpt-4o-mini-tts', 'created' => 8];
+        $this->listed[] = ['id' => 'gpt-5-mini-tts', 'created' => 9];
+        $mp3 = 'ID3' . str_repeat("\x00\xff", 200);
+
+        // Spoken by the newest speech model the key lists, in the language asked for, with the voice's name.
+        $this->answers[] = ['status' => 200, 'body' => $mp3];
+        $response = $get(['voice' => 'cedar', 'language' => 'pt-BR']);
+        $this->assertSame(200, $response->status, $response->body);
+        $this->assertSame($mp3, $response->body);
+        $this->assertSame('audio/mpeg', $response->headers['Content-Type']);
+        $sent = $this->sent[array_key_last($this->sent)];
+        $this->assertSame('https://api.openai.com/v1/audio/speech', $sent['url']);
+        $this->assertSame(['gpt-5-mini-tts', 'cedar', 'mp3'], [$sent['body']['model'], $sent['body']['voice'], $sent['body']['response_format']]);
+        $this->assertSame('Olá! Eu sou Cedar. Pode me perguntar o que quiser sobre o livro que você está lendo.', $sent['body']['input']);
+        $this->assertTrue(str_starts_with($sent['body']['instructions'], 'Speak in Brazilian Portuguese,'));
+
+        // Kept: the same voice and language again asks OpenAI nothing.
+        $count = count($this->sent);
+        $this->assertSame($mp3, $get(['voice' => 'cedar', 'language' => 'pt-br'])->body);
+        $this->assertSame($count, count($this->sent));
+
+        // A language without its region is the usual one; one Foliore has no sentence for is English.
+        $this->answers[] = ['status' => 200, 'body' => $mp3];
+        $get(['voice' => 'marin', 'language' => 'pt']);
+        $this->assertTrue(str_starts_with($this->sent[array_key_last($this->sent)]['body']['input'], 'Olá! Eu sou Marin.'));
+        $this->answers[] = ['status' => 200, 'body' => $mp3];
+        $get(['voice' => 'marin', 'language' => 'xx-YY']);
+        $this->assertSame("Hi! I'm Marin. Ask me anything about the book you're reading.", $this->sent[array_key_last($this->sent)]['body']['input']);
+
+        $this->assertSame('invalid_field', self::errorCode($get(['voice' => 'robot', 'language' => 'en'])));
+        $this->answers[] = ['status' => 400, 'body' => '{"error":{"message":"Invalid voice."}}'];
+        $this->assertSame('ai_request_failed', self::errorCode($get(['voice' => 'ash', 'language' => 'de'])));
+    }
+
     public function testTheConversationBesideABatchChangesTheBooksAsked(): void
     {
         [$app, $cookies, $csrf, $call] = $this->withKey();
@@ -1087,8 +1125,12 @@ final class AiTest extends TestCase
         $this->assertSame(['gpt-6', 'gpt-6-mini', 'gpt-5.5', 'gpt-4.1'], array_column($listed['models']['text'], 'id'));
         $this->assertSame([true, true, true, false], array_column($listed['models']['text'], 'reasoning'));
         $this->assertSame(['gpt-image-2.6', 'gpt-image-1.5'], array_column($listed['models']['image'], 'id'));
-        $this->assertSame(['text' => 'gpt-6', 'image' => 'gpt-image-2.6'], $listed['models']['newest']);
-        $this->assertSame(['text' => 'gpt-6', 'image' => 'gpt-image-2.6', 'reasoning' => true], $listed['ai']['inUse']);
+        $this->assertSame(['gpt-realtime'], array_column($listed['models']['voice'], 'id'), 'the voice conversation\'s models');
+        $this->assertSame(['text' => 'gpt-6', 'image' => 'gpt-image-2.6', 'voice' => 'gpt-realtime'], $listed['models']['newest']);
+        $this->assertSame(['text' => 'gpt-6', 'image' => 'gpt-image-2.6', 'reasoning' => true, 'metadata' => 'gpt-6', 'metadataReasoning' => true,
+            'chat' => 'gpt-6', 'chatReasoning' => true, 'voice' => 'gpt-realtime'], $listed['ai']['inUse']);
+        $this->assertSame(['medium', 'medium', 'low', '', 'marin'],
+            [$listed['ai']['textEffort'], $listed['ai']['metadataEffort'], $listed['ai']['chatEffort'], $listed['ai']['voiceLanguage'], $listed['ai']['voice']]);
 
         // A request uses the list kept for a day, without asking for it again.
         $listings = $this->listings;
@@ -1120,6 +1162,35 @@ final class AiTest extends TestCase
 
         $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/models', ['textEffort' => 'extreme'])));
         $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/models', ['textModel' => 'gpt 6; drop'])));
+
+        // Each use has its own model and effort: the book's details keep the covers' choice until they have one of their own.
+        $saved = self::body($call('POST', 'ai/models', ['textModel' => 'gpt-5.5']))['ai'];
+        $this->assertSame(['gpt-5.5', 'high'], [$saved['metadataModel'], $saved['metadataEffort']]);
+        $saved = self::body($call('POST', 'ai/models', ['metadataModel' => 'gpt-6-mini', 'metadataEffort' => 'low', 'chatModel' => 'gpt-5.5', 'chatEffort' => 'medium']))['ai'];
+        $this->assertSame(['gpt-5.5', 'high', 'gpt-6-mini', 'low', 'gpt-5.5', 'medium'],
+            [$saved['textModel'], $saved['textEffort'], $saved['metadataModel'], $saved['metadataEffort'], $saved['chatModel'], $saved['chatEffort']]);
+        $this->answers[] = ['status' => 200, 'body' => self::answer(self::emptyMetadata())];
+        $fill();
+        $request = $this->sent[array_key_last($this->sent)]['body'];
+        $this->assertSame(['gpt-6-mini', ['effort' => 'low']], [$request['model'], $request['reasoning']], 'the details\' own');
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['brief' => 'A brief.'])];
+        $this->assertSame(200, $call('POST', 'ai/cover-brief', ['id' => $bookId, 'metadata' => ['title' => 'Book']])->status);
+        $request = $this->sent[array_key_last($this->sent)]['body'];
+        $this->assertSame(['gpt-5.5', ['effort' => 'high']], [$request['model'], $request['reasoning']], 'the covers\'');
+        // "The newest" for the details stays the newest, not the covers' choice.
+        $this->assertSame(null, self::body($call('POST', 'ai/models', ['metadataModel' => '']))['ai']['metadataModel']);
+        $this->answers[] = ['status' => 200, 'body' => self::answer(self::emptyMetadata())];
+        $fill();
+        $this->assertSame('gpt-6', $this->sent[array_key_last($this->sent)]['body']['model']);
+
+        // The voice conversation: its model, the language it speaks (the page's by default, the book's, or another) and its voice.
+        $saved = self::body($call('POST', 'ai/models', ['voiceModel' => 'gpt-realtime', 'voiceLanguage' => 'pt-BR', 'voice' => 'cedar']))['ai'];
+        $this->assertSame(['gpt-realtime', 'pt-BR', 'cedar'], [$saved['voiceModel'], $saved['voiceLanguage'], $saved['voice']]);
+        $this->assertSame('book', self::body($call('POST', 'ai/models', ['voiceLanguage' => 'book']))['ai']['voiceLanguage']);
+        $this->assertSame('', self::body($call('POST', 'ai/models', ['voiceLanguage' => '']))['ai']['voiceLanguage']);
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/models', ['voice' => 'robot'])));
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/models', ['voiceLanguage' => 'português'])));
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/models', ['chatEffort' => 'max'])));
 
         // Back to the newest; a key that can't list its models uses the last list, or what Foliore knows.
         $this->assertSame(null, self::body($call('POST', 'ai/models', ['textModel' => '', 'imageModel' => null]))['ai']['textModel']);

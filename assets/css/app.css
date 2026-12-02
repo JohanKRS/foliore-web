@@ -293,7 +293,8 @@ a {
 }
 
 label,
-legend {
+legend,
+.field-label {
   font-weight: 600;
   font-size: 0.95rem;
 }
@@ -1624,6 +1625,57 @@ button.ghost:hover {
   font-weight: 500;
 }
 
+/* The voice conversation's voices in Settings › AI, each with a sample. */
+.voice-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 8px;
+}
+
+.voice-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 42px;
+  padding-right: 4px;
+  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  border-radius: 6px;
+}
+
+.voice-choice.selected {
+  border-color: color-mix(in srgb, var(--primary) 45%, transparent);
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+
+.voice-name {
+  flex: 1;
+  align-self: stretch;
+  min-width: 0;
+  padding: 0 0 0 13px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.voice-choice.selected .voice-name {
+  color: var(--primary);
+}
+
+.voice-choice .icon-button {
+  width: 34px;
+  height: 34px;
+}
+
+.voice-choice .icon-button .icon {
+  width: 18px;
+  height: 18px;
+}
+
 .kindle-state {
   margin: 0 0 12px;
   color: var(--muted);
@@ -2853,6 +2905,14 @@ button.ghost:hover {
 
 .icon-add-photo {
   --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M19 7v2.99s-1.99.01-2 0V7h-3s.01-1.99 0-2h3V2h2v3h3v2h-3zm-3 4V8h-3V5H5c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2v-8h-3zM5 19l3-4 2 3 3-4 4 5H5z'/%3E%3C/svg%3E");
+}
+
+.icon-play {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M8 5.14v13.72L19 12z'/%3E%3C/svg%3E");
+}
+
+.icon-stop {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7 7h10v10H7z'/%3E%3C/svg%3E");
 }
 
 .icon-image {
@@ -7121,10 +7181,6 @@ a.tile.away .tile-text {
   height: 0.95rem;
 }
 
-.ai-text-language .choices {
-  margin: 0;
-}
-
 .ai-models .choices {
   margin: 0.75rem 0 0;
 }
@@ -7143,6 +7199,14 @@ a.tile.away .tile-text {
 
 .ai-models .field:not(:first-of-type) {
   margin-top: 1rem;
+}
+
+.ai-models .kindle-group {
+  margin-top: 2rem;
+}
+
+.ai-models .group-title {
+  margin-bottom: 0.5rem;
 }
 
 /* Recovery key */

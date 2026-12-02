@@ -3,9 +3,9 @@
 // (ai-metadata.js) and the cover dialog share. Nothing changes in a book
 // until the person applies a preview (and saves) or uses a cover.
 
-import { html, useEffect, useState } from '../lib.js';
-import { api } from '../api.js';
-import { errorText, t } from '../i18n.js';
+import { html, useEffect, useRef, useState } from '../lib.js';
+import { api, apiUrl } from '../api.js';
+import { errorText, language, t } from '../i18n.js';
 import { languageName } from '../languages.js';
 import { coverUrl, displayDescription, formatSeriesIndex, placeholderTone } from '../format.js';
 import { ChoiceGroup, Notice, PasswordField, Progress } from './common.js';
@@ -110,15 +110,7 @@ export function AiSection() {
                 onClick=${() => run('ai/key-clear', {}, t('ai.keyCleared'))}>${t('ai.keyClear')}</button>
             </div>
           </form>
-          <div class="kindle-group ai-text-language">
-            <${ChoiceGroup} name="ai-text-language" label=${t('ai.textLanguage')} value=${status.textLanguage || 'book'}
-              onChange=${chooseTextLanguage} disabled=${busy} options=${[
-                { value: 'book', label: t('ai.textLanguageBook') },
-                { value: 'app', label: t('ai.textLanguageApp') },
-              ]} />
-            <p class="hint">${t('ai.textLanguageHint')}</p>
-          </div>
-          ${status.hasApiKey && html`<${AiModelSettings} status=${status} onStatus=${remember} />`}`
+          ${status.hasApiKey && html`<${AiModelSettings} status=${status} onStatus=${remember} onTextLanguage=${chooseTextLanguage} />`}`
         : !error && html`<p class="muted">${t('status.loading')}</p>`}
       ${error && html`<${Notice} tone="danger">${errorText(error)}<//>`}
       ${notice && html`<${Notice} tone="success">${notice}<//>`}
@@ -143,12 +135,33 @@ function ModelSelect({ id, label, value, models, newest, onChange, disabled }) {
     </div>`;
 }
 
+// The languages the voice conversation can be set to speak, besides the page's and the book's.
+const VOICE_LANGUAGES = ['pt-BR', 'pt-PT', 'en-US', 'en-GB', 'es', 'fr', 'de', 'it', 'nl', 'pl', 'sv', 'da', 'nb', 'fi', 'cs', 'el', 'tr', 'ru', 'uk',
+  'ar', 'he', 'hi', 'id', 'vi', 'th', 'ja', 'ko', 'zh-CN'];
+const VOICES = ['marin', 'cedar', 'alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse'];
+const voiceName = (voice) => voice.charAt(0).toUpperCase() + voice.slice(1);
+
+/** A text model and its effort, for one use; no effort for a model without one. */
+function TextModel({ id, label, model, effort, list, newest, inUse, disabled, onModel, onEffort }) {
+  const shown = model || newest || inUse;
+  const listed = list?.text.find((item) => item.id === shown);
+  const reasoning = listed ? listed.reasoning : true;
+  return html`
+    <${ModelSelect} id=${`${id}-model`} label=${label} value=${model} models=${list?.text || []} newest=${newest || inUse}
+      disabled=${disabled || !list} onChange=${onModel} />
+    <${ChoiceGroup} name=${`${id}-effort`} label=${t('ai.effortLabel')} value=${effort} disabled=${disabled || !reasoning}
+      onChange=${onEffort} options=${EFFORTS.map(([value, key]) => ({ value, label: t(key) }))} />
+    ${!reasoning && html`<p class="hint">${t('ai.effortNone')}</p>`}`;
+}
+
 /**
- * The models that write the text and draw the covers, from the list the
- * API key gives: the newest unless one is chosen, with the text's effort
- * and the covers' quality.
+ * The models of each use, from the list the API key gives: the newest
+ * unless one is chosen. The covers' text model and effort, image model
+ * and quality; the book's details', with the language of their tags and
+ * About; the conversation in the reader's; and the voice conversation's
+ * model, language and voice.
  */
-function AiModelSettings({ status, onStatus }) {
+function AiModelSettings({ status, onStatus, onTextLanguage }) {
   const [list, setList] = useState(null);
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -176,24 +189,103 @@ function AiModelSettings({ status, onStatus }) {
     }
   }
 
-  const textModel = status.textModel || list?.newest?.text || status.inUse?.text;
-  const listed = list?.text.find((model) => model.id === textModel);
-  const reasoning = listed ? listed.reasoning : status.inUse?.reasoning !== false;
+  const newest = list?.newest?.text;
+  const page = languageName(language()) || language();
+  const languages = VOICE_LANGUAGES.map((code) => [code, languageName(code) || code]).sort((a, b) => a[1].localeCompare(b[1], language()));
+  const voiceLanguage = status.voiceLanguage || '';
+  if (voiceLanguage && voiceLanguage !== 'book' && !VOICE_LANGUAGES.includes(voiceLanguage)) languages.unshift([voiceLanguage, languageName(voiceLanguage) || voiceLanguage]);
   return html`
-    <div class="kindle-group ai-models">
-      <h3 class="group-title">${t('ai.modelsHeading')}</h3>
+    <div class="ai-models">
       ${!list && !error && html`<p class="hint">${t('ai.modelsLoading')}</p>`}
-      <${ModelSelect} id="ai-text-model" label=${t('ai.textModel')} value=${status.textModel} models=${list?.text || []}
-        newest=${list?.newest?.text || status.inUse?.text} disabled=${saving || !list} onChange=${(value) => choose({ textModel: value })} />
-      <${ChoiceGroup} name="ai-text-effort" label=${t('ai.textEffort')} value=${status.textEffort || 'medium'} disabled=${saving || !reasoning}
-        onChange=${(value) => choose({ textEffort: value })} options=${EFFORTS.map(([value, key]) => ({ value, label: t(key) }))} />
-      <p class="hint">${reasoning ? t('ai.effortHint') : t('ai.effortNone')}</p>
-      <${ModelSelect} id="ai-image-model" label=${t('ai.imageModel')} value=${status.imageModel} models=${list?.image || []}
-        newest=${list?.newest?.image || status.inUse?.image} disabled=${saving || !list} onChange=${(value) => choose({ imageModel: value })} />
-      <${ChoiceGroup} name="ai-image-quality" label=${t('ai.imageQuality')} value=${status.imageQuality || 'auto'} disabled=${saving}
-        onChange=${(value) => choose({ imageQuality: value })} options=${QUALITIES.map(([value, key]) => ({ value, label: t(key) }))} />
-      <p class="hint">${t('ai.modelsHint')}</p>
       ${error && html`<${Notice} tone="danger">${t('ai.modelsFailed')} ${errorText(error)}<//>`}
+      <div class="kindle-group">
+        <h3 class="group-title">${t('ai.groupCovers')}</h3>
+        <${TextModel} id="ai-text" label=${t('ai.textModel')} model=${status.textModel} effort=${status.textEffort || 'medium'} list=${list}
+          newest=${newest} inUse=${status.inUse?.text} disabled=${saving}
+          onModel=${(value) => choose({ textModel: value })} onEffort=${(value) => choose({ textEffort: value })} />
+        <${ModelSelect} id="ai-image-model" label=${t('ai.imageModel')} value=${status.imageModel} models=${list?.image || []}
+          newest=${list?.newest?.image || status.inUse?.image} disabled=${saving || !list} onChange=${(value) => choose({ imageModel: value })} />
+        <${ChoiceGroup} name="ai-image-quality" label=${t('ai.imageQuality')} value=${status.imageQuality || 'auto'} disabled=${saving}
+          onChange=${(value) => choose({ imageQuality: value })} options=${QUALITIES.map(([value, key]) => ({ value, label: t(key) }))} />
+      </div>
+      <div class="kindle-group">
+        <h3 class="group-title">${t('ai.groupMetadata')}</h3>
+        <${TextModel} id="ai-metadata" label=${t('ai.modelLabel')} model=${status.metadataModel} effort=${status.metadataEffort || 'medium'} list=${list}
+          newest=${newest} inUse=${status.inUse?.metadata} disabled=${saving}
+          onModel=${(value) => choose({ metadataModel: value })} onEffort=${(value) => choose({ metadataEffort: value })} />
+        <${ChoiceGroup} name="ai-text-language" label=${t('ai.textLanguage')} value=${status.textLanguage || 'book'}
+          onChange=${onTextLanguage} disabled=${saving} options=${[
+            { value: 'book', label: t('ai.textLanguageBook') },
+            { value: 'app', label: t('ai.textLanguageApp') },
+          ]} />
+      </div>
+      <div class="kindle-group">
+        <h3 class="group-title">${t('ai.groupChat')}</h3>
+        <${TextModel} id="ai-chat" label=${t('ai.modelLabel')} model=${status.chatModel} effort=${status.chatEffort || 'low'} list=${list}
+          newest=${newest} inUse=${status.inUse?.chat} disabled=${saving}
+          onModel=${(value) => choose({ chatModel: value })} onEffort=${(value) => choose({ chatEffort: value })} />
+      </div>
+      <div class="kindle-group">
+        <h3 class="group-title">${t('ai.groupVoice')}</h3>
+        <${ModelSelect} id="ai-voice-model" label=${t('ai.modelLabel')} value=${status.voiceModel} models=${list?.voice || []}
+          newest=${list?.newest?.voice || status.inUse?.voice} disabled=${saving || !list} onChange=${(value) => choose({ voiceModel: value })} />
+        ${list && !list.voice?.length && html`<p class="hint">${t('ai.voiceNone')}</p>`}
+        <div class="field">
+          <label for="ai-voice-language">${t('ai.voiceLanguage')}</label>
+          <select id="ai-voice-language" value=${voiceLanguage} disabled=${saving} onChange=${(event) => choose({ voiceLanguage: event.currentTarget.value })}>
+            <option value="">${t('ai.voiceLanguagePage', { language: page })}</option>
+            <option value="book">${t('ai.voiceLanguageBook')}</option>
+            ${languages.map(([code, name]) => html`<option value=${code}>${name}</option>`)}
+          </select>
+        </div>
+        <${VoicePicker} value=${status.voice || 'marin'} language=${voiceLanguage} disabled=${saving} onChange=${(value) => choose({ voice: value })} />
+      </div>
+    </div>`;
+}
+
+/** The voices to choose from, each with a short sample in the language chosen (ai/voice-sample). */
+function VoicePicker({ value, language: spoken, disabled, onChange }) {
+  const [playing, setPlaying] = useState(null);
+  const [failed, setFailed] = useState(null);
+  const audio = useRef(null);
+  useEffect(() => () => audio.current?.pause(), []);
+  async function play(voice) {
+    audio.current?.pause();
+    if (playing === voice) {
+      setPlaying(null);
+      return;
+    }
+    setFailed(null);
+    setPlaying(voice);
+    try {
+      const sound = new Audio(apiUrl('ai/voice-sample', { voice, language: spoken === 'book' || !spoken ? language() : spoken }));
+      audio.current = sound;
+      sound.onended = () => setPlaying((now) => (now === voice ? null : now));
+      sound.onerror = () => {
+        setFailed(voice);
+        setPlaying((now) => (now === voice ? null : now));
+      };
+      await sound.play();
+    } catch {
+      setFailed(voice);
+      setPlaying((now) => (now === voice ? null : now));
+    }
+  }
+  return html`
+    <div class="field">
+      <span class="field-label" id="ai-voice-label">${t('ai.voiceLabel')}</span>
+      <div class="voice-choices" role="radiogroup" aria-labelledby="ai-voice-label">
+        ${VOICES.map((voice) => html`
+          <div key=${voice} class=${`voice-choice ${value === voice ? 'selected' : ''}`}>
+            <button type="button" role="radio" aria-checked=${value === voice} class="voice-name" disabled=${disabled} onClick=${() => onChange(voice)}>
+              ${voiceName(voice)}
+            </button>
+            <button type="button" class="icon-button" aria-label=${t(playing === voice ? 'ai.voiceStop' : 'ai.voicePlay', { voice: voiceName(voice) })}
+              title=${failed === voice ? t('ai.voiceSampleFailed') : null} onClick=${() => play(voice)}>
+              <span class=${`icon ${playing === voice ? 'icon-stop' : failed === voice ? 'icon-info' : 'icon-play'}`} aria-hidden="true"></span>
+            </button>
+          </div>`)}
+      </div>
     </div>`;
 }
 
@@ -234,10 +326,13 @@ export function AiError({ error }) {
 export function AiDataNotice({ kind = 'text' }) {
   const [open, setOpen] = useState(false);
   const status = useAiStatus();
-  const textModel = status?.textModel || status?.inUse?.text;
+  // The book's details ('text') have their own text model; finding covers ('find') and drawing them use the covers'.
+  const details = kind === 'text';
+  const textModel = details ? status?.metadataModel || status?.inUse?.metadata : status?.textModel || status?.inUse?.text;
   const imageModel = status?.imageModel || status?.inUse?.image;
   const model = kind === 'image' ? imageModel : textModel;
-  const effort = kind !== 'image' && status?.inUse?.reasoning !== false && status?.textEffort;
+  const effort = kind !== 'image' && (details ? status?.inUse?.metadataReasoning !== false && status?.metadataEffort
+    : status?.inUse?.reasoning !== false && status?.textEffort);
   // Covers: the text model researches the book and plans the covers, the image model draws them.
   const lines = kind === 'cover'
     ? [textModel && (effort ? t('ai.planModelInUseEffort', { model: textModel, effort: effortLabel(effort) }) : t('ai.planModelInUse', { model: textModel })),

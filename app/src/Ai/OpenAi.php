@@ -19,6 +19,10 @@ final class OpenAi
     public const IMAGES = 'https://api.openai.com/v1/images/generations';
     public const IMAGE_EDITS = 'https://api.openai.com/v1/images/edits';
     public const MODELS = 'https://api.openai.com/v1/models';
+    public const SPEECH = 'https://api.openai.com/v1/audio/speech';
+    /** Only when the key lists no speech model: the one Foliore was tested with. */
+    public const FALLBACK_SPEECH = 'gpt-4o-mini-tts';
+    private const MAX_SPEECH_BYTES = 2 * 1024 * 1024;
     public const IMAGE_SIZE = '1024x1536';
     public const MAX_BODY_BYTES = 4 * 1024 * 1024;
     /** A 1024 x 1536 PNG can take over 8 MiB once base64-encoded in JSON. */
@@ -81,6 +85,22 @@ final class OpenAi
      * @return list<array{id: string, created: int}>
      * @throws AiFailure
      */
+    /**
+     * A short text spoken in one of the voices, as MP3: the samples of the
+     * voices in Settings.
+     *
+     * @throws AiFailure
+     */
+    public function speech(string $model, string $voice, string $input, string $instructions): string
+    {
+        $bytes = $this->send(self::SPEECH, ['model' => $model, 'voice' => $voice, 'input' => $input, 'instructions' => $instructions, 'response_format' => 'mp3'],
+            self::MAX_SPEECH_BYTES, 'audio/mpeg');
+        if (strlen($bytes) < 64) {
+            throw new AiFailure('request_failed', 'Empty speech response');
+        }
+        return $bytes;
+    }
+
     public function models(): array
     {
         $answer = $this->post(self::MODELS, null, self::MAX_BODY_BYTES);
@@ -209,25 +229,31 @@ final class OpenAi
      */
     private function post(string $url, ?array $body, int $maxBytes): array
     {
-        $multipart = $body !== null && array_filter($body, static fn (mixed $value): bool => $value instanceof \CURLStringFile) !== [];
-        $payload = $body === null || $multipart ? $body : json_encode($body, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        Heartbeat::tick();
-        ['status' => $status, 'body' => $text] = $this->post !== null
-            ? ($this->post)($url, $this->apiKey, $payload, $maxBytes)
-            : self::curl($url, $this->apiKey, $payload, $maxBytes);
-        Heartbeat::tick();
-        if ($status < 200 || $status > 299) {
-            throw AiFailure::fromResponse($status, $text);
-        }
-        $decoded = json_decode($text, true);
+        $decoded = json_decode($this->send($url, $body, $maxBytes), true);
         if (!is_array($decoded)) {
             throw new AiFailure('request_failed', 'Unreadable answer from OpenAI');
         }
         return $decoded;
     }
 
+    /** The answer's body as it came, for a request that went through. */
+    private function send(string $url, ?array $body, int $maxBytes, string $accept = 'application/json'): string
+    {
+        $multipart = $body !== null && array_filter($body, static fn (mixed $value): bool => $value instanceof \CURLStringFile) !== [];
+        $payload = $body === null || $multipart ? $body : json_encode($body, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        Heartbeat::tick();
+        ['status' => $status, 'body' => $text] = $this->post !== null
+            ? ($this->post)($url, $this->apiKey, $payload, $maxBytes)
+            : self::curl($url, $this->apiKey, $payload, $maxBytes, $accept);
+        Heartbeat::tick();
+        if ($status < 200 || $status > 299) {
+            throw AiFailure::fromResponse($status, $text);
+        }
+        return $text;
+    }
+
     /** @return array{status: int, body: string} */
-    private static function curl(string $url, string $apiKey, string|array|null $payload, int $maxBytes): array
+    private static function curl(string $url, string $apiKey, string|array|null $payload, int $maxBytes, string $accept = 'application/json'): array
     {
         if (!extension_loaded('curl')) {
             throw new AiFailure('request_failed', 'PHP\'s curl extension is not available.');
@@ -246,7 +272,7 @@ final class OpenAi
         }
         curl_setopt_array($handle, [
             CURLOPT_HTTPHEADER => array_merge(
-                ['Authorization: Bearer ' . $apiKey, 'Accept: application/json'],
+                ['Authorization: Bearer ' . $apiKey, 'Accept: ' . $accept],
                 is_string($payload) ? ['Content-Type: application/json'] : [],
             ),
             CURLOPT_USERAGENT => Fetcher::userAgent(),
