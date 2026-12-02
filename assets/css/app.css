@@ -6366,9 +6366,8 @@ a.tile.away .tile-text {
 }
 
 .chat-message.ai {
-  display: grid;
-  grid-template-columns: 26px minmax(0, 1fr);
-  gap: 10px;
+  align-self: flex-start;
+  max-width: 94%;
 }
 
 .chat-message.me {
@@ -6379,21 +6378,6 @@ a.tile.away .tile-text {
   background: var(--accent);
   color: var(--on-accent);
   white-space: pre-wrap;
-}
-
-.chat-who {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: var(--surface-variant);
-  color: var(--primary);
-}
-
-.chat-who .icon {
-  width: 15px;
-  height: 15px;
 }
 
 .chat-text {
@@ -6565,8 +6549,7 @@ a.tile.away .tile-text {
 }
 
 .ai-chat-compose {
-  padding: 10px 14px 14px;
-  border-top: 1px solid var(--line);
+  padding: 6px 14px 14px;
   background: var(--surface);
 }
 
@@ -6653,6 +6636,61 @@ a.tile.away .tile-text {
 
 .dialog.lookup-dialog.with-chat {
   width: min(70rem, calc(100vw - 2rem));
+}
+
+/* In Edit together: the books an answer changed, each one a way to its row. */
+.chat-text ul.chat-books {
+  display: grid;
+  gap: 5px;
+  margin: 0 0 7px;
+  padding: 0;
+  list-style: none;
+}
+
+.chat-book {
+  display: grid;
+  gap: 1px;
+  width: 100%;
+  padding: 7px 11px;
+  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  border-radius: 8px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-book:hover {
+  border-color: color-mix(in srgb, var(--primary) 45%, transparent);
+}
+
+.chat-book:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.chat-book strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.chat-book span {
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+/* A book the conversation points to comes into sight below the tabs that stay at the top on a phone. */
+.ai-batch-dialog .batch-book {
+  scroll-margin-top: 72px;
+}
+
+.batch-book.chat-touched {
+  margin: 0 -10px;
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--warning-bg) 70%, transparent);
 }
 
 /* On a phone: the covers (or the preview) and the conversation, as two tabs that stay at the top. */

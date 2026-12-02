@@ -10,6 +10,7 @@ import { authorsLabel, coverUrl, seriesLabel } from '../format.js';
 import { loadDetails, rememberDetails } from '../books.js';
 import { Dialog } from './common.js';
 import { Cover } from './library.js';
+import { AiChat, ChatTabs, useChatBeside } from './ai-chat.js';
 import {
   AiDataNotice, AiError, AiWorking, FINAL_FAILURES, MetadataNotes, PREVIEW_ROWS, StylePicks, useLibraryPicks, useMetadataNotes,
 } from './ai.js';
@@ -98,6 +99,11 @@ function changedFields(current, preview) {
   return PREVIEW_ROWS.filter(([, value]) => (value(current) || '') !== (value(preview) || '')).map(([field]) => field);
 }
 
+/** What the conversation beside the batch sends of each entry: the same each time, so OpenAI reads what was said before from its cache. */
+const sentEntry = (entry) => (entry.kind === 'user' ? { kind: 'user', text: entry.text }
+  : entry.kind === 'assistant' ? { kind: 'assistant', text: entry.text, books: entry.books }
+    : { kind: 'previews', books: entry.books });
+
 function BookThumb({ book }) {
   return html`
     <span class="batch-book-cover">
@@ -106,13 +112,13 @@ function BookThumb({ book }) {
 }
 
 /** One book of the batch: what the AI would set, and on request each field next to what it has now. */
-function BatchBookPreview({ book, result, started, waiting, included, open, disabled, onInclude, onOpen }) {
+function BatchBookPreview({ book, result, started, waiting, included, open, touched, disabled, onInclude, onOpen }) {
   const preview = result?.preview;
   const changed = preview ? changedFields(result.current, preview) : [];
   const shown = preview || book;
   const line = [authorsLabel(shown.authors), seriesLabel(shown)].filter(Boolean).join(' · ');
   return html`
-    <li class=${`batch-book ${started ? '' : 'listed'} ${preview && (!included || !changed.length) ? 'left-out' : ''} ${open ? 'open' : ''}`}>
+    <li id=${`batch-book-${book.id}`} class=${`batch-book ${started ? '' : 'listed'} ${preview && (!included || !changed.length) ? 'left-out' : ''} ${open ? 'open' : ''} ${touched ? 'chat-touched' : ''}`}>
       ${started && html`
         <label class="batch-book-pick" title=${t('aiBatch.include', { title: shown.title })}>
           <input type="checkbox" checked=${Boolean(preview) && included && changed.length > 0} disabled=${!preview || !changed.length || disabled}
@@ -168,9 +174,30 @@ export function AiBatchFillDialog({ books, onDone, onClose }) {
   const [running, setRunning] = useState(null);
   const [applying, setApplying] = useState(null);
   const [error, setError] = useState(null);
+  // The conversation: each round of previews, the person's messages and the AI's answers, in order.
+  const [chat, setChat] = useState(null);
+  const [message, setMessage] = useState('');
+  const [asking, setAsking] = useState(false);
+  const [chatError, setChatError] = useState(null);
+  // The books the conversation's last answer changed.
+  const [touched, setTouched] = useState(() => new Set());
+  const [tab, setTab] = useState('main');
+  const [unread, setUnread] = useState(0);
+  const beside = useChatBeside();
+  const counter = useRef(0);
+  const latest = useRef({});
+  latest.current = { chat, results, tab, beside };
   const saved = useRef(0);
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
+
+  const tell = () => {
+    if (!latest.current.beside && latest.current.tab !== 'chat') setUnread((count) => count + 1);
+  };
+  const showTab = (key) => {
+    setTab(key);
+    if (key === 'chat') setUnread(0);
+  };
 
   /**
    * One request per book: the very first alone, then two at a time, the
@@ -186,7 +213,9 @@ export function AiBatchFillDialog({ books, onDone, onClose }) {
     const styleFor = (book) => styles.picked.filter((reference) => oneSet || sharesSet(reference, book)).map((reference) => reference.id);
     let count = 0;
     let stop = false;
+    const made = [];
     setError(null);
+    setTouched(new Set());
     setResults((current) => new Map([...current].filter(([id]) => !ids.includes(id))));
     setRunning({ done: 0, total: chosen.length });
     const fill = async (book) => {
@@ -207,7 +236,10 @@ export function AiBatchFillDialog({ books, onDone, onClose }) {
       }
       if (!alive.current) return false;
       const result = { id: book.id, book, current: entry?.current ?? book, preview: entry?.preview ?? null };
-      if (result.preview) done.push(result);
+      if (result.preview) {
+        done.push(result);
+        made.push(result);
+      }
       setResults((current) => new Map([...current, [book.id, result]]));
       if (result.preview) setIncluded((current) => new Set([...current, book.id]));
       count += 1;
@@ -225,6 +257,61 @@ export function AiBatchFillDialog({ books, onDone, onClose }) {
     setResults((current) => new Map([...current, ...chosen.filter((book) => !current.has(book.id))
       .map((book) => [book.id, { id: book.id, book, current: book, preview: null }])]));
     setRunning(null);
+    // The round goes into the conversation, in the batch's order.
+    const round = ordered.map((book) => made.find((result) => result.id === book.id)).filter(Boolean);
+    if (round.length) {
+      const entry = { kind: 'previews', key: `m${++counter.current}`, books: round.map((result) => ({ id: result.id, preview: result.preview })) };
+      setChat((current) => (current ? { ...current, log: [...current.log, entry] }
+        : { context: { notes, references: styles.picked.map((reference) => reference.id) }, log: [entry] }));
+      tell();
+    }
+  }
+
+  /** A message to the AI; an answer that changes books brings each of them whole, and opens them in the list. */
+  async function ask(text) {
+    const current = latest.current.chat;
+    if (!current) return;
+    const mine = { kind: 'user', key: `m${++counter.current}`, text };
+    const log = [...current.log, mine];
+    setChat({ ...current, log });
+    setMessage('');
+    setChatError(null);
+    setAsking(true);
+    try {
+      const { answer } = await api('ai/metadata-batch-chat', {
+        ids: ordered.map((book) => book.id), prompt: t('ai.metadataDefaultPrompt'), notes: current.context.notes, uiLanguage: language(),
+        references: current.context.references.length ? current.context.references : undefined, log: log.map(sentEntry),
+      });
+      if (!alive.current) return;
+      const before = latest.current.results;
+      const books = answer.books.filter((item) => before.has(item.id));
+      const changes = books.map((item) => ({ id: item.id, fields: changedFields(before.get(item.id).preview || before.get(item.id).current, item.preview) }))
+        .filter((change) => change.fields.length > 0);
+      setResults((now) => new Map([...now].map(([id, result]) => {
+        const item = books.find((other) => other.id === id);
+        return [id, item ? { ...result, preview: item.preview } : result];
+      })));
+      setIncluded((now) => new Set([...now, ...books.map((item) => item.id)]));
+      setTouched(new Set(changes.map((change) => change.id)));
+      setOpen((now) => new Set([...now, ...changes.map((change) => change.id)]));
+      setChat((now) => ({ ...now, log: [...now.log, { kind: 'assistant', key: `m${++counter.current}`, text: answer.reply, books, changes }] }));
+      tell();
+    } catch (failure) {
+      if (!alive.current) return;
+      // The message goes back to the box, to send again.
+      setChat((now) => ({ ...now, log: now.log.filter((entry) => entry !== mine) }));
+      setMessage(text);
+      setChatError(failure);
+    } finally {
+      if (alive.current) setAsking(false);
+    }
+  }
+
+  /** A book the conversation names, open in the list and in sight. */
+  function showBook(id) {
+    setOpen((now) => new Set([...now, id]));
+    if (!latest.current.beside) setTab('main');
+    setTimeout(() => document.getElementById(`batch-book-${id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60);
   }
 
   /** The books the person kept whose preview changes something. */
@@ -260,7 +347,7 @@ export function AiBatchFillDialog({ books, onDone, onClose }) {
     else next.add(id);
     return next;
   });
-  const working = Boolean(running || applying);
+  const working = Boolean(running || applying || asking);
   const started = results.size > 0 || running;
   const missing = ordered.filter((book) => results.has(book.id) && !results.get(book.id).preview).map((book) => book.id);
   const kept = toApply().length;
@@ -270,9 +357,41 @@ export function AiBatchFillDialog({ books, onDone, onClose }) {
     return preview ? { ...preview, id: book.id, book } : { ...book, book };
   })).map((item) => item.book);
 
+  const withChat = beside || chat !== null;
+  const onChatTab = withChat && !beside && tab === 'chat';
+  const titleOf = (id) => results.get(id)?.preview?.title || ordered.find((book) => book.id === id)?.title || '';
+  let rounds = 0;
+  const messages = (chat ? chat.log : []).map((entry) => {
+    if (entry.kind === 'user') return { who: 'me', key: entry.key, content: entry.text };
+    if (entry.kind === 'previews') {
+      rounds += 1;
+      return { who: 'ai', key: entry.key, content: html`<p>${t(rounds > 1 ? 'aiBatch.chatAgain' : 'aiBatch.chatFilled', { count: entry.books.length })}</p>` };
+    }
+    return { who: 'ai', key: entry.key, content: [
+      entry.text && html`<p>${entry.text}</p>`,
+      entry.changes.length > 0 && html`<p>${t('aiBatch.chatChangedBooks', { count: entry.changes.length })}</p>`,
+      entry.changes.length > 0 && html`
+        <ul class="chat-books">
+          ${entry.changes.map((change) => html`
+            <li key=${change.id}>
+              <button type="button" class="chat-book" onClick=${() => showBook(change.id)}>
+                <strong>${titleOf(change.id)}</strong>
+                <span>${change.fields.map((field) => t(`edit.field.${field}`)).join(', ')}</span>
+              </button>
+            </li>`)}
+        </ul>`] };
+  });
+  const conversation = withChat && html`
+    <${AiChat} beside=${beside} empty=${t('aiBatch.chatEmpty')} messages=${messages} sending=${asking}
+      canSend=${chat !== null && !working} placeholder=${t('ai.chatMetaPlaceholder')} error=${chatError}
+      draft=${message} onDraft=${setMessage} onSend=${ask} onClose=${working ? null : close} />`;
+
   return html`
     <${Dialog} title=${t('aiBatch.fillTitle', { count: books.length })} onClose=${working ? () => {} : close} dismissable=${false}
-      className="wide ai-batch-dialog">
+      className=${`wide ai-batch-dialog ${withChat && beside ? 'with-chat' : ''} ${onChatTab ? 'chat-open' : ''}`}
+      aside=${withChat && beside ? conversation : null}>
+      ${withChat && !beside && html`<${ChatTabs} value=${tab} onChange=${showTab} firstLabel=${t('aiBatch.chatTabBooks')} unread=${unread} />`}
+      ${onChatTab ? conversation : html`
       <p class="muted">${t('aiBatch.fillIntro')}</p>
       ${running && html`
         <${AiWorking} label=${t('aiBatch.progress', { done: running.done, total: running.total })} hint=${t('aiBatch.progressHint')} />`}
@@ -284,7 +403,7 @@ export function AiBatchFillDialog({ books, onDone, onClose }) {
         ${shown.map((book) => html`
           <${BatchBookPreview} key=${book.id} book=${book} result=${results.get(book.id)} started=${Boolean(started)}
             waiting=${Boolean(running) && !results.has(book.id)}
-            included=${included.has(book.id)} open=${open.has(book.id)} disabled=${working}
+            included=${included.has(book.id)} open=${open.has(book.id)} touched=${touched.has(book.id)} disabled=${working}
             onInclude=${toggle(setIncluded)} onOpen=${toggle(setOpen)} />`)}
       </ul>
 
@@ -307,7 +426,7 @@ export function AiBatchFillDialog({ books, onDone, onClose }) {
             <button type="button" class="button primary" disabled=${working} onClick=${() => generate(ordered.map((book) => book.id))}>
               <span class="icon icon-auto-awesome" aria-hidden="true"></span>${running ? t('ai.generating') : t('ai.generatePreview')}
             </button>`}
-      </div>
+      </div>`}
     <//>`;
 }
 
@@ -594,7 +713,6 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
   return html`
     <${Dialog} title=${t('aiBatch.coversTitle', { count: books.length })} onClose=${working ? () => {} : close} dismissable=${false}
       className="wide ai-cover-dialog ai-batch-dialog">
-      <p class="muted">${t('aiBatch.coversIntro')}</p>
       ${busy?.research !== undefined && html`
         <${AiWorking} label=${t('aiBatch.researching', { done: busy.research, total: busy.total })} hint=${t('ai.researchingHint')} />`}
       ${busy === 'planning' && html`<${AiWorking} label=${t('aiBatch.planning', { count: sets.length })} hint=${t('aiBatch.planningHint')} />`}

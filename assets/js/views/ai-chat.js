@@ -37,13 +37,9 @@ export function ChatTabs({ value, onChange, firstLabel, unread }) {
     </div>`;
 }
 
-/** One message of the AI's, with its mark at the side. */
+/** One message of the AI's, at the left like in a messenger; the person's own are at the right. */
 export function AiMessage({ children }) {
-  return html`
-    <div class="chat-message ai">
-      <span class="chat-who" aria-hidden="true"><span class="icon icon-auto-awesome"></span></span>
-      <div class="chat-text">${children}</div>
-    </div>`;
+  return html`<div class="chat-message ai"><div class="chat-text">${children}</div></div>`;
 }
 
 /**

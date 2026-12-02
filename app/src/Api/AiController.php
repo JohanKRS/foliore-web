@@ -249,6 +249,76 @@ final class AiController
     }
 
     /**
+     * The conversation beside a batch's previews: the person's newest
+     * message, answered with every book of the batch as it is now, their
+     * notes and the books chosen as the style, and every round of previews,
+     * message and answer so far, which the page keeps and sends each time in
+     * the same order. An answer that changes books brings each of them whole;
+     * nothing is saved until the person applies them.
+     */
+    public function metadataBatchChat(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        $data = $request->json();
+        $ids = $data['ids'] ?? null;
+        if (!is_array($ids) || $ids === [] || count($ids) > self::MAX_SET || !array_is_list($ids)) {
+            throw new HttpError(400, 'invalid_field', 'ids must list 1 to ' . self::MAX_SET . ' books.', ['field' => 'ids']);
+        }
+        $books = new Books($this->app->pdo());
+        $current = [];
+        foreach ($ids as $id) {
+            $book = is_string($id) && preg_match('/^[A-Za-z0-9._-]{1,64}$/', $id) === 1 ? $books->get($id) : null;
+            if ($book === null || $book['book']['trashedAt'] !== null) {
+                throw new HttpError(404, 'book_not_found');
+            }
+            $current[$id] = Fields::sanitize($book['metadata']);
+        }
+        $entries = $data['log'] ?? null;
+        if (!is_array($entries) || $entries === [] || !array_is_list($entries) || count($entries) > self::MAX_CHAT_ENTRIES) {
+            throw new HttpError(400, 'invalid_field', 'log must list the conversation.', ['field' => 'log']);
+        }
+        $text = static fn (mixed $value): string => is_string($value) ? trim(mb_substr($value, 0, CoverDesign::MAX_CHAT_TEXT)) : '';
+        // The previews of an entry, by id, for books of the batch only.
+        $previews = static function (mixed $list) use ($current): array {
+            $found = [];
+            foreach (is_array($list) ? array_slice(array_values($list), 0, self::MAX_SET) : [] as $item) {
+                $id = is_array($item) && is_string($item['id'] ?? null) ? $item['id'] : null;
+                if ($id !== null && isset($current[$id]) && is_array($item['preview'] ?? null) && is_string($item['preview']['title'] ?? null)) {
+                    $found[$id] = $item['preview'];
+                }
+            }
+            return $found;
+        };
+        $log = [];
+        foreach ($entries as $entry) {
+            $kind = is_array($entry) ? ($entry['kind'] ?? null) : null;
+            if ($kind === 'user' && $text($entry['text'] ?? null) !== '') {
+                $log[] = ['kind' => 'user', 'text' => $text($entry['text'])];
+            } elseif ($kind === 'assistant') {
+                $log[] = ['kind' => 'assistant', 'text' => $text($entry['text'] ?? null), 'books' => $previews($entry['books'] ?? null)];
+            } elseif ($kind === 'previews' && ($found = $previews($entry['books'] ?? null)) !== []) {
+                $log[] = ['kind' => 'previews', 'books' => $found];
+            }
+        }
+        if ($log === [] || end($log)['kind'] !== 'user') {
+            throw new HttpError(400, 'invalid_field', 'The conversation must end with a message.', ['field' => 'log']);
+        }
+        $key = Guard::libraryKey($this->app, $session);
+        $service = $this->service($key);
+        $prompt = $this->prompt($data);
+        $language = $this->textLanguage($data);
+        $tags = MetadataStandard::libraryTags($books);
+        $references = $this->styleReferences($data['references'] ?? null, array_keys($current));
+        $shown = $this->uiLanguage($data);
+        $answer = $this->call(static fn (): array => $service->metadataBatchChat($current, $prompt, $language, $tags, $references, $log, $shown));
+        $changed = [];
+        foreach ($answer['books'] as $id => $preview) {
+            $changed[] = ['id' => $id, 'preview' => $preview];
+        }
+        return Response::json(['answer' => ['reply' => $answer['reply'], 'books' => $changed]]);
+    }
+
+    /**
      * What the AI learned about the book on the web for its covers, and a
      * sentence or two about it for the person in the page's language; the
      * page asks once per book and sends the research with each cover it

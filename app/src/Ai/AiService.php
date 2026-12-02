@@ -62,6 +62,18 @@ final class AiService
         The About of a later volume must not reveal how earlier volumes end.
         One web search about a series can serve all of its books; search again only for what is still unverified.
         TEXT;
+
+    /**
+     * How the conversation beside a batch's previews answers the reader: the
+     * books a change touches come back whole, by their number, and a
+     * question or an unclear request gets a reply alone.
+     */
+    private const BATCH_CHAT_INSTRUCTIONS = <<<'TEXT'
+        You filled in these books' details for the reader, and now talk with them about it in a conversation beside the previews. Answer in the reader's language, given below, briefly and plainly: one to three short sentences, no lists unless asked.
+        When the reader asks for a change, or what they say shows a field is wrong, return in books every book whose preview changes, by its number, with every field as it should now be: the whole object, with the fields you did not change exactly as in that book's last preview. Leave out the books that do not change. Say in reply what you changed.
+        When the reader only asks something, answer it and return books as an empty list. When a request is ambiguous, ask one short question and return books as an empty list.
+        Every field still follows the standard above, and the books stay alike as above. Search the web only to check a fact the reader asks about or a change depends on.
+        TEXT;
     public function __construct(private readonly OpenAi $openAi)
     {
     }
@@ -218,6 +230,89 @@ final class AiService
             throw new AiFailure('request_failed', 'Empty metadata response');
         }
         return $previews;
+    }
+
+    /**
+     * The conversation beside a batch's previews: the reader's newest
+     * message, answered with every book as it is now and every round of
+     * previews, message and answer so far, in the order they came. Each
+     * request starts as the one before it did, so OpenAI reads all of it but
+     * the newest part from its prompt cache. Nothing is saved.
+     *
+     * @param array<string, array> $drafts the books' current metadata by id, in the batch's order
+     * @param list<array{kind: string, text?: string, books?: array<string, array>}> $log previews (a round the app filled in), user and assistant entries, ending with the reader's message
+     * @return array{reply: string, books: array<string, array>} the preview of each book the answer changed, by id
+     * @throws AiFailure
+     */
+    public function metadataBatchChat(array $drafts, string $prompt, ?string $textLanguage, array $libraryTags, array $references, array $log, string $language): array
+    {
+        $instructions = self::METADATA_INSTRUCTIONS . "\n" . MetadataStandard::instructions($textLanguage, $libraryTags)
+            . "\n" . self::BATCH_INSTRUCTIONS . "\n" . self::BATCH_CHAT_INSTRUCTIONS;
+        $numbers = array_flip(array_keys($drafts));
+        $parts = [$prompt, '', 'The ' . count($drafts) . ' books of this batch, as they are now:'];
+        foreach (array_keys($drafts) as $index => $id) {
+            $parts[] = '';
+            $parts[] = 'Book ' . ($index + 1);
+            $parts[] = rtrim(self::describe($drafts[$id]));
+        }
+        if ($references !== []) {
+            $parts[] = rtrim(self::styleReferences($references));
+        }
+        $parts[] = '';
+        $parts[] = "The reader's language: " . $language . '.';
+        $input = [['role' => 'user', 'content' => [['type' => 'input_text', 'text' => implode("\n", $parts) . "\n"]]]];
+        $said = static function (string $reply, array $books) use ($numbers): string {
+            $list = [];
+            foreach ($books as $id => $preview) {
+                if (isset($numbers[$id])) {
+                    $list[] = ['book' => $numbers[$id] + 1, 'preview' => self::chatPreview($preview)];
+                }
+            }
+            return json_encode(['reply' => $reply, 'books' => $list], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        };
+        foreach ($log as $index => $entry) {
+            if ($entry['kind'] === 'previews') {
+                if ($index > 0) {
+                    $input[] = ['role' => 'user', 'content' => [['type' => 'input_text', 'text' => 'The reader asked for these books to be filled in again from the start.']]];
+                }
+                $input[] = ['role' => 'assistant', 'content' => $said('', $entry['books'])];
+            } elseif ($entry['kind'] === 'assistant') {
+                $input[] = ['role' => 'assistant', 'content' => $said($entry['text'], $entry['books'])];
+            } else {
+                $input[] = ['role' => 'user', 'content' => [['type' => 'input_text', 'text' => $entry['text']]]];
+            }
+        }
+        $body = self::responsesBody($instructions, '', 'foliore_metadata_batch_chat', [
+            'type' => 'object',
+            'additionalProperties' => false,
+            'properties' => [
+                'reply' => ['type' => 'string'],
+                'books' => ['type' => 'array', 'items' => [
+                    'type' => 'object',
+                    'additionalProperties' => false,
+                    'properties' => ['book' => ['type' => 'integer'], 'preview' => self::metadataSchema()],
+                    'required' => ['book', 'preview'],
+                ]],
+            ],
+            'required' => ['reply', 'books'],
+        ]);
+        $body['input'] = $input;
+        $payload = self::payload($this->openAi->response($body));
+        $reply = is_string($payload['reply'] ?? null) ? trim(mb_substr($payload['reply'], 0, 2000)) : '';
+        $ids = array_keys($drafts);
+        $changed = [];
+        foreach (is_array($payload['books'] ?? null) ? $payload['books'] : [] as $entry) {
+            $number = is_array($entry) && is_int($entry['book'] ?? null) ? $entry['book'] : 0;
+            $id = $ids[$number - 1] ?? null;
+            if ($id === null || isset($changed[$id]) || !is_array($entry['preview'] ?? null) || !is_string($entry['preview']['title'] ?? null)) {
+                continue;
+            }
+            $changed[$id] = MetadataStandard::standardize(self::preview($entry['preview'], $drafts[$id]), $libraryTags);
+        }
+        if ($reply === '' && $changed === []) {
+            throw new AiFailure('request_failed', 'Empty answer in the conversation');
+        }
+        return ['reply' => $reply, 'books' => $changed];
     }
 
     /** The passage of the book for the author's voice, after its metadata. */

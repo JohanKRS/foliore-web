@@ -167,6 +167,50 @@ final class AiTest extends TestCase
         $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/metadata-chat', $ask(array_slice($next, 0, 3)))));
     }
 
+    public function testTheConversationBesideABatchChangesTheBooksAsked(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $first = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'O Mapa', 'identifier' => 'urn:uuid:batch-1']));
+        $second = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'O Outro Mapa', 'identifier' => 'urn:uuid:batch-2', 'text' => 'Outro texto.']));
+        $preview = static fn (string $title, int $index): array => ['title' => $title, 'subtitle' => null, 'authors' => ['Ada Lovelace'], 'sortAuthor' => 'Lovelace, Ada',
+            'language' => 'pt-BR', 'publisher' => null, 'publishedDate' => null, 'description' => null, 'tags' => ['Fantasia'], 'isbn' => null,
+            'seriesName' => 'Saga dos Mapas', 'seriesIndex' => $index];
+        $previews = ['kind' => 'previews', 'books' => [['id' => $first, 'preview' => $preview('O Mapa', 1)], ['id' => $second, 'preview' => $preview('O Outro Mapa', 2)]]];
+        $ask = static fn (array $log): array => ['ids' => [$first, $second], 'prompt' => 'Fill in the details.', 'uiLanguage' => 'pt-BR', 'log' => $log];
+
+        // A change brings back only the books it touches, by their number in the batch.
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'Troquei a série nos dois.', 'books' => [
+            ['book' => 2, 'preview' => ['seriesName' => 'A Saga dos Mapas'] + $preview('O Outro Mapa', 2)],
+            ['book' => 9, 'preview' => $preview('Nenhum', 1)],
+        ]])];
+        $log = [$previews, ['kind' => 'user', 'text' => 'Use "A Saga dos Mapas" no segundo.']];
+        $answer = self::body($call('POST', 'ai/metadata-batch-chat', $ask($log)))['answer'];
+        $this->assertSame('Troquei a série nos dois.', $answer['reply']);
+        $this->assertSame([$second], array_column($answer['books'], 'id'), 'a number outside the batch is left out');
+        $this->assertSame('A Saga dos Mapas', $answer['books'][0]['preview']['seriesName']);
+        $request = $this->sent[0]['body'];
+        $this->assertSame('foliore_metadata_batch_chat', $request['prompt_cache_key']);
+        $this->assertTrue(str_contains($request['instructions'], 'return in books every book whose preview changes, by its number'));
+        $this->assertTrue(str_contains($request['input'][0]['content'][0]['text'], "The 2 books of this batch, as they are now:\n\nBook 1\nTitle: O Mapa\n"));
+        $this->assertTrue(str_contains($request['input'][0]['content'][0]['text'], "\nBook 2\nTitle: O Outro Mapa\n"));
+        $said = json_decode($request['input'][1]['content'], true);
+        $this->assertSame(['', [1, 2]], [$said['reply'], array_column($said['books'], 'book')]);
+
+        // A question gets a reply alone; what was said before goes first, unchanged, for the cache.
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'É como a editora escreve.', 'books' => []])];
+        $next = [...$log, ['kind' => 'assistant', 'text' => $answer['reply'], 'books' => $answer['books']], ['kind' => 'user', 'text' => 'Por que "A Saga"?']];
+        $this->assertSame(['reply' => 'É como a editora escreve.', 'books' => []], self::body($call('POST', 'ai/metadata-batch-chat', $ask($next)))['answer']);
+        $this->assertSame($request['input'], array_slice($this->sent[1]['body']['input'], 0, 3));
+        $this->assertSame([2], array_column(json_decode($this->sent[1]['body']['input'][3]['content'], true)['books'], 'book'));
+
+        // Books filled in again from the start, in the middle of the conversation, say so.
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'Ok.', 'books' => []])];
+        self::body($call('POST', 'ai/metadata-batch-chat', $ask([...$next, $previews, ['kind' => 'user', 'text' => 'E agora?']])));
+        $this->assertSame('The reader asked for these books to be filled in again from the start.', $this->sent[2]['body']['input'][5]['content'][0]['text']);
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/metadata-batch-chat', $ask(array_slice($next, 0, 3)))));
+        $this->assertSame(404, $call('POST', 'ai/metadata-batch-chat', ['ids' => [$first, 'missing'], 'log' => $log])->status);
+    }
+
     public function testFoundCoversAreCheckedBeforeUse(): void
     {
         [$app, $cookies, $csrf, $call] = $this->withKey();

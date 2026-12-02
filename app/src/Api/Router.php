@@ -154,6 +154,7 @@ final class Router
             'POST ai/generate-cover' => $ai->generateCover($request),
             'POST ai/cover-chat' => $ai->coverChat($request),
             'POST ai/metadata-chat' => $ai->metadataChat($request),
+            'POST ai/metadata-batch-chat' => $ai->metadataBatchChat($request),
             'POST ai/enhance-sizes' => $ai->enhanceSizes($request),
             'POST ai/enhance-cover' => $ai->enhanceCover($request),
             'POST ai/reference' => $ai->reference($request),
