@@ -13,9 +13,9 @@ final class Requirements
     public const MIN_SQLITE = '3.27.0';
 
     /** Needed now: without them Foliore Web cannot store or read books. */
-    private const REQUIRED_EXTENSIONS = ['pdo_sqlite', 'sodium', 'zip', 'dom', 'mbstring', 'json'];
+    public const REQUIRED_EXTENSIONS = ['pdo_sqlite', 'sodium', 'zip', 'dom', 'mbstring', 'json'];
     /** Needed for a feature: online lookups, AI and Kindle (curl, openssl), cover thumbnails (gd). */
-    private const RECOMMENDED_EXTENSIONS = ['curl', 'openssl', 'gd', 'fileinfo', 'intl'];
+    public const RECOMMENDED_EXTENSIONS = ['curl', 'openssl', 'gd', 'fileinfo', 'intl'];
 
     /** @return list<array{id: string, ok: bool, required: bool, value: string}> */
     public static function check(string $root): array
@@ -50,6 +50,9 @@ final class Requirements
         $items[] = ['id' => 'upload_size', 'ok' => $post <= 0 || $post >= 2 * 1024 * 1024, 'required' => false, 'value' => $post <= 0 ? '∞' : (string) ini_get('post_max_size')];
         $memory = self::bytes((string) ini_get('memory_limit'));
         $items[] = ['id' => 'memory', 'ok' => $memory <= 0 || $memory >= 128 * 1024 * 1024, 'required' => false, 'value' => $memory <= 0 ? '∞' : (string) ini_get('memory_limit')];
+        // Preparing a large book takes a while; Foliore asks for more time when the host lets it.
+        $time = (int) ini_get('max_execution_time');
+        $items[] = ['id' => 'time', 'ok' => $time <= 0 || $time >= 60 || function_exists('set_time_limit'), 'required' => false, 'value' => $time <= 0 ? '∞' : $time . ' s'];
         return $items;
     }
 

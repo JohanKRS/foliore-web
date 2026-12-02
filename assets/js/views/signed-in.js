@@ -7,8 +7,8 @@ import { navigate, routeDirection } from '../transition.js';
 import { coverUrl } from '../format.js';
 import { forgetBooks, forgetDetails, loadList, rememberSummaries } from '../books.js';
 import { resetAiStatus } from './ai.js';
-import { Notice, Snackbar } from './common.js';
-import { ChromeContext } from './chrome.js';
+import { Notice, PhpMissingNotice, Snackbar } from './common.js';
+import { ChromeContext, openSettingsAt } from './chrome.js';
 import { BookView } from './book.js';
 import { LibraryView, forgetLibraryPlace } from './library.js';
 import { SettingsView } from './settings.js';
@@ -204,8 +204,18 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
   }, [uploads.add]);
 
   // Shown under each screen's title: problems with this server that need a look.
-  const banner = (dataExposed || (!state.https && !state.localNetwork)) && html`
+  const phpMissing = state.phpMissing || [];
+  const phpTurnedOff = state.phpTurnedOff || [];
+  const banner = (dataExposed || (!state.https && !state.localNetwork) || phpMissing.length > 0 || phpTurnedOff.length > 0) && html`
     <div class="banners">
+      ${phpMissing.length > 0 && html`<${PhpMissingNotice} missing=${phpMissing} />`}
+      ${phpTurnedOff.length > 0 && html`
+        <${Notice} tone="warning" title=${t('php.turnedOffTitle')}>
+          ${t('php.turnedOff', { list: phpTurnedOff.join(', '), count: phpTurnedOff.length })}
+          <a class="link-button" href="#/settings" onClick=${(event) => { event.preventDefault(); openSettingsAt('updates-settings'); }}>
+            ${t('php.seeInstallation')}
+          </a>
+        <//>`}
       ${dataExposed && html`
         <${Notice} tone="danger" title=${t('security.dataExposedTitle')}>${t('security.dataExposed')}<//>`}
       ${!state.https && !state.localNetwork && html`

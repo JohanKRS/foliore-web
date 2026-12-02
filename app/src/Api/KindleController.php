@@ -10,6 +10,7 @@ use Foliore\Http\HttpError;
 use Foliore\Http\Request;
 use Foliore\Http\Response;
 use Foliore\Install\Installer;
+use Foliore\Install\PhpEnvironment;
 use Foliore\Kindle\KindleSettings;
 use Foliore\Kindle\MessageLimits;
 use Foliore\Kindle\SendResult;
@@ -106,6 +107,11 @@ final class KindleController
         try {
             $book = $this->editor()->export($bookId, Guard::libraryKey($this->app, $session));
         } catch (\Throwable $error) {
+            // A PHP extension that is off fails every book alike: the page names it instead.
+            $missing = PhpEnvironment::error($error);
+            if ($missing !== null) {
+                throw $missing;
+            }
             error_log('[Foliore] Kindle: could not prepare ' . $bookId . ': ' . $error->getMessage());
             return Response::json(['outcome' => 'preparation_failed', 'flushFirst' => false]);
         }
@@ -162,6 +168,10 @@ final class KindleController
                 } catch (\Throwable $error) {
                     if ($error instanceof HttpError && $error->errorCode === 'book_not_found') {
                         throw $error;
+                    }
+                    $missing = PhpEnvironment::error($error);
+                    if ($missing !== null) {
+                        throw $missing;
                     }
                     error_log('[Foliore] Kindle: could not prepare ' . $id . ': ' . $error->getMessage());
                     return Response::json(['result' => (new SendResult(SendResult::FAILED, 'prepare'))->toArray()]);

@@ -13,6 +13,7 @@ use Foliore\Http\Request;
 use Foliore\Http\Response;
 use Foliore\Install\DataFolder;
 use Foliore\Install\Installer;
+use Foliore\Install\PhpEnvironment;
 use Foliore\Security\LibraryKey;
 use Foliore\Security\LoginThrottle;
 use Foliore\Security\Passwords;
@@ -53,6 +54,8 @@ final class AuthController
                 'theme' => $settings->get('theme', 'system'),
                 'darkBackground' => SettingsController::darkBackground($settings),
                 'authenticated' => false,
+                // Signing in needs sodium: the page says so before anyone tries.
+                'phpMissing' => PhpEnvironment::missing(),
             ]);
         }
         $settings = $this->app->settings();
@@ -72,10 +75,14 @@ final class AuthController
             ],
             // Lets the page check, after every sign-in, that the data folder is still hidden.
             'dataProbeUrl' => DataFolder::probeUrl($this->app->root, $config->dataDir()),
+            // Extensions Foliore can't work without that the server's PHP lacks (a host's new PHP version can turn them off).
+            'phpMissing' => PhpEnvironment::missing(),
         ] + ($account->isAdmin() ? [
             // A newer version on GitHub (from the list kept), and whether the daily check is due.
             'update' => UpdatesController::available($this->app),
             'updateCheckDue' => UpdatesController::checkDue($this->app),
+            // Extensions a change of PHP turned off, until an administrator opens Settings › Updates.
+            'phpTurnedOff' => PhpEnvironment::turnedOff($this->app->instanceSettings(), $this->app->now()),
         ] : []));
     }
 

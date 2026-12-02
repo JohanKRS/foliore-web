@@ -17,6 +17,16 @@ export function Notice({ tone = 'info', title, children }) {
 }
 
 /**
+ * Extensions Foliore needs that the server's PHP lacks: without sodium no
+ * book, cover or sign-in opens. Hosts often turn some off when another PHP
+ * version is chosen.
+ */
+export function PhpMissingNotice({ missing }) {
+  const params = { list: missing.join(', '), count: missing.length };
+  return html`<${Notice} tone="danger" title=${t('php.missingTitle', params)}>${t('php.missing', params)}<//>`;
+}
+
+/**
  * A password field as wide as the others, with an eye inside it that shows
  * or hides what was typed. The eye keeps the focus in the field, so a phone's
  * keyboard stays open.
