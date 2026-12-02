@@ -4,6 +4,12 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [0.13.2] - 2026-12-02
+
+### Fixed
+
+- **Making a new recovery key** in Settings › Security takes two clear steps now: the button first, then your password in a field of its own that opens focused, with "Make the key" and "Cancel". Before, its password field sat right under the ones of "Change password", and an empty one only got the browser's "Fill out this field"; now the page says to type the password there.
+
 ## [0.13.1] - 2026-12-02
 
 ### Fixed

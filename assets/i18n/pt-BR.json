@@ -1065,5 +1065,8 @@
   "error.repair_nothing": "Marque algo para corrigir.",
   "error.quarantine_not_found": "Esse item não está mais na quarentena.",
   "error.quarantine_taken": "Já tem outra coisa no lugar dele. Tire essa primeiro.",
-  "installation.runningHint": "Deixe esta página aberta até terminar. Se ela fechar no meio, ao voltar aqui você continua ou desfaz a correção."
+  "installation.runningHint": "Deixe esta página aberta até terminar. Se ela fechar no meio, ao voltar aqui você continua ou desfaz a correção.",
+  "recovery.askPassword": "Para criar a chave, confirme com a senha que você usa para entrar.",
+  "recovery.passwordNeeded": "Digite a sua senha para criar a chave.",
+  "recovery.settingsConfirm": "Criar a chave"
 }
