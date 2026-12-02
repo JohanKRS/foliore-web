@@ -64,8 +64,12 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || time() > PLAN['until'] || !
     echo '{"error":{"code":"not_found"}}';
     exit;
 }
-ignore_user_abort(true);
-@set_time_limit(300);
+if (function_exists('ignore_user_abort')) {
+    ignore_user_abort(true);
+}
+if (function_exists('set_time_limit')) {
+    @set_time_limit(300);
+}
 
 function foliore_copy(string $from, string $to): bool
 {

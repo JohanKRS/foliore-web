@@ -28,6 +28,9 @@ jobs:
         run: find . -name '*.php' -not -path './.git/*' -print0 | xargs -0 -n1 php -l > /dev/null
       - name: Run tests
         run: php tests/run.php
+      - name: Run the update tests as on hosts that turn PHP functions off
+        # Shared hosts often list these in disable_functions; calling one then is a fatal error.
+        run: php -d disable_functions=link,symlink,set_time_limit,ignore_user_abort,disk_free_space,opcache_reset,posix_geteuid,tempnam tests/run.php UpdateTest
 
   assets:
     name: Scripts and translations

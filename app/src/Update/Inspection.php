@@ -536,8 +536,8 @@ final class Inspection
         if (!is_dir($dir)) {
             @mkdir($dir, 0750, true);
         }
-        $probe = @tempnam($dir, 'owner');
-        if ($probe === false) {
+        $probe = $dir . '/.owner-' . bin2hex(random_bytes(6));
+        if (@file_put_contents($probe, '') === false) {
             return function_exists('posix_geteuid') ? posix_geteuid() : null;
         }
         $owner = @fileowner($probe);

@@ -140,8 +140,12 @@ final class KindleController
             throw new HttpError(409, 'kindle_not_configured');
         }
         // A message on its way should finish even if the browser goes away.
-        ignore_user_abort(true);
-        @set_time_limit(300);
+        if (function_exists('ignore_user_abort')) {
+            ignore_user_abort(true);
+        }
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(300);
+        }
 
         $books = new Books($this->app->pdo());
         $blobs = new BlobStore($this->app->pdo(), $this->app->libraryDir());

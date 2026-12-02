@@ -103,7 +103,9 @@ final class Response
             echo $this->body;
             return;
         }
-        @set_time_limit(0);
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(0);
+        }
         while (ob_get_level() > 0) {
             ob_end_flush();
         }

@@ -496,7 +496,7 @@ function UpdateProgress({ job, running, actions }) {
         <${Notice} tone="danger" title=${t('updates.stoppedTitle')}>
           <p>${errorText(job.error)}</p>
           ${job.error.message && job.error.message !== errorText(job.error) && html`<p class="muted"><code>${job.error.message}</code></p>`}
-          <p>${job.kind === 'update' && !swapped ? t('updates.stoppedBefore', { from: job.from }) : t('updates.stoppedAfter')}</p>
+          <p>${swapped ? t('updates.stoppedAfter') : t('updates.stoppedBefore', { from: job.from })}</p>
         <//>`}
       ${stopped && !job.error && html`
         <${Notice} tone="warning" title=${t('updates.interruptedTitle')}>${t('updates.interruptedBody')}<//>`}

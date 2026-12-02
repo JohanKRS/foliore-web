@@ -168,7 +168,9 @@ final class Editor
     private function write(string $bookId, LibraryKey $key): array
     {
         // A large book on a slow host may need longer than the host's default limit.
-        @set_time_limit(300);
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(300);
+        }
         $current = $this->require($bookId);
         $source = $this->temp->create('.epub');
         $destination = $this->temp->create('.epub');
