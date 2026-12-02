@@ -158,6 +158,7 @@ final class Router
             'POST ai/metadata-chat' => $ai->metadataChat($request),
             'POST ai/metadata-batch-chat' => $ai->metadataBatchChat($request),
             'POST ai/book-chat' => $ai->bookChat($request),
+            'POST ai/voice-call' => $ai->voiceCall($request),
             'POST ai/enhance-sizes' => $ai->enhanceSizes($request),
             'POST ai/enhance-cover' => $ai->enhanceCover($request),
             'POST ai/reference' => $ai->reference($request),

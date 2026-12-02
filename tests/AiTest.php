@@ -246,6 +246,52 @@ final class AiTest extends TestCase
         $this->assertSame(5, count($this->sent));
     }
 
+    public function testAVoiceConversationStartsWithTheKeyOnTheServer(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
+        $offer = "v=0\r\no=- 4611731400430051336 2 IN IP4 127.0.0.1\r\ns=-\r\n";
+        $ask = static fn (array $extra = []): array => $extra + ['id' => $bookId, 'sdp' => $offer, 'sections' => 5,
+            'at' => ['section' => 2, 'title' => 'XXV — No Passeio Público', 'percent' => 16, 'readTo' => 3], 'uiLanguage' => 'en'];
+
+        // A key that lists no voice model has no voice conversation.
+        self::body($call('GET', 'ai/models'));
+        $this->assertSame('ai_no_voice_model', self::errorCode($call('POST', 'ai/voice-call', $ask())));
+
+        // The offer goes to OpenAI with the session; the answer comes back. The key never leaves the server.
+        array_push($this->listed, ['id' => 'gpt-realtime', 'created' => 7], ['id' => 'gpt-realtime-mini', 'created' => 8],
+            ['id' => 'gpt-4o-mini-transcribe', 'created' => 5], ['id' => 'gpt-4o-transcribe-diarize', 'created' => 9], ['id' => 'gpt-4o-transcribe', 'created' => 4]);
+        self::body($call('GET', 'ai/models'));
+        self::body($call('POST', 'ai/models', ['voiceLanguage' => 'pt-BR', 'voice' => 'cedar']));
+        $this->answers[] = ['status' => 201, 'body' => "v=0\r\no=OpenAI 1 1 IN IP4 0.0.0.0\r\n"];
+        $answer = self::body($call('POST', 'ai/voice-call', $ask(['quote' => "Olhos de\n ressaca", 'recent' => [
+            ['who' => 'me', 'text' => 'Quem é José Dias?'], ['who' => 'ai', 'text' => 'O agregado da casa.'], ['who' => 'someone', 'text' => 'no']]])));
+        $this->assertSame(['sdp' => "v=0\r\no=OpenAI 1 1 IN IP4 0.0.0.0\r\n", 'model' => 'gpt-realtime', 'voice' => 'cedar'], $answer);
+        $sent = end($this->sent);
+        $this->assertSame([OpenAi::REALTIME_CALLS, $offer], [$sent['url'], $sent['body']['sdp']]);
+        $session = json_decode($sent['body']['session'], true);
+        $this->assertSame(['realtime', 'gpt-realtime', 'cedar', 'gpt-4o-transcribe', 'semantic_vad'], [$session['type'], $session['model'],
+            $session['audio']['output']['voice'], $session['audio']['input']['transcription']['model'], $session['audio']['input']['turn_detection']['type']]);
+        foreach (['Speak Brazilian Portuguese', 'The reader is in section 2, "XXV — No Passeio Público", 16% into the book.',
+            'They have read up to section 3 and the tools see only that far.', 'not even from your own knowledge of it',
+            'They selected this passage to ask about: "Olhos de ressaca"', "Reader: Quem é José Dias?\nYou: O agregado da casa."] as $part) {
+            $this->assertTrue(str_contains($session['instructions'], $part), $part);
+        }
+        $this->assertFalse(str_contains($session['instructions'], 'no'."\n"), 'only the reader\'s and the AI\'s lines');
+        $this->assertSame(['search_book', 'read_section', 'table_of_contents'], array_column($session['tools'], 'name'));
+        $this->assertSame([['query'], 'integer'], [$session['tools'][0]['parameters']['required'], $session['tools'][0]['parameters']['properties']['section']['type']]);
+
+        // The book's language when the voice speaks it, and the whole book when the reader wants it.
+        self::body($call('POST', 'ai/models', ['voiceLanguage' => 'book']));
+        $this->answers[] = ['status' => 201, 'body' => "v=0\r\n"];
+        self::body($call('POST', 'ai/voice-call', $ask(['wholeBook' => true])));
+        $session = json_decode(end($this->sent)['body']['session'], true);
+        $this->assertTrue(str_contains($session['instructions'], 'Speak American English'));
+        $this->assertTrue(str_contains($session['instructions'], 'you may look at all of it'));
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/voice-call', $ask(['sdp' => 'hello']))));
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/voice-call', $ask(['at' => ['section' => 6, 'title' => '', 'percent' => 1]]))));
+    }
+
     public function testImagesPastedAsReferencesGoWithTheCovers(): void
     {
         [$app, $cookies, $csrf, $call] = $this->withKey();

@@ -52,10 +52,11 @@ export function AiMessage({ children }) {
  * adds to the header (head), above the box (attachment) and in it (extra),
  * and shows its own progress while the AI answers (working, with progress
  * changing as it goes); focus puts the cursor in the box when it changes;
- * allowEmpty sends with nothing written (a passage asked about alone).
+ * allowEmpty sends with nothing written (a passage asked about alone);
+ * compose takes the box's place (a voice conversation).
  */
 export function AiChat({ empty, messages, sending, canSend, placeholder, error, draft, onDraft, onSend, onClose, beside, pasted = null,
-  head = null, attachment = null, extra = null, working = null, progress = 0, focus = 0, className = '', allowEmpty = false }) {
+  head = null, attachment = null, extra = null, working = null, progress = 0, focus = 0, className = '', allowEmpty = false, compose = null }) {
   const log = useRef(null);
   const box = useRef(null);
   const count = messages.length;
@@ -74,6 +75,7 @@ export function AiChat({ empty, messages, sending, canSend, placeholder, error, 
     area.style.height = `${Math.min(area.scrollHeight, 160)}px`;
   };
   useLayoutEffect(fit, [draft]);
+  // Watched again when the box comes back after something took its place (compose).
   useEffect(() => {
     if (!box.current || typeof ResizeObserver === 'undefined') return undefined;
     let width = box.current.clientWidth;
@@ -84,7 +86,7 @@ export function AiChat({ empty, messages, sending, canSend, placeholder, error, 
     });
     watch.observe(box.current);
     return () => watch.disconnect();
-  }, []);
+  }, [Boolean(compose)]);
   const text = draft.trim();
   const ready = (text || allowEmpty) && canSend && !sending && !pasted?.working;
   const send = () => {
@@ -113,7 +115,7 @@ export function AiChat({ empty, messages, sending, canSend, placeholder, error, 
       <div class="ai-chat-compose" ...${pasted ? pasteHandlers(pasted, !canSend) : {}}>
         ${pasted && html`<${PastedImages} images=${pasted.images} onRemove=${pasted.remove} />`}
         ${attachment}
-        <div class="chat-box">
+        ${compose || html`<div class="chat-box">
           <textarea ref=${box} rows="1" maxlength="2000" placeholder=${placeholder} aria-label=${placeholder} value=${draft}
             onInput=${(event) => onDraft(event.currentTarget.value)}
             onKeyDown=${(event) => {
@@ -127,7 +129,7 @@ export function AiChat({ empty, messages, sending, canSend, placeholder, error, 
           <button type="button" class="chat-send" aria-label=${t('ai.chatSend')} title=${t('ai.chatSend')} disabled=${!ready} onClick=${send}>
             <span class="icon icon-arrow-up" aria-hidden="true"></span>
           </button>
-        </div>
+        </div>`}
       </div>
     </aside>`;
 }

@@ -44,7 +44,7 @@ final class AiModels
      * that lists none of a known tier gets every model of that kind.
      *
      * @param list<array{id: string, created: int}> $models
-     * @return array{text: list<array{id: string, reasoning: bool}>, image: list<array{id: string}>, voice: list<array{id: string}>}
+     * @return array{text: list<array{id: string, reasoning: bool}>, image: list<array{id: string}>, voice: list<array{id: string}>, speech: list<array{id: string}>, transcribe: list<array{id: string}>}
      */
     public static function choices(array $models): array
     {
@@ -54,6 +54,7 @@ final class AiModels
         $otherImage = [];
         $voice = [];
         $speech = [];
+        $transcribe = [];
         foreach ($models as $model) {
             $id = $model['id'];
             if (!self::validId($id) || preg_match('/-\d{4}-\d{2}-\d{2}$/', $id) === 1) {
@@ -65,6 +66,11 @@ final class AiModels
             } elseif (preg_match('/^gpt-.+-tts(-|$)/', $id) === 1) {
                 // The models that read a text aloud: the voices' samples.
                 $speech[] = $model;
+            } elseif (preg_match('/^gpt-.+-transcribe(-|$)/', $id) === 1) {
+                // The models that write down what is said: the person's words in the voice conversation.
+                if (!str_contains($id, 'diarize')) {
+                    $transcribe[] = $model;
+                }
             } elseif (preg_match('/^(chatgpt-)?gpt-image(-|$)/', $id) === 1) {
                 if (self::general($id)) {
                     $image[] = $model;
@@ -87,11 +93,13 @@ final class AiModels
         $kind = static fn (string $id): int => (str_contains($id, 'preview') ? 2 : 0) + (preg_match('/-mini(-|$)/', $id) === 1 ? 1 : 0);
         usort($voice, static fn (array $a, array $b): int => ($kind($a['id']) <=> $kind($b['id'])) ?: (($b['created'] ?? 0) <=> ($a['created'] ?? 0)) ?: strcmp($a['id'], $b['id']));
         usort($speech, static fn (array $a, array $b): int => ($b['created'] ?? 0) <=> ($a['created'] ?? 0));
+        usort($transcribe, static fn (array $a, array $b): int => ($kind($a['id']) <=> $kind($b['id'])) ?: (($b['created'] ?? 0) <=> ($a['created'] ?? 0)) ?: strcmp($a['id'], $b['id']));
         return [
             'text' => array_map(static fn (array $model): array => ['id' => $model['id'], 'reasoning' => self::reasons($model['id'])], $text),
             'image' => array_map(static fn (array $model): array => ['id' => $model['id']], $image),
             'voice' => array_map(static fn (array $model): array => ['id' => $model['id']], $voice),
             'speech' => array_map(static fn (array $model): array => ['id' => $model['id']], $speech),
+            'transcribe' => array_map(static fn (array $model): array => ['id' => $model['id']], $transcribe),
         ];
     }
 

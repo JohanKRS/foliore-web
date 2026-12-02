@@ -507,7 +507,7 @@ export function ReaderView({ id, account: who }) {
 
       ${canAsk && chatKept && html`
         <${ReaderChat} id=${id} tools=${tools} where=${where} attachment=${asked} onAttachment=${setAsked} onGo=${showPassage}
-          onClose=${() => setChatOpen(false)} focus=${beside ? focusChat : 0} beside=${beside} open=${chatShown} />`}
+          onClose=${() => setChatOpen(false)} focus=${beside ? focusChat : 0} beside=${beside} open=${chatShown} active=${chatOpen} voice=${ai?.inUse?.voice} />`}
 
       ${dialog === 'toc' && html`
         <${Dialog} title=${t('reader.contents')} onClose=${() => setDialog(null)} className="reader-dialog">

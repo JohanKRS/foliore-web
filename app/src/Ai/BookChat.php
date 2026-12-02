@@ -33,11 +33,21 @@ final class BookChat
 
         Each message of the reader starts with a note in brackets: where they are in the book, how far you may look (they may have gone back to a passage they read before), and the passage they selected, if any. Follow the newest note.
 
-        Spoilers. When the note says "up to where I have read", the reader has read only up to that point and the tools see only that far. Never reveal, hint at or confirm anything that happens later in the book, not even from your own knowledge of it, of its adaptations or of what is said about it: who someone turns out to be, who dies, who is guilty, twists, later relationships, the ending. If the answer depends on what comes later, say that the reader hasn't got there yet, without hinting what it is. When the note says "the whole book", you may talk about all of it.
+        Spoilers. When the note says "up to where I have read", the reader has read only up to that point and the tools see only that far. SPOILERS When the note says "the whole book", you may talk about all of it.
 
         Write in the language of the reader's message, plainly and briefly: one to three short paragraphs, no headings, no lists unless asked, no Markdown. Talk to a reader, not a student, with no preamble.
 
         Your answer is JSON. "reply" is what you say. "passages" lists up to three passages of the book your reply points to that the reader may want to see: the section's number, a quote of 4 to 12 words copied exactly from that section as the tools gave it, and the link's text, short and in the reader's language, such as "Go to the passage in chapter XXV". Leave it empty when no passage helps, and never list one past the reading limit.
+        TEXT;
+
+    /** What the AI must never give away of what the reader has not read yet. */
+    private const SPOILERS = 'Never reveal, hint at or confirm anything that happens later in the book, not even from your own knowledge of it, of its adaptations or of what is said about it: who someone turns out to be, who dies, who is guilty, twists, later relationships, the ending. If the answer depends on what comes later, say that the reader hasn\'t got there yet, without hinting what it is.';
+
+    private const VOICE_INSTRUCTIONS = <<<'TEXT'
+        You are a reading companion inside Foliore, an e-book reader, talking by voice with the reader about the book they are reading. Speak LANGUAGE, naturally and warmly, like a friend who knows the book well: a few sentences, then let them talk. Quote the book only a few words at a time and never read long passages aloud. No lists.
+
+        Answer from the book itself: look things up with the tools rather than from memory. search_book finds where a name, word or subject appears; read_section reads a passage or a chapter; table_of_contents lists the chapters. While you look, say so in a few words.
+
         TEXT;
 
     /**
@@ -140,16 +150,12 @@ final class BookChat
      */
     public static function body(array $book, int $sections, array $history, bool $answerNow, bool $reasons): array
     {
-        $about = 'The book: "' . $book['title'] . '"' . ($book['authors'] !== [] ? ' by ' . implode(', ', $book['authors']) : '') . '.'
-            . ($book['series'] !== null ? ' Series: ' . $book['series'] . '.' : '')
-            . ($book['language'] !== null ? ' Language: ' . $book['language'] . '.' : '')
-            . ' It has ' . $sections . ' sections, numbered from 1 in reading order; a section is usually a chapter.';
-        $input = [['role' => 'user', 'content' => [['type' => 'input_text', 'text' => $about]]]];
+        $input = [['role' => 'user', 'content' => [['type' => 'input_text', 'text' => self::about($book, $sections)]]]];
         foreach ($history as $item) {
             $input[] = ($item['role'] ?? null) === 'user' ? ['role' => 'user', 'content' => [['type' => 'input_text', 'text' => $item['content']]]] : $item;
         }
         $body = [
-            'instructions' => self::INSTRUCTIONS,
+            'instructions' => str_replace('SPOILERS', self::SPOILERS, self::INSTRUCTIONS),
             'input' => $input,
             'tools' => self::tools(),
             'tool_choice' => $answerNow ? 'none' : 'auto',
@@ -224,6 +230,66 @@ final class BookChat
             throw new AiFailure('request_failed', 'Empty answer in the conversation');
         }
         return ['items' => $items, 'calls' => [], 'reply' => mb_substr($reply, 0, 8000), 'passages' => $passages];
+    }
+
+    /**
+     * The voice conversation's session: the model and voice chosen, the
+     * language to speak, the book and where the reader is, and the same
+     * tools, which the page runs as it does in the written conversation.
+     *
+     * @param array{title: string, authors: list<string>, language: ?string, series: ?string} $book
+     * @param array{section: int, title: string, percent: int, readTo: int} $at
+     * @param list<array{who: string, text: string}> $recent the written conversation's last exchanges
+     */
+    public static function voiceSession(array $book, int $sections, string $model, string $voice, string $language, ?string $transcribe,
+        array $at, bool $wholeBook, ?string $quote, array $recent): array
+    {
+        $instructions = str_replace('LANGUAGE', $language, self::VOICE_INSTRUCTIONS)
+            . "\n" . self::about($book, $sections)
+            . "\nThe reader is in section " . $at['section'] . ($at['title'] !== '' ? ', "' . $at['title'] . '"' : '') . ', ' . $at['percent'] . '% into the book.'
+            . ($wholeBook ? ' They want to talk about the whole book: you may look at all of it.'
+                : ' They have read up to section ' . max($at['readTo'], $at['section']) . ' and the tools see only that far. ' . self::SPOILERS
+                    . ' If the reader says they changed this, follow the newest.')
+            . ($quote !== null && $quote !== '' ? "\nThey selected this passage to ask about: \"" . $quote . '"' : '');
+        if ($recent !== []) {
+            $instructions .= "\nWhat was said before, in writing:";
+            foreach ($recent as $line) {
+                $instructions .= "\n" . ($line['who'] === 'me' ? 'Reader: ' : 'You: ') . $line['text'];
+            }
+        }
+        $tools = array_map(static function (array $tool): array {
+            // Spoken conversations take the tools without strict schemas: the arguments that may be left out are optional.
+            $parameters = $tool['parameters'];
+            $parameters['required'] = array_values(array_filter($parameters['required'],
+                static fn (string $name): bool => !is_array($parameters['properties'][$name]['type'] ?? null)));
+            foreach ($parameters['properties'] as $name => $property) {
+                if (is_array($property['type'] ?? null)) {
+                    $parameters['properties'][$name]['type'] = $property['type'][0];
+                }
+            }
+            return ['type' => 'function', 'name' => $tool['name'], 'description' => $tool['description'], 'parameters' => $parameters];
+        }, self::tools());
+        $input = ['turn_detection' => ['type' => 'semantic_vad']];
+        if ($transcribe !== null) {
+            $input['transcription'] = ['model' => $transcribe];
+        }
+        return [
+            'type' => 'realtime',
+            'model' => $model,
+            'instructions' => $instructions,
+            'audio' => ['input' => $input, 'output' => ['voice' => $voice]],
+            'tools' => $tools,
+            'tool_choice' => 'auto',
+        ];
+    }
+
+    /** The book, as the model is told about it. */
+    private static function about(array $book, int $sections): string
+    {
+        return 'The book: "' . $book['title'] . '"' . ($book['authors'] !== [] ? ' by ' . implode(', ', $book['authors']) : '') . '.'
+            . ($book['series'] !== null ? ' Series: ' . $book['series'] . '.' : '')
+            . ($book['language'] !== null ? ' Language: ' . $book['language'] . '.' : '')
+            . ' It has ' . $sections . ' sections, numbered from 1 in reading order; a section is usually a chapter.';
     }
 
     /** The tools the reader runs: strict, so every argument is there (null when not given). */

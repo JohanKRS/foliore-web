@@ -61,6 +61,12 @@ final class VoiceSamples
         return isset(self::SENTENCES[$base]) ? $base : 'en-US';
     }
 
+    /** The language's name in English, for the model, for a language as language() gives it. */
+    public static function name(string $language): string
+    {
+        return (self::SENTENCES[$language] ?? self::SENTENCES['en-US'])[0];
+    }
+
     /**
      * What the voice says, and how, for a language as language() gives it.
      *

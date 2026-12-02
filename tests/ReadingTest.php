@@ -144,6 +144,9 @@ final class ReadingTest extends TestCase
         $this->assertTrue(preg_match("/script-src 'self' 'nonce-[A-Za-z0-9_-]+';/", $policy) === 1, $policy);
         $library = $app->handle(new \Foliore\Http\Request('GET', [], ['REQUEST_METHOD' => 'GET', 'SCRIPT_NAME' => '/index.php'], $cookies));
         $this->assertTrue(str_contains($library->headers['Content-Security-Policy'], "style-src 'self';"), 'the rest of the app keeps the strict policy');
+        // Only the reader may ask for the microphone, to talk about the book.
+        $this->assertTrue(str_contains($page->headers['Permissions-Policy'], 'microphone=(self)'), $page->headers['Permissions-Policy']);
+        $this->assertTrue(str_contains($library->headers['Permissions-Policy'], 'microphone=()'), $library->headers['Permissions-Policy']);
     }
 
     /** @return array{0: \Foliore\App, 1: array<string, string>, 2: array<string, string>} */

@@ -40,6 +40,7 @@ final class Shell
         $response = Response::html($html);
         $response->headers['Cache-Control'] = 'no-store';
         $response->headers['Content-Security-Policy'] = Security\Headers::csp($nonce, $reader);
+        $response->headers['Permissions-Policy'] = Security\Headers::permissions($reader);
         return $response;
     }
 

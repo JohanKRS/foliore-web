@@ -193,13 +193,14 @@ final class AiSettings
         }
         // A list kept before the voice models were listed has none.
         $list = static fn (string $kind): array => is_array($saved[$kind] ?? null) ? $saved[$kind] : [];
-        return $now - $saved['at'] <= $maxAge ? ['text' => $saved['text'], 'image' => $saved['image'], 'voice' => $list('voice'), 'speech' => $list('speech')] : null;
+        return $now - $saved['at'] <= $maxAge ? ['text' => $saved['text'], 'image' => $saved['image'], 'voice' => $list('voice'), 'speech' => $list('speech'),
+            'transcribe' => $list('transcribe')] : null;
     }
 
     public function saveModelList(array $choices, int $now): void
     {
         $this->settings->set(self::MODEL_LIST, json_encode(['at' => $now, 'text' => $choices['text'], 'image' => $choices['image'], 'voice' => $choices['voice'] ?? [],
-            'speech' => $choices['speech'] ?? []], JSON_THROW_ON_ERROR));
+            'speech' => $choices['speech'] ?? [], 'transcribe' => $choices['transcribe'] ?? []], JSON_THROW_ON_ERROR));
     }
 
     /** 'book' (the default) or 'app'. */

@@ -34,6 +34,12 @@ final class Headers
         return $nonce === null ? $policy : str_replace("script-src 'self'", "script-src 'self' 'nonce-$nonce'", $policy);
     }
 
+    /** What the page may ask the browser for: nothing, but the reader the microphone, for a voice conversation about the book. */
+    public static function permissions(bool $reader = false): string
+    {
+        return 'camera=(), microphone=' . ($reader ? '(self)' : '()') . ', geolocation=(), payment=(), usb=()';
+    }
+
     public static function apply(Response $response): Response
     {
         $response->headers += [
@@ -43,7 +49,7 @@ final class Headers
             'Referrer-Policy' => 'no-referrer',
             'Cross-Origin-Opener-Policy' => 'same-origin',
             'Cross-Origin-Resource-Policy' => 'same-origin',
-            'Permissions-Policy' => 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+            'Permissions-Policy' => self::permissions(),
         ];
         return $response;
     }

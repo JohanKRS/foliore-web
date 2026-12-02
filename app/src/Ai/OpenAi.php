@@ -20,6 +20,9 @@ final class OpenAi
     public const IMAGE_EDITS = 'https://api.openai.com/v1/images/edits';
     public const MODELS = 'https://api.openai.com/v1/models';
     public const SPEECH = 'https://api.openai.com/v1/audio/speech';
+    public const REALTIME_CALLS = 'https://api.openai.com/v1/realtime/calls';
+    /** Only when the key lists no transcription model: the one Foliore was tested with. */
+    public const FALLBACK_TRANSCRIBE = 'gpt-4o-mini-transcribe';
     /** Only when the key lists no speech model: the one Foliore was tested with. */
     public const FALLBACK_SPEECH = 'gpt-4o-mini-tts';
     private const MAX_SPEECH_BYTES = 2 * 1024 * 1024;
@@ -95,6 +98,27 @@ final class OpenAi
             throw new AiFailure('request_failed', 'Empty speech response');
         }
         return $bytes;
+    }
+
+    /**
+     * A voice conversation started: the browser's offer (SDP) and the
+     * session, sent with the key, which stays on the server; OpenAI's answer
+     * (SDP) goes back to the browser, whose sound and events then go
+     * straight to OpenAI.
+     *
+     * @throws AiFailure
+     */
+    public function realtimeCall(string $offer, array $session): string
+    {
+        // A form of two fields, as OpenAI's own example sends it.
+        $answer = $this->send(self::REALTIME_CALLS, [
+            'sdp' => $offer,
+            'session' => json_encode($session, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+        ], 64 * 1024, 'application/sdp', true);
+        if (!str_starts_with(ltrim($answer), 'v=0')) {
+            throw new AiFailure('request_failed', 'No SDP answer for the voice conversation');
+        }
+        return $answer;
     }
 
     /**
@@ -239,9 +263,9 @@ final class OpenAi
     }
 
     /** The answer's body as it came, for a request that went through. */
-    private function send(string $url, ?array $body, int $maxBytes, string $accept = 'application/json'): string
+    private function send(string $url, ?array $body, int $maxBytes, string $accept = 'application/json', bool $form = false): string
     {
-        $multipart = $body !== null && array_filter($body, static fn (mixed $value): bool => $value instanceof \CURLStringFile) !== [];
+        $multipart = $body !== null && ($form || array_filter($body, static fn (mixed $value): bool => $value instanceof \CURLStringFile) !== []);
         $payload = $body === null || $multipart ? $body : json_encode($body, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         Heartbeat::tick();
         ['status' => $status, 'body' => $text] = $this->post !== null

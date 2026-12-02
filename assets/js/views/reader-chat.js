@@ -3,11 +3,13 @@
 // passage they selected or about where they are; the AI looks in the book
 // through BookTools, here in the page, only up to where they have read
 // unless they open it to the whole book, and answers with links to the
-// passages it means. The conversation lasts while the book is open.
+// passages it means. They can also talk to it (VoiceCall): what both say
+// comes into the same conversation. It lasts while the book is open.
 
-import { html, useRef, useState } from '../lib.js';
+import { html, useEffect, useLayoutEffect, useRef, useState } from '../lib.js';
 import { api } from '../api.js';
-import { t } from '../i18n.js';
+import { language, t } from '../i18n.js';
+import { canTalk, VoiceCall } from '../reader/voice-call.js';
 import { AiChat, AiMessage } from './ai-chat.js';
 
 // The conversation goes whole with every message (for OpenAI's prompt cache), under the server's limit on a request.
@@ -62,19 +64,163 @@ function trimmed(items) {
 const paragraphs = (text) => text.split(/\n\s*\n|\n/).map((part) => part.trim()).filter(Boolean);
 
 /**
+ * How far the AI may look: in the section being read, up to the end of the
+ * page or of the passage asked about; null for the whole book.
+ */
+function limitFor(here, quote, wholeBook) {
+  if (wholeBook) return null;
+  return {
+    ...here.limit,
+    ...(quote && quote.section >= here.limit.section && {
+      section: quote.section,
+      offset: quote.section === here.limit.section ? here.limit.offset : quote.offset,
+      through: quote.offset + quote.text.length,
+    }),
+  };
+}
+
+/** Where the reader is, as the server takes it (sections from 1). */
+const atFor = (here, limit) => ({
+  section: here.section + 1, title: here.title, percent: here.percent, readTo: Math.max(limit?.section ?? here.readTo, here.section) + 1,
+});
+
+const VOICE_STATES = {
+  connecting: 'reader.voiceConnecting', listening: 'reader.voiceListening', thinking: 'reader.voiceThinking', speaking: 'reader.voiceSpeaking',
+};
+
+/**
+ * The line that moves with the voice: the reader's, in grey, while it
+ * listens; the AI's, in brass, while it speaks; nearly still in between.
+ */
+function VoiceLine({ call, state }) {
+  const canvas = useRef(null);
+  const now = useRef(state);
+  now.current = state;
+  useEffect(() => {
+    const element = canvas.current;
+    const context = element.getContext('2d');
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const start = performance.now();
+    let frame = 0;
+    let level = 0;
+    let color = '';
+    let shown = '';
+    const draw = (time) => {
+      frame = requestAnimationFrame(draw);
+      const ratio = window.devicePixelRatio || 1;
+      const width = Math.round(element.clientWidth * ratio);
+      const height = Math.round(element.clientHeight * ratio);
+      if (!width || !height) return;
+      if (element.width !== width || element.height !== height) {
+        element.width = width;
+        element.height = height;
+      }
+      const phase = now.current;
+      if (phase !== shown) {
+        shown = phase;
+        color = getComputedStyle(element).color;
+      }
+      const elapsed = still ? 0 : time - start;
+      const target = phase === 'speaking' ? call.level('voice')
+        : phase === 'listening' ? call.level('mic')
+          : phase === 'thinking' ? 0.05 + 0.04 * Math.sin(elapsed / 260) : 0.015;
+      level += (target - level) * 0.3;
+      context.clearRect(0, 0, width, height);
+      context.strokeStyle = color;
+      context.lineCap = 'round';
+      // Two waves on top of each other, the second fainter and slower, as one line that breathes.
+      for (const layer of phase === 'speaking' ? [0, 1] : [0]) {
+        context.beginPath();
+        context.lineWidth = (layer ? 1 : 1.5) * ratio;
+        context.globalAlpha = layer ? 0.45 : 1;
+        const wave = (19 + layer * 7) * ratio;
+        const speed = 170 - layer * 40;
+        const amplitude = (0.035 + level * 0.43) * height * (layer ? 0.7 : 1);
+        for (let x = 0; x <= width; x += 2 * ratio) {
+          const edge = Math.sin((x / width) * Math.PI);
+          const y = height / 2 + Math.sin(x / wave - elapsed / speed) * edge * amplitude;
+          if (x === 0) context.moveTo(x, y);
+          else context.lineTo(x, y);
+        }
+        context.stroke();
+      }
+      context.globalAlpha = 1;
+    };
+    frame = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(frame);
+  }, [call]);
+  return html`<canvas ref=${canvas} class=${`chat-voice-line ${state}`} aria-hidden="true"></canvas>`;
+}
+
+/** The voice conversation in place of the box: the line, what is happening, and the buttons to write, mute and hang up. */
+function VoicePanel({ call, voice, placeholder, onTyping, onMute, onEnd, onSay }) {
+  const [draft, setDraft] = useState('');
+  const box = useRef(null);
+  useLayoutEffect(() => {
+    if (voice.typing) box.current?.focus({ preventScroll: true });
+  }, [voice.typing]);
+  const text = draft.trim();
+  const say = () => {
+    if (!text || voice.state === 'connecting') return;
+    onSay(text);
+    setDraft('');
+  };
+  const quiet = voice.muted && voice.state === 'listening';
+  const button = (label, icon, onClick, on = null, className = '') => html`
+    <button type="button" class=${`chat-voice-button ${className} ${on ? 'on' : ''}`} aria-label=${label} title=${label}
+      aria-pressed=${on === null ? undefined : on} onClick=${onClick}>
+      <span class=${`icon ${icon}`} aria-hidden="true"></span>
+    </button>`;
+  return html`
+    <div class="chat-voice">
+      ${voice.typing
+        ? html`
+          <div class="chat-box">
+            <textarea ref=${box} rows="1" maxlength="2000" placeholder=${placeholder} aria-label=${placeholder} value=${draft}
+              onInput=${(event) => setDraft(event.currentTarget.value)}
+              onKeyDown=${(event) => {
+                if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+                  event.preventDefault();
+                  say();
+                }
+              }}></textarea>
+            <button type="button" class="chat-send" aria-label=${t('ai.chatSend')} title=${t('ai.chatSend')}
+              disabled=${!text || voice.state === 'connecting'} onClick=${say}>
+              <span class="icon icon-arrow-up" aria-hidden="true"></span>
+            </button>
+          </div>`
+        : html`<${VoiceLine} call=${call} state=${quiet ? 'muted' : voice.state} />`}
+      <div class="chat-voice-bar">
+        <span class="chat-voice-state" role="status">${quiet ? t('reader.voiceMuted') : t(VOICE_STATES[voice.state] || VOICE_STATES.connecting)}</span>
+        ${button(t('reader.voiceType'), 'icon-keyboard', onTyping, voice.typing)}
+        ${button(t(voice.muted ? 'reader.voiceUnmute' : 'reader.voiceMute'), 'icon-mic-off', onMute, voice.muted)}
+        ${button(t('reader.voiceEnd'), 'icon-call-end', onEnd, null, 'end')}
+      </div>
+    </div>`;
+}
+
+/**
  * @param {object} props id: the book; tools: BookTools; where(): where the
  *   reader is now ({ section, title, percent, readTo, limit }); attachment: the
  *   passage asked about ({ text, section, offset, title }) or null;
- *   onGo(passage): shows a passage in the book.
+ *   onGo(passage): shows a passage in the book; open: shown now; active:
+ *   not closed (it is hidden, but stays, while the bars are); voice: the
+ *   voice model in use, when there is one.
  */
-export function ReaderChat({ id, tools, where, attachment, onAttachment, onGo, onClose, focus, beside, open }) {
+export function ReaderChat({ id, tools, where, attachment, onAttachment, onGo, onClose, focus, beside, open, active, voice: voiceModel }) {
   const [entries, setEntries] = useState([]);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [running, setRunning] = useState(null);
   const [error, setError] = useState(null);
   const [wholeBook, setWholeBook] = useState(false);
+  const [voice, setVoice] = useState(null);
   const items = useRef([]);
+  // What the voice conversation needs between events: the call, the AI's entry for what was said last, whose words are whose.
+  const call = useRef(null);
+  const talk = useRef(null);
+  const latest = useRef({});
+  latest.current = { entries, where, wholeBook };
 
   async function send(text) {
     const here = where();
@@ -82,14 +228,7 @@ export function ReaderChat({ id, tools, where, attachment, onAttachment, onGo, o
     const before = trimmed(items.current);
     const mine = { key: `m${++keys}`, who: 'me', text, quote };
     // The limit as it is now: the section being read, up to the end of the page or of the passage asked about.
-    const limit = wholeBook ? null : {
-      ...here.limit,
-      ...(quote && quote.section >= here.limit.section && {
-        section: quote.section,
-        offset: quote.section === here.limit.section ? here.limit.offset : quote.offset,
-        through: quote.offset + quote.text.length,
-      }),
-    };
+    const limit = limitFor(here, quote, wholeBook);
     setEntries((now) => [...now, mine]);
     setDraft('');
     onAttachment(null);
@@ -105,7 +244,7 @@ export function ReaderChat({ id, tools, where, attachment, onAttachment, onGo, o
           text,
           quote: quote ? quote.text.slice(0, 1000) : null,
           quoteSection: quote ? quote.section + 1 : null,
-          at: { section: here.section + 1, title: here.title, percent: here.percent, readTo: Math.max(limit?.section ?? here.readTo, here.section) + 1 },
+          at: atFor(here, limit),
           wholeBook,
         },
       });
@@ -144,6 +283,154 @@ export function ReaderChat({ id, tools, where, attachment, onAttachment, onGo, o
     }
   }
 
+  const patch = (key, change) => setEntries((now) => now.map((entry) => (entry.key === key ? { ...entry, ...change } : entry)));
+
+  /** The AI's entry for what the reader said last, made when it first looks in the book or speaks. */
+  function aiTurn() {
+    const state = talk.current;
+    if (!state.turn) {
+      state.turn = { key: `a${++keys}`, parts: new Map(), steps: [] };
+      const key = state.turn.key;
+      setEntries((now) => [...now, { key, who: 'ai', steps: [], reply: '', passages: [], call: true }]);
+    }
+    return state.turn;
+  }
+
+  /** Tells the AI, before the reader's next words, that they moved on or changed how far it may look. */
+  function noteWhere() {
+    const state = talk.current;
+    const { where: now, wholeBook: whole } = latest.current;
+    const here = now();
+    if (here.section === state.section && whole === state.wholeBook) return;
+    const limit = limitFor(here, null, whole);
+    const readTo = atFor(here, limit).readTo;
+    const changed = whole !== state.wholeBook
+      ? (whole ? ' They now want to talk about the whole book: you may look at all of it.'
+        : ` They now want no spoilers: look only up to section ${readTo}.`)
+      : (whole ? '' : ` They have read up to section ${readTo}.`);
+    call.current?.note(`[The reader is now in section ${here.section + 1}${here.title ? `, "${here.title}"` : ''}, ${here.percent}% into the book.${changed}]`);
+    state.section = here.section;
+    state.wholeBook = whole;
+  }
+
+  async function startVoice() {
+    if (call.current || busy) return;
+    const { entries: shown, where: now } = latest.current;
+    const here = now();
+    const quote = attachment;
+    const limit = limitFor(here, quote, wholeBook);
+    talk.current = { turn: null, owners: new Map(), heard: new Set(), quote, keepQuote: quote, section: here.section, wholeBook };
+    const current = new VoiceCall({
+      runTool: async (name, args) => {
+        const turn = aiTurn();
+        const state = talk.current;
+        const reach = limitFor(latest.current.where(), state.keepQuote, latest.current.wholeBook);
+        patch(turn.key, { running: upcoming(tools, { name, arguments: args }, reach) });
+        const { output, step } = await tools.run(name, args, reach);
+        if (step) turn.steps.push(step);
+        patch(turn.key, { running: null, steps: [...turn.steps] });
+        return output;
+      },
+      on: {
+        state: (name) => setVoice((now) => now && { ...now, state: name }),
+        started: noteWhere,
+        heard: (item, text, done) => {
+          const state = talk.current;
+          const key = `v${item}`;
+          if (!state.heard.has(key)) {
+            state.heard.add(key);
+            state.turn = null;
+            const passage = state.quote;
+            state.quote = null;
+            setEntries((now) => [...now, { key, who: 'me', text, quote: passage, spoken: true, pending: !done, call: true }]);
+          } else if (done && !text) {
+            setEntries((now) => now.flatMap((entry) => (entry.key !== key ? [entry] : entry.quote ? [{ ...entry, pending: false }] : [])));
+          } else {
+            patch(key, { text, pending: !done });
+          }
+        },
+        said: (item, text) => {
+          const state = talk.current;
+          const turn = state.owners.get(item) || aiTurn();
+          state.owners.set(item, turn);
+          turn.parts.set(item, text);
+          patch(turn.key, { reply: [...turn.parts.values()].filter(Boolean).join('\n\n') });
+        },
+        failed: (failure) => {
+          endVoice();
+          setError(failure);
+        },
+        warning: setError,
+      },
+    });
+    call.current = current;
+    onAttachment(null);
+    setError(null);
+    setVoice({ state: 'connecting', muted: false, typing: false });
+    // What was said before, so the AI's voice goes on from the written conversation.
+    const recent = shown.slice(-8)
+      .map((entry) => (entry.who === 'me' ? { who: 'me', text: entry.text || entry.quote?.text || '' } : { who: 'ai', text: entry.reply }))
+      .filter((line) => line.text);
+    try {
+      await current.start({
+        id, sections: tools.count, at: atFor(here, limit), quote: quote ? quote.text.slice(0, 1000) : null, wholeBook, recent, uiLanguage: language(),
+      });
+    } catch (failure) {
+      if (call.current !== current) return;
+      call.current = null;
+      current.hangUp();
+      setVoice(null);
+      if (quote && !talk.current.heard.size) onAttachment(quote);
+      setError(failure);
+    }
+  }
+
+  /** The call ends; what was said in it stays in the conversation, for the written one to go on from. */
+  function endVoice() {
+    const current = call.current;
+    if (!current) return;
+    call.current = null;
+    current.hangUp();
+    setVoice(null);
+    const said = latest.current.entries.filter((entry) => entry.call && (entry.who === 'me' ? entry.text || entry.quote : entry.reply));
+    const spoken = said.map((entry) => (entry.who === 'me'
+      ? { role: 'user', content: `${entry.quote ? `[The passage I selected: "${entry.quote.text.slice(0, 1000)}"]\n` : ''}${entry.text}`.slice(0, 4000) }
+      : { role: 'assistant', content: entry.reply.slice(0, 4000) }));
+    items.current = [...items.current, ...spoken];
+    // Words still on their way when it ended are left out.
+    setEntries((now) => now
+      .filter((entry) => !entry.call || (entry.who === 'me' ? entry.text || entry.quote : entry.reply || entry.steps.length))
+      .map((entry) => (entry.call ? { ...entry, call: false, pending: false, running: null } : entry)));
+  }
+
+  function sayInCall(text) {
+    const current = call.current;
+    if (!current) return;
+    noteWhere();
+    talk.current.turn = null;
+    talk.current.quote = null;
+    setEntries((now) => [...now, { key: `m${++keys}`, who: 'me', text, call: true }]);
+    current.say(text);
+  }
+
+  // A passage asked about during a call goes to the AI at once, and shows on what the reader says next.
+  useEffect(() => {
+    if (!call.current || !attachment) return;
+    talk.current.quote = attachment;
+    talk.current.keepQuote = attachment;
+    call.current.note(`[The reader selected this passage, in section ${attachment.section + 1}, to ask about: "${attachment.text.slice(0, 1000)}"]`);
+    onAttachment(null);
+  }, [attachment]);
+  // How far the AI may look changed during a call: it hears it right away.
+  useEffect(() => {
+    if (call.current) noteWhere();
+  }, [wholeBook]);
+  // Closing the conversation, or the book, hangs up; hiding the bars to read does not.
+  useEffect(() => {
+    if (!active) endVoice();
+  }, [active]);
+  useEffect(() => () => call.current?.hangUp(), []);
+
   const messages = entries.map((entry) => (entry.who === 'me'
     ? {
       key: entry.key,
@@ -154,13 +441,21 @@ export function ReaderChat({ id, tools, where, attachment, onAttachment, onGo, o
             <span class="chat-quote-text">${entry.quote.text}</span>
             <span class="chat-quote-where">${entry.quote.title}</span>
           </blockquote>`}
-        ${entry.text && html`<span>${entry.text}</span>`}`,
+        ${entry.pending && !entry.text
+          ? html`<span class="chat-heard"><span class="icon icon-mic" aria-hidden="true"></span><span class="chat-dots" aria-hidden="true"><span></span><span></span><span></span></span></span>`
+          : entry.text && (entry.spoken
+            ? html`<span class="chat-heard"><span class="icon icon-mic" aria-hidden="true"></span><span>${entry.text}</span></span>`
+            : html`<span>${entry.text}</span>`)}`,
     }
     : {
       key: entry.key,
       who: 'ai',
       content: html`
-        ${entry.steps.length > 0 && html`<div class="chat-steps">${entry.steps.map((step, index) => html`<${StepLine} key=${index} step=${step} />`)}</div>`}
+        ${(entry.steps.length > 0 || entry.running) && html`
+          <div class="chat-steps">
+            ${entry.steps.map((step, index) => html`<${StepLine} key=${index} step=${step} />`)}
+            ${entry.running && html`<${StepLine} step=${entry.running} running />`}
+          </div>`}
         ${paragraphs(entry.reply).map((part) => html`<p>${part}</p>`)}
         ${entry.passages.map((passage) => html`
           <button type="button" class="chat-link chat-passage" onClick=${() => onGo(passage)}>
@@ -189,7 +484,7 @@ export function ReaderChat({ id, tools, where, attachment, onAttachment, onGo, o
       <span class="icon icon-expand-more" aria-hidden="true"></span>
     </label>`;
 
-  const passage = attachment && html`
+  const passage = attachment && !voice && html`
     <div class="chat-attachment">
       <blockquote class="chat-quote">
         <span class="chat-quote-text">${attachment.text}</span>
@@ -201,13 +496,31 @@ export function ReaderChat({ id, tools, where, attachment, onAttachment, onGo, o
       </button>
     </div>`;
 
+  // While they talk, the words come in a little at a time: the conversation follows them.
+  const grown = voice ? entries.reduce((sum, entry) => sum + 1 + (entry.reply || entry.text || '').length + (entry.steps?.length || 0) + (entry.running ? 1 : 0), 0) : 0;
+
+  const talkButton = voiceModel && canTalk() && html`
+    <button type="button" class="icon-button chat-talk" aria-label=${t('reader.voiceStart')} title=${t('reader.voiceStart')} disabled=${busy} onClick=${startVoice}>
+      <span class="icon icon-graphic-eq" aria-hidden="true"></span>
+    </button>`;
+
+  const panel = voice && html`
+    <${VoicePanel} call=${call.current} voice=${voice} placeholder=${t('reader.chatPlaceholder')}
+      onTyping=${() => setVoice((now) => now && { ...now, typing: !now.typing })}
+      onMute=${() => setVoice((now) => {
+        if (!now) return now;
+        call.current?.mute(!now.muted);
+        return { ...now, muted: !now.muted };
+      })}
+      onEnd=${endVoice} onSay=${sayInCall} />`;
+
   return html`
     <div class=${`reader-chat ${beside ? 'beside' : 'sheet'} ${open ? 'open' : ''}`} inert=${!open}>
       ${!beside && html`<span class="reader-chat-grip" aria-hidden="true"></span>`}
       <${AiChat} className="reader-ai-chat" beside messages=${messages} sending=${busy} canSend=${!busy} error=${error}
         placeholder=${t(attachment ? 'reader.chatPlaceholderPassage' : 'reader.chatPlaceholder')}
         draft=${draft} onDraft=${setDraft} onSend=${send} onClose=${onClose} head=${limitChoice} attachment=${passage}
-        working=${working} progress=${running ? running.steps.length * 2 + (running.step ? 1 : 0) : 0} focus=${focus}
-        allowEmpty=${Boolean(attachment)} />
+        working=${working} progress=${running ? running.steps.length * 2 + (running.step ? 1 : 0) : grown} focus=${focus}
+        allowEmpty=${Boolean(attachment)} extra=${talkButton} compose=${panel} />
     </div>`;
 }

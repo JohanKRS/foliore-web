@@ -281,6 +281,18 @@ final class AiController
         if (trim($text) === '' && ($quote === null || $quote === '')) {
             throw $invalid('The message is empty.');
         }
+        return BookChat::message(trim($text), $quote, $quoteSection, $this->readingAt($at, $sections, 'message'), ($message['wholeBook'] ?? false) === true);
+    }
+
+    /**
+     * Where the reader is, as the page says: the section (from 1), its title,
+     * how far into the book, and the furthest section read.
+     *
+     * @return array{section: int, title: string, percent: int, readTo: int}
+     */
+    private function readingAt(mixed $at, int $sections, string $field): array
+    {
+        $invalid = static fn (string $what): HttpError => new HttpError(400, 'invalid_field', $what, ['field' => $field]);
         if (!is_array($at) || !is_int($at['section'] ?? null) || $at['section'] < 1 || $at['section'] > $sections
             || !is_int($at['percent'] ?? null) || $at['percent'] < 0 || $at['percent'] > 100 || !is_string($at['title'] ?? '')) {
             throw $invalid('at must say where the reader is.');
@@ -290,8 +302,62 @@ final class AiController
             throw $invalid('at.readTo must be a section from the one being read.');
         }
         $title = mb_substr(trim((string) preg_replace('/\s+/u', ' ', (string) ($at['title'] ?? ''))), 0, 200);
-        return BookChat::message(trim($text), $quote, $quoteSection, ['section' => $at['section'], 'title' => $title, 'percent' => $at['percent'], 'readTo' => $readTo],
-            ($message['wholeBook'] ?? false) === true);
+        return ['section' => $at['section'], 'title' => $title, 'percent' => $at['percent'], 'readTo' => $readTo];
+    }
+
+    /**
+     * A voice conversation about the book in the reader: the browser's offer
+     * goes to OpenAI with the session (the voice model, language and voice
+     * of Settings, the book, where the reader is), sent with the key, which
+     * stays here; the answer goes back, and the sound and the events then go
+     * between the browser and OpenAI. The tools run in the page, as in the
+     * written conversation.
+     */
+    public function voiceCall(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        $data = $request->json();
+        $bookId = $this->requireBook($data['id'] ?? null);
+        $offer = $data['sdp'] ?? null;
+        if (!is_string($offer) || strlen($offer) > 32768 || !str_starts_with($offer, 'v=0')) {
+            throw new HttpError(400, 'invalid_field', 'sdp must be the offer.', ['field' => 'sdp']);
+        }
+        $sections = $data['sections'] ?? null;
+        if (!is_int($sections) || $sections < 1 || $sections > 10000) {
+            throw new HttpError(400, 'invalid_field', 'sections must count the book\'s sections.', ['field' => 'sections']);
+        }
+        $at = $this->readingAt($data['at'] ?? null, $sections, 'at');
+        $quote = $data['quote'] ?? null;
+        if ($quote !== null && (!is_string($quote) || mb_strlen($quote) > BookChat::MAX_QUOTE)) {
+            throw new HttpError(400, 'invalid_field', 'The passage is too long.', ['field' => 'quote']);
+        }
+        $recent = [];
+        foreach (is_array($data['recent'] ?? null) ? array_slice($data['recent'], -8) : [] as $line) {
+            if (is_array($line) && in_array($line['who'] ?? null, ['me', 'ai'], true) && is_string($line['text'] ?? null) && trim($line['text']) !== '') {
+                $recent[] = ['who' => $line['who'], 'text' => mb_substr(trim((string) preg_replace('/\s+/u', ' ', $line['text'])), 0, 800)];
+            }
+        }
+        $key = Guard::libraryKey($this->app, $session);
+        $apiKey = $this->apiKey($key);
+        $chosen = $this->settings()->models();
+        $list = $chosen['voiceModel'] === null ? $this->modelList($apiKey, false) : null;
+        $model = $chosen['voiceModel'] ?? ($list['voice'][0]['id'] ?? null);
+        if ($model === null) {
+            throw new HttpError(409, 'ai_no_voice_model');
+        }
+        $transcribe = ($list ?? $this->modelList($apiKey, false))['transcribe'][0]['id'] ?? OpenAi::FALLBACK_TRANSCRIBE;
+        $metadata = (new Books($this->app->pdo()))->get($bookId)['metadata'];
+        $book = ['title' => $metadata['title'], 'authors' => $metadata['authors'], 'language' => $metadata['language'], 'series' => $metadata['seriesName']];
+        // The language chosen for the voice, the book's, or the page's.
+        $tag = match ($chosen['voiceLanguage']) {
+            '' => $this->uiLanguage($data),
+            'book' => $metadata['language'] ?? $this->uiLanguage($data),
+            default => $chosen['voiceLanguage'],
+        };
+        $config = BookChat::voiceSession($book, $sections, $model, $chosen['voice'], VoiceSamples::name(VoiceSamples::language($tag)), $transcribe,
+            $at, ($data['wholeBook'] ?? false) === true, $quote === null ? null : trim((string) preg_replace('/\s+/u', ' ', $quote)), $recent);
+        $answer = $this->call(fn (): string => (new OpenAi($apiKey, $this->app->openAiPost))->realtimeCall($offer, $config));
+        return Response::json(['sdp' => $answer, 'model' => $model, 'voice' => $chosen['voice']]);
     }
 
     /**
