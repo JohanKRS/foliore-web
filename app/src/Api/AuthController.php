@@ -72,7 +72,11 @@ final class AuthController
             ],
             // Lets the page check, after every sign-in, that the data folder is still hidden.
             'dataProbeUrl' => DataFolder::probeUrl($this->app->root, $config->dataDir()),
-        ]);
+        ] + ($account->isAdmin() ? [
+            // A newer version on GitHub (from the list kept), and whether the daily check is due.
+            'update' => UpdatesController::available($this->app),
+            'updateCheckDue' => UpdatesController::checkDue($this->app),
+        ] : []));
     }
 
     /**

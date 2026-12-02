@@ -16,6 +16,7 @@ use Foliore\Sharing\SharePage;
 use Foliore\Storage\Database;
 use Foliore\Storage\Migrator;
 use Foliore\Storage\Settings;
+use Foliore\Update\Maintenance;
 use PDO;
 
 /**
@@ -47,6 +48,9 @@ final class App
     /** Tests answer OpenAI here (see Ai\OpenAi) and the covers it finds (see Ai\CoverDownload). */
     public ?\Closure $openAiPost = null;
     public ?\Closure $aiImageFetch = null;
+    /** Tests answer GitHub here (see Update\GitHub), and say which version the code "runs" after an update. */
+    public ?\Closure $updateFetch = null;
+    public ?string $versionForTests = null;
 
     /** @param (\Closure(): int)|null $clock */
     public function __construct(public readonly string $root, ?\Closure $clock = null)
@@ -166,6 +170,12 @@ final class App
         return $this->account;
     }
 
+    /** The version of the code answering this request (an update checks that the new one does). */
+    public function runningVersion(): string
+    {
+        return $this->versionForTests ?? Version::VERSION;
+    }
+
     /** The catalog client for online metadata, or a 503 when this PHP cannot reach the network. */
     public function metadataFetcher(): Fetcher
     {
@@ -180,6 +190,10 @@ final class App
         $route = $request->route();
         // index.php?pwa=manifest and index.php?pwa=sw: the app's manifest and service worker.
         $pwa = $request->query['pwa'] ?? null;
+        // While an update swaps the files or a backup comes back, only the administrator's page goes on.
+        if ($pwa !== 'sw' && Maintenance::blocks($this->root, $request->header(Maintenance::HEADER), $this->now())) {
+            return Headers::apply(Maintenance::response($route !== null, (string) $request->header('Accept-Language')));
+        }
         if ($route === null && is_string($pwa)) {
             // The manifest carries the account's colours; the service worker is the same for everyone.
             $look = ['theme' => 'system', 'darkBackground' => 'standard'];

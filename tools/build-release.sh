@@ -32,6 +32,11 @@ cp data/.htaccess data/index.html data/web.config "$out/data/"
 mkdir -p "$out/third-party/libmobi"
 cp third-party/libmobi/INTEGRATION.txt "$out/third-party/libmobi/"
 find "$out" \( -name '.DS_Store' -o -name '*.sqlite*' -o -name 'config.php' -o -name 'google-client.php' \) -delete
+# The oldest PHP this version runs on, from app/bootstrap.php (80100 is 8.1).
+php_id=$(sed -n 's/.*PHP_VERSION_ID < \([0-9]*\).*/\1/p' app/bootstrap.php)
+php_min="$((php_id / 10000)).$((php_id / 100 % 100))"
+# The list of the release's files, for Settings › Updates (tools/release-manifest.php).
+php tools/release-manifest.php "$out" "$version" "$php_min"
 
 # The Docker folder: the server folder plus what builds the image, the docs
 # and the LGPL sources.
@@ -63,5 +68,7 @@ if [[ ! -s dist/notes.md ]]; then
   fi
   notes Unreleased > dist/notes.md
 fi
+# Settings › Updates reads this line (hidden on GitHub) before offering the version.
+printf '\n<!-- foliore-web: php>=%s -->\n' "$php_min" >> dist/notes.md
 
 echo "Built dist/$name-$version.zip and dist/$name-docker-$version.zip"

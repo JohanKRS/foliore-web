@@ -45,6 +45,8 @@ RUN set -eux; \
     chown www-data:www-data /var/lib/foliore
 
 ENV FOLIORE_CONFIG_DIR=/var/lib/foliore
+# Settings › Updates says how to move to a new image instead of replacing files.
+ENV FOLIORE_DOCKER=1
 VOLUME /var/lib/foliore
 EXPOSE 80
 HEALTHCHECK --interval=1m --timeout=5s --start-period=10s CMD curl -fsS -o /dev/null http://127.0.0.1/ || exit 1

@@ -45,6 +45,7 @@ final class Router
         $users = new UsersController($this->app);
         $profile = new ProfileController($this->app);
         $shares = new ShareController($this->app);
+        $updates = new UpdatesController($this->app);
 
         return match ($request->method . ' ' . $route) {
             'GET state' => $auth->state($request),
@@ -87,6 +88,18 @@ final class Router
             'GET books/read' => $library->read($request),
             'POST books/delete-original' => $library->deleteOriginal($request),
             'POST books/cover-from-url' => $library->coverFromUrl($request),
+            'GET updates' => $updates->status($request),
+            'POST updates/check' => $updates->check($request),
+            'POST updates/daily' => $updates->daily($request),
+            'POST updates/auto-check' => $updates->autoCheck($request),
+            'POST updates/start' => $updates->start($request),
+            'POST updates/step' => $updates->step($request),
+            'POST updates/cancel' => $updates->cancel($request),
+            'POST updates/resume' => $updates->resume($request),
+            'GET updates/backup' => $updates->backup($request),
+            'POST updates/restore' => $updates->restore($request),
+            'POST updates/backup-delete' => $updates->deleteBackup($request),
+            'POST updates/dismiss' => $updates->dismiss($request),
             'GET shares' => $shares->list($request),
             'POST shares/create' => $shares->create($request),
             'POST shares/delete' => $shares->delete($request),
