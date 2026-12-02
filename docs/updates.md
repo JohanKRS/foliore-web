@@ -68,3 +68,41 @@ going away opens a database in between: it would bring an older one up to its
 own format.
 
 The last three copies are kept, and the ones a job uses.
+
+## Checking and fixing the installation
+
+`Inspection` compares the folder with `app/release.json` and with what
+Foliore itself writes, and returns findings, each with a kind, a path, a
+severity (danger, warning, info), a fix (reinstall, original, quarantine,
+permissions) and whether it comes ticked:
+
+- **The release's files**: `missing`, `changed` (a changed script is a
+  danger), `extra` (in `app/` or `assets/` but not in the release), and
+  `edited` for `.htaccess` and `.user.ini`, which updates keep.
+- **Next to `index.php`**: `script`, `library` (books or a `foliore.sqlite`
+  anyone could download), `archive` (ZIPs, dumps, backups), `copy` (another
+  Foliore that was never installed) or `site` (one with its own `config.php`),
+  `misplaced` (files with the SHA-256 of a release file, or a folder mostly
+  made of them), `unused` (the Docker or source package's files), `symlink`
+  and `foreign`. What hosts put there themselves (`.well-known`, `cgi-bin`) is
+  left out.
+- **In the data folder**: scripts and web server rules (`rules`) anywhere but
+  the data folder's own protection files, and `foreign` for what Foliore
+  doesn't keep there. `updates/` (copies of the code, the quarantine) is not
+  walked.
+- **Permissions**: files and folders anyone may write, only where PHP owns
+  them: where it doesn't, that permission may be what lets PHP write at all.
+
+The result is kept in `data/updates/inspection.json`; the page checks again
+when the version changed or the result is a day old, and when asked.
+
+`updates/repair` takes the ids of the ticked findings, looks at the folder
+again and keeps only what it finds now (a path never comes from the page). It
+is a job like an update's: `download` and `verify` (the running version, only
+when release files need putting back), `backup`, `swap`, `check`. In `swap`,
+in one request, what was ticked moves to `data/updates/quarantine/<id>/`
+(the item and an `entry.json` saying where it came from), then the release's
+`app/` and `assets/` come back whole (their extras go to the quarantine first,
+not away) and its other files one by one, then the write permission is taken
+away. If a move fails, the moves are put back. If `check` fails, it is undone
+like an update.

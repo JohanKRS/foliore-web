@@ -1357,6 +1357,163 @@ button.ghost:hover {
   }
 }
 
+/*
+ * Settings › Updates › Installation: what doesn't match the release, one item
+ * per line with its checkbox, the colour of the edge saying how serious it is;
+ * then the quarantine.
+ */
+.install-summary {
+  margin: 0 0 10px;
+  font-weight: 600;
+}
+
+.install-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.install-item {
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  border-inline-start: 3px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.install-item.danger {
+  border-inline-start-color: var(--danger);
+  background: color-mix(in srgb, var(--danger-bg) 45%, var(--surface));
+}
+
+.install-item.warning {
+  border-inline-start-color: var(--brass);
+}
+
+.install-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  cursor: pointer;
+}
+
+.install-check input {
+  width: 1.2rem;
+  height: 1.2rem;
+  min-height: 0;
+  margin: 0.15rem 0 0;
+  accent-color: var(--primary);
+  flex: none;
+}
+
+.install-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.install-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.install-head code,
+.install-files code,
+.install-quarantine .account-name code {
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
+
+.install-why {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.install-tag {
+  padding: 1px 6px;
+  border: 0.75px solid color-mix(in srgb, var(--muted) 48%, transparent);
+  border-radius: 3px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 500;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.install-tag.danger {
+  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
+  color: var(--danger);
+}
+
+.install-tag.warning {
+  border-color: color-mix(in srgb, var(--brass) 60%, transparent);
+  color: var(--primary);
+}
+
+.install-details {
+  margin: 8px 0 0 calc(1.2rem + 0.6rem);
+  font-size: 14px;
+}
+
+.install-details summary {
+  cursor: pointer;
+  color: var(--primary);
+}
+
+.install-files {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.install-files li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.install-list + .actions,
+.install-list + .hint + .actions {
+  margin-top: 16px;
+}
+
+#installation .actions + .hint {
+  margin-top: 8px;
+}
+
+.install-quarantine {
+  margin-top: 28px;
+}
+
+.install-quarantine h3 {
+  margin: 0 0 8px;
+  font-family: var(--serif);
+  font-size: 20px;
+  font-weight: 500;
+}
+
+.install-quarantine .account-name {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 640px) {
+  .install-item {
+    padding: 10px 12px;
+  }
+
+  .install-details {
+    margin-inline-start: 0;
+  }
+}
+
 /* Kindle: the address, then the SMTP sender, each with its state over the fields. */
 .kindle-group {
   margin-top: 20px;

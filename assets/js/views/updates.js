@@ -1,6 +1,7 @@
 // Settings › Updates, for administrators: the version this server runs, the
 // newer ones on GitHub with what changes in each, updating in place with a
-// backup taken first, and the backups to go back to.
+// backup taken first, the installation checked against its release and fixed,
+// and the backups to go back to.
 //
 // The browser drives an update: one short request per step, so that no
 // request comes near the host's time limit. The update's token stays in this
@@ -73,6 +74,8 @@ export function UpdatesSection() {
   const [job, setJob] = useState(null);
   const [running, setRunning] = useState(false);
   const [rescuing, setRescuing] = useState(null);
+  const [inspecting, setInspecting] = useState(false);
+  const [removing, setRemoving] = useState(null);
   const started = useRef(false);
 
   function show(next) {
@@ -126,7 +129,7 @@ export function UpdatesSection() {
             continue;
           }
           const silent = failure.status === 0 || failure.status >= 500 || failure.code === 'bad_response';
-          if (silent && current.kind === 'update' && AFTER_SWAP.includes(current.step) && current.rescue) {
+          if (silent && current.kind !== 'restore' && AFTER_SWAP.includes(current.step) && current.rescue) {
             // The new version may be starting up; if it keeps failing, put the old one back.
             failures += 1;
             if (failures < 4) {
@@ -230,6 +233,40 @@ export function UpdatesSection() {
     }
   }
 
+  async function inspect() {
+    setInspecting(true);
+    setError(null);
+    try {
+      show(await api('updates/inspect', {}));
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setInspecting(false);
+    }
+  }
+
+  /** Fixes what was ticked: a job like an update's, shown at the top of the page. */
+  async function repair(ids) {
+    setError(null);
+    try {
+      const { job: first, token } = await api('updates/repair', { ids });
+      saveToken(token);
+      document.getElementById('updates-settings')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      await run(token, first);
+    } catch (failure) {
+      setError(failure);
+    }
+  }
+
+  async function putBack(entry) {
+    setError(null);
+    try {
+      show(await api('updates/quarantine-restore', { id: entry.id }));
+    } catch (failure) {
+      setError(failure);
+    }
+  }
+
   async function restore(backup) {
     const { job: first, token } = await api('updates/restore', { id: backup.id });
     saveToken(token);
@@ -286,6 +323,11 @@ export function UpdatesSection() {
           <span>${t('updates.autoCheck')}</span>
         </label>`}
     </section>
+    ${status.inspection && html`
+      <${Ornament} className="section-ornament" />
+      <${InstallationSection}
+        status=${status} busy=${Boolean(job) || running} inspecting=${inspecting}
+        onInspect=${inspect} onRepair=${repair} onPutBack=${putBack} onDelete=${setRemoving} />`}
     ${status.releases.length > 0 && html`
       <${Ornament} className="section-ornament" />
       <${VersionList} status=${status} />`}
@@ -300,7 +342,14 @@ export function UpdatesSection() {
         body=${t('updates.deleteBody')}
         confirmLabel=${t('action.delete')}
         onConfirm=${async () => { show(await api('updates/backup-delete', { id: deleting.id })); setDeleting(null); }}
-        onClose=${() => setDeleting(null)} />`}`;
+        onClose=${() => setDeleting(null)} />`}
+    ${removing && html`
+      <${ConfirmDialog}
+        title=${t('installation.deleteTitle', { path: removing.path })}
+        body=${t('installation.deleteBody')}
+        confirmLabel=${t('action.delete')}
+        onConfirm=${async () => { show(await api('updates/quarantine-delete', { id: removing.id })); setRemoving(null); }}
+        onClose=${() => setRemoving(null)} />`}`;
 }
 
 /** The top of the page: an update under way, what the last one did, a newer version, or how to update by other means. */
@@ -409,6 +458,7 @@ function DockerHelp({ latest }) {
 function stepText(job, step) {
   const values = { version: job.to, from: job.from, size: job.size ? formatBytes(job.size) : '…', count: job.accounts ?? 1 };
   if (job.kind === 'restore') return t(step === 'backup' ? 'updates.step.restoreBackup' : 'updates.step.restoreSwap', values);
+  if (job.kind === 'repair' && (step === 'download' || step === 'swap')) return t(`installation.step.${step}`, values);
   return t(`updates.step.${step}`, values);
 }
 
@@ -417,13 +467,14 @@ function UpdateProgress({ job, running, actions }) {
   const steps = job.steps;
   const index = job.done ? steps.length : steps.indexOf(job.step);
   const stopped = !running && !job.done;
-  const title = job.undoing ? t('updates.undoing') : job.kind === 'restore' ? t('updates.restoring') : t('updates.running');
+  const title = job.undoing ? t(job.repair ? 'installation.undoing' : 'updates.undoing')
+    : job.kind === 'restore' ? t('updates.restoring') : job.kind === 'repair' ? t('installation.repairing') : t('updates.running');
   // Before the files change, cancelling drops the download and the copy; after, it undoes the update.
-  const swapped = job.kind === 'update' && AFTER_SWAP.includes(job.step);
+  const swapped = job.kind !== 'restore' && AFTER_SWAP.includes(job.step);
   return html`
     <div class="update-card running" aria-live="polite">
       <p class="update-eyebrow">${title}</p>
-      <p class="update-version">Foliore ${job.from} → ${job.to}</p>
+      <p class="update-version">Foliore ${job.from === job.to ? job.to : `${job.from} → ${job.to}`}</p>
       ${running && html`<${Progress} value=${(index + 0.5) / steps.length} label=${title} />`}
       <ol class="update-steps">
         ${steps.map((step, position) => {
@@ -440,7 +491,7 @@ function UpdateProgress({ job, running, actions }) {
             </li>`;
         })}
       </ol>
-      ${running && html`<p class="hint">${t('updates.runningHint')}</p>`}
+      ${running && html`<p class="hint">${t(job.kind === 'repair' ? 'installation.runningHint' : 'updates.runningHint')}</p>`}
       ${stopped && job.error && html`
         <${Notice} tone="danger" title=${t('updates.stoppedTitle')}>
           <p>${errorText(job.error)}</p>
@@ -456,7 +507,7 @@ function UpdateProgress({ job, running, actions }) {
           </button>
           ${!job.undoing && html`
             <button type="button" class="button" onClick=${actions.cancel}>
-              ${swapped ? t('updates.undo') : t('updates.cancelUpdate')}
+              ${swapped ? t(job.kind === 'repair' ? 'installation.undo' : 'updates.undo') : t('updates.cancelUpdate')}
             </button>`}
         </div>`}
     </div>`;
@@ -492,6 +543,22 @@ function LastResult({ status, last, actions }) {
         ${backup && html`<p class="hint">${t('updates.doneHint')}</p>`}
       </div>`;
   }
+  if (last.kind === 'repair') {
+    const lines = [
+      last.reinstall && t('installation.fixedFiles', { version: last.to }),
+      last.quarantined > 0 && t('installation.fixedQuarantine', { count: last.quarantined }),
+      last.permissionsFixed > 0 && t('installation.fixedPermissions', { count: last.permissionsFixed }),
+    ].filter(Boolean);
+    return html`
+      <div class="update-card done">
+        <p class="update-eyebrow"><span class="icon icon-check" aria-hidden="true"></span>${t('installation.fixedEyebrow')}</p>
+        <p class="update-version">Foliore ${last.to}</p>
+        <p class="update-lede">${lines.join(' ')}</p>
+        ${last.kept?.length > 0 && html`<p class="hint">${t('installation.keptFiles', { files: last.kept.join(', ') })}</p>`}
+        <div class="actions">${close}</div>
+        <p class="hint">${t('installation.fixedHint')}</p>
+      </div>`;
+  }
   if (last.kind === 'restore') {
     return html`
       <div class="update-card done">
@@ -506,18 +573,191 @@ function LastResult({ status, last, actions }) {
   }
   // undone (by itself, or cancelled after the swap) or rescued (the new version did not start)
   const cancelled = last.kind === 'undone' && last.error?.code === 'update_cancelled';
+  const repair = last.kind === 'undone' && last.repair;
   const body = last.kind === 'rescued'
     ? t(last.complete ? 'updates.rescuedBody' : 'updates.rescuedIncomplete', { version: last.from, from: last.to })
-    : t(cancelled ? 'updates.undoneCancelled' : 'updates.undoneBody', { version: last.to, from: last.from });
+    : repair ? t(cancelled ? 'installation.undoneCancelled' : 'installation.undoneBody')
+      : t(cancelled ? 'updates.undoneCancelled' : 'updates.undoneBody', { version: last.to, from: last.from });
   return html`
     <div class=${`update-card ${last.kind === 'rescued' && !last.complete ? 'failed' : 'done'}`}>
-      <p class="update-eyebrow"><span class="icon icon-restore" aria-hidden="true"></span>${t('updates.undoneEyebrow')}</p>
+      <p class="update-eyebrow"><span class="icon icon-restore" aria-hidden="true"></span>${t(repair ? 'installation.undoneEyebrow' : 'updates.undoneEyebrow')}</p>
       <p class="update-version">Foliore ${status.version}</p>
       <p class="update-lede">${body}</p>
       ${last.kind === 'undone' && !cancelled && last.error && html`
         <p class="hint">${t('updates.undoneReason', { reason: errorText(last.error) })}</p>
         ${last.error.message && html`<p class="hint"><code>${last.error.message}</code></p>`}`}
       <div class="actions">${close}</div>
+    </div>`;
+}
+
+// Findings the page puts in one line: the release's files, put back together.
+const RELEASE_KINDS = ['missing', 'changed', 'extra'];
+const SEVERITY = { danger: 0, warning: 1, info: 2 };
+
+function defaultSelection(inspection) {
+  return new Set((inspection?.findings || []).filter((finding) => finding.selected).map((finding) => finding.id));
+}
+
+/** Why a finding is there, in a sentence. */
+function findingWhy(finding) {
+  const detail = finding.detail || {};
+  switch (finding.kind) {
+    case 'edited': return t('installation.why.edited');
+    case 'script': return t(detail.data ? 'installation.why.scriptData' : 'installation.why.script');
+    case 'library': return t(detail.oldData ? 'installation.why.oldData' : 'installation.why.library');
+    case 'copy': return `${t('installation.why.copy', { version: detail.version })}${detail.library ? ` ${t('installation.why.copyLibrary')}` : ''}`;
+    case 'site': return t('installation.why.site', { version: detail.version });
+    case 'misplaced': return detail.of ? t('installation.why.misplaced', { file: detail.of }) : t('installation.why.misplacedFolder');
+    case 'foreign': return t(detail.git ? 'installation.why.git' : detail.data ? 'installation.why.foreignData' : 'installation.why.foreign');
+    default: return t(`installation.why.${finding.kind}`);
+  }
+}
+
+/**
+ * The installation compared with its release: what is missing, changed or
+ * extra, and what shouldn't be in Foliore's folders. Ticked items are fixed
+ * together, with a backup first; what comes out goes to the quarantine.
+ */
+function InstallationSection({ status, busy, inspecting, onInspect, onRepair, onPutBack, onDelete }) {
+  const inspection = status.inspection;
+  const [selected, setSelected] = useState(() => defaultSelection(inspection));
+  const [fixing, setFixing] = useState(false);
+  useEffect(() => setSelected(defaultSelection(inspection)), [inspection.at, inspection.findings.length]);
+
+  const findings = [...inspection.findings].sort((a, b) => SEVERITY[a.severity] - SEVERITY[b.severity]);
+  const release = findings.filter((finding) => RELEASE_KINDS.includes(finding.kind));
+  const others = findings.filter((finding) => !RELEASE_KINDS.includes(finding.kind));
+  const canFix = status.mode === 'files';
+  const releaseOn = release.length > 0 && release.every((finding) => selected.has(finding.id));
+  const count = release.length + others.length;
+
+  function toggle(ids, on) {
+    const next = new Set(selected);
+    ids.forEach((id) => (on ? next.add(id) : next.delete(id)));
+    setSelected(next);
+  }
+
+  async function fix() {
+    setFixing(true);
+    try {
+      await onRepair([...selected]);
+    } finally {
+      setFixing(false);
+    }
+  }
+
+  const counts = ['missing', 'changed', 'extra']
+    .map((kind) => [kind, release.filter((finding) => finding.kind === kind).length])
+    .filter(([, n]) => n > 0)
+    .map(([kind, n]) => t(`installation.count.${kind}`, { count: n }));
+  const releaseSeverity = release.some((finding) => finding.severity === 'danger') ? 'danger' : 'warning';
+  const modeHint = { readonly: 'installation.readonlyHint', docker: 'installation.dockerHint', git: 'installation.gitHint', disabled: 'installation.disabledHint' }[status.mode];
+
+  return html`
+    <section class="settings-section" id="installation">
+      <h2 class="section-title">${t('installation.title')}</h2>
+      <p class="update-checked muted">
+        ${t('installation.checkedAt', { time: formatDateTime(inspection.at * 1000) })}
+        <span aria-hidden="true"> · </span>
+        <button type="button" class="link-button" disabled=${inspecting || busy} onClick=${onInspect}>
+          ${inspecting ? t('installation.checking') : t('installation.checkAgain')}
+        </button>
+      </p>
+      ${!inspection.manifest && html`<${Notice} tone="info">${t('installation.noManifest')}<//>`}
+      ${count === 0 ? html`
+        <div class="update-card done">
+          <p class="update-eyebrow"><span class="icon icon-check" aria-hidden="true"></span>${t('installation.allGood')}</p>
+          <p class="update-lede">
+            ${inspection.manifest ? t('installation.allGoodBody', { count: inspection.files, version: inspection.version }) : t('installation.allGoodNoList')}
+          </p>
+        </div>` : html`
+        <p class="install-summary">${t('installation.found', { count: count + (inspection.hidden || 0) })}</p>
+        <ul class="install-list">
+          ${release.length > 0 && html`
+            <li class=${`install-item ${releaseSeverity}`}>
+              <label class="install-check">
+                ${canFix && html`
+                  <input type="checkbox" checked=${releaseOn} disabled=${busy}
+                    onChange=${(event) => toggle(release.map((finding) => finding.id), event.currentTarget.checked)} />`}
+                <span class="install-text">
+                  <span class="install-head"><strong>${t('installation.releaseFiles', { version: inspection.version })}</strong></span>
+                  <span class="install-why">${counts.join(' · ')}. ${t('installation.why.release')}</span>
+                </span>
+              </label>
+              <details class="install-details">
+                <summary>${t('installation.showFiles')}</summary>
+                <ul class="install-files">
+                  ${release.map((finding) => html`
+                    <li key=${finding.id}>
+                      <code translate="no">${finding.path}</code>
+                      <span class=${`install-tag ${finding.severity}`}>${t(`installation.kind.${finding.kind}`)}</span>
+                    </li>`)}
+                </ul>
+              </details>
+            </li>`}
+          ${others.map((finding) => html`
+            <li key=${finding.id} class=${`install-item ${finding.severity}`}>
+              <label class="install-check">
+                ${canFix && finding.fix && html`
+                  <input type="checkbox" checked=${selected.has(finding.id)} disabled=${busy}
+                    onChange=${(event) => toggle([finding.id], event.currentTarget.checked)} />`}
+                <span class="install-text">
+                  ${finding.kind === 'writable' ? html`
+                    <span class="install-head"><strong>${t('installation.writableTitle', { count: finding.detail.count })}</strong></span>
+                    <span class="install-why">${t('installation.why.writable')}</span>` : html`
+                    <span class="install-head">
+                      <code translate="no">${finding.path}</code>
+                      <span class=${`install-tag ${finding.severity}`}>${t(`installation.kind.${finding.kind}`)}</span>
+                    </span>
+                    <span class="install-why">${findingWhy(finding)}</span>`}
+                  ${canFix && finding.kind === 'edited' && html`<span class="install-why">${t('installation.originalHint')}</span>`}
+                </span>
+              </label>
+              ${finding.kind === 'writable' && html`
+                <details class="install-details">
+                  <summary>${t('installation.showFiles')}</summary>
+                  <ul class="install-files">
+                    ${finding.detail.paths.map((path) => html`<li key=${path}><code translate="no">${path}</code></li>`)}
+                  </ul>
+                </details>`}
+            </li>`)}
+        </ul>
+        ${inspection.hidden > 0 && html`<p class="hint">${t('installation.hidden', { count: inspection.hidden })}</p>`}
+        ${canFix ? html`
+          <div class="actions">
+            <button type="button" class="button primary" disabled=${selected.size === 0 || busy || fixing} onClick=${fix}>
+              <span class="icon icon-check" aria-hidden="true"></span>${t('installation.fix')}
+            </button>
+          </div>
+          <p class="hint">${t('installation.fixHint')}</p>` : modeHint && html`
+          <p class="hint">${t(modeHint, { version: inspection.version })}</p>`}`}
+      ${status.quarantine.length > 0 && html`
+        <${QuarantineList} entries=${status.quarantine} busy=${busy} onPutBack=${onPutBack} onDelete=${onDelete} />`}
+    </section>`;
+}
+
+/** What fixes took out of Foliore's folders: each can go back where it was, or be deleted. */
+function QuarantineList({ entries, busy, onPutBack, onDelete }) {
+  return html`
+    <div class="install-quarantine">
+      <h3>${t('installation.quarantine')}</h3>
+      <ul class="account-list">
+        ${entries.map((entry) => html`
+          <li key=${entry.id} class="account-row">
+            <div class="account-name">
+              <code translate="no">${entry.path}</code>
+              <span class="account-tag">${t(`installation.kind.${entry.kind}`)}</span>
+            </div>
+            <p class="account-state">${t('installation.movedAt', { time: formatDateTime(entry.movedAt * 1000) })} · ${formatBytes(entry.size)}</p>
+            <div class="actions tight">
+              <button type="button" class="button small" disabled=${busy} onClick=${() => onPutBack(entry)}>
+                <span class="icon icon-restore" aria-hidden="true"></span>${t('installation.putBack')}
+              </button>
+              <button type="button" class="button small quiet" disabled=${busy} onClick=${() => onDelete(entry)}>${t('action.delete')}</button>
+            </div>
+          </li>`)}
+      </ul>
+      <p class="hint">${t('installation.quarantineHint')}</p>
     </div>`;
 }
 
