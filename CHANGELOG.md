@@ -4,6 +4,15 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-02
+
+### Added
+
+- **Check and fix the installation**, in Settings › Updates › Installation. Foliore compares its folders with the list of files of its release (each with its SHA-256) and lists what doesn't match: release files missing or changed, files an older version left behind, scripts and web server rules where none belong (in the data folder above all), libraries, ZIPs and backups that anyone could download from the site's folder, another copy of Foliore or its files uploaded to the wrong folder, the Docker or source package's files, and files and folders that any user of the server can change. It checks by itself after each update and once a day when the page opens, without asking GitHub.
+- **"Fix what is ticked"** keeps a copy first, as an update does, downloads the same version again from GitHub (checked against its SHA-256) and puts its files back, moves what was ticked to a quarantine and takes away the write permission nobody needs. What looks like Foliore's comes ticked; what may belong to another site or to the host comes unticked, and an edited .htaccess stays unless ticked. If anything fails, it is undone.
+- **Quarantine**: what a fix takes out is kept in the data folder, where visitors can't open it and nothing runs, until an administrator puts it back or deletes it.
+- Servers on 0.12.0 update to this version from Settings › Updates; older ones install it by hand once.
+
 ## [0.12.0] - 2026-12-02
 
 ### Added

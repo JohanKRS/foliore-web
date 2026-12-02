@@ -28,6 +28,12 @@ use PDO;
  * so that no request of this version opens a database the other version
  * wrote, and either both happen or neither.
  *
+ * Fixing the installation (Settings › Updates › Installation): download this
+ * same version again when its files need putting back, back up as for an
+ * update, then in one request move what was ticked to the quarantine, put the
+ * release's files back and take away permissions nobody needs; check that
+ * every library opens. If the check fails, it is undone like an update.
+ *
  * The steps of an update after the swap run on the new version: the job file
  * must stay readable by the versions that follow.
  */
@@ -36,7 +42,10 @@ final class Updater
     public const STEPS = [
         'update' => ['download', 'verify', 'backup', 'swap', 'migrate', 'check'],
         'restore' => ['backup', 'swap'],
+        'repair' => ['download', 'verify', 'backup', 'swap', 'check'],
     ];
+    /** Steps after which the files have changed: a failure there is undone. */
+    private const SWAPPED = ['migrate', 'check'];
     private const ZIP_LIMIT = 100 * 1024 * 1024;
     /** How deep locked() is: a step that undoes an update runs further steps under the same lock. */
     private int $lockDepth = 0;
@@ -152,6 +161,72 @@ final class Updater
         });
     }
 
+    /**
+     * Starts fixing the installation with the findings the administrator
+     * ticked. The folder is looked at again here: only what this server finds
+     * now is done, never a path the page sends.
+     *
+     * @param list<string> $ids findings' ids
+     * @return array{job: array<string, mixed>, token: string}
+     */
+    public function startRepair(array $ids, string $userId, int $now): array
+    {
+        return $this->locked(function () use ($ids, $userId, $now): array {
+            $this->assertNoJob();
+            $this->assertMode();
+            $running = $this->app->runningVersion();
+            $inspection = new Inspection($this->installation);
+            $result = $inspection->run($running, $now);
+            $inspection->keep($result);
+            $chosen = array_values(array_filter($result['findings'], static fn (array $finding): bool => in_array($finding['id'], $ids, true)));
+            $reinstall = false;
+            $original = [];
+            $quarantine = [];
+            $permissions = false;
+            foreach ($chosen as $finding) {
+                match ($finding['fix']) {
+                    'reinstall' => $reinstall = true,
+                    'original' => $original[] = rtrim((string) $finding['path'], '/'),
+                    'quarantine' => $quarantine[] = ['path' => $inspection->absolute((string) $finding['path']), 'kind' => $finding['kind']],
+                    'permissions' => $permissions = true,
+                    default => null,
+                };
+            }
+            if ($original !== []) {
+                $reinstall = true;
+            }
+            if ($reinstall) {
+                // The folders come back whole: what they hold that the release doesn't goes to the quarantine, not away.
+                foreach ($result['findings'] as $finding) {
+                    if ($finding['kind'] === 'extra') {
+                        $quarantine[] = ['path' => $inspection->absolute((string) $finding['path']), 'kind' => 'extra'];
+                    }
+                }
+            }
+            if (!$reinstall && $quarantine === [] && !$permissions) {
+                throw new UpdateError('repair_nothing', 'Nothing to fix was chosen.', [], 400);
+            }
+            $extra = ['quarantine' => $quarantine, 'original' => $original, 'permissions' => $permissions, 'reinstall' => $reinstall,
+                'fixes' => self::fixCounts($chosen, $reinstall ? $result['findings'] : [])];
+            if ($reinstall) {
+                $releases = new Releases($this->app->instanceSettings(), $this->github);
+                $release = $releases->find($running);
+                if ($release === null || $release['server'] === null) {
+                    $releases->refresh($now);
+                    $release = $releases->find($running);
+                }
+                if ($release === null || $release['server'] === null) {
+                    throw new UpdateError('release_not_found', "Version $running is not on GitHub, so its files can't be put back.", [], 404);
+                }
+                $extra += ['release' => $release['server'], 'php' => $release['php']];
+            } else {
+                $extra['steps'] = ['backup', 'swap', 'check'];
+            }
+            $this->forgetLast();
+            return $this->newJob('repair', $running, $running, $userId, $now, $extra);
+        });
+    }
+
     /** @return array{job: array<string, mixed>, token: string} */
     public function startRestore(string $backupId, string $userId, int $now): array
     {
@@ -201,12 +276,13 @@ final class Updater
             }
             try {
                 $result = match ($job['kind'] . ' ' . $job['step']) {
-                    'update download' => $this->download($job),
-                    'update verify' => $this->verify($job),
-                    'update backup', 'restore backup' => $this->backup($job, $token, $now),
+                    'update download', 'repair download' => $this->download($job),
+                    'update verify', 'repair verify' => $this->verify($job),
+                    'update backup', 'restore backup', 'repair backup' => $this->backup($job, $token, $now),
                     'update swap' => $this->swapUpdate($job, $token, $now),
+                    'repair swap' => $this->swapRepair($job, $token, $now),
                     'update migrate' => $this->migrate($job),
-                    'update check' => $this->check($job, $now),
+                    'update check', 'repair check' => $this->check($job, $now),
                     'restore swap' => $this->swapRestore($job, $now),
                     default => throw new UpdateError('update_no_job', 'Unknown step.'),
                 };
@@ -237,8 +313,7 @@ final class Updater
             if (isset($job['undoes'])) {
                 throw new UpdateError('update_cannot_cancel', 'The update is being undone: that can only be finished.');
             }
-            $before = $job['kind'] === 'update' && in_array($job['step'], ['download', 'verify', 'backup', 'swap'], true)
-                || $job['kind'] === 'restore';
+            $before = !in_array($job['step'], self::SWAPPED, true) || $job['kind'] === 'restore';
             if ($before) {
                 $this->discard($job);
                 return null;
@@ -256,11 +331,13 @@ final class Updater
             'from' => $job['from'],
             'to' => $job['to'],
             'step' => $job['step'],
-            'steps' => self::STEPS[$job['kind']],
+            'steps' => self::steps($job),
             'size' => $job['release']['size'] ?? null,
             'accounts' => $job['accounts'] ?? null,
             'rescue' => $job['rescue'] ?? null,
             'undoing' => isset($job['undoes']),
+            'repair' => (bool) ($job['repair'] ?? false),
+            'fixes' => $job['fixes'] ?? null,
             'error' => $job['error'] ?? null,
             'startedAt' => $job['startedAt'],
             'done' => false,
@@ -315,10 +392,12 @@ final class Updater
         // From here on nobody else writes: what the backup holds is all there is.
         Maintenance::begin($this->installation->root, $token, $now);
         $libraries = $this->libraries();
-        if ($job['kind'] === 'update') {
+        if ($job['kind'] === 'update' || ($job['kind'] === 'repair' && $job['reinstall'])) {
             $files = $this->releaseFiles($job['staging'] . '/new');
-            $backup = $this->backups->create('update', $job['from'], $job['to'], $libraries, $files, $now);
+            $backup = $this->backups->create($job['kind'], $job['from'], $job['to'], $libraries, $files, $now);
             $job['added'] = array_values(array_filter($files, fn (string $file): bool => !file_exists($this->installation->root . '/' . $file)));
+        } elseif ($job['kind'] === 'repair') {
+            $backup = $this->backups->create('repair', $job['from'], $job['to'], $libraries, [], $now);
         } else {
             $backup = $this->backups->create('restore', $job['from'], $job['to'], $libraries, [], $now);
         }
@@ -363,6 +442,118 @@ final class Updater
         return $this->next($job);
     }
 
+    /**
+     * Fixing the installation, in one request: what was ticked goes to the
+     * quarantine, the release's files come back (app/ and assets/ whole), and
+     * the permissions nobody needs are taken away. If moving fails halfway,
+     * all of it is put back.
+     */
+    private function swapRepair(array $job, string $token, int $now): array
+    {
+        Maintenance::begin($this->installation->root, $token, $now);
+        $backup = $this->backups->find((string) $job['backup']) ?? throw new UpdateError('backup_not_found', 'The backup taken before the fix is gone.');
+        $new = $job['staging'] . '/new';
+        $install = [];
+        $kept = [];
+        if ($job['reinstall']) {
+            $files = $this->releaseFiles($new);
+            $kept = array_values(array_filter(Installation::OWN_EDITS, fn (string $file): bool => in_array($file, $files, true)
+                && $this->installation->edited($file) && !in_array($file, (array) $job['original'], true)));
+            $install = array_values(array_diff($files, $kept));
+            $job['rescue'] = Rescue::write($this->installation->root, $this->rescuePlan($job, $backup, $token, $now));
+        }
+        $job['kept'] = $kept;
+        $this->save($job, $now);
+
+        self::loadAllClasses();
+        $quarantine = new Quarantine($this->installation);
+        $moved = [];
+        $swap = new Swap($this->installation->root, $job['staging'] . '/replaced-' . bin2hex(random_bytes(4)));
+        try {
+            foreach ((array) $job['quarantine'] as $item) {
+                $path = (string) $item['path'];
+                if ((file_exists($path) || is_link($path)) && $this->movable($path)) {
+                    $moved[] = $quarantine->put($path, (string) $item['kind'], $now)['id'];
+                }
+            }
+            if ($job['reinstall']) {
+                $swap->apply($new, array_values(array_filter(Installation::FOLDERS, static fn (string $folder): bool => is_dir("$new/$folder"))),
+                    $install, [], $this->installation->folderPermissions());
+            }
+        } catch (\Throwable $error) {
+            foreach (array_reverse($moved) as $id) {
+                try {
+                    $quarantine->putBack($id);
+                } catch (\Throwable) {
+                    // It stays in the quarantine, where the page lists it.
+                }
+            }
+            Rescue::remove($this->installation->root, $job['rescue']);
+            $this->backups->delete((string) $job['backup']);
+            $job['rescue'] = null;
+            $job['backup'] = null;
+            $job['step'] = 'backup';
+            $error = $error instanceof UpdateError ? $error : new UpdateError('update_cannot_write', $error->getMessage());
+            throw new UpdateError($error->errorCode, $error->getMessage(), $error->details + ['job' => $job]);
+        }
+        $job['quarantined'] = count($moved);
+        $job['permissionsFixed'] = $job['permissions'] ? $this->fixPermissions() : 0;
+        return $this->next($job);
+    }
+
+    /** Only what is inside the folder or the data folder, and never the folders and files Foliore needs. */
+    private function movable(string $path): bool
+    {
+        $root = $this->installation->root;
+        $path = Paths::normalize($path);
+        $inside = Paths::isInside($path, $root) || Paths::isInside($path, $this->installation->dataDir);
+        $protected = [Paths::normalize($root), Paths::normalize($this->installation->dataDir), Paths::normalize($this->installation->workDir()),
+            Paths::normalize(\Foliore\Config::path($root)), Paths::normalize($root . '/index.php')];
+        return $inside && !in_array($path, $protected, true) && !Paths::isInside($path, $this->installation->workDir());
+    }
+
+    /** Takes away everyone's write permission where PHP owns the file, as the inspection finds it now. @return int how many changed */
+    private function fixPermissions(): int
+    {
+        $inspection = new Inspection($this->installation);
+        $inspection->run($this->app->runningVersion(), $this->app->now());
+        $count = 0;
+        foreach ($inspection->writablePaths() as $path) {
+            $mode = @fileperms($path);
+            if ($mode !== false && @chmod($path, ($mode & 0777) & ~0002)) {
+                $count++;
+            }
+        }
+        clearstatcache();
+        return $count;
+    }
+
+    /** @param list<array<string, mixed>> $chosen @param list<array<string, mixed>> $all @return array<string, int> */
+    private static function fixCounts(array $chosen, array $all): array
+    {
+        $counts = ['missing' => 0, 'changed' => 0, 'extra' => 0, 'original' => 0, 'quarantine' => 0, 'permissions' => 0];
+        foreach ($all as $finding) {
+            if (in_array($finding['kind'], ['missing', 'changed', 'extra'], true)) {
+                $counts[$finding['kind']]++;
+            }
+        }
+        foreach ($chosen as $finding) {
+            match ($finding['fix']) {
+                'original' => $counts['original']++,
+                'quarantine' => $counts['quarantine']++,
+                'permissions' => $counts['permissions'] = (int) ($finding['detail']['count'] ?? 1),
+                default => null,
+            };
+        }
+        return $counts;
+    }
+
+    /** @return list<string> */
+    private static function steps(array $job): array
+    {
+        return is_array($job['steps'] ?? null) ? array_values($job['steps']) : self::STEPS[$job['kind']];
+    }
+
     private function migrate(array $job): array
     {
         $this->app->instancePdo();
@@ -394,8 +585,16 @@ final class Updater
             }
             $pdo->query('SELECT count(*) FROM book')->fetchColumn();
         }
-        $this->remember(['kind' => 'update', 'from' => $job['from'], 'to' => $job['to'], 'at' => $now, 'backup' => $job['backup'],
-            'accounts' => count($libraries), 'kept' => $job['kept'] ?? []]);
+        if ($job['kind'] === 'repair') {
+            $this->remember(['kind' => 'repair', 'from' => $job['from'], 'to' => $job['to'], 'at' => $now, 'backup' => $job['backup'],
+                'accounts' => count($libraries), 'kept' => $job['kept'] ?? [], 'reinstall' => $job['reinstall'],
+                'quarantined' => $job['quarantined'] ?? 0, 'permissionsFixed' => $job['permissionsFixed'] ?? 0]);
+            $inspection = new Inspection($this->installation);
+            $inspection->keep($inspection->run($job['to'], $now));
+        } else {
+            $this->remember(['kind' => 'update', 'from' => $job['from'], 'to' => $job['to'], 'at' => $now, 'backup' => $job['backup'],
+                'accounts' => count($libraries), 'kept' => $job['kept'] ?? []]);
+        }
         return $this->finish($job);
     }
 
@@ -434,7 +633,7 @@ final class Updater
         }
         $this->remember(['kind' => isset($job['undoes']) ? 'undone' : 'restore', 'from' => $job['from'], 'to' => $job['to'], 'at' => $now,
             'backup' => $job['backup'] ?? $job['restoreFrom'], 'accounts' => count($libraries), 'databases' => $databases,
-            'error' => $job['undoes'] ?? null]);
+            'error' => $job['undoes'] ?? null, 'repair' => (bool) ($job['repair'] ?? false)]);
         return $this->finish($job);
     }
 
@@ -442,7 +641,7 @@ final class Updater
 
     private function next(array $job): array
     {
-        $steps = self::STEPS[$job['kind']];
+        $steps = self::steps($job);
         $job['step'] = $steps[array_search($job['step'], $steps, true) + 1];
         $this->save($job, $this->app->now());
         return self::public($job);
@@ -468,9 +667,10 @@ final class Updater
             $job = ['error' => $job['error']] + $error->details['job'];
             unset($job['error']['details']['job']);
         }
-        $swapped = $job['kind'] === 'update' && in_array($job['step'], ['migrate', 'check'], true);
+        $swapped = $job['kind'] !== 'restore' && in_array($job['step'], self::SWAPPED, true);
         if ($swapped) {
-            error_log('[Foliore] The update to ' . $job['to'] . ' failed after the swap, going back: ' . $error->getMessage());
+            error_log('[Foliore] The ' . ($job['kind'] === 'repair' ? 'fix of the installation' : 'update to ' . $job['to'])
+                . ' failed after the swap, going back: ' . $error->getMessage());
             return $this->undo($job, $token, $now, $job['error']);
         }
         // Nothing changed yet (or it was put back): the site opens again while the job waits.
@@ -490,7 +690,7 @@ final class Updater
         // The rescue script stays until the old version is back.
         $this->newJob('restore', $job['to'], $job['from'], $job['by'], $now, [
             'restoreFrom' => (string) $job['backup'], 'forceDatabases' => true, 'undoes' => $error ?? ['code' => 'update_cancelled'],
-            'step' => 'swap', 'staging' => $job['staging'], 'rescue' => $job['rescue'] ?? null,
+            'step' => 'swap', 'staging' => $job['staging'], 'rescue' => $job['rescue'] ?? null, 'repair' => $job['kind'] === 'repair',
         ], $token);
         $result = $this->step($token, $now);
         return $result + ['undone' => $error];
@@ -498,10 +698,7 @@ final class Updater
 
     private function discard(array $job): void
     {
-        if ($job['kind'] === 'update' && ($job['backup'] ?? null) !== null) {
-            $this->backups->delete((string) $job['backup']);
-        }
-        if ($job['kind'] === 'restore' && ($job['backup'] ?? null) !== null) {
+        if (($job['backup'] ?? null) !== null) {
             $this->backups->delete((string) $job['backup']);
         }
         Maintenance::end($this->installation->root);
@@ -524,7 +721,7 @@ final class Updater
             'kind' => $kind,
             'from' => $from,
             'to' => $to,
-            'step' => self::STEPS[$kind][0],
+            'step' => ($extra['steps'] ?? self::STEPS[$kind])[0],
             'token' => hash('sha256', $token),
             'by' => $userId,
             'startedAt' => $now,

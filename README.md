@@ -47,6 +47,12 @@ respond @foliorePrivate 403
 
 **By hand.** Upload the new files over the old ones, keeping `config.php` and the data folder. The database is updated on the next visit, after a backup copy in `data/backups/`.
 
+### Checking and fixing the installation
+
+Settings › Updates › Installation compares Foliore's folders with the list of files of its release (`app/release.json`, with each file's SHA-256) and lists what doesn't match: release files missing or changed, files an older version left behind, scripts or web server rules where none belong (in the data folder above all), libraries, ZIPs and backups anyone could download, another copy of Foliore or its files in the wrong folder, the Docker or source package's files, and files any user of the server can change. It checks after each update and once a day when the page opens; it asks GitHub nothing.
+
+"Fix what is ticked" works like an update to the same version: a copy first, the release downloaded again and its files put back, then what was ticked moves to the quarantine (`data/updates/quarantine/`, where it can be put back or deleted from the same page) and the write permission nobody needs is taken away. Things that may belong to another site or to the host come unticked.
+
 ### If an update goes wrong
 
 - If the new version doesn't even start, the page calls a script the old version left next to `index.php` (`foliore-rescue-<random>.php`), which puts the old code and databases back. It answers only the update's own token, works for an hour and deletes itself.
@@ -237,6 +243,12 @@ O instalador não termina se o navegador conseguir abrir um arquivo de teste den
 - O Foliore só pergunta a lista ao GitHub (`api.github.com`) quando um administrador manda verificar, e uma vez por dia enquanto "Procurar versões novas uma vez por dia" estiver ligado. `'updates' => false` no `config.php` desliga tudo isso.
 
 **À mão.** Envie os arquivos novos por cima dos antigos, mantendo o `config.php` e a pasta de dados. O banco é atualizado na visita seguinte, depois de uma cópia de segurança em `data/backups/`.
+
+#### Conferir e corrigir a instalação
+
+Configurações › Atualizações › Instalação compara as pastas do Foliore com a lista de arquivos do release (`app/release.json`, com o SHA-256 de cada arquivo) e lista o que não bate: arquivos do release faltando ou alterados, arquivos que uma versão antiga deixou, scripts ou regras do servidor onde não deviam estar (sobretudo na pasta de dados), bibliotecas, ZIPs e backups que qualquer um pode baixar, outra cópia do Foliore ou arquivos dele na pasta errada, arquivos do pacote Docker ou do código-fonte, e arquivos que qualquer usuário do servidor pode mudar. Ela confere depois de cada atualização e uma vez por dia ao abrir a página; não pergunta nada ao GitHub.
+
+"Corrigir o que está marcado" funciona como uma atualização para a mesma versão: uma cópia antes, o release baixado de novo e os arquivos dele repostos, depois o que foi marcado vai para a quarentena (`data/updates/quarantine/`, de onde dá para pôr de volta ou apagar na mesma página) e a permissão de gravação que ninguém precisa é tirada. O que pode ser de outro site ou da hospedagem vem desmarcado.
 
 #### Se uma atualização der errado
 

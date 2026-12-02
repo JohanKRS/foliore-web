@@ -19,7 +19,6 @@ final class UpdateTest extends TestCase
 {
     private const NEW = '0.99.0';
     private const RELEASES = 'https://api.github.com/repos/JohanKRS/foliore-web/releases?per_page=100';
-    private const ZIP_URL = 'https://github.com/JohanKRS/foliore-web/releases/download/v0.99.0/foliore-web-0.99.0.zip';
     private const TABLE = 'update_test_marker';
 
     private int $now = 1_800_000_000;
@@ -27,6 +26,8 @@ final class UpdateTest extends TestCase
     private string $zip = '';
     private ?string $digest = null;
     private ?string $running = null;
+    /** The version the fake GitHub offers. */
+    private string $offered = self::NEW;
     /** @var list<string> */
     private array $asked = [];
 
@@ -47,7 +48,7 @@ final class UpdateTest extends TestCase
             if ($url === self::RELEASES) {
                 return ['status' => 200, 'body' => json_encode([$this->release()], JSON_THROW_ON_ERROR)];
             }
-            if ($url === self::ZIP_URL && $saveTo !== null) {
+            if ($url === $this->zipUrl() && $saveTo !== null) {
                 copy($this->zip, $saveTo);
                 return ['status' => 200];
             }
@@ -57,19 +58,24 @@ final class UpdateTest extends TestCase
         return $app;
     }
 
+    private function zipUrl(): string
+    {
+        return "https://github.com/JohanKRS/foliore-web/releases/download/v{$this->offered}/foliore-web-{$this->offered}.zip";
+    }
+
     /** GitHub's description of the release. */
     private function release(): array
     {
         return [
-            'tag_name' => 'v' . self::NEW,
+            'tag_name' => 'v' . $this->offered,
             'draft' => false,
             'prerelease' => false,
-            'html_url' => 'https://github.com/JohanKRS/foliore-web/releases/tag/v' . self::NEW,
+            'html_url' => 'https://github.com/JohanKRS/foliore-web/releases/tag/v' . $this->offered,
             'published_at' => '2027-01-15T12:00:00Z',
             'body' => "### Added\n\n- A test.\n\n<!-- foliore-web: php>=8.1 -->\n",
             'assets' => [[
-                'name' => 'foliore-web-' . self::NEW . '.zip',
-                'browser_download_url' => self::ZIP_URL,
+                'name' => 'foliore-web-' . $this->offered . '.zip',
+                'browser_download_url' => $this->zipUrl(),
                 'size' => filesize($this->zip),
                 'digest' => 'sha256:' . ($this->digest ?? hash_file('sha256', $this->zip)),
             ]],
@@ -118,15 +124,18 @@ final class UpdateTest extends TestCase
      * The release ZIP: this code at version 0.99.0, with a migration that adds
      * a table (or fails, to test undoing).
      */
-    private function buildZip(string $migration = 'CREATE TABLE ' . self::TABLE . ' (id INTEGER PRIMARY KEY);', ?callable $change = null): void
+    private function buildZip(string $migration = 'CREATE TABLE ' . self::TABLE . ' (id INTEGER PRIMARY KEY);', ?callable $change = null,
+        string $version = self::NEW): void
     {
         $dir = $this->temporaryDir();
-        $folder = self::releaseFolder($dir, self::NEW);
-        file_put_contents($folder . '/app/migrations/900_update_test.sql', $migration . "\n");
+        $folder = self::releaseFolder($dir, $version);
+        if ($migration !== '') {
+            file_put_contents($folder . '/app/migrations/900_update_test.sql', $migration . "\n");
+        }
         if ($change !== null) {
             $change($folder);
         }
-        self::manifest($folder, self::NEW);
+        self::manifest($folder, $version);
         $this->zip = $dir . '/release.zip';
         $zip = new \ZipArchive();
         $zip->open($this->zip, \ZipArchive::CREATE | \ZipArchive::OVERWRITE);
@@ -505,5 +514,177 @@ final class UpdateTest extends TestCase
         $status = $this->status($cookies);
         $this->assertSame(['readonly', ['./']], [$status['mode'], $status['notWritable']]);
         chmod($this->root, 0755);
+    }
+    /**
+     * Leaves the kind of mess an installation can collect: files of the
+     * release missing or changed, an older version's files, things uploaded
+     * to the wrong folder, scripts and rules where none belong, a permission
+     * anyone may use.
+     */
+    private function mess(): void
+    {
+        $root = $this->root;
+        unlink($root . '/app/src/Shell.php');
+        file_put_contents($root . '/app/src/Paths.php', "\n// changed\n", FILE_APPEND);
+        file_put_contents($root . '/app/google-client.php', "<?php return ['secret' => 'old'];\n");
+        mkdir($root . '/assets/old');
+        file_put_contents($root . '/assets/old/app.css', 'body{}');
+        file_put_contents($root . '/.htaccess', "\n# my own rule\n", FILE_APPEND);
+        file_put_contents($root . '/shell.php', "<?php system(\$_GET['c']);\n");
+        file_put_contents($root . '/foliore-web-0.11.0.zip', 'PK');
+        copy($root . '/app/bootstrap.php', $root . '/bootstrap.php');
+        mkdir($root . '/foliore-web/app/src', 0755, true);
+        mkdir($root . '/foliore-web/data');
+        file_put_contents($root . '/foliore-web/index.php', '<?php');
+        file_put_contents($root . '/foliore-web/app/src/Version.php', "<?php final class Version { public const VERSION = '0.11.0'; }");
+        file_put_contents($root . '/foliore-web/data/foliore.sqlite', 'SQLite format 3');
+        mkdir($root . '/.well-known/acme-challenge', 0755, true);
+        mkdir($root . '/blog');
+        file_put_contents($root . '/blog/index.php', '<?php echo "my blog";');
+        file_put_contents($root . '/README.md', '# Foliore Web');
+        @mkdir($root . '/data/users', 0750, true);
+        file_put_contents($root . '/data/users/evil.php', '<?php');
+        @mkdir($root . '/data/blobs', 0750, true);
+        file_put_contents($root . '/data/blobs/.htaccess', 'Require all granted');
+        file_put_contents($root . '/data/notes.txt', 'mine');
+        @mkdir($root . '/data/tmp', 0750, true);
+        chmod($root . '/data/tmp', 0777);
+    }
+
+    /** @return array<string, array<string, mixed>> path => finding */
+    private static function findings(array $status): array
+    {
+        $by = [];
+        foreach ($status['inspection']['findings'] as $finding) {
+            $by[$finding['path']] = $finding;
+        }
+        return $by;
+    }
+
+    public function testTheInstallationCheckFindsWhatDoesNotBelong(): void
+    {
+        [$cookies, $csrf] = $this->installedSite();
+        $this->upload($cookies, $csrf, 'A book');
+        $status = $this->status($cookies);
+        $this->assertSame(Version::VERSION, $status['inspection']['version']);
+        $this->assertTrue($status['inspection']['manifest']);
+        $this->assertTrue($status['inspection']['files'] > 100);
+        $this->assertSame([], $status['inspection']['findings'], 'a fresh installation is clean');
+        $this->assertSame([], $this->asked, 'checking asks GitHub nothing');
+
+        $this->mess();
+        $this->assertSame([], self::findings($this->status($cookies)), 'the result is kept until checked again');
+        $response = $this->request($this->app(), 'POST', 'updates/inspect', [], $cookies, $csrf);
+        $this->assertSame(200, $response->status, $response->body);
+        $found = self::findings(self::body($response));
+        $expected = [
+            'app/src/Shell.php' => ['missing', 'warning', 'reinstall', true],
+            'app/src/Paths.php' => ['changed', 'danger', 'reinstall', true],
+            'app/google-client.php' => ['extra', 'danger', 'reinstall', true],
+            'assets/old/' => ['extra', 'warning', 'reinstall', true],
+            '.htaccess' => ['edited', 'info', 'original', false],
+            'shell.php' => ['script', 'danger', 'quarantine', false],
+            'foliore-web-0.11.0.zip' => ['archive', 'warning', 'quarantine', true],
+            'bootstrap.php' => ['misplaced', 'warning', 'quarantine', true],
+            'foliore-web/' => ['copy', 'danger', 'quarantine', true],
+            'blog/' => ['foreign', 'info', 'quarantine', false],
+            'README.md' => ['unused', 'info', 'quarantine', true],
+            'data/users/evil.php' => ['script', 'danger', 'quarantine', true],
+            'data/blobs/.htaccess' => ['rules', 'danger', 'quarantine', true],
+            'data/notes.txt' => ['foreign', 'info', 'quarantine', false],
+        ];
+        foreach ($expected as $path => $what) {
+            $this->assertTrue(array_key_exists($path, $found), $path . ' in ' . implode(', ', array_keys($found)));
+            $finding = $found[$path];
+            $this->assertSame($what, [$finding['kind'], $finding['severity'], $finding['fix'], $finding['selected']], $path);
+        }
+        $this->assertSame('app/bootstrap.php', $found['bootstrap.php']['detail']['of']);
+        $this->assertSame(['0.11.0', true], [$found['foliore-web/']['detail']['version'], $found['foliore-web/']['detail']['library']]);
+        $this->assertFalse(array_key_exists('.well-known/', $found), "the host's own folder is left alone");
+        $writable = array_values(array_filter($found, static fn (array $finding): bool => $finding['kind'] === 'writable'));
+        if (!function_exists('posix_geteuid') || posix_geteuid() !== 0 || fileowner($this->root . '/data/tmp') === 0) {
+            $this->assertSame(1, count($writable));
+            $this->assertSame(['data/tmp'], $writable[0]['detail']['paths']);
+        }
+        $this->assertSame(['danger', 'danger'], array_slice(array_column(self::body($response)['inspection']['findings'], 'severity'), 0, 2),
+            'the dangerous ones first');
+    }
+
+    public function testFixingTheInstallationPutsTheReleaseBackAndQuarantinesWhatWasTicked(): void
+    {
+        [$cookies, $csrf] = $this->installedSite();
+        $this->upload($cookies, $csrf, 'A book');
+        $this->offered = Version::VERSION;
+        $this->buildZip('', null, Version::VERSION);
+        $this->mess();
+        $status = self::body($this->request($this->app(), 'POST', 'updates/inspect', [], $cookies, $csrf));
+        $found = self::findings($status);
+        $ids = array_values(array_map(static fn (array $finding): string => $finding['id'],
+            array_filter($found, static fn (array $finding): bool => $finding['selected'])));
+        $ids[] = $found['shell.php']['id'];
+
+        $nothing = $this->request($this->app(), 'POST', 'updates/repair', ['ids' => []], $cookies, $csrf);
+        $this->assertSame([400, 'repair_nothing'], [$nothing->status, self::errorCode($nothing)]);
+
+        $response = $this->request($this->app(), 'POST', 'updates/repair', ['ids' => [...$ids, '../../etc/passwd']], $cookies, $csrf);
+        $this->assertSame(200, $response->status, $response->body);
+        $start = self::body($response);
+        $this->assertSame(['repair', ['download', 'verify', 'backup', 'swap', 'check']], [$start['job']['kind'], $start['job']['steps']]);
+        $job = $this->runSteps($start['token']);
+        $this->assertTrue($job['done'] ?? false, json_encode($job));
+
+        $root = $this->root;
+        $this->assertTrue(file_exists($root . '/app/src/Shell.php'));
+        $this->assertFalse(str_contains((string) file_get_contents($root . '/app/src/Paths.php'), '// changed'));
+        foreach (['app/google-client.php', 'assets/old', 'shell.php', 'foliore-web-0.11.0.zip', 'bootstrap.php', 'foliore-web', 'README.md',
+            'data/users/evil.php', 'data/blobs/.htaccess'] as $gone) {
+            $this->assertFalse(file_exists($root . '/' . $gone), $gone);
+        }
+        foreach (['blog/index.php', 'data/notes.txt', '.well-known/acme-challenge'] as $kept) {
+            $this->assertTrue(file_exists($root . '/' . $kept), 'not ticked: ' . $kept);
+        }
+        $this->assertTrue(str_contains((string) file_get_contents($root . '/.htaccess'), '# my own rule'), 'an edited .htaccess stays unless ticked');
+        $this->assertSame(['A book'], $this->titles($cookies));
+        $this->assertSame([], $this->leftovers());
+
+        $status = $this->status($cookies);
+        $this->assertSame(['repair', Version::VERSION, true, ['.htaccess']],
+            [$status['last']['kind'], $status['last']['to'], $status['last']['reinstall'], $status['last']['kept']]);
+        $this->assertSame('repair', $status['backups'][0]['reason']);
+        $left = array_keys(self::findings($status));
+        sort($left);
+        $this->assertSame(['.htaccess', 'blog/', 'data/notes.txt'], $left, 'what was not ticked');
+        $this->assertSame(0777 & ~0002, fileperms($root . '/data/tmp') & 0777);
+
+        $quarantined = array_column($status['quarantine'], 'path');
+        sort($quarantined);
+        $this->assertSame(['README.md', 'app/google-client.php', 'assets/old/', 'bootstrap.php', 'data/blobs/.htaccess', 'data/users/evil.php',
+            'foliore-web-0.11.0.zip', 'foliore-web/', 'shell.php'], $quarantined);
+        $byPath = array_column($status['quarantine'], 'id', 'path');
+        $back = $this->request($this->app(), 'POST', 'updates/quarantine-restore', ['id' => $byPath['shell.php']], $cookies, $csrf);
+        $this->assertSame(200, $back->status, $back->body);
+        $this->assertTrue(file_exists($root . '/shell.php'));
+        file_put_contents($root . '/README.md', 'new');
+        $taken = $this->request($this->app(), 'POST', 'updates/quarantine-restore', ['id' => $byPath['README.md']], $cookies, $csrf);
+        $this->assertSame([409, 'quarantine_taken'], [$taken->status, self::errorCode($taken)]);
+        $deleted = $this->request($this->app(), 'POST', 'updates/quarantine-delete', ['id' => $byPath['foliore-web/']], $cookies, $csrf);
+        $this->assertSame(200, $deleted->status, $deleted->body);
+        $this->assertSame(7, count(self::body($deleted)['quarantine']));
+        $this->assertFalse(file_exists($root . '/data/updates/quarantine/' . $byPath['foliore-web/']));
+    }
+
+    public function testFixingOnlyWhatIsOutsideTheReleaseNeedsNoDownload(): void
+    {
+        [$cookies, $csrf] = $this->installedSite();
+        file_put_contents($this->root . '/backup.sql', 'DROP TABLE book;');
+        $found = self::findings(self::body($this->request($this->app(), 'POST', 'updates/inspect', [], $cookies, $csrf)));
+        $response = $this->request($this->app(), 'POST', 'updates/repair', ['ids' => [$found['backup.sql']['id']]], $cookies, $csrf);
+        $this->assertSame(200, $response->status, $response->body);
+        $start = self::body($response);
+        $this->assertSame(['backup', 'swap', 'check'], $start['job']['steps']);
+        $this->assertTrue($this->runSteps($start['token'])['done'] ?? false);
+        $this->assertFalse(file_exists($this->root . '/backup.sql'));
+        $this->assertSame([], $this->asked, 'GitHub was not asked');
+        $this->assertSame([], $this->status($cookies)['inspection']['findings']);
     }
 }

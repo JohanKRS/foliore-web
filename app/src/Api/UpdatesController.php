@@ -10,15 +10,18 @@ use Foliore\Http\Request;
 use Foliore\Http\Response;
 use Foliore\Update\Backups;
 use Foliore\Update\GitHub;
+use Foliore\Update\Inspection;
 use Foliore\Update\Installation;
 use Foliore\Update\Maintenance;
+use Foliore\Update\Quarantine;
 use Foliore\Update\Releases;
 use Foliore\Update\UpdateError;
 use Foliore\Update\Updater;
 
 /**
  * Settings › Updates, for administrators: the releases on GitHub, updating to
- * one, the backups and going back to one.
+ * one, the backups and going back to one, and checking and fixing the
+ * installation (with its quarantine).
  *
  * The steps of a running update (updates/step, updates/cancel) answer the
  * update's token alone, in X-Foliore-Update, which only the page that started
@@ -140,6 +143,49 @@ final class UpdatesController
         return Response::json($this->describe());
     }
 
+    /** Looks at the installation again now. */
+    public function inspect(Request $request): Response
+    {
+        Guard::admin($this->app, $request);
+        if ($this->updater()->job() === null) {
+            $inspection = new Inspection($this->installation());
+            $inspection->keep($inspection->run($this->app->runningVersion(), $this->app->now()));
+        }
+        return Response::json($this->describe());
+    }
+
+    /** Starts fixing what the administrator ticked: the page then runs its steps like an update's. */
+    public function repair(Request $request): Response
+    {
+        $session = Guard::admin($this->app, $request);
+        $ids = $request->json()['ids'] ?? null;
+        if (!is_array($ids) || !array_is_list($ids) || count($ids) > 1000) {
+            throw new HttpError(400, 'invalid_field', 'Field ids must be a list.', ['field' => 'ids']);
+        }
+        $ids = array_values(array_filter($ids, static fn (mixed $id): bool => is_string($id) && preg_match('/^[a-f0-9]{16}$/', $id) === 1));
+        return Response::json($this->run(fn () => $this->updater()->startRepair($ids, $session['userId'], $this->app->now())));
+    }
+
+    public function quarantineRestore(Request $request): Response
+    {
+        Guard::admin($this->app, $request);
+        $id = Guard::string($request->json(), 'id', 64);
+        $this->assertNoJob();
+        $this->run(fn () => $this->quarantine()->putBack($id));
+        // What came back shows in the list again.
+        $inspection = new Inspection($this->installation());
+        $inspection->keep($inspection->run($this->app->runningVersion(), $this->app->now()));
+        return Response::json($this->describe());
+    }
+
+    public function quarantineDelete(Request $request): Response
+    {
+        Guard::admin($this->app, $request);
+        $id = Guard::string($request->json(), 'id', 64);
+        $this->run(fn () => $this->quarantine()->delete($id));
+        return Response::json($this->describe());
+    }
+
     /** Hides what the last update did. */
     public function dismiss(Request $request): Response
     {
@@ -185,6 +231,12 @@ final class UpdatesController
         $job = $updater->job();
         if ($job === null) {
             $updater->cleanStale();
+        }
+        $inspection = new Inspection($installation);
+        $checked = $inspection->last();
+        if ($job === null && Inspection::stale($checked, $version, $this->app->now())) {
+            $checked = $inspection->run($version, $this->app->now());
+            $inspection->keep($checked);
         }
 
         $list = array_map(static fn (array $release): array => [
@@ -241,6 +293,14 @@ final class UpdatesController
             ], $backups->list()),
             'job' => $job === null ? null : Updater::public($job),
             'last' => $updater->last(),
+            'inspection' => $checked,
+            'quarantine' => array_map(static fn (array $entry): array => [
+                'id' => $entry['id'],
+                'path' => $entry['path'],
+                'kind' => $entry['kind'],
+                'size' => $entry['size'],
+                'movedAt' => $entry['movedAt'],
+            ], $this->quarantine()->list()),
         ];
     }
 
@@ -252,6 +312,18 @@ final class UpdatesController
             throw new HttpError(403, 'update_other_page', 'This update was started on another page.');
         }
         return $token;
+    }
+
+    private function assertNoJob(): void
+    {
+        if ($this->updater()->job() !== null) {
+            throw new HttpError(409, 'update_running', 'An update is under way.');
+        }
+    }
+
+    private function quarantine(): Quarantine
+    {
+        return new Quarantine($this->installation());
     }
 
     private function assertEnabled(): void
