@@ -133,6 +133,65 @@ final class AiService
             . trim($sample) . "\n\"\"\"\n";
     }
 
+    /** How a cover is redrawn at a better quality without changing it. */
+    public const ENHANCE_INSTRUCTIONS = <<<'TEXT'
+        Recreate this exact book cover as a clean, sharp, high-resolution original, as if it came from the publisher's print file.
+        Keep everything exactly as it is: every word and letter, the typefaces, the layout and positions, the illustration or photograph, the colours and the proportions. Do not add, remove, move, restyle or translate anything.
+        Only restore the quality: remove blur, noise, compression artifacts, moiré and scanning defects, straighten and flatten a scanned cover, and render the lettering crisply.
+        TEXT;
+
+    /**
+     * The book's cover redrawn at a better quality, as it is, or with only
+     * the changes the reader asks for (a publisher's logo, a price sticker,
+     * stains of a scan taken off).
+     *
+     * @return array{bytes: string, prompt: string}
+     * @throws AiFailure
+     */
+    public function enhanceCover(string $image, ?string $notes): array
+    {
+        $prompt = self::ENHANCE_INSTRUCTIONS;
+        if ($notes !== null && trim($notes) !== '') {
+            $prompt .= "\nChange only this, as the reader asks: " . trim($notes) . "\nEverything else stays exactly as it is.\n";
+        }
+        $size = @getimagesizefromstring($image);
+        $ratio = $size === false || $size[0] <= 0 ? 1.5 : $size[1] / $size[0];
+        $options = [
+            'size' => $ratio >= 1.2 ? '1024x1536' : ($ratio <= 0.83 ? '1536x1024' : '1024x1024'),
+            'quality' => 'high',
+            'input_fidelity' => 'high',
+        ];
+        try {
+            return ['bytes' => $this->openAi->editImage($prompt, $image, $options), 'prompt' => $prompt];
+        } catch (AiFailure $failure) {
+            if ($failure->reason !== 'request_failed') {
+                throw $failure;
+            }
+            // Not every image model takes input_fidelity.
+            unset($options['input_fidelity']);
+            error_log('[Foliore] AI cover enhancement again without input_fidelity: ' . ($failure->detail ?? ''));
+            return ['bytes' => $this->openAi->editImage($prompt, $image, $options), 'prompt' => $prompt];
+        }
+    }
+
+    /**
+     * What a cover designer should know about the book, researched on the
+     * web before its covers are drawn: genre, setting, tone, motifs, how its
+     * genre's covers usually look, and a typographic direction.
+     *
+     * @throws AiFailure
+     */
+    public function coverBrief(array $draft): string
+    {
+        $user = "Research this book for its cover.\n" . self::describe($draft);
+        $payload = self::payload($this->openAi->response(self::responsesBody(CoverDesign::BRIEF_INSTRUCTIONS, $user, 'foliore_cover_brief', CoverDesign::briefSchema())));
+        $brief = is_string($payload['brief'] ?? null) ? trim($payload['brief']) : '';
+        if ($brief === '') {
+            throw new AiFailure('request_failed', 'Empty cover brief');
+        }
+        return mb_substr($brief, 0, CoverDesign::MAX_BRIEF);
+    }
+
     /** A book already filled in, in one line, as an example of the batch's style. */
     private static function summarize(array $book): string
     {
@@ -226,22 +285,26 @@ final class AiService
      * @return array{bytes: string, prompt: string}
      * @throws AiFailure
      */
-    public function generateCover(array $draft, string $prompt, string $style, ?array $reference, ?string $model = null, array $set = []): array
+    public function generateCover(array $draft, string $prompt, string $style, ?array $reference, ?string $model = null, array $set = [],
+        ?string $brief = null, array $tags = [], ?string $notes = null): array
     {
-        $lines = [
-            $prompt,
-            '',
+        $series = trim((string) ($draft['seriesName'] ?? ''));
+        // The instructions are the same for every cover; what is kept with a cover (and followed by the next ones) is the rest.
+        $lines = trim($prompt) === '' ? [] : [trim($prompt), ''];
+        array_push($lines,
             'Book:',
             'Title: ' . $draft['title'],
             'Author(s): ' . implode(', ', $draft['authors']),
-            'Series: ' . ($draft['seriesName'] ?? '') . (($draft['seriesIndex'] ?? null) === null ? '' : ' #' . self::seriesIndex($draft['seriesIndex'])),
+            'Series: ' . $series . (($draft['seriesIndex'] ?? null) === null ? '' : ' #' . self::seriesIndex($draft['seriesIndex'])),
             'About, spoiler-free: ' . ($draft['description'] ?? ''),
-            'Target style for this option: ' . $style,
-            'Create one finished ebook cover image in a strict 2:3 vertical ratio.',
-            'Avoid tiny illegible lettering. Prefer a polished cover-ready composition.',
-        ];
+        );
+        array_push($lines, ...CoverDesign::direction($brief, $tags, $notes));
+        array_push($lines, '', 'Direction for this version: ' . $style);
+        if (count($set) > 1 || $series !== '') {
+            array_push($lines, '', CoverDesign::SERIES);
+        }
         if (count($set) > 1) {
-            array_push($lines, '', 'This cover is one of a set of ' . count($set) . ' covers that must look like one series:');
+            $lines[] = 'The covers of this set, in order:';
             foreach ($set as $index => $title) {
                 $lines[] = ($index + 1) . '. ' . $title;
             }
@@ -250,21 +313,23 @@ final class AiService
             array_push($lines, '', 'Series visual reference to follow in spirit, without copying:',
                 'Reference book: ' . $reference['title'], 'Reference style: ' . $reference['style'], 'Reference prompt: ' . $reference['prompt']);
         }
-        $final = implode("\n", $lines) . "\n";
+        array_push($lines, '', 'A strict 2:3 vertical ratio, the cover filling the whole image.');
+        $kept = implode("\n", $lines) . "\n";
+        $final = CoverDesign::INSTRUCTIONS . "\n\n" . $kept;
         if ($model === null) {
-            return ['bytes' => $this->openAi->image($final), 'prompt' => $final];
+            return ['bytes' => $this->openAi->image($final), 'prompt' => $kept];
         }
         $sibling = $final . "\nThe attached image is the cover chosen for another book of this set. Draw this book's cover as its sibling: "
-            . 'keep the same typography and lettering placement, layout grid, palette family, illustration technique, framing and level of detail; '
-            . "change only the scene or motif so it fits this book, and the title, author and number shown on it. Do not copy the attached book's title.\n";
+            . 'keep the same typography and lettering placement, layout grid, palette family, illustration technique, recurring graphic element, framing and level of detail; '
+            . "change only the motif so it fits this book's own story, the title and author, and the volume's number or mark if the attached cover shows one. Do not copy the attached book's title.\n";
         try {
-            return ['bytes' => $this->openAi->editImage($sibling, $model), 'prompt' => $final];
+            return ['bytes' => $this->openAi->editImage($sibling, $model), 'prompt' => $kept];
         } catch (AiFailure $failure) {
             if ($failure->reason !== 'request_failed') {
                 throw $failure;
             }
             error_log('[Foliore] AI cover from the model image failed, drawing from words: ' . ($failure->detail ?? ''));
-            return ['bytes' => $this->openAi->image($final), 'prompt' => $final];
+            return ['bytes' => $this->openAi->image($final), 'prompt' => $kept];
         }
     }
 

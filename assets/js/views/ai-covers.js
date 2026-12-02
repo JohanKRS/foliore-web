@@ -1,27 +1,140 @@
 // The app's cover dialog (CoverGenerationDialog) with an OpenAI API key:
-// find covers already published for the book, or draw two new ones in
-// different styles. Found covers are downloaded and checked by this server
-// one at a time; each new cover is one request, so both arrive as they are
-// ready. Using one replaces the book's cover right away, as in the app.
+// find covers already published for the book, draw from one to four new
+// ones, or redraw the cover the book has at a better quality. A new cover
+// starts from what the AI learns about the book on the web and from the
+// style tags and notes the person chose; it never starts from the cover in
+// the library. Using one replaces the book's cover right away, as in the app.
 
 import { html, useEffect, useRef, useState } from '../lib.js';
 import { api, apiUrl } from '../api.js';
 import { t } from '../i18n.js';
-import { Dialog } from './common.js';
-import { AiError, AiWorking, PromptEditor, SourceSwitch } from './ai.js';
+import { ChoiceGroup, Dialog } from './common.js';
+import { AiDataNotice, AiError, AiWorking, FINAL_FAILURES, SourceSwitch } from './ai.js';
 
-// Option A and B take turns between two pairs of styles, so "Generate new ones" looks different.
-const STYLES = [['ai.styleA', 'ai.styleB'], ['ai.styleAAlt', 'ai.styleBAlt']];
-let round = 0;
-let coverPrompt = null;
+/** Covers drawn at the same time: each one holds one of the host's PHP processes for up to a minute or two. */
+export const COVERS_AT_ONCE = 2;
+/** The style tags (CoverDesign::TAGS), which mix. */
+const TAGS = ['classic', 'retro', 'typographic', 'minimal', 'illustrated', 'photographic', 'painterly', 'collage',
+  'modernist', 'artdeco', 'pulp', 'gothic', 'printmaking', 'surreal', 'abstract', 'playful'];
+/** The kinds of idea of the versions drawn together (CoverDesign::VERSIONS), taken in turns. */
+const VERSIONS = ['symbol', 'lettering', 'place', 'pattern', 'metaphor', 'detail'];
+const COUNTS = [1, 2, 3, 4];
+let turn = 0;
 
-function CoverOption({ bookId, label, note, candidate, selected, onSelect }) {
+/** The next kinds of idea, so "Generate new ones" brings other ones. */
+export function nextVersions(count) {
+  const keys = Array.from({ length: count }, (_, index) => VERSIONS[(turn + index) % VERSIONS.length]);
+  turn += count;
+  return keys;
+}
+
+// The tags, notes and counts stay as chosen while the page is open, for one book and for a series.
+const kept = { tags: [], notes: '', versions: 2, sets: 2 };
+
+export function useCoverChoices() {
+  const [choices, setChoices] = useState(() => ({ ...kept }));
+  return [choices, (change) => {
+    Object.assign(kept, change);
+    setChoices((current) => ({ ...current, ...change }));
+  }];
+}
+
+/** What a cover request sends of the person's choices. */
+export const styleOf = (choices) => ({ tags: choices.tags, notes: choices.notes.trim() || undefined });
+
+// What the AI learned about each book on the web, asked once per book while the page is open.
+const briefs = new Map();
+
+/**
+ * The research the covers of a book start from. Without it a cover is still
+ * drawn from the book's details; only a failure every request would meet
+ * stops the covers.
+ */
+export async function coverBrief(bookId, metadata) {
+  const key = JSON.stringify([bookId, metadata.title, metadata.authors, metadata.seriesName]);
+  if (!briefs.has(key)) {
+    briefs.set(key, api('ai/cover-brief', { id: bookId, metadata }).then((result) => result.brief, (failure) => {
+      briefs.delete(key);
+      throw failure;
+    }));
+  }
+  try {
+    return await briefs.get(key);
+  } catch (failure) {
+    if (FINAL_FAILURES.has(failure.code)) throw failure;
+    return null;
+  }
+}
+
+/**
+ * Runs work for each item, a few at a time; when work answers false, the
+ * items not started yet are left. Answers the items left.
+ */
+export async function inTurns(items, limit, work) {
+  const queue = [...items];
+  let going = true;
+  const worker = async () => {
+    while (going && queue.length) {
+      if ((await work(queue.shift())) === false) going = false;
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, queue.length) }, worker));
+  return queue;
+}
+
+/** The style tags to mix and the person's notes, open until they close it. */
+export function CoverStyle({ id, choices, onChange, disabled }) {
+  const [open, setOpen] = useState(true);
+  const toggle = (key) => onChange({ tags: choices.tags.includes(key) ? choices.tags.filter((tag) => tag !== key) : [...choices.tags, key] });
+  const summary = [...choices.tags.map((key) => t(`ai.tag.${key}`)), choices.notes.trim() ? t('ai.withNotes') : null].filter(Boolean).join(', ');
   return html`
-    <button type="button" class=${`cover-option ${selected ? 'selected' : ''}`} aria-pressed=${selected}
-      disabled=${!candidate} onClick=${onSelect}>
+    <section class="cover-style">
+      <button type="button" class="cover-style-toggle" aria-expanded=${open} aria-controls=${`${id}-style`} onClick=${() => setOpen(!open)}>
+        <span class="icon icon-palette" aria-hidden="true"></span>
+        <span class="cover-style-title">${t('ai.styleHeading')}</span>
+        ${!open && html`<span class="cover-style-summary">${summary || t('ai.styleFree')}</span>`}
+        <span class=${`icon ${open ? 'icon-expand-less' : 'icon-expand-more'}`} aria-hidden="true"></span>
+      </button>
+      ${open && html`
+        <div id=${`${id}-style`} class="cover-style-body">
+          <p class="hint">${t('ai.styleHint')}</p>
+          <div class="style-tags" role="group" aria-label=${t('ai.styleHeading')}>
+            ${TAGS.map((key) => {
+              const on = choices.tags.includes(key);
+              return html`
+                <button type="button" key=${key} class="style-tag" aria-pressed=${on} disabled=${disabled} onClick=${() => toggle(key)}>
+                  ${on && html`<span class="icon icon-check" aria-hidden="true"></span>`}${t(`ai.tag.${key}`)}
+                </button>`;
+            })}
+          </div>
+          <div class="field">
+            <label for=${`${id}-notes`}>${t('ai.notesLabel')}</label>
+            <textarea id=${`${id}-notes`} rows="3" maxlength="1000" placeholder=${t('ai.notesPlaceholder')} value=${choices.notes}
+              disabled=${disabled} onInput=${(event) => onChange({ notes: event.currentTarget.value })}></textarea>
+          </div>
+        </div>`}
+    </section>`;
+}
+
+/** How many versions, or series sets, to draw at once. */
+export function CountPicker({ name, label, value, onChange, disabled, hint }) {
+  return html`
+    <div class="cover-count">
+      <${ChoiceGroup} name=${name} label=${label} value=${value} disabled=${disabled} onChange=${onChange}
+        options=${COUNTS.map((count) => ({ value: count, label: String(count) }))} />
+      <span class="ai-ratio">${t('ai.aspectRatio')}</span>
+      ${hint && html`<p class="hint">${hint}</p>`}
+    </div>`;
+}
+
+function CoverOption({ bookId, label, note, candidate, src, selected, onSelect }) {
+  const image = candidate ? apiUrl('ai/candidate', { book: bookId, id: candidate.id }) : src;
+  return html`
+    <button type="button" class=${`cover-option ${selected ? 'selected' : ''}`} aria-pressed=${onSelect ? selected : undefined}
+      disabled=${!candidate || !onSelect} onClick=${onSelect}>
       <span class="cover-option-frame">
-        ${candidate
-          ? html`<img src=${apiUrl('ai/candidate', { book: bookId, id: candidate.id })} alt=${label} />`
+        ${image
+          ? html`<img src=${image} alt=${label} />`
           : html`<span class="cover-option-empty"><strong>${label}</strong><span>${note}</span></span>`}
         ${selected && html`<span class="cover-option-badge">${t('ai.optionSelected')}</span>`}
       </span>
@@ -30,14 +143,20 @@ function CoverOption({ bookId, label, note, candidate, selected, onSelect }) {
     </button>`;
 }
 
-export function AiCoverDialog({ bookId, draft, onUsed, onClose }) {
+const optionNote = (option) => (option.state === 'pending' ? t('ai.optionPending')
+  : option.state === 'running' ? t('ai.optionGenerating')
+    : option.state === 'failed' ? t('aiBatch.failed') : t(`ai.version.${option.version}`));
+
+export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose }) {
   const [mode, setMode] = useState('generate');
-  const [prompt, setPrompt] = useState(() => coverPrompt ?? t('ai.coverDefaultPrompt'));
-  const [editing, setEditing] = useState(false);
+  const [choices, change] = useCoverChoices();
   const [reference, setReference] = useState(null);
+  const [follow, setFollow] = useState(false);
   const [options, setOptions] = useState([]);
   const [found, setFound] = useState(null);
-  const [selected, setSelected] = useState({ generate: null, find: null });
+  const [enhanced, setEnhanced] = useState(null);
+  const [changes, setChanges] = useState('');
+  const [selected, setSelected] = useState({ generate: null, find: null, enhance: null });
   const [busy, setBusy] = useState(null);
   const [checking, setChecking] = useState(null);
   const [error, setError] = useState(null);
@@ -52,27 +171,47 @@ export function AiCoverDialog({ bookId, draft, onUsed, onClose }) {
   const choose = (which, id) => setSelected((current) => ({ ...current, [which]: id }));
 
   async function generate() {
-    const styles = STYLES[round % 2].map((key) => t(key));
-    round += 1;
-    const pending = [{ key: 'a', label: t('ai.optionA'), style: styles[0] }, { key: 'b', label: t('ai.optionB'), style: styles[1] }];
-    setOptions(pending.map((option) => ({ ...option, state: 'running', candidate: null })));
+    const pending = nextVersions(choices.versions).map((version, index) => ({
+      key: `${turn}-${index}`, number: index + 1, version, state: 'pending', candidate: null,
+    }));
+    const update = (key, change) => setOptions((current) => current.map((option) => (option.key === key ? { ...option, ...change } : option)));
+    setOptions(pending);
     choose('generate', null);
     setError(null);
+    setBusy('brief');
+    let brief = null;
+    try {
+      brief = await coverBrief(bookId, draft);
+    } catch (failure) {
+      if (!alive.current) return;
+      setError(failure);
+      setOptions((current) => current.map((option) => ({ ...option, state: 'failed' })));
+      setBusy(null);
+      return;
+    }
+    if (!alive.current) return;
     setBusy('generate');
-    const update = (key, change) => setOptions((current) => current.map((option) => (option.key === key ? { ...option, ...change } : option)));
-    await Promise.all(pending.map(async (option) => {
+    await inTurns(pending, COVERS_AT_ONCE, async (option) => {
+      if (!alive.current) return false;
+      update(option.key, { state: 'running' });
       try {
-        const { candidate } = await api('ai/generate-cover', { id: bookId, metadata: draft, prompt, style: option.style });
-        if (!alive.current) return;
+        const { candidate } = await api('ai/generate-cover', {
+          id: bookId, metadata: draft, version: option.version, brief, ...styleOf(choices), followReference: follow || undefined,
+        });
+        if (!alive.current) return false;
         update(option.key, { state: 'done', candidate });
         setSelected((current) => (current.generate ? current : { ...current, generate: candidate.id }));
+        return true;
       } catch (failure) {
-        if (!alive.current) return;
+        if (!alive.current) return false;
         update(option.key, { state: 'failed' });
         setError(failure);
+        return !FINAL_FAILURES.has(failure.code);
       }
-    }));
-    if (alive.current) setBusy(null);
+    });
+    if (!alive.current) return;
+    setOptions((current) => current.map((option) => (option.state === 'pending' ? { ...option, state: 'failed' } : option)));
+    setBusy(null);
   }
 
   async function find() {
@@ -111,6 +250,22 @@ export function AiCoverDialog({ bookId, draft, onUsed, onClose }) {
     setBusy(null);
   }
 
+  async function enhance() {
+    setBusy('enhance');
+    setError(null);
+    setEnhanced(null);
+    choose('enhance', null);
+    try {
+      const { candidate } = await api('ai/enhance-cover', { id: bookId, notes: changes.trim() || undefined });
+      if (!alive.current) return;
+      setEnhanced(candidate);
+      choose('enhance', candidate.id);
+    } catch (failure) {
+      if (alive.current) setError(failure);
+    }
+    if (alive.current) setBusy(null);
+  }
+
   async function use() {
     const candidate = selected[mode];
     setBusy('use');
@@ -126,48 +281,59 @@ export function AiCoverDialog({ bookId, draft, onUsed, onClose }) {
     }
   }
 
-  const changePrompt = (value) => {
-    coverPrompt = value;
-    setPrompt(value);
-  };
   const working = busy !== null;
-  const shownOptions = options.length ? options : [
-    { key: 'a', label: t('ai.optionA'), state: 'pending' },
-    { key: 'b', label: t('ai.optionB'), state: 'pending' },
-  ];
-  const optionNote = (option) => (option.state === 'pending' ? t('ai.optionPending')
-    : option.state === 'running' ? t('ai.optionGenerating') : option.style);
+  const ready = options.filter((option) => ['done', 'failed'].includes(option.state)).length;
+  const shownOptions = options.length ? options : Array.from({ length: choices.versions }, (_, index) => ({ key: `empty-${index}`, number: index + 1, state: 'pending' }));
+  const modes = [{ value: 'find', label: t('ai.modeFind') }, { value: 'generate', label: t('ai.modeGenerate') }];
+  if (coverSrc) modes.push({ value: 'enhance', label: t('ai.modeEnhance') });
+  const title = mode === 'find' ? t('ai.findTitle') : mode === 'enhance' ? t('ai.enhanceTitle') : t('ai.coverTitle');
 
   return html`
-    <${Dialog} title=${mode === 'find' ? t('ai.findTitle') : t('ai.coverTitle')} onClose=${onClose} className="wide ai-cover-dialog">
-      <div class="ai-cover-head">
-        <${SourceSwitch} value=${mode} disabled=${working} onChange=${setMode} options=${[
-          { value: 'find', label: t('ai.modeFind') },
-          { value: 'generate', label: t('ai.modeGenerate') },
-        ]} />
-        <span class="ai-ratio">${t('ai.aspectRatio')}</span>
-      </div>
+    <${Dialog} title=${title} onClose=${onClose} className="wide ai-cover-dialog">
+      <${SourceSwitch} value=${mode} disabled=${working} onChange=${setMode} options=${modes} />
 
-      ${busy === 'generate' && html`<${AiWorking} label=${t('ai.progressCovers')} />`}
+      ${busy === 'brief' && html`<${AiWorking} label=${t('ai.researching')} hint=${t('ai.researchingHint')} />`}
+      ${busy === 'generate' && html`
+        <${AiWorking} label=${t('aiBatch.progressSeries', { done: ready, total: options.length })} hint=${t('aiBatch.progressSeriesHint')} />`}
+      ${busy === 'enhance' && html`<${AiWorking} label=${t('ai.enhancing')} hint=${t('aiBatch.progressSeriesHint')} />`}
       ${busy === 'find' && html`
         <${AiWorking} label=${checking ? t('ai.checkingCovers', { done: checking.done, total: checking.total }) : t('ai.progressFinding')} />`}
 
-      <p class="small muted">${t('ai.disclosure')}</p>
-      ${mode === 'find'
-        ? html`<p class="muted">${t('ai.findDescription')}</p>`
-        : html`
-          <${PromptEditor} id=${`${bookId}-cover-prompt`} label=${t('ai.coverPromptLabel')} value=${prompt} onChange=${changePrompt}
-            open=${editing} onToggle=${() => setEditing(!editing)} disabled=${working} />
-          ${reference && html`<p class="small muted">${t('ai.seriesReference', { title: reference.title })}</p>`}`}
+      ${mode === 'find' && html`<p class="muted">${t('ai.findDescription')}</p>`}
+      ${mode === 'generate' && html`
+        <p class="muted">${t('ai.generateDescription')}</p>
+        <${CoverStyle} id=${`${bookId}-cover`} choices=${choices} onChange=${change} disabled=${working} />
+        <${CountPicker} name="cover-versions" label=${t('ai.versionsLabel')} value=${choices.versions} disabled=${working}
+          onChange=${(versions) => change({ versions })} />
+        ${reference && html`
+          <label class="check-row cover-follow">
+            <input type="checkbox" checked=${follow} disabled=${working} onChange=${(event) => setFollow(event.currentTarget.checked)} />
+            <span>${t('ai.followReference', { title: reference.title })}</span>
+          </label>`}`}
+      ${mode === 'enhance' && html`
+        <p class="muted">${t('ai.enhanceDescription')}</p>
+        <div class="field cover-changes">
+          <label for=${`${bookId}-cover-changes`}>${t('ai.enhanceChangesLabel')}</label>
+          <textarea id=${`${bookId}-cover-changes`} rows="2" maxlength="1000" placeholder=${t('ai.enhanceChangesPlaceholder')}
+            value=${changes} disabled=${working} onInput=${(event) => setChanges(event.currentTarget.value)}></textarea>
+          <p class="hint">${t('ai.enhanceChangesHint')}</p>
+        </div>`}
 
       ${error && html`<${AiError} error=${error} />`}
 
       ${mode === 'generate' && html`
-        <div class="cover-options two">
+        <div class=${`cover-options count-${shownOptions.length}`}>
           ${shownOptions.map((option) => html`
-            <${CoverOption} key=${option.key} bookId=${bookId} label=${option.label} note=${optionNote(option)} candidate=${option.candidate}
-              selected=${Boolean(option.candidate) && selected.generate === option.candidate.id}
+            <${CoverOption} key=${option.key} bookId=${bookId} label=${t('ai.versionNumber', { number: option.number })} note=${optionNote(option)}
+              candidate=${option.candidate} selected=${Boolean(option.candidate) && selected.generate === option.candidate.id}
               onSelect=${() => choose('generate', option.candidate.id)} />`)}
+        </div>`}
+      ${mode === 'enhance' && html`
+        <div class="cover-options count-2">
+          <${CoverOption} bookId=${bookId} label=${t('ai.currentCover')} src=${coverSrc} />
+          <${CoverOption} bookId=${bookId} label=${t('ai.enhancedCover')} candidate=${enhanced}
+            note=${busy === 'enhance' ? t('ai.optionGenerating') : enhanced ? t('lookup.coverResolution', { width: enhanced.width, height: enhanced.height }) : t('ai.optionPending')}
+            selected=${Boolean(enhanced) && selected.enhance === enhanced.id} onSelect=${() => choose('enhance', enhanced.id)} />
         </div>`}
       ${mode === 'find' && found !== null && found.length === 0 && busy !== 'find' && html`<p class="muted">${t('ai.findEmpty')}</p>`}
       ${mode === 'find' && found && found.length > 0 && html`
@@ -178,18 +344,23 @@ export function AiCoverDialog({ bookId, draft, onUsed, onClose }) {
               selected=${selected.find === candidate.id} onSelect=${() => choose('find', candidate.id)} />`)}
         </div>`}
 
+      <${AiDataNotice} kind=${mode === 'find' ? 'text' : 'image'} />
       <div class="actions">
-        ${mode === 'find'
-          ? html`
-            <button type="button" class="button" disabled=${working} onClick=${find}>
-              <span class="icon icon-auto-awesome" aria-hidden="true"></span>
-              ${busy === 'find' ? t('ai.finding') : found && found.length ? t('ai.findAgain') : t('ai.find')}
-            </button>`
-          : html`
-            <button type="button" class="button" disabled=${working || prompt.trim() === ''} onClick=${generate}>
-              <span class="icon icon-auto-awesome" aria-hidden="true"></span>
-              ${busy === 'generate' ? t('ai.generating') : options.length ? t('ai.regenerate') : t('ai.generate')}
-            </button>`}
+        ${mode === 'find' && html`
+          <button type="button" class="button" disabled=${working} onClick=${find}>
+            <span class="icon icon-auto-awesome" aria-hidden="true"></span>
+            ${busy === 'find' ? t('ai.finding') : found && found.length ? t('ai.findAgain') : t('ai.find')}
+          </button>`}
+        ${mode === 'generate' && html`
+          <button type="button" class="button" disabled=${working} onClick=${generate}>
+            <span class="icon icon-auto-awesome" aria-hidden="true"></span>
+            ${working && busy !== 'use' ? t('ai.generating') : options.length ? t('ai.regenerate') : t('ai.generateVersions', { count: choices.versions })}
+          </button>`}
+        ${mode === 'enhance' && html`
+          <button type="button" class="button" disabled=${working} onClick=${enhance}>
+            <span class="icon icon-auto-awesome" aria-hidden="true"></span>
+            ${busy === 'enhance' ? t('ai.enhancing') : enhanced ? t('ai.enhanceAgain') : t('ai.enhance')}
+          </button>`}
         <button type="button" class="button primary" disabled=${working || !selected[mode]} onClick=${use}>
           ${busy === 'use' ? t('status.saving') : t('ai.useCover')}
         </button>

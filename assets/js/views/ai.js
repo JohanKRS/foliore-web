@@ -251,7 +251,10 @@ export function AiDataNotice({ kind = 'text' }) {
     </div>`;
 }
 
-/** The two equal buttons the app uses to switch a dialog between sources or modes. */
+/** Failures that the next request would meet as well, so a run of requests stops at them. */
+export const FINAL_FAILURES = new Set(['ai_not_configured', 'ai_key_rejected', 'ai_quota', 'ai_needs_curl', 'not_signed_in']);
+
+/** The equal buttons the app uses to switch a dialog between sources or modes. */
 export function SourceSwitch({ options, value, onChange, disabled = false }) {
   return html`
     <div class="source-switch" role="group">

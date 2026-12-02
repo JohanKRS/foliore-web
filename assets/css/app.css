@@ -4364,7 +4364,8 @@ a.tile.away .tile-text {
 /* The app's pair of equal buttons that switch a dialog between sources or modes. */
 .source-switch {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 10px;
   margin: 0 0 1rem;
 }
@@ -4489,16 +4490,6 @@ a.tile.away .tile-text {
   margin: 0.25rem 0 0.5rem;
 }
 
-.ai-cover-dialog .ai-cover-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 1rem;
-}
-
-.ai-cover-head .source-switch {
-  flex: 1;
-}
-
 .ai-ratio {
   padding-top: 0.6rem;
   font-weight: 600;
@@ -4514,10 +4505,260 @@ a.tile.away .tile-text {
   margin: 1rem 0 0.5rem;
 }
 
-.cover-options.two {
+/* One to four versions of a cover side by side, two to a row on a phone. */
+.cover-options.count-1 {
+  grid-template-columns: minmax(0, 15rem);
+  justify-content: center;
+}
+
+.cover-options.count-2 {
   grid-template-columns: repeat(2, minmax(0, 15rem));
   justify-content: center;
   gap: 16px;
+}
+
+.cover-options.count-3 {
+  grid-template-columns: repeat(3, minmax(0, 13rem));
+  justify-content: center;
+}
+
+.cover-options.count-4 {
+  grid-template-columns: repeat(4, minmax(0, 12rem));
+  justify-content: center;
+}
+
+@media (max-width: 560px) {
+  .cover-options.count-3,
+  .cover-options.count-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* The cover's style: tags that mix and the person's notes, open until closed. */
+.cover-style {
+  margin: 0.5rem 0 0.75rem;
+  padding: 0.15rem 0.85rem;
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  border-radius: 8px;
+}
+
+.cover-style-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.cover-style-toggle .icon {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+.cover-style-toggle .icon-palette {
+  color: var(--primary);
+}
+
+.cover-style-title {
+  font-weight: 600;
+}
+
+.cover-style-summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.cover-style-toggle .icon:last-child {
+  margin-left: auto;
+}
+
+.cover-style-body {
+  padding-bottom: 0.85rem;
+}
+
+.cover-style-body .hint {
+  margin: 0 0 0.6rem;
+}
+
+.style-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.style-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 34px;
+  padding: 0.3rem 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+  border-radius: 999px;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  color: inherit;
+  cursor: pointer;
+}
+
+.style-tag[aria-pressed='true'] {
+  border-color: color-mix(in srgb, var(--primary) 45%, transparent);
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  color: var(--primary);
+}
+
+.style-tag .icon {
+  width: 0.95rem;
+  height: 0.95rem;
+  margin-left: -3px;
+}
+
+.style-tag:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.style-tag:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.cover-style .field {
+  margin: 0.85rem 0 0;
+}
+
+.cover-style textarea,
+.cover-changes textarea {
+  width: 100%;
+  min-height: 4.5rem;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.cover-changes {
+  margin: 0.25rem 0 0.5rem;
+}
+
+.cover-count {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+}
+
+.cover-count .choices {
+  margin: 0;
+}
+
+.cover-count .segmented label {
+  min-width: 44px;
+  justify-content: center;
+  padding: 0.45rem 0.6rem;
+}
+
+.cover-count fieldset:disabled .segmented {
+  opacity: 0.5;
+}
+
+.cover-count .ai-ratio {
+  padding: 0 0 0.6rem;
+}
+
+.cover-count .hint {
+  flex-basis: 100%;
+  margin: 0.25rem 0 0;
+}
+
+.check-row.cover-follow {
+  font-weight: 400;
+  font-size: 14px;
+}
+
+/* A series' sets: each one a row of covers in one look, the kept one tinted. */
+.cover-sets {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.85rem;
+  margin: 1rem 0 0.5rem;
+}
+
+.cover-set {
+  min-width: 0;
+  padding: 0.6rem 0.75rem 0.4rem;
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  border-radius: 8px;
+}
+
+.cover-set.chosen {
+  border-color: color-mix(in srgb, var(--primary) 55%, transparent);
+  background: color-mix(in srgb, var(--primary) 5%, transparent);
+}
+
+.cover-set-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.6rem;
+  min-height: 32px;
+  cursor: pointer;
+}
+
+.cover-set-head input {
+  width: 1.1rem;
+  height: 1.1rem;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+.cover-set-title {
+  font-weight: 600;
+}
+
+.cover-set-idea {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.cover-set-count {
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--primary);
+}
+
+.cover-set-row {
+  display: flex;
+  gap: 12px;
+  padding: 0.6rem 0 0.25rem;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+}
+
+.cover-set-row .series-cover {
+  flex: 0 0 8.5rem;
+  scroll-snap-align: start;
+}
+
+@media (max-width: 560px) {
+  .cover-set-row .series-cover {
+    flex-basis: 7.25rem;
+  }
 }
 
 .cover-option {
@@ -4787,23 +5028,6 @@ a.tile.away .tile-text {
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 0.5rem;
-}
-
-.series-step-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 1rem;
-}
-
-.series-step-head .ai-ratio {
-  padding: 0;
-  font-size: 0.85rem;
-}
-
-.series-source {
-  margin: 0.25rem 0 0;
-  font-size: 14px;
 }
 
 .series-cover {

@@ -91,11 +91,13 @@ final class OpenAi
     /**
      * One image for the prompt drawn from another image (JPEG, PNG or WebP
      * bytes), as PNG bytes: the Images API's edit, which takes it as a
-     * multipart form.
+     * multipart form. $options set other form fields (size, quality,
+     * input_fidelity) over the defaults.
      *
+     * @param array<string, string> $options
      * @throws AiFailure
      */
-    public function editImage(string $prompt, string $image): string
+    public function editImage(string $prompt, string $image, array $options = []): string
     {
         $size = @getimagesizefromstring($image);
         $type = $size === false ? 'image/png' : image_type_to_mime_type($size[2]);
@@ -104,7 +106,7 @@ final class OpenAi
             'image/webp' => 'webp',
             default => 'png',
         };
-        return self::imageBytes($this->post(self::IMAGE_EDITS, [
+        return self::imageBytes($this->post(self::IMAGE_EDITS, $options + [
             'model' => $this->imageModel,
             'prompt' => $prompt,
             'size' => self::IMAGE_SIZE,
