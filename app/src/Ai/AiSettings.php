@@ -15,15 +15,34 @@ use Foliore\Storage\Settings;
 final class AiSettings
 {
     private const API_KEY = 'ai.openai.apiKey';
+    private const TEXT_LANGUAGE = 'ai.textLanguage';
+    /** Tags and the About text in each book's own language, or in the language Foliore is shown in. */
+    public const TEXT_LANGUAGES = ['book', 'app'];
 
     public function __construct(private readonly Settings $settings)
     {
     }
 
-    /** @return array{hasApiKey: bool} */
+    /** @return array{hasApiKey: bool, textLanguage: string} */
     public function status(): array
     {
-        return ['hasApiKey' => $this->settings->get(self::API_KEY) !== null];
+        return ['hasApiKey' => $this->settings->get(self::API_KEY) !== null, 'textLanguage' => $this->textLanguage()];
+    }
+
+    /** 'book' (the default) or 'app'. */
+    public function textLanguage(): string
+    {
+        $value = $this->settings->get(self::TEXT_LANGUAGE);
+        return in_array($value, self::TEXT_LANGUAGES, true) ? $value : 'book';
+    }
+
+    public function saveTextLanguage(string $value): bool
+    {
+        if (!in_array($value, self::TEXT_LANGUAGES, true)) {
+            return false;
+        }
+        $this->settings->set(self::TEXT_LANGUAGE, $value);
+        return true;
     }
 
     /** Printable ASCII without spaces, as OpenAI's keys are. */

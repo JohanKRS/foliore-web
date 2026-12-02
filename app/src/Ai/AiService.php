@@ -22,37 +22,119 @@ final class AiService
     private const METADATA_INSTRUCTIONS = <<<'TEXT'
         You help Foliore prepare clean EPUB metadata.
         Return only JSON matching the schema.
-        Do not invent bibliographic facts. If a field is unknown, preserve the current value or return null.
+        Do not invent bibliographic facts. When a fact cannot be verified, keep the current value if it is plausible, cleaned to the standard below, or return null.
         The description/about field must be elegant, brief, and spoiler-free: do not reveal endings, twists, deaths, secret identities, or late-story revelations.
         Write the description/about with literary quality in the book's general tone and register, using the title, author, existing description, tags, and language as cues. Avoid generic marketing copy, hype, melodrama, cringe, or embarrassing phrasing.
         If there is not enough reliable context to write a genuinely good description/about, preserve the current description or return null. Never fill the field with vague catalog copy, stock phrases, or a generic "invites the reader" summary.
         When the current EPUB metadata is incomplete, ambiguous, missing ISBN, or lacks enough context for the about field, use web search to verify public bibliographic facts from reliable sources before filling fields.
         Prefer publisher, author, library, ISBN registry, Open Library, WorldCat, or other reputable book pages. Do not copy copyrighted blurbs; synthesize a short original about text.
         publishedDate must be only a four-digit year when known.
-        Generate natural-language fields in the EPUB language, especially description/about and tags. If the language field is present, use that language. If it is missing, infer it and return an ISO 639 language code.
         Inspect isbn and every identifier. If any identifier is an ISBN-10 or ISBN-13, return it in isbn.
-        Answer with a single JSON object with these keys: title, subtitle, authors, sortAuthor, language, publisher, publishedDate, description, tags, isbn, seriesName, seriesIndex.
         TEXT;
 
+    private const FIELDS = 'title, subtitle, authors, sortAuthor, language, publisher, publishedDate, description, tags, isbn, seriesName, seriesIndex';
+
+    /**
+     * How several books filled in one request stay alike: one voice, one way
+     * of writing what they share, and no spoilers from one volume in another.
+     */
+    private const BATCH_INSTRUCTIONS = <<<'TEXT'
+        You receive several books at once. Fill in each of them, and return one entry per book with its id exactly as given.
+        Treat them as one set. Books of the same series, or by the same author in the same edition line, must be written the same way: the identical series name and author spelling, consecutive series numbers, the same title pattern, the same publisher form, a shared tag vocabulary (the same genre tags across a series; subject tags only differ when a book's central topic does), and About texts with the same voice, person, tense and length (2 to 4 sentences).
+        The About of a later volume must not reveal how earlier volumes end.
+        One web search about a series can serve all of its books; search again only for what is still unverified.
+        TEXT;
     public function __construct(private readonly OpenAi $openAi)
     {
     }
 
     /**
      * The book's details as the AI fills and corrects them, from the editor's
-     * draft (Fields::sanitize); nothing is saved.
+     * draft (Fields::sanitize); nothing is saved. $textLanguage is the
+     * language for tags and the About text, null for the book's own.
      *
+     * @param list<string> $libraryTags
      * @throws AiFailure
      */
-    public function metadataPreview(array $draft, string $prompt): array
+    public function metadataPreview(array $draft, string $prompt, ?string $textLanguage = null, array $libraryTags = []): array
     {
+        $instructions = self::METADATA_INSTRUCTIONS . "\n" . MetadataStandard::instructions($textLanguage, $libraryTags)
+            . "\nAnswer with a single JSON object with these keys: " . self::FIELDS . '.';
         $user = $prompt . "\n\nCurrent EPUB metadata:\n" . self::describe($draft);
-        $answer = $this->openAi->response(self::responsesBody(self::METADATA_INSTRUCTIONS, $user, 'foliore_metadata', self::metadataSchema()));
+        $answer = $this->openAi->response(self::responsesBody($instructions, $user, 'foliore_metadata', self::metadataSchema()));
         $payload = self::payload($answer);
         if ($payload === null || !is_string($payload['title'] ?? null)) {
             throw new AiFailure('request_failed', 'Empty metadata response');
         }
-        return self::preview($payload, $draft);
+        return MetadataStandard::standardize(self::preview($payload, $draft), $libraryTags);
+    }
+
+    /**
+     * Several books filled in by one request, so they come out alike: the
+     * books of a series get the same series name, title pattern, tags and
+     * voice. $examples are books of the same batch already filled in by an
+     * earlier request, for the style to carry on.
+     *
+     * @param array<string, array> $drafts the books' current metadata by id
+     * @param list<string> $libraryTags
+     * @param list<array> $examples
+     * @return array<string, array> the preview of each book the answer covered, by id
+     * @throws AiFailure
+     */
+    public function metadataBatchPreview(array $drafts, string $prompt, ?string $textLanguage, array $libraryTags, array $examples = []): array
+    {
+        $instructions = self::METADATA_INSTRUCTIONS . "\n" . MetadataStandard::instructions($textLanguage, $libraryTags)
+            . "\n" . self::BATCH_INSTRUCTIONS . "\n"
+            . 'Answer with a single JSON object: {"books":[{"id":"...", ' . self::FIELDS . '}]}, one entry per book.';
+        $parts = [$prompt, '', 'Fill in these ' . count($drafts) . ' books together.'];
+        $number = 0;
+        foreach ($drafts as $id => $draft) {
+            $number++;
+            $parts[] = '';
+            $parts[] = "Book $number (id: $id)";
+            $parts[] = rtrim(self::describe($draft));
+        }
+        if ($examples !== []) {
+            $parts[] = '';
+            $parts[] = 'Books of this batch already filled in by an earlier request. Follow their style, and write what they share in the same way:';
+            foreach ($examples as $example) {
+                $parts[] = '- ' . self::summarize($example);
+            }
+        }
+        $answer = $this->openAi->response(self::responsesBody($instructions, implode("\n", $parts) . "\n", 'foliore_metadata_batch', self::batchSchema()));
+        $payload = self::payload($answer);
+        if ($payload === null || !is_array($payload['books'] ?? null)) {
+            throw new AiFailure('request_failed', 'Empty metadata response');
+        }
+        $previews = [];
+        foreach ($payload['books'] as $entry) {
+            $id = is_array($entry) && is_string($entry['id'] ?? null) ? trim($entry['id']) : '';
+            if (!isset($drafts[$id]) || isset($previews[$id]) || !is_string($entry['title'] ?? null)) {
+                continue;
+            }
+            $previews[$id] = MetadataStandard::standardize(self::preview($entry, $drafts[$id]), $libraryTags);
+        }
+        if ($previews === []) {
+            throw new AiFailure('request_failed', 'Empty metadata response');
+        }
+        return $previews;
+    }
+
+    /** A book already filled in, in one line, as an example of the batch's style. */
+    private static function summarize(array $book): string
+    {
+        $about = (string) ($book['description'] ?? '');
+        return implode(' | ', array_filter([
+            'Title: ' . ($book['title'] ?? ''),
+            ($book['subtitle'] ?? null) ? 'Subtitle: ' . $book['subtitle'] : null,
+            'Authors: ' . implode(', ', $book['authors'] ?? []),
+            'Sort author: ' . ($book['sortAuthor'] ?? ''),
+            'Series: ' . ($book['seriesName'] ?? '') . (($book['seriesIndex'] ?? null) === null ? '' : ' #' . self::seriesIndex($book['seriesIndex'])),
+            'Language: ' . ($book['language'] ?? ''),
+            'Publisher: ' . ($book['publisher'] ?? ''),
+            'Tags: ' . implode(', ', $book['tags'] ?? []),
+            'About: ' . (mb_strlen($about) > 600 ? mb_substr($about, 0, 600) . '…' : $about),
+        ]));
     }
 
     /**
@@ -120,11 +202,18 @@ final class AiService
      * One new cover in the given style, as PNG bytes, and the prompt it was
      * drawn from (kept with the cover as the series' visual reference).
      *
+     * With $model, the image of the cover chosen for another book of the same
+     * set, the new cover is drawn from it as its sibling (an image edit), so
+     * a series keeps one look; if OpenAI cannot draw from an image, it is
+     * drawn from the words alone. $set lists the books of the set, for the
+     * look to suit all of them.
+     *
      * @param array{title: string, style: string, prompt: string}|null $reference
+     * @param list<string> $set
      * @return array{bytes: string, prompt: string}
      * @throws AiFailure
      */
-    public function generateCover(array $draft, string $prompt, string $style, ?array $reference): array
+    public function generateCover(array $draft, string $prompt, string $style, ?array $reference, ?string $model = null, array $set = []): array
     {
         $lines = [
             $prompt,
@@ -132,18 +221,38 @@ final class AiService
             'Book:',
             'Title: ' . $draft['title'],
             'Author(s): ' . implode(', ', $draft['authors']),
-            'Series: ' . ($draft['seriesName'] ?? ''),
+            'Series: ' . ($draft['seriesName'] ?? '') . (($draft['seriesIndex'] ?? null) === null ? '' : ' #' . self::seriesIndex($draft['seriesIndex'])),
             'About, spoiler-free: ' . ($draft['description'] ?? ''),
             'Target style for this option: ' . $style,
             'Create one finished ebook cover image in a strict 2:3 vertical ratio.',
             'Avoid tiny illegible lettering. Prefer a polished cover-ready composition.',
         ];
+        if (count($set) > 1) {
+            array_push($lines, '', 'This cover is one of a set of ' . count($set) . ' covers that must look like one series:');
+            foreach ($set as $index => $title) {
+                $lines[] = ($index + 1) . '. ' . $title;
+            }
+        }
         if ($reference !== null) {
             array_push($lines, '', 'Series visual reference to follow in spirit, without copying:',
                 'Reference book: ' . $reference['title'], 'Reference style: ' . $reference['style'], 'Reference prompt: ' . $reference['prompt']);
         }
         $final = implode("\n", $lines) . "\n";
-        return ['bytes' => $this->openAi->image($final), 'prompt' => $final];
+        if ($model === null) {
+            return ['bytes' => $this->openAi->image($final), 'prompt' => $final];
+        }
+        $sibling = $final . "\nThe attached image is the cover chosen for another book of this set. Draw this book's cover as its sibling: "
+            . 'keep the same typography and lettering placement, layout grid, palette family, illustration technique, framing and level of detail; '
+            . "change only the scene or motif so it fits this book, and the title, author and number shown on it. Do not copy the attached book's title.\n";
+        try {
+            return ['bytes' => $this->openAi->editImage($sibling, $model), 'prompt' => $final];
+        } catch (AiFailure $failure) {
+            if ($failure->reason !== 'request_failed') {
+                throw $failure;
+            }
+            error_log('[Foliore] AI cover from the model image failed, drawing from words: ' . ($failure->detail ?? ''));
+            return ['bytes' => $this->openAi->image($final), 'prompt' => $final];
+        }
     }
 
     /** The draft as the app describes it to the model. */
@@ -244,6 +353,19 @@ final class AiService
             'seriesIndex' => $nullable('number'),
         ];
         return ['type' => 'object', 'additionalProperties' => false, 'properties' => $properties, 'required' => array_keys($properties)];
+    }
+
+    private static function batchSchema(): array
+    {
+        $book = self::metadataSchema();
+        $book['properties'] = ['id' => ['type' => 'string']] + $book['properties'];
+        $book['required'] = array_keys($book['properties']);
+        return [
+            'type' => 'object',
+            'additionalProperties' => false,
+            'properties' => ['books' => ['type' => 'array', 'items' => $book]],
+            'required' => ['books'],
+        ];
     }
 
     private static function coverSearchSchema(): array

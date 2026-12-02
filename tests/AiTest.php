@@ -32,11 +32,11 @@ final class AiTest extends TestCase
         $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
         $call = fn (string $method, string $route, ?array $body = null) => $this->request($app, $method, $route, $body, $cookies, $method === 'POST' ? $csrf : []);
 
-        $this->assertSame(['hasApiKey' => false], self::body($call('GET', 'ai'))['ai']);
+        $this->assertSame(['hasApiKey' => false, 'textLanguage' => 'book'], self::body($call('GET', 'ai'))['ai']);
         $this->assertSame('ai_not_configured', self::errorCode($call('POST', 'ai/metadata', ['id' => $bookId, 'metadata' => ['title' => 'Book'], 'prompt' => 'Fill.'])));
         $this->assertSame('invalid_api_key', self::errorCode($call('POST', 'ai/key', ['apiKey' => 'with spaces in it'])));
         $saved = self::body($call('POST', 'ai/key', ['apiKey' => '  sk-proj-secret-0123456789  ']));
-        $this->assertSame(['hasApiKey' => true], $saved['ai']);
+        $this->assertSame(['hasApiKey' => true, 'textLanguage' => 'book'], $saved['ai']);
         $this->assertSame(['ai'], array_keys($saved));
         $stored = (string) (new Settings(Database::open($app->config()->databasePath())))->get('ai.openai.apiKey');
         $this->assertFalse(str_contains($stored, 'sk-proj'), 'the key is sealed');
@@ -47,7 +47,7 @@ final class AiTest extends TestCase
         $this->assertSame(200, $call('POST', 'ai/metadata', ['id' => $bookId, 'metadata' => ['title' => 'Book'], 'prompt' => 'Fill.'])->status);
         $this->assertSame('sk-proj-secret-0123456789', $this->sent[0]['apiKey']);
 
-        $this->assertSame(['hasApiKey' => false], self::body($call('POST', 'ai/key-clear', []))['ai']);
+        $this->assertSame(['hasApiKey' => false, 'textLanguage' => 'book'], self::body($call('POST', 'ai/key-clear', []))['ai']);
         $this->assertSame('ai_not_configured', self::errorCode($call('POST', 'ai/metadata', ['id' => $bookId, 'metadata' => ['title' => 'Book'], 'prompt' => 'Fill.'])));
     }
 
@@ -77,6 +77,12 @@ final class AiTest extends TestCase
         $this->assertSame('foliore_metadata', $request['body']['text']['format']['name']);
         $text = $request['body']['input'][0]['content'][0]['text'];
         $this->assertTrue(str_starts_with($text, "Fill in the details.\n\nCurrent EPUB metadata:\nTitle: Dom Casmurro\n"));
+        // Every field is rewritten to one standard: Thema tags, BCP 47 languages, the book's own language by default.
+        $instructions = $request['body']['instructions'];
+        $this->assertTrue(str_contains($instructions, 'Rewrite every field to this standard, also the ones that already have a value'));
+        $this->assertTrue(str_contains($instructions, 'Tags follow the Thema subject categories'));
+        $this->assertTrue(str_contains($instructions, "Write description/about and tags in the book's own language"));
+        $this->assertFalse(str_contains($instructions, 'preserve the current value or return null'));
         $this->assertTrue(str_contains($text, "ISBN candidates from identifiers: 9788535902778\n"));
 
         // Failures are explained, with OpenAI's own words when there are no better ones.
@@ -177,6 +183,118 @@ final class AiTest extends TestCase
         $this->assertSame('ai_cover_expired', self::errorCode($call('POST', 'ai/use-cover', ['id' => $first, 'candidate' => $next['id']])), 'a cover belongs to its book');
     }
 
+    public function testBatchFillsASeriesTogether(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $ids = [];
+        foreach (['one' => 'saga 1 - the first map (epub)', 'two' => 'The Second Map', 'three' => 'Third'] as $key => $title) {
+            $ids[$key] = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => $title, 'identifier' => "urn:uuid:$key", 'text' => "Text $key."]));
+        }
+        $this->assertSame(200, $call('POST', 'books/update', ['id' => $ids['three'], 'metadata' => ['title' => 'Third', 'authors' => ['A. Lovelace'],
+            'tags' => ['Ficção científica', 'Viagens'], 'description' => 'Old text.']])->status);
+
+        $book = static fn (string $id, string $title, float $index, array $tags, string $language): array => ['id' => $id, 'title' => $title, 'subtitle' => null,
+            'authors' => ['Ada Lovelace'], 'sortAuthor' => 'Lovelace, Ada', 'language' => $language, 'publisher' => 'Editora Exemplo', 'publishedDate' => '2021',
+            'description' => "About $title.", 'tags' => $tags, 'isbn' => null, 'seriesName' => 'A Saga dos Mapas', 'seriesIndex' => $index];
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['books' => [
+            $book($ids['two'], 'O Segundo Mapa', 2, ['ficcao cientifica', 'Aventura.'], 'pt_BR'),
+            $book($ids['one'], 'O Primeiro Mapa', 1, ['Ficção científica', 'aventura', 'Aventura', 'Mapas', 'Ilhas', 'Mar', 'Navios'], 'pt-BR'),
+            $book('someone-else', 'Not asked for', 9, [], 'en'),
+        ]])];
+        $answer = self::body($call('POST', 'ai/metadata-batch', ['ids' => [$ids['one'], $ids['two']], 'prompt' => 'Fill these in.',
+            'examples' => [['title' => 'O Mapa Zero', 'seriesName' => 'A Saga dos Mapas', 'seriesIndex' => 0, 'tags' => ['Ficção científica']], 'not a book']]))['books'];
+
+        $this->assertSame([$ids['one'], $ids['two']], array_column($answer, 'id'), 'in the order asked, only the books asked for');
+        $this->assertSame('saga 1 - the first map (epub)', $answer[0]['current']['title'], 'what the book has now, to compare');
+        $first = $answer[0]['preview'];
+        $this->assertSame('O Primeiro Mapa', $first['title']);
+        $this->assertSame(['Ficção científica', 'Aventura', 'Mapas', 'Ilhas', 'Mar', 'Navios'], $first['tags'], 'six tags at most, no repeats');
+        $this->assertSame('pt-BR', $answer[1]['preview']['language'], 'a language written another way becomes its code');
+        $this->assertSame(['Ficção científica', 'Aventura'], $answer[1]['preview']['tags'], 'the library\'s spelling, first letter capitalized, no trailing dot');
+        $this->assertSame(2.0, (float) $answer[1]['preview']['seriesIndex']);
+
+        $request = $this->sent[0];
+        $this->assertSame('foliore_metadata_batch', $request['body']['text']['format']['name']);
+        $this->assertSame(['id', 'title'], array_slice($request['body']['text']['format']['schema']['properties']['books']['items']['required'], 0, 2));
+        $instructions = $request['body']['instructions'];
+        $this->assertTrue(str_contains($instructions, 'Treat them as one set.'));
+        $this->assertTrue(str_contains($instructions, 'Tags already used in this library: Ficção científica, Viagens.'));
+        $text = $request['body']['input'][0]['content'][0]['text'];
+        $this->assertTrue(str_starts_with($text, "Fill these in.\n\nFill in these 2 books together.\n\nBook 1 (id: {$ids['one']})\nTitle: saga 1 - the first map (epub)\n"), $text);
+        $this->assertTrue(str_contains($text, "Book 2 (id: {$ids['two']})\nTitle: The Second Map\n"));
+        $this->assertTrue(str_contains($text, "Follow their style, and write what they share in the same way:\n- Title: O Mapa Zero | Authors:  | Sort author:  | Series: A Saga dos Mapas #0 |"), $text);
+
+        // Nothing is saved until the person applies the previews.
+        $stored = $this->request($app, 'GET', 'books/get', null, $cookies, [], '203.0.113.7', ['id' => $ids['two']]);
+        $this->assertSame('The Second Map', self::body($stored)['book']['title']);
+
+        // A book the answer left out has no preview; too many books, or a book in the Trash, are refused.
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['books' => [$book($ids['three'], 'Terceiro', 3, [], 'pt-BR')]])];
+        $answer = self::body($call('POST', 'ai/metadata-batch', ['ids' => [$ids['two'], $ids['three']], 'prompt' => 'Fill.']))['books'];
+        $this->assertSame([null, 'Terceiro'], [$answer[0]['preview'], $answer[1]['preview']['title']]);
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/metadata-batch', ['ids' => array_fill(0, 5, $ids['one']), 'prompt' => 'Fill.'])));
+        $this->assertSame(200, $call('POST', 'books/trash', ['ids' => [$ids['three']]])->status);
+        $this->assertSame('book_not_found', self::errorCode($call('POST', 'ai/metadata-batch', ['ids' => [$ids['three']], 'prompt' => 'Fill.'])));
+        $this->assertSame(2, count($this->sent), 'refused requests never reach OpenAI');
+    }
+
+    public function testTextLanguageSetting(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/text-language', ['value' => 'klingon'])));
+        $this->assertSame(['hasApiKey' => true, 'textLanguage' => 'app'], self::body($call('POST', 'ai/text-language', ['value' => 'app']))['ai']);
+        $empty = ['title' => 'Book', 'subtitle' => null, 'authors' => [], 'sortAuthor' => null, 'language' => 'en', 'publisher' => null,
+            'publishedDate' => null, 'description' => null, 'tags' => [], 'isbn' => null, 'seriesName' => null, 'seriesIndex' => null];
+        $this->answers[] = ['status' => 200, 'body' => self::answer($empty)];
+        $call('POST', 'ai/metadata', ['id' => $bookId, 'metadata' => ['title' => 'Book'], 'prompt' => 'Fill.', 'uiLanguage' => 'pt-BR']);
+        $this->assertTrue(str_contains($this->sent[0]['body']['instructions'], '(pt-BR), even when the book is in another language.'));
+        $this->assertSame(['hasApiKey' => true, 'textLanguage' => 'book'], self::body($call('POST', 'ai/text-language', ['value' => 'book']))['ai']);
+    }
+
+    public function testSeriesCoversAreDrawnFromTheModel(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $first = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Volume One', 'identifier' => 'urn:uuid:one']));
+        $second = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Volume Two', 'identifier' => 'urn:uuid:two', 'text' => 'Another text.']));
+        $model = self::jpeg(512, 768, [90, 30, 30]);
+        $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode($model)]]])];
+        $chosen = self::body($call('POST', 'ai/generate-cover', ['id' => $first, 'metadata' => ['title' => 'Volume One', 'seriesName' => 'The Saga'],
+            'prompt' => 'Covers for a series.', 'style' => 'Woodcut.', 'set' => ['Volume One (The Saga #1)', 'Volume Two (The Saga #2)']]))['candidate'];
+        $this->assertTrue(str_contains($this->sent[0]['body']['prompt'], "one of a set of 2 covers that must look like one series:\n1. Volume One (The Saga #1)\n2. Volume Two (The Saga #2)\n"));
+
+        // The next book is drawn from the chosen image, with its words as the reference.
+        $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(512, 768, [30, 30, 90]))]]])];
+        $sibling = self::body($call('POST', 'ai/generate-cover', ['id' => $second, 'metadata' => ['title' => 'Volume Two', 'seriesName' => 'The Saga', 'seriesIndex' => 2],
+            'prompt' => 'Covers for a series.', 'style' => 'Series', 'model' => ['book' => $first, 'candidate' => $chosen['id']]]))['candidate'];
+        $edit = $this->sent[1];
+        $this->assertSame('https://api.openai.com/v1/images/edits', $edit['url']);
+        $this->assertSame(['model' => 'gpt-image-1.5', 'size' => '1024x1536', 'n' => '1'], array_intersect_key($edit['body'], ['model' => 1, 'size' => 1, 'n' => 1]));
+        $this->assertSame(['file' => 'reference.jpg', 'type' => 'image/jpeg', 'bytes' => $model], $edit['body']['image']);
+        $this->assertTrue(str_contains($edit['body']['prompt'], "Series: The Saga #2\n"));
+        $this->assertTrue(str_contains($edit['body']['prompt'], "Reference book: Volume One\nReference style: Woodcut.\n"));
+        $this->assertTrue(str_contains($edit['body']['prompt'], 'Draw this book\'s cover as its sibling'));
+        $this->assertSame(200, $call('POST', 'ai/use-cover', ['id' => $second, 'candidate' => $sibling['id']])->status);
+
+        // A book's cover as it is can be the model too; when OpenAI cannot draw from an image, the words alone are used.
+        $this->answers[] = ['status' => 400, 'body' => '{"error":{"message":"Invalid file."}}'];
+        $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(512, 768, [30, 90, 30]))]]])];
+        $this->assertSame(200, $call('POST', 'ai/generate-cover', ['id' => $first, 'metadata' => ['title' => 'Volume One'], 'prompt' => 'Covers.', 'style' => 'Series',
+            'model' => ['book' => $second, 'cover' => true]])->status);
+        $this->assertSame('https://api.openai.com/v1/images/edits', $this->sent[2]['url']);
+        $this->assertSame('image/jpeg', $this->sent[2]['body']['image']['type']);
+        $this->assertSame('https://api.openai.com/v1/images/generations', $this->sent[3]['url']);
+        $this->assertFalse(str_contains($this->sent[3]['body']['prompt'], 'sibling'));
+
+        // A quota or a rejected key is not retried, and a model that expired is explained.
+        $this->answers[] = ['status' => 429, 'body' => '{"error":{"code":"insufficient_quota","message":"No credit."}}'];
+        $this->assertSame('ai_quota', self::errorCode($call('POST', 'ai/generate-cover', ['id' => $first, 'metadata' => ['title' => 'Volume One'], 'prompt' => 'Covers.',
+            'style' => 'Series', 'model' => ['book' => $second, 'cover' => true]])));
+        $this->assertSame(5, count($this->sent));
+        $this->assertSame('ai_cover_expired', self::errorCode($call('POST', 'ai/generate-cover', ['id' => $first, 'metadata' => ['title' => 'Volume One'], 'prompt' => 'Covers.',
+            'style' => 'Series', 'model' => ['book' => $second, 'candidate' => $chosen['id']]])));
+    }
+
     public function testCoverDownloadsOnlyGoToPublicAddresses(): void
     {
         foreach ([
@@ -216,8 +334,13 @@ final class AiTest extends TestCase
         @mkdir($this->root . '/assets');
         symlink(dirname(__DIR__) . '/assets/i18n', $this->root . '/assets/i18n');
         $app = new App($this->root, fn (): int => $this->now);
-        $app->openAiPost = function (string $url, string $apiKey, string $body, int $maxBytes): array {
-            $this->sent[] = ['url' => $url, 'apiKey' => $apiKey, 'body' => json_decode($body, true)];
+        $app->openAiPost = function (string $url, string $apiKey, string|array $body, int $maxBytes): array {
+            // An image edit is a multipart form: its fields, with each file's bytes.
+            $fields = is_array($body)
+                ? array_map(static fn (mixed $value): mixed => $value instanceof \CURLStringFile
+                    ? ['file' => $value->postname, 'type' => $value->mime, 'bytes' => $value->data] : $value, $body)
+                : json_decode($body, true);
+            $this->sent[] = ['url' => $url, 'apiKey' => $apiKey, 'body' => $fields];
             return array_shift($this->answers) ?? ['status' => 500, 'body' => '{"error":{"message":"No answer prepared"}}'];
         };
         $app->aiImageFetch = static fn (string $url): ?string => null;

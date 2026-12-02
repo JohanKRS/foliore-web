@@ -5,10 +5,10 @@
 
 import { html, useEffect, useRef, useState } from '../lib.js';
 import { api } from '../api.js';
-import { errorText, t } from '../i18n.js';
+import { errorText, language, t } from '../i18n.js';
 import { languageName } from '../languages.js';
 import { displayDescription, formatSeriesIndex } from '../format.js';
-import { Notice, PasswordField, Progress } from './common.js';
+import { ChoiceGroup, Notice, PasswordField, Progress } from './common.js';
 
 let known = null;
 let asking = null;
@@ -79,6 +79,17 @@ export function AiSection() {
     run('ai/key', { apiKey: key }, t('ai.keySaved'));
   };
 
+  async function chooseTextLanguage(value) {
+    setError(null);
+    setNotice(null);
+    remember({ ...status, textLanguage: value });
+    try {
+      remember((await api('ai/text-language', { value })).ai);
+    } catch (failure) {
+      setError(failure);
+    }
+  }
+
   return html`
     <section class="settings-section ai-settings" id="ai-settings">
       <h2 class="section-title">${t('ai.title')}</h2>
@@ -98,7 +109,15 @@ export function AiSection() {
               <button type="button" class="button quiet" disabled=${busy || !status.hasApiKey}
                 onClick=${() => run('ai/key-clear', {}, t('ai.keyCleared'))}>${t('ai.keyClear')}</button>
             </div>
-          </form>`
+          </form>
+          <div class="kindle-group ai-text-language">
+            <${ChoiceGroup} name="ai-text-language" label=${t('ai.textLanguage')} value=${status.textLanguage || 'book'}
+              onChange=${chooseTextLanguage} disabled=${busy} options=${[
+                { value: 'book', label: t('ai.textLanguageBook') },
+                { value: 'app', label: t('ai.textLanguageApp') },
+              ]} />
+            <p class="hint">${t('ai.textLanguageHint')}</p>
+          </div>`
         : !error && html`<p class="muted">${t('status.loading')}</p>`}
       ${error && html`<${Notice} tone="danger">${errorText(error)}<//>`}
       ${notice && html`<${Notice} tone="success">${notice}<//>`}
@@ -180,7 +199,17 @@ export function PromptEditor({ id, label, value, onChange, open, onToggle, disab
 // The prompts stay as edited while the page is open, like in the app's editor.
 let metadataPrompt = null;
 
-const PREVIEW_ROWS = [
+/** The metadata prompt as last edited on this page, shared by one book's preview and the batch's. */
+export function useMetadataPrompt() {
+  const [prompt, setPrompt] = useState(() => metadataPrompt ?? t('ai.metadataDefaultPrompt'));
+  return [prompt, (value) => {
+    metadataPrompt = value;
+    setPrompt(value);
+  }];
+}
+
+/** Each field of a preview as it is shown, for one book's preview and the batch's. */
+export const PREVIEW_ROWS = [
   ['title', (p) => p.title],
   ['subtitle', (p) => p.subtitle],
   ['authors', (p) => p.authors.join(', ')],
@@ -217,7 +246,7 @@ function PreviewRows({ preview }) {
  * field into the editor; saving keeps them.
  */
 export function AiMetadataPanel({ bookId, draft, onApply }) {
-  const [prompt, setPrompt] = useState(() => metadataPrompt ?? t('ai.metadataDefaultPrompt'));
+  const [prompt, changePrompt] = useMetadataPrompt();
   const [editing, setEditing] = useState(false);
   const [preview, setPreview] = useState(null);
   const [running, setRunning] = useState(false);
@@ -229,7 +258,7 @@ export function AiMetadataPanel({ bookId, draft, onApply }) {
     setRunning(true);
     setError(null);
     try {
-      const result = await api('ai/metadata', { id: bookId, metadata: draft, prompt });
+      const result = await api('ai/metadata', { id: bookId, metadata: draft, prompt, uiLanguage: language() });
       if (alive.current) setPreview(result.preview);
     } catch (failure) {
       if (alive.current) setError(failure);
@@ -238,10 +267,6 @@ export function AiMetadataPanel({ bookId, draft, onApply }) {
     }
   }
 
-  const changePrompt = (value) => {
-    metadataPrompt = value;
-    setPrompt(value);
-  };
   const ready = preview && !running;
 
   return html`
