@@ -260,7 +260,7 @@ On a computer, the keyboard goes around the library too. None of them acts while
 
 ### Select several books
 
-In the library, point at a cover and click the round marker that appears on it, or Ctrl-click (⌘-click) a book, to start selecting; on a phone, hold a finger on a book. Then click or tap books to add or remove them, Shift-click to select every book between two, press Ctrl+A (⌘A) for all the books shown, and Esc to stop. **Select books** in the library’s options does the same. While you select, the header counts the books and has **Select all shown**; what to do with them is in the bar at the bottom on a phone or tablet, and in the header on a computer: edit them together (authors, tags, series and more), send them to the Kindle, share them or move them to the Trash.
+In the library, point at a cover and click the round marker that appears on it, or Ctrl-click (⌘-click) a book, to start selecting; on a phone, hold a finger on a book. Then click or tap books to add or remove them, Shift-click to select every book between two, press Ctrl+A (⌘A) for all the books shown, and Esc to stop. While you select, the header counts the books and has **Select all shown**; what to do with them is in the bar at the bottom on a phone or tablet, and in the header on a computer: edit them together (authors, tags, series and more), send them to the Kindle, share them or move them to the Trash.
 
 ### Trash
 
@@ -570,7 +570,7 @@ No computador, o teclado também anda pela biblioteca. Nenhum atalho age enquant
 
 #### Selecionar vários livros
 
-Na biblioteca, passe o mouse sobre uma capa e clique no círculo que aparece nela, ou use Ctrl+clique (⌘+clique) num livro, para começar a selecionar; no celular, mantenha o dedo sobre um livro. Depois, clique ou toque nos livros para marcar ou desmarcar, use Shift+clique para marcar todos entre dois livros, Ctrl+A (⌘A) para todos os mostrados e Esc para sair. **Selecionar livros**, nas opções da biblioteca, faz o mesmo. Enquanto você seleciona, o cabeçalho conta os livros e tem o **Selecionar os mostrados**; o que fazer com eles fica na barra de baixo no celular e no tablet, e no cabeçalho no computador: editar juntos (autores, tags, série e mais), enviar ao Kindle, compartilhar ou mover para a Lixeira.
+Na biblioteca, passe o mouse sobre uma capa e clique no círculo que aparece nela, ou use Ctrl+clique (⌘+clique) num livro, para começar a selecionar; no celular, mantenha o dedo sobre um livro. Depois, clique ou toque nos livros para marcar ou desmarcar, use Shift+clique para marcar todos entre dois livros, Ctrl+A (⌘A) para todos os mostrados e Esc para sair. Enquanto você seleciona, o cabeçalho conta os livros e tem o **Selecionar os mostrados**; o que fazer com eles fica na barra de baixo no celular e no tablet, e no cabeçalho no computador: editar juntos (autores, tags, série e mais), enviar ao Kindle, compartilhar ou mover para a Lixeira.
 
 #### Lixeira
 
