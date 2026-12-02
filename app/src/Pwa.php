@@ -21,6 +21,14 @@ final class Pwa
     public const LIGHT = '#F8F3EA';
     public const DARK = '#111411';
     public const DARKER = '#0B0C0B';
+    /**
+     * The status bar of the installed app on Android, where the browser paints
+     * it: black. Firefox takes it from the manifest alone; Chrome from the
+     * page (assets/js/lib.js), and from the manifest for the bar under the app.
+     * Where the browser draws the page under the status bar instead, the
+     * header's glass shows there and this colour is not used.
+     */
+    public const STATUS_BAR = '#000000';
 
     /** Pictures the page shows before anything else, kept with the scripts. */
     private const IMAGES = ['assets/img/icon-32.png', 'assets/img/icon-96.png', 'assets/img/icon-192.png', 'assets/img/apple-touch-icon.png'];
@@ -61,7 +69,7 @@ final class Pwa
             'display' => 'standalone',
             'orientation' => 'any',
             'background_color' => self::LIGHT,
-            'theme_color' => self::LIGHT,
+            'theme_color' => self::STATUS_BAR,
             'categories' => ['books'],
             'icons' => [
                 $icon('icon-192.png', 192, 'any'),
