@@ -22,6 +22,9 @@ $v = rawurlencode($stamp);
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
+<?php if ($android) : ?>
+<meta name="theme-color" content="<?= Pwa::STATUS_BAR ?>" media="(display-mode: standalone)">
+<?php endif ?>
 <?php if ($theme === 'light' || $theme === 'dark') : ?>
 <meta name="theme-color" content="<?= $theme === 'light' ? Pwa::LIGHT : ($darkBackground === 'darker' ? Pwa::DARKER : Pwa::DARK) ?>">
 <?php else : ?>

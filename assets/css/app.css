@@ -14,6 +14,8 @@
 }
 
 :root {
+  /* The status bar's height where the browser draws the installed app under it (Android, edge to edge); 0 elsewhere. */
+  --safe-top: env(safe-area-inset-top, 0px);
   --bg: #f8f3ea;
   --surface: #fffbf4;
   --surface-variant: #f0e7da;
@@ -707,6 +709,8 @@ button.ghost:hover {
   position: sticky;
   top: 0;
   z-index: 20;
+  /* Under the status bar too, where the page is drawn there: the glass reaches the top of the screen. */
+  padding-top: var(--safe-top);
   background: var(--chrome);
   backdrop-filter: blur(24px) saturate(1.1);
   -webkit-backdrop-filter: blur(24px) saturate(1.1);
@@ -877,7 +881,7 @@ button.ghost:hover {
 }
 
 .settings-section {
-  scroll-margin-top: 80px;
+  scroll-margin-top: calc(80px + var(--safe-top));
 }
 
 /*
@@ -903,7 +907,7 @@ button.ghost:hover {
   .settings-nav {
     display: block;
     position: sticky;
-    top: 84px;
+    top: calc(84px + var(--safe-top));
   }
 
   .settings-nav ul {
@@ -2293,7 +2297,7 @@ button.ghost:hover {
   align-items: flex-start;
   justify-content: center;
   max-width: 40rem;
-  min-height: calc(100dvh - 60px - 24px - var(--bottom-bar) - 32px - env(safe-area-inset-bottom));
+  min-height: calc(100dvh - 60px - var(--safe-top) - 24px - var(--bottom-bar) - 32px - env(safe-area-inset-bottom));
 }
 
 /* headlineMedium: the system serif, 28/34. */
@@ -2817,7 +2821,8 @@ input[type='search'] {
 
 .dialog {
   width: min(34rem, calc(100vw - 2rem));
-  max-height: calc(100dvh - 2rem);
+  /* Centred on the whole screen: clear of the status bar and of the bar under the app, whichever is taller. */
+  max-height: calc(100dvh - 2rem - 2 * max(var(--safe-top), env(safe-area-inset-bottom, 0px)));
   padding: 0;
   border: 1px solid color-mix(in srgb, var(--line) 52%, transparent);
   border-radius: var(--radius);
@@ -4079,9 +4084,9 @@ a.tile.away .tile-text {
 
   .book-side {
     position: sticky;
-    top: 60px;
+    top: calc(60px + var(--safe-top));
     align-self: start;
-    height: calc(100dvh - 60px - var(--bottom-bar));
+    height: calc(100dvh - 60px - var(--safe-top) - var(--bottom-bar) - env(safe-area-inset-bottom, 0px));
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -4728,6 +4733,11 @@ a.tile.away .tile-text {
 
 .reader.flowing .reader-bar.top {
   top: 0;
+}
+
+/* With the bars away the page stops at the status bar, where it is drawn under it: the clock stays on plain paper. */
+.reader.flowing {
+  padding-top: var(--safe-top);
 }
 
 .reader.flowing .reader-bar.bottom {
