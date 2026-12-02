@@ -2,7 +2,7 @@
 
 All notable changes to Foliore Web are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.15.0] - 2026-12-02
 
 ### Added
 
@@ -19,10 +19,12 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 - **Talking about the book by voice.** The waves button in the reader's conversation starts a voice conversation: ask aloud, and the AI answers aloud, looking in the book the same way and keeping to the same limit, with what each of you says written in the conversation as you go. A line moves with the voice (grey while it listens, brass while it speaks); the keyboard button writes a message without hanging up, the microphone button mutes you, and the red button ends it, leaving what was said in the conversation to go on from in writing. It uses the voice model, language and voice of Settings › AI. Your OpenAI key stays on the server, which only starts the call; the sound goes between the browser and OpenAI. Only the reader's page may ask for the microphone.
 - **A model and effort for each use of the AI**, in Settings › AI, in groups: Covers (text model and effort, image model and quality), Metadata (model and effort, with the language of the tags and About, which moved there) and Chat about books (model and effort, low by default so answers come quickly). Each one is the newest model on your key unless you choose one. **Voice chat** has its own model, from the Realtime models your key lists, a language of its own (the interface's, the book's or any of 28, so the interface can be in English and the voice in Portuguese) and the voice, each with a ▶ that plays a short sample in that language; a sample is made once and kept.
 - **Covers seen large.** A magnifier on each cover the AI drew, found or improved, on the covers in the conversation and on the cover chosen in the cover history opens it over the whole screen, to check its words and details at size. The arrows, the keyboard or a swipe go through the others, and "Choose this one" chooses it.
+- Servers on 0.12.0 or newer update to this version from Settings › Updates; older ones install it by hand once.
 
 ### Changed
 
 - **AI covers cost less.** What the AI finds on the web about a book before drawing its covers is kept with the book, so more covers, another set or a cover drawn again start from it without searching again; it is searched again only when the book's title, authors or series change, and it goes with the book when the book is deleted. Requests to the text model now carry a prompt cache key and put first what they share (the instructions, the covers a set must look like, the set's plan), so OpenAI reads that part from its prompt cache, at a fraction of the price, for every cover of a set and every check of a cover drawn again.
+- **Fewer lines to read.** The AI dialogs and a book's covers page leave out the explanations under titles and boxes that said nothing you needed; the progress of drawing says only how long a cover takes, and the books or covers chosen as the style say how many.
 
 ## [0.14.0] - 2026-12-02
 
