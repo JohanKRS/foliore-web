@@ -848,7 +848,7 @@ final class AiTest extends TestCase
         $this->assertSame('images/generations', substr($this->sent[0]['url'], strlen('https://api.openai.com/v1/')), 'drawn, never edited');
         $this->assertTrue(str_contains($this->sent[0]['body']['prompt'], "The reader saw an earlier drawing of this cover and asked for a change. This is a new drawing from the start.\n"
             . "Keep from the earlier drawing: Dark green field, concentric circles, serif title.\nChange, which comes first: Set \"VOLUME 5\" large at the foot.\n"), $this->sent[0]['body']['prompt']);
-        $this->assertTrue(str_contains($this->sent[1]['body']['input'][0]['content'][1]['text'], 'The reader asked for this change, which the cover must show, and which comes before the rules above: Set "VOLUME 5" large at the foot.'));
+        $this->assertTrue(str_contains($this->sent[1]['body']['input'][0]['content'][1]['text'], 'The reader asked for this change, which comes before the rules above; it is a problem only when the cover clearly does not show it: Set "VOLUME 5" large at the foot.'));
         $entry = self::body($get('covers', ['book' => $bookId]))['covers'][0];
         $this->assertSame([$again['history'], 'volume maior'], [$entry['id'], $entry['details']['change']]);
         $this->answers[] = $image([10, 60, 200]);

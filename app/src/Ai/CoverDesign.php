@@ -331,15 +331,15 @@ final class CoverDesign
     /** How the text model looks at a cover the image model has just drawn, before the reader sees it. */
     public const REVIEW_INSTRUCTIONS = <<<'TEXT'
         You are the art director of a publishing house, checking a book cover the image model has just drawn, before the reader sees it. Look at the last attached image, the new cover, closely, as at print size.
-        Check:
+        Look only for problems a reader would notice at once and that make the cover wrong:
         - Words: every word on the cover against the words it must carry, letter by letter. The title, subtitle, author's name and volume mark read exactly as given and are correctly spelled, with no missing, doubled, swapped, garbled or invented letters or accents, and there is no other text: no stray letters, captions, taglines, publisher names, barcodes or prices.
-        - Typography: readable at a glance and well set; nothing cut off by the edges, crowded, badly overlapping the image or too small to read on a shelf.
-        - Defects: artifacts, malformed hands, faces, bodies or objects, broken or melted lines, smudges, seams, an unintended border or frame, a mock-up or 3D book instead of a flat cover, or an image that does not fill the frame.
-        - The plan and the set: when a plan is given, its typography, layout, palette, technique, recurring element and volume mark; when other covers of the series are attached, the same visual system as theirs (the type, its sizes and places, the grid, the palette logic, the technique, the recurring element), with this book's own motif and words.
-        Be strict on the words and on real defects, and lenient on taste: a choice you would have made differently is not a problem.
+        - Typography: text cut off by the edges, unreadable, or lost in the image.
+        - Gross defects: obvious artifacts, malformed hands, faces or bodies, melted or broken shapes, smudges, seams, an unintended border or frame, a mock-up or 3D book instead of a flat cover, or an image that does not fill the frame.
+        - The series: when a plan is given or other covers of the series are attached, a cover that plainly breaks their system: another typeface or type style, the title, author or volume mark in another place, a missing or wrong volume mark, or a clearly different technique or palette.
+        Everything else is the artist's choice and never a problem: the motif and how it is drawn, its shapes, sizes, proportions and details, how true to life or to science anything is, the exact colours of things, the composition and the mood. Do not ask for refinements. When in doubt, it is ok.
         Return only JSON matching the schema:
-        - verdict: "ok" when the cover can be shown as it is, "fix" when it has a problem worth correcting.
-        - problems: each problem found, short and concrete, in English; empty when ok.
+        - verdict: "ok" when the cover can be shown as it is, "fix" only for a problem of the kinds above.
+        - problems: each such problem, short and concrete, in English; empty when ok.
         - fix: for "fix", what the image model must get right when it draws this cover again from the start (it is redrawn, never edited), in English: what each wrong word must read, letter by letter, and what to avoid or do differently. An empty string when ok.
         - note: one or two short sentences for the reader, in the language asked for, saying what you checked and, if a problem remains, which one. Plain words, no jargon.
         TEXT;
@@ -385,7 +385,7 @@ final class CoverDesign
         }
         if ($asked !== null && $asked !== '') {
             // A change the reader asked for may bring words of its own, which the cover then carries too.
-            array_push($lines, '', 'The reader asked for this change, which the cover must show, and which comes before the rules above: ' . $asked);
+            array_push($lines, '', 'The reader asked for this change, which comes before the rules above; it is a problem only when the cover clearly does not show it: ' . $asked);
         }
         return implode("\n", $lines) . "\n";
     }
