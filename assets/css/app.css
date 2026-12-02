@@ -2779,6 +2779,25 @@ input[type='search'] {
   margin: 0.5rem 0 1rem;
 }
 
+/*
+ * On a phone, a row of several buttons or choices fills its width, and so does
+ * a row the last ones wrap onto: no row ends in a gap (Johan, 2/12/2026).
+ */
+@media (max-width: 640px) {
+  .actions:has(> .button ~ .button) > .button {
+    flex: 1 1 auto;
+  }
+
+  .segmented {
+    display: flex;
+  }
+
+  .segmented label {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}
+
 .icon-button {
   display: inline-grid;
   place-items: center;
@@ -3470,25 +3489,32 @@ a.tile.away .tile-text {
   margin-bottom: 0.45rem;
 }
 
+/*
+ * N equal chips a row; a last row with fewer grows to the full width, so no
+ * row ends in a gap (Johan, 2/12/2026).
+ */
 .option-chips {
-  display: grid;
+  --chip-columns: 2;
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
-.option-chips.columns-2 {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
 .option-chips.columns-3 {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.option-chips.columns-5 {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  --chip-columns: 3;
 }
 
 .option-chips.columns-4 {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  --chip-columns: 4;
+}
+
+.option-chips.columns-5 {
+  --chip-columns: 5;
+}
+
+.option-chips > label {
+  flex: 1 1 calc((100% - (var(--chip-columns) - 1) * 8px) / var(--chip-columns));
+  min-width: 0;
 }
 
 .option-chips label {
@@ -3881,9 +3907,11 @@ a.tile.away .tile-text {
   height: 17px;
 }
 
-.edit-toggle:hover:not(:disabled) {
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
+@media (hover: hover) {
+  .edit-toggle:hover:not(:disabled) {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
 }
 
 .edit-toggle:disabled {
@@ -3917,14 +3945,16 @@ a.tile.away .tile-text {
   color: var(--muted);
 }
 
+/* As many buttons a row as fit; the ones on the last row share its whole width, with no gap left at its end. */
 .cover-actions {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin: 20px 0 16px;
 }
 
 .cover-actions .button {
+  flex: 1 1 10rem;
   min-height: 44px;
 }
 
