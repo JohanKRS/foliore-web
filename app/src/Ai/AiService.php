@@ -222,17 +222,66 @@ final class AiService
      * web before its covers are drawn: genre, setting, tone, motifs, how its
      * genre's covers usually look, and a typographic direction.
      *
+     * With it, a sentence or two about it for the reader, in their language,
+     * which the conversation beside the covers starts with.
+     *
+     * @return array{brief: string, summary: string}
      * @throws AiFailure
      */
-    public function coverBrief(array $draft): string
+    public function coverBrief(array $draft, string $summaryLanguage = 'en'): array
     {
-        $user = "Research this book for its cover.\n" . self::describe($draft);
+        $user = "Research this book for its cover.\n" . self::describe($draft) . 'Write the summary in this language: ' . $summaryLanguage . ".\n";
         $payload = self::payload($this->openAi->response(self::responsesBody(CoverDesign::BRIEF_INSTRUCTIONS, $user, 'foliore_cover_brief', CoverDesign::briefSchema())));
         $brief = is_string($payload['brief'] ?? null) ? trim($payload['brief']) : '';
         if ($brief === '') {
             throw new AiFailure('request_failed', 'Empty cover brief');
         }
-        return mb_substr($brief, 0, CoverDesign::MAX_BRIEF);
+        $summary = is_string($payload['summary'] ?? null) ? trim(mb_substr($payload['summary'], 0, 600)) : '';
+        return ['brief' => mb_substr($brief, 0, CoverDesign::MAX_BRIEF), 'summary' => $summary];
+    }
+
+    /**
+     * The conversation beside the covers: the reader's newest message,
+     * answered with the book, the research, their choices and every message
+     * and cover so far, in the order they came. Each request starts as the
+     * one before it did, so OpenAI reads all of it but the newest part from
+     * its prompt cache; the covers go as small previews. Nothing is searched
+     * on the web: the research is there already.
+     *
+     * @param list<array{kind: string, text?: string, answer?: array, covers?: list<array>}> $log user (text), assistant (answer) and covers (with each one's preview bytes or null), ending with the reader's message
+     * @param list<int> $versions the numbers of the versions drawn so far
+     * @return array{reply: string, redraw: list<array{from: int, keep: string, change: string, label: string}>}
+     * @throws AiFailure
+     */
+    public function coverChat(string $context, array $log, array $versions): array
+    {
+        $input = [['role' => 'user', 'content' => [['type' => 'input_text', 'text' => $context]]]];
+        foreach ($log as $entry) {
+            if ($entry['kind'] === 'user') {
+                $input[] = ['role' => 'user', 'content' => [['type' => 'input_text', 'text' => $entry['text']]]];
+            } elseif ($entry['kind'] === 'assistant') {
+                // What it answered, as it answered it, for the conversation to stay one.
+                $input[] = ['role' => 'assistant', 'content' => json_encode($entry['answer'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)];
+            } else {
+                $content = [['type' => 'input_text', 'text' => CoverDesign::chatCovers(array_map(
+                    static fn (array $cover): array => ['image' => $cover['preview'] !== null] + $cover, $entry['covers']))]];
+                foreach ($entry['covers'] as $cover) {
+                    if ($cover['preview'] !== null) {
+                        $content[] = ['type' => 'input_image', 'image_url' => OpenAi::dataUrl($cover['preview']), 'detail' => 'low'];
+                    }
+                }
+                $input[] = ['role' => 'user', 'content' => $content];
+            }
+        }
+        $answer = CoverDesign::chatAnswer(self::payload($this->openAi->response([
+            'instructions' => CoverDesign::CHAT_INSTRUCTIONS,
+            'input' => $input,
+            'text' => ['format' => ['type' => 'json_schema', 'name' => 'foliore_cover_chat', 'strict' => true, 'schema' => CoverDesign::chatSchema()]],
+        ])), $versions);
+        if ($answer === null) {
+            throw new AiFailure('request_failed', 'Empty answer in the conversation');
+        }
+        return $answer;
     }
 
     /** A book already filled in, in one line, as an example of the batch's style. */
@@ -329,11 +378,13 @@ final class AiService
      * @param list<string> $set
      * @param list<array{title: string, seriesIndex: ?float, bytes: string}> $references
      * @param ?string $corrections what the review found wrong in an earlier attempt, for this one to get right
+     * @param ?array{from: int, keep: string, change: string, label: string} $changes a change the reader asked for in the conversation (CoverDesign::changes)
      * @return array{bytes: string, prompt: string, fromModel: bool}
      * @throws AiFailure
      */
     public function generateCover(array $draft, string $prompt, string $style, ?array $reference, ?string $model = null, array $set = [],
-        ?string $brief = null, array $tags = [], ?string $notes = null, array $planLines = [], array $references = [], ?string $corrections = null): array
+        ?string $brief = null, array $tags = [], ?string $notes = null, array $planLines = [], array $references = [], ?string $corrections = null,
+        ?array $changes = null): array
     {
         $series = trim((string) ($draft['seriesName'] ?? ''));
         // The instructions are the same for every cover; what is kept with a cover (and followed by the next ones) is the rest.
@@ -353,6 +404,10 @@ final class AiService
             array_push($lines, '', 'Direction for this version, for its motif only (the look comes from the attached covers): ' . $style);
         } else {
             array_push($lines, '', 'Direction for this version: ' . $style);
+        }
+        if ($changes !== null) {
+            // A change asked for in the conversation is part of this cover, also for the covers that follow it.
+            array_push($lines, ...CoverDesign::asked($changes));
         }
         if (count($set) > 1 || $series !== '') {
             array_push($lines, '', CoverDesign::SERIES);
@@ -442,9 +497,10 @@ final class AiService
      * @param callable(string): array{bytes: string, prompt: string, fromModel: bool} $redraw the same drawing again, with what to get right
      * @param array<string, mixed>|null $plan the set's plan, as CoverDesign::plan gives it
      * @param list<array{label: string, bytes: string}> $compare covers of the series the new one must look like
+     * @param ?string $asked a change the reader asked for in the conversation, which the cover must show
      * @return array{bytes: string, prompt: string, fromModel: bool, review: ?array{verdict: string, problems: list<string>, note: string, corrections: int}} verdict ok, fix or unchecked
      */
-    public function reviewed(array $cover, callable $redraw, array $draft, ?array $plan, string $bookId, array $compare, string $noteLanguage): array
+    public function reviewed(array $cover, callable $redraw, array $draft, ?array $plan, string $bookId, array $compare, string $noteLanguage, ?string $asked = null): array
     {
         $compare = array_slice($compare, 0, CoverDesign::MAX_REVIEW_COMPARE);
         $series = trim((string) ($draft['seriesName'] ?? ''));
@@ -455,7 +511,7 @@ final class AiService
             'Series: ' . $series . (($draft['seriesIndex'] ?? null) === null ? '' : ' #' . self::seriesIndex($draft['seriesIndex'])),
         ];
         $shared = CoverDesign::reviewShared($plan === null ? [] : CoverDesign::planSetLines($plan), array_column($compare, 'label'), $noteLanguage);
-        $text = CoverDesign::reviewText($book, $series !== '', $plan === null ? [] : CoverDesign::planCoverLines($plan, $bookId));
+        $text = CoverDesign::reviewText($book, $series !== '', $plan === null ? [] : CoverDesign::planCoverLines($plan, $bookId), $asked);
         $others = array_column($compare, 'bytes');
         $corrections = 0;
         $review = null;

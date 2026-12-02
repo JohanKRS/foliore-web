@@ -77,6 +77,7 @@ final class CoverDesign
         - how covers of this book and its genre usually look, so the designer can avoid the commonplace;
         - a typographic direction that fits the book.
         Never mention the ending, twists, deaths, secret identities or late events. If the web has nothing on this book, work from its metadata and say less rather than invent.
+        summary is for the reader, in the language asked for: one or two short sentences on what kind of book it is and what its covers will build on, or avoid because it is commonplace. Plain words, spoiler-free.
         TEXT;
 
     /**
@@ -344,7 +345,7 @@ final class CoverDesign
      * @param list<string> $book the book's lines (title, subtitle, authors, series)
      * @param list<string> $planCover as planCoverLines() gives them, or empty without a plan
      */
-    public static function reviewText(array $book, bool $series, array $planCover): string
+    public static function reviewText(array $book, bool $series, array $planCover, ?string $asked = null): string
     {
         $lines = ['Check the last attached image, the new cover of:', ...$book];
         if ($planCover === []) {
@@ -352,6 +353,10 @@ final class CoverDesign
                 . ($series ? ', and optionally the volume\'s number or mark' : '') . '; nothing else. A subtitle may be left out.');
         } else {
             array_push($lines, ...$planCover);
+        }
+        if ($asked !== null && $asked !== '') {
+            // A change the reader asked for may bring words of its own, which the cover then carries too.
+            array_push($lines, '', 'The reader asked for this change, which the cover must show, and which comes before the rules above: ' . $asked);
         }
         return implode("\n", $lines) . "\n";
     }
@@ -382,8 +387,166 @@ final class CoverDesign
         return [
             'type' => 'object',
             'additionalProperties' => false,
-            'properties' => ['brief' => ['type' => 'string']],
-            'required' => ['brief'],
+            'properties' => ['brief' => ['type' => 'string'], 'summary' => ['type' => 'string']],
+            'required' => ['brief', 'summary'],
         ];
+    }
+
+    /** Covers one answer of the conversation draws at most, as a request of the page does. */
+    public const MAX_CHAT_REDRAWS = 4;
+    public const MAX_CHAT_TEXT = 2000;
+
+    /**
+     * How the conversation beside the covers answers the reader: a cover is
+     * never edited, so a change is a new drawing from the start, made when
+     * the request is clear; an unclear one gets a question instead.
+     */
+    public const CHAT_INSTRUCTIONS = <<<'TEXT'
+        You are the designer of this book's covers, talking with the reader in a conversation beside the covers. The app drew them with an image model from your research and the reader's choices, and checked each one before the reader saw it; they are attached as small previews, each numbered as a version.
+        The reader asks for changes or asks questions. Answer in the reader's language, given below, briefly and plainly, as a designer talks to a client: one to three short sentences, no jargon, no lists unless asked.
+        A cover is never edited: a change is a new drawing from the start, which costs as much as a new cover. So:
+        - When the reader clearly asks for a change to one or more versions, or for new covers, draw them: one entry in redraw per cover, and say in reply what you are drawing. Draw only as many covers as the reader asked for, and at most 4.
+        - When a request is ambiguous (which version, or what exactly to change), ask one short question in reply and draw nothing.
+        - When the reader only asks something, answer it and draw nothing.
+        Each entry of redraw:
+        - from: the number of the version it changes, or 0 for a new cover based on no version.
+        - keep: in English, for the image model, a precise description of that version as you see it, of everything the reader did not ask to change: the concept and motif, the composition, the palette with its colours, the typefaces, their case and where each line of words sits, the technique. An empty string for a new cover.
+        - change: in English, for the image model, exactly what to do differently, with any words to set spelled letter by letter.
+        - label: two to five words in the reader's language naming the change, shown under the new cover.
+        Never add words to a cover other than the title, the subtitle, the author's name and the volume's number or mark, unless the reader asks for them. Never reveal the book's ending, twists or late events.
+        Return only JSON matching the schema.
+        TEXT;
+
+    /**
+     * What the conversation knows before its first message: the book, the
+     * research, the reader's choices and the set's plan. The page sends the
+     * same each time, so with the instructions it is the start every request
+     * of the conversation shares, which OpenAI reads from its prompt cache.
+     *
+     * @param list<string> $book the book's lines (title, subtitle, authors, series, about)
+     * @param list<string> $tags as tags() gives them
+     * @param list<string> $planLines as planLines() gives them, or empty
+     * @param list<string> $references titles of the covers the reader chose from the library as the series' look
+     */
+    public static function chatContext(array $book, ?string $brief, array $tags, ?string $notes, array $planLines, array $references, string $language): string
+    {
+        $lines = ['The reader\'s language: ' . $language . '.', '', 'Book:', ...$book];
+        array_push($lines, ...self::direction($brief, $tags, $notes));
+        if ($references !== []) {
+            array_push($lines, '', 'Covers the reader chose from the library as the series\' look, which every cover keeps: ' . implode('; ', $references) . '.');
+        }
+        array_push($lines, ...$planLines);
+        return implode("\n", $lines) . "\n";
+    }
+
+    /**
+     * What the conversation reads before the previews of the covers the app
+     * drew: one line per cover, in the order of the previews.
+     *
+     * @param list<array{number: int, from: int, label: string, verdict: ?string, note: string, image: bool}> $covers
+     */
+    public static function chatCovers(array $covers): string
+    {
+        $lines = ['The app drew ' . (count($covers) === 1 ? 'this cover' : 'these covers') . ' and showed ' . (count($covers) === 1 ? 'it' : 'them') . ' to the reader, in this order:'];
+        foreach ($covers as $cover) {
+            $made = $cover['from'] > 0 ? ', drawn again from version ' . $cover['from'] . ($cover['label'] !== '' ? ' (' . $cover['label'] . ')' : '') : '';
+            $checked = match ($cover['verdict']) {
+                'ok' => 'checked, nothing wrong found',
+                'fix' => 'checked, a problem remains',
+                default => 'not checked',
+            };
+            $lines[] = 'Version ' . $cover['number'] . $made . ': ' . $checked . ($cover['note'] !== '' ? ': ' . $cover['note'] : '.')
+                . ($cover['image'] ? '' : ' (no preview)');
+        }
+        return implode("\n", $lines) . "\n";
+    }
+
+    /**
+     * An answer of the conversation, with only what it may have: the reply
+     * and at most MAX_CHAT_REDRAWS covers to draw, each from a version the
+     * conversation has (or none); null when it is not one.
+     *
+     * @param list<int> $versions the numbers of the versions drawn so far
+     * @return array{reply: string, redraw: list<array{from: int, keep: string, change: string, label: string}>}|null
+     */
+    public static function chatAnswer(mixed $answer, array $versions): ?array
+    {
+        if (!is_array($answer) || !is_string($answer['reply'] ?? null)) {
+            return null;
+        }
+        $text = static fn (mixed $value, int $max): string => is_string($value) ? trim(mb_substr($value, 0, $max)) : '';
+        $redraw = [];
+        foreach (is_array($answer['redraw'] ?? null) ? array_values($answer['redraw']) : [] as $entry) {
+            if (!is_array($entry) || count($redraw) >= self::MAX_CHAT_REDRAWS) {
+                continue;
+            }
+            $change = $text($entry['change'] ?? null, self::MAX_CHAT_TEXT);
+            if ($change === '') {
+                continue;
+            }
+            $from = is_int($entry['from'] ?? null) && in_array($entry['from'], $versions, true) ? $entry['from'] : 0;
+            $redraw[] = ['from' => $from, 'keep' => $from === 0 ? '' : $text($entry['keep'] ?? null, self::MAX_CHAT_TEXT), 'change' => $change,
+                'label' => $text($entry['label'] ?? null, 80)];
+        }
+        $reply = $text($answer['reply'], self::MAX_CHAT_TEXT);
+        return $reply === '' && $redraw === [] ? null : ['reply' => $reply, 'redraw' => $redraw];
+    }
+
+    public static function chatSchema(): array
+    {
+        $fields = ['from', 'keep', 'change', 'label'];
+        return [
+            'type' => 'object',
+            'additionalProperties' => false,
+            'properties' => [
+                'reply' => ['type' => 'string'],
+                'redraw' => ['type' => 'array', 'items' => [
+                    'type' => 'object',
+                    'additionalProperties' => false,
+                    'properties' => ['from' => ['type' => 'integer'], 'keep' => ['type' => 'string'], 'change' => ['type' => 'string'], 'label' => ['type' => 'string']],
+                    'required' => $fields,
+                ]],
+            ],
+            'required' => ['reply', 'redraw'],
+        ];
+    }
+
+    /**
+     * What the image prompt says of a change the reader asked for in the
+     * conversation: the cover is drawn again from the start, keeping what
+     * the earlier one had that the reader did not ask to change.
+     *
+     * @param array{from: int, keep: string, change: string} $changes from 0 for a new cover asked for in the conversation
+     * @return list<string>
+     */
+    public static function asked(array $changes): array
+    {
+        if ($changes['from'] === 0 || $changes['keep'] === '') {
+            return ['', 'The reader asked for this cover in the conversation, which comes first: ' . $changes['change']];
+        }
+        return ['', 'The reader saw an earlier drawing of this cover and asked for a change. This is a new drawing from the start.',
+            'Keep from the earlier drawing: ' . $changes['keep'],
+            'Change, which comes first: ' . $changes['change']];
+    }
+
+    /**
+     * A change the page sends with a cover to draw, as the conversation
+     * gave it; null when there is none.
+     *
+     * @return array{from: int, keep: string, change: string, label: string}|null
+     */
+    public static function changes(mixed $changes): ?array
+    {
+        if (!is_array($changes)) {
+            return null;
+        }
+        $text = static fn (mixed $value, int $max): string => is_string($value) ? trim(mb_substr($value, 0, $max)) : '';
+        $change = $text($changes['change'] ?? null, self::MAX_CHAT_TEXT);
+        if ($change === '') {
+            return null;
+        }
+        $from = is_int($changes['from'] ?? null) && $changes['from'] > 0 ? $changes['from'] : 0;
+        return ['from' => $from, 'keep' => $from === 0 ? '' : $text($changes['keep'] ?? null, self::MAX_CHAT_TEXT), 'change' => $change,
+            'label' => $text($changes['label'] ?? null, 80)];
     }
 }

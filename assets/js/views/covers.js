@@ -13,6 +13,7 @@ import { rememberDetails } from '../books.js';
 import { ConfirmDialog, Dialog, Notice } from './common.js';
 import { BottomBar, TopChrome, useWide } from './chrome.js';
 import { ReviewLine } from './ai-covers.js';
+import { Lightbox, ZoomButton } from './lightbox.js';
 
 /** The filters over the covers' sources (CoverHistory::SOURCES); covers from before the history show under All only. */
 const FILTERS = ['all', 'generated', 'enhanced', 'found', 'uploaded', 'original'];
@@ -81,6 +82,7 @@ function CoverFacts({ cover }) {
       <dt>${t('covers.originLabel')}</dt><dd>${origin(cover)}</dd>
       <dt>${t('covers.madeLabel')}</dt><dd>${formatDateTime(cover.createdAt)}</dd>
       <dt>${t('covers.sizeLabel')}</dt><dd>${[size, formatBytes(cover.bytes)].filter(Boolean).join(' · ')}</dd>
+      ${cover.details && cover.details.change && html`<dt>${t('covers.changeLabel')}</dt><dd>${cover.details.change}</dd>`}
     </dl>
     ${cover.details && cover.details.review && html`<${ReviewLine} review=${cover.details.review} />`}`;
 }
@@ -119,6 +121,7 @@ export function CoversView({ bookId = null, books, onChanged, banner }) {
   const [picked, setPicked] = useState(null);
   const [confirm, setConfirm] = useState(null);
   const [busy, setBusy] = useState(null);
+  const [zoom, setZoom] = useState(false);
 
   async function load() {
     try {
@@ -156,6 +159,8 @@ export function CoversView({ bookId = null, books, onChanged, banner }) {
   const visible = shown.flatMap((group) => group.books.flatMap((entry) => entry.covers));
   const chosen = data && picked ? data.covers.find((cover) => cover.id === picked) : null;
   const chosenBook = chosen ? data.books.find((book) => book.id === chosen.bookId) : null;
+  // The covers of the chosen one's book, to go through when it is seen large.
+  const bookCovers = chosen ? data.covers.filter((cover) => cover.bookId === chosen.bookId) : [];
   const only = bookId && data ? data.books[0] : null;
 
   async function act(name, work) {
@@ -271,7 +276,10 @@ export function CoversView({ bookId = null, books, onChanged, banner }) {
             <aside class="cover-panel" aria-live="polite">
               ${chosen && chosenBook
                 ? html`
-                  <img src=${imageUrl(chosen, true)} alt=${origin(chosen)} />
+                  <div class="cover-panel-image">
+                    <img src=${imageUrl(chosen, true)} alt=${origin(chosen)} />
+                    <${ZoomButton} onClick=${() => setZoom(true)} />
+                  </div>
                   <h3>${chosenBook.title}</h3>
                   <${CoverFacts} cover=${chosen} />
                   ${actions}`
@@ -282,11 +290,17 @@ export function CoversView({ bookId = null, books, onChanged, banner }) {
       ${!wide && chosen && chosenBook && !confirm && html`
         <${Dialog} title=${chosenBook.title} onClose=${() => setPicked(null)} className="cover-sheet">
           <div class="cover-sheet-top">
-            <img src=${imageUrl(chosen, true)} alt=${origin(chosen)} />
+            <div class="cover-panel-image">
+              <img src=${imageUrl(chosen, true)} alt=${origin(chosen)} />
+              <${ZoomButton} onClick=${() => setZoom(true)} />
+            </div>
             <div><${CoverFacts} cover=${chosen} /></div>
           </div>
           ${actions}
         <//>`}
+      ${zoom && chosen && html`
+        <${Lightbox} items=${bookCovers.map((cover) => ({ id: cover.id, src: imageUrl(cover, true), label: origin(cover), note: formatDateTime(cover.createdAt) }))}
+          start=${bookCovers.findIndex((cover) => cover.id === chosen.id)} onClose=${() => setZoom(false)} />`}
       ${confirm && html`
         <${ConfirmDialog} title=${t('covers.deleteTitle')} body=${t('covers.deleteBody')} confirmLabel=${t('covers.delete')}
           onClose=${() => setConfirm(null)} onConfirm=${() => remove(confirm)} />`}

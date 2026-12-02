@@ -56,6 +56,9 @@ final class AiController
     /** Books of the library listed to choose from as a style, and chosen at most. */
     public const MAX_RELATED = 30;
     public const MAX_STYLE_REFERENCES = 6;
+    /** Messages, answers and rounds of covers a conversation beside the covers holds, and covers it shows as previews. */
+    public const MAX_CHAT_ENTRIES = 80;
+    public const MAX_CHAT_PREVIEWS = 12;
     /** The key's models are listed again after a day, for a new model to become the newest. */
     private const MODEL_LIST_AGE = 24 * 3600 * 1000;
 
@@ -195,10 +198,11 @@ final class AiController
     }
 
     /**
-     * What the AI learned about the book on the web for its covers; the page
-     * asks once per book and sends it with each cover it draws. It is kept
-     * with the book, and searched again only when the title, authors or
-     * series change.
+     * What the AI learned about the book on the web for its covers, and a
+     * sentence or two about it for the person in the page's language; the
+     * page asks once per book and sends the research with each cover it
+     * draws. It is kept with the book, and searched again only when the
+     * title, authors or series change.
      */
     public function coverBrief(Request $request): Response
     {
@@ -206,15 +210,127 @@ final class AiController
         $data = $request->json();
         $bookId = $this->requireBook($data['id'] ?? null);
         $draft = $this->draft($data);
+        $language = $this->uiLanguage($data);
         $briefs = new CoverBriefs($this->app->pdo());
-        $kept = $briefs->get($bookId, $draft);
+        $kept = $briefs->get($bookId, $draft, $language);
         if ($kept !== null) {
-            return Response::json(['brief' => $kept, 'kept' => true]);
+            return Response::json($kept + ['kept' => true]);
         }
         $service = $this->service(Guard::libraryKey($this->app, $session));
-        $brief = $this->call(static fn (): string => $service->coverBrief($draft));
-        $briefs->put($bookId, $draft, $brief, gmdate('Y-m-d\TH:i:s\Z', $this->app->now()));
-        return Response::json(['brief' => $brief, 'kept' => false]);
+        $research = $this->call(static fn (): array => $service->coverBrief($draft, $language));
+        $briefs->put($bookId, $draft, $research['brief'], $research['summary'], $language, gmdate('Y-m-d\TH:i:s\Z', $this->app->now()));
+        return Response::json(['brief' => $research['brief'], 'summary' => $research['summary'] !== '' ? $research['summary'] : null, 'kept' => false]);
+    }
+
+    /**
+     * The conversation beside the covers: the person's newest message,
+     * answered with what the AI knows of the book, their choices, and every
+     * message and cover so far (as small previews of the covers' history),
+     * which the page keeps and sends each time in the same order. The answer
+     * says what to draw again, if anything; the page then draws it as any
+     * other cover, so nothing is drawn here.
+     */
+    public function coverChat(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        $data = $request->json();
+        $bookId = $this->requireBook($data['id'] ?? null);
+        $draft = $this->draft($data);
+        $key = Guard::libraryKey($this->app, $session);
+        [$log, $versions] = $this->chatLog($data['log'] ?? null, $bookId, $key);
+        $plan = CoverDesign::plan($data['plan'] ?? null);
+        $books = new Books($this->app->pdo());
+        $chosen = [];
+        foreach (is_array($data['references'] ?? null) ? array_slice(array_values(array_unique(array_filter($data['references'], 'is_string'))), 0, CoverDesign::MAX_REFERENCES) : [] as $id) {
+            $chosen[] = (string) ($books->get($this->requireBook($id))['metadata']['title'] ?? '');
+        }
+        $series = trim((string) ($draft['seriesName'] ?? ''));
+        $index = $draft['seriesIndex'] ?? null;
+        $book = [
+            'Title: ' . $draft['title'],
+            'Subtitle: ' . ($draft['subtitle'] ?? ''),
+            'Author(s): ' . implode(', ', $draft['authors']),
+            'Series: ' . $series . ($index === null ? '' : ' #' . rtrim(rtrim(sprintf('%.2F', (float) $index), '0'), '.')),
+            'About, spoiler-free: ' . ($draft['description'] ?? ''),
+        ];
+        $context = CoverDesign::chatContext($book,
+            is_string($data['brief'] ?? null) ? mb_substr($data['brief'], 0, CoverDesign::MAX_BRIEF) : null,
+            CoverDesign::tags($data['tags'] ?? null),
+            is_string($data['notes'] ?? null) ? mb_substr($data['notes'], 0, CoverDesign::MAX_NOTES) : null,
+            $plan === null ? [] : CoverDesign::planLines($plan, $bookId), $chosen, $this->uiLanguage($data));
+        $service = $this->service($key);
+        return Response::json(['answer' => $this->call(static fn (): array => $service->coverChat($context, $log, $versions))]);
+    }
+
+    /**
+     * The conversation as the page sends it, in order: the person's messages,
+     * the AI's answers, and the covers drawn, each with the preview of its
+     * entry in the book's history (the newest MAX_CHAT_PREVIEWS only); it ends
+     * with the person's newest message.
+     *
+     * @return array{0: list<array>, 1: list<int>} the log, and the numbers of the versions in it
+     */
+    private function chatLog(mixed $entries, string $bookId, LibraryKey $key): array
+    {
+        if (!is_array($entries) || $entries === [] || !array_is_list($entries) || count($entries) > self::MAX_CHAT_ENTRIES) {
+            throw new HttpError(400, 'invalid_field', 'log must list the conversation.', ['field' => 'log']);
+        }
+        $text = static fn (mixed $value): string => is_string($value) ? trim(mb_substr($value, 0, CoverDesign::MAX_CHAT_TEXT)) : '';
+        $log = [];
+        $versions = [];
+        foreach ($entries as $entry) {
+            $kind = is_array($entry) ? ($entry['kind'] ?? null) : null;
+            if ($kind === 'user' && $text($entry['text'] ?? null) !== '') {
+                $log[] = ['kind' => 'user', 'text' => $text($entry['text'])];
+            } elseif ($kind === 'assistant') {
+                $answer = CoverDesign::chatAnswer(['reply' => $entry['text'] ?? '', 'redraw' => $entry['redraw'] ?? []], $versions);
+                if ($answer !== null) {
+                    $log[] = ['kind' => 'assistant', 'answer' => $answer];
+                }
+            } elseif ($kind === 'covers' && is_array($entry['covers'] ?? null)) {
+                $covers = [];
+                foreach (array_slice(array_values($entry['covers']), 0, 2 * CoverDesign::MAX_VERSIONS) as $cover) {
+                    $number = is_array($cover) && is_int($cover['number'] ?? null) && $cover['number'] > 0 ? $cover['number'] : null;
+                    if ($number === null) {
+                        continue;
+                    }
+                    $verdict = $cover['review']['verdict'] ?? null;
+                    $covers[] = [
+                        'number' => $number,
+                        'from' => is_int($cover['from'] ?? null) && in_array($cover['from'], $versions, true) ? $cover['from'] : 0,
+                        'label' => is_string($cover['label'] ?? null) ? trim(mb_substr($cover['label'], 0, 80)) : '',
+                        'verdict' => in_array($verdict, ['ok', 'fix', 'unchecked'], true) ? $verdict : null,
+                        'note' => is_string($cover['review']['note'] ?? null) ? trim(mb_substr($cover['review']['note'], 0, 400)) : '',
+                        'history' => is_string($cover['history'] ?? null) ? $cover['history'] : null,
+                        'preview' => null,
+                    ];
+                    $versions[] = $number;
+                }
+                if ($covers !== []) {
+                    $log[] = ['kind' => 'covers', 'covers' => $covers];
+                }
+            }
+        }
+        if ($log === [] || end($log)['kind'] !== 'user') {
+            throw new HttpError(400, 'invalid_field', 'The conversation must end with a message.', ['field' => 'log']);
+        }
+        // The newest covers go as previews; the older ones by their words only.
+        $history = $this->history();
+        $blobs = new BlobStore($this->app->pdo(), $this->app->libraryDir());
+        $left = self::MAX_CHAT_PREVIEWS;
+        for ($at = count($log) - 1; $at >= 0 && $left > 0; $at--) {
+            if ($log[$at]['kind'] !== 'covers') {
+                continue;
+            }
+            for ($one = count($log[$at]['covers']) - 1; $one >= 0 && $left > 0; $one--) {
+                $left--;
+                $entry = $log[$at]['covers'][$one]['history'] === null ? null : $history->get($log[$at]['covers'][$one]['history']);
+                if ($entry !== null && $entry['bookId'] === $bookId) {
+                    $log[$at]['covers'][$one]['preview'] = $blobs->readString($entry['thumb'], $key, EpubArchive::ENTRY_BYTES);
+                }
+            }
+        }
+        return [$log, array_values(array_unique($versions))];
     }
 
     /**
@@ -314,9 +430,11 @@ final class AiController
                 $set[] = mb_substr(trim($title), 0, 300);
             }
         }
+        // A change asked for in the conversation: the cover is drawn again from the start with it.
+        $changes = CoverDesign::changes($data['changes'] ?? null);
         $service = $this->service($key);
         $draw = static fn (?string $corrections = null): array => $service->generateCover($draft, $prompt, $style, $reference, $model, $set, $brief, $tags, $notes,
-            $planLines, $references, $corrections);
+            $planLines, $references, $corrections, $changes);
         $cover = $this->call(static fn (): array => $draw());
         if (!AiService::usableCover($cover['bytes'])) {
             throw new HttpError(502, 'ai_request_failed', 'The image is not a usable cover.');
@@ -332,19 +450,20 @@ final class AiController
             if ($compare === [] && $model !== null) {
                 $compare[] = ['label' => 'the first cover of this set, the model every other cover of the set follows', 'bytes' => $model];
             }
-            $shown = is_string($data['uiLanguage'] ?? null) ? Languages::code(mb_substr($data['uiLanguage'], 0, 32)) : null;
-            $cover = $service->reviewed($cover, $draw, $draft, $plan, $bookId, $compare, $shown ?? 'en');
+            $cover = $service->reviewed($cover, $draw, $draft, $plan, $bookId, $compare, $this->uiLanguage($data), $changes['change'] ?? null);
             $review = $cover['review'];
         }
         // Every cover drawn is kept in the book's cover history, used or not.
         $version = is_string($data['version'] ?? null) && isset(CoverDesign::VERSIONS[$data['version']]) ? $data['version'] : null;
         $kept = $this->history()->keep($bookId, 'generated', $cover['bytes'], $key->publicKey, $this->app->now(), Importer::timestamp($this->app->now()),
-            array_filter(['version' => $version, 'review' => $review, 'series' => $planLines !== [] || $references !== [] || $model !== null], static fn (mixed $value): bool => $value !== null && $value !== false));
+            array_filter(['version' => $version, 'review' => $review, 'series' => $planLines !== [] || $references !== [] || $model !== null,
+                'change' => $changes === null ? null : ($changes['label'] !== '' ? $changes['label'] : $changes['change'])],
+                static fn (mixed $value): bool => $value !== null && $value !== false));
         $id = $this->candidates()->put($bookId, $cover['bytes'], $key->publicKey, [
             'kind' => 'generated', 'prompt' => $cover['prompt'], 'style' => $style, 'reference' => $reference, 'history' => $kept['id'] ?? null,
         ]);
         // A sibling the image model could not draw from the model image is drawn from words, and says so.
-        return Response::json(['candidate' => ['id' => $id, 'fromModel' => $cover['fromModel'], 'review' => $review] + self::size($cover['bytes'])]);
+        return Response::json(['candidate' => ['id' => $id, 'history' => $kept['id'] ?? null, 'fromModel' => $cover['fromModel'], 'review' => $review] + self::size($cover['bytes'])]);
     }
 
     /**
@@ -749,9 +868,12 @@ final class AiController
      */
     private function textLanguage(array $data): ?string
     {
-        if ($this->settings()->textLanguage() !== 'app') {
-            return null;
-        }
+        return $this->settings()->textLanguage() === 'app' ? $this->uiLanguage($data) : null;
+    }
+
+    /** The language the page is shown in, for what the AI writes to the person. */
+    private function uiLanguage(array $data): string
+    {
         $shown = is_string($data['uiLanguage'] ?? null) ? Languages::code(mb_substr($data['uiLanguage'], 0, 32)) : null;
         return $shown ?? 'en';
     }
