@@ -451,7 +451,6 @@
   "login.forgotAccounts": "Chiedi a un amministratore di reimpostarla in Impostazioni › Account. Al prossimo accesso scegli una nuova password, e la tua chiave di recupero mantiene i tuoi libri.",
   "login.forgotHelp": "Sul server, elimina il file config.php accanto a index.php e riapri questo indirizzo. Scegli la stessa cartella dei dati, inserisci la chiave di recupero salvata durante l’installazione e scegli una nuova password. Senza la chiave di recupero i libri non si possono più aprire.",
   "login.forgotInstaller": "Se hai installato tu Foliore Web:",
-  "login.forgotUsername": "Hai aggiornato da Foliore Web 0.1.0, che chiedeva solo la password? Il tuo nome utente è admin, a meno che tu non l’abbia cambiato dopo.",
   "login.introAccounts": "Inserisci nome utente e password.",
   "login.recoveryHint": "I tuoi libri sono cifrati con la password precedente. Inserisci la chiave di recupero che hai conservato per mantenerli.",
   "login.startOver": "Non ho la chiave di recupero: ricomincia con una libreria vuota",
@@ -1093,5 +1092,9 @@
   "installation.runningHint": "Tieni aperta questa pagina finché non finisce. Se si chiude a metà, tornando qui puoi continuare o annullare la correzione.",
   "recovery.askPassword": "Per creare la chiave, conferma con la password che usi per accedere.",
   "recovery.passwordNeeded": "Scrivi la tua password per creare la chiave.",
-  "recovery.settingsConfirm": "Crea la chiave"
+  "recovery.settingsConfirm": "Crea la chiave",
+  "installation.deleteAll": "Elimina tutto",
+  "installation.deleteAllTitle.one": "Eliminare per sempre l’elemento in quarantena?",
+  "installation.deleteAllTitle.other": "Eliminare per sempre i {count} elementi in quarantena?",
+  "installation.deleteAllBody": "Dopo non si potrà più rimettere nessuno."
 }

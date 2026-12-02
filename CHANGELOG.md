@@ -8,11 +8,11 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 - **The server's PHP in Settings › Updates › Installation**: its version and the checks of the installer again (the extensions Foliore needs and the ones it uses, the limits on memory, time and request size), plus the command line PHP that runs AI requests in the background. Hosts change PHP after Foliore is installed, and choosing another PHP version often turns extensions off: Foliore notes what changed (for example "8.3.14 → 8.4.28 · sodium turned off") and shows it there for 30 days.
 - **A banner when PHP is missing an extension Foliore needs**, on every screen and on the sign-in page, saying which one and where to turn it on; and, for administrators, one when a change of PHP turned off an extension Foliore uses, until one of them opens Settings › Updates. An update doesn't start while an extension Foliore needs is off.
+- **Delete all** in the quarantine (Settings › Updates › Installation), after a confirmation, when it holds more than one item.
 
 ### Fixed
 
 - **"Something went wrong on the server" when PHP lacks an extension.** After a host moved to PHP 8.4 with `sodium` turned off, large covers showed the generic cover and no EPUB downloaded, with only "The details are in the PHP error log". Errors now name the extension to turn on ("This server's PHP is missing its sodium extension…"). Nothing was lost: the books open again as soon as it is on.
-
 - **AI requests cut short by the host.** "Fill in with AI" in "Edit in batch" could end with "The server sent an unexpected answer" and books without a preview. Hostinger's LiteSpeed stops every PHP process of the web server at 120 seconds, whatever `max_execution_time` says, and a request with a web search on a recent model at medium effort takes longer. AI requests now run in the background: the server answers the page at once and does the work in a command line PHP process of its own, which the web server doesn't stop, and the page follows it until it ends. Where that process can't start (no `proc_open` or command line PHP), the work goes on after the answer in the web server, and on LiteSpeed the included `.htaccess` keeps it going (`noabort`). See "Hosting notes" in the README.
 - A request the server or a CDN stopped now says so ("The server ended the request without an answer…", "The server stopped this request before it ended…") instead of "unexpected answer".
 - In a batch, the passage from the middle of each book reached only a single book's request; it now reaches the batch's too.
@@ -22,6 +22,9 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 - **The About text in simple HTML.** The AI writes the About as HTML, which the EPUB's description holds and reading apps show: its paragraph, italics for titles of works and foreign words and, rarely, bold. The server keeps only `p`, `br`, `em`, `i`, `strong` and `b`, without attributes, and any other tag gives way to its text. The book's page now shows the italics and bold of any description, and applying the About dialog without changes keeps its HTML.
 - **"Fill in with AI" fills in one book per request**, two at a time, the first book of each series before the others, which get the books already filled in as examples. Each request is shorter, a book that fails doesn't take others along, and progress moves book by book.
 - **Notes instead of "Edit prompt"** for the AI metadata, as for covers: a box for what to change or keep (tags in English, the series' name, original titles), which comes before the built-in instructions. The same notes serve one book and a batch while the page is open.
+- **The result of an update, a going back or a fix closes by itself.** Once it has been on screen for a moment it stays while the page is open, and the next visit doesn't show it again. A failure stays until it is closed.
+- **Password fields have an eye inside them** that shows or hides the password, instead of a "Show" button beside them, and they are as wide as the other fields. The eye leaves the focus in the field, so a phone's keyboard stays open.
+- The sign-in help no longer says that 0.1.0's user name was "admin".
 
 ## [0.13.2] - 2026-12-02
 

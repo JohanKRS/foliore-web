@@ -451,7 +451,6 @@
   "login.forgotAccounts": "Demandez à un administrateur de le réinitialiser dans Réglages › Comptes. Vous choisissez un nouveau mot de passe à la connexion suivante, et votre clé de récupération garde vos livres.",
   "login.forgotHelp": "Sur le serveur, supprimez le fichier config.php à côté d’index.php et rouvrez cette adresse. Choisissez le même dossier de données, saisissez la clé de récupération conservée lors de l’installation et choisissez un nouveau mot de passe. Sans la clé de récupération, les livres ne peuvent plus être ouverts.",
   "login.forgotInstaller": "Si c’est vous qui avez installé Foliore Web :",
-  "login.forgotUsername": "Vous avez mis à jour depuis Foliore Web 0.1.0, qui ne demandait que le mot de passe ? Votre nom d’utilisateur est admin, sauf si vous l’avez changé depuis.",
   "login.introAccounts": "Saisissez votre nom d’utilisateur et votre mot de passe.",
   "login.recoveryHint": "Vos livres sont chiffrés avec votre ancien mot de passe. Saisissez la clé de récupération que vous avez gardée pour les conserver.",
   "login.startOver": "Je n’ai pas la clé de récupération : repartir avec une bibliothèque vide",
@@ -1093,5 +1092,9 @@
   "installation.runningHint": "Gardez cette page ouverte jusqu’à la fin. Si elle se ferme en cours, revenir ici permet de continuer ou d’annuler la correction.",
   "recovery.askPassword": "Pour créer la clé, confirmez avec le mot de passe qui vous sert à vous connecter.",
   "recovery.passwordNeeded": "Saisissez votre mot de passe pour créer la clé.",
-  "recovery.settingsConfirm": "Créer la clé"
+  "recovery.settingsConfirm": "Créer la clé",
+  "installation.deleteAll": "Tout supprimer",
+  "installation.deleteAllTitle.one": "Supprimer définitivement l’élément en quarantaine ?",
+  "installation.deleteAllTitle.other": "Supprimer définitivement les {count} éléments en quarantaine ?",
+  "installation.deleteAllBody": "Aucun ne pourra plus être remis."
 }

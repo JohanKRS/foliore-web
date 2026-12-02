@@ -76,6 +76,7 @@ export function UpdatesSection() {
   const [rescuing, setRescuing] = useState(null);
   const [inspecting, setInspecting] = useState(false);
   const [removing, setRemoving] = useState(null);
+  const [removingAll, setRemovingAll] = useState(false);
   const started = useRef(false);
 
   function show(next) {
@@ -283,6 +284,11 @@ export function UpdatesSection() {
     }
   }
 
+  /** The result was seen: the server forgets it, this page keeps showing it until it is left. */
+  function forget() {
+    api('updates/dismiss', {}).catch(() => {});
+  }
+
   async function setAutoCheck(on) {
     setStatus({ ...status, autoCheck: on });
     try {
@@ -302,7 +308,7 @@ export function UpdatesSection() {
   }
 
   const newer = status.releases.filter((release) => release.newer && release.download);
-  const actions = { start, carryOn, cancel, dismiss, onRestore: setRestoring, reload: () => load(false) };
+  const actions = { start, carryOn, cancel, dismiss, forget, onRestore: setRestoring, reload: () => load(false) };
   return html`
     <section class="settings-section" id="updates-settings">
       <h2 class="section-title">${t('updates.title')}</h2>
@@ -327,7 +333,8 @@ export function UpdatesSection() {
       <${Ornament} className="section-ornament" />
       <${InstallationSection}
         status=${status} busy=${Boolean(job) || running} inspecting=${inspecting}
-        onInspect=${inspect} onRepair=${repair} onPutBack=${putBack} onDelete=${setRemoving} />`}
+        onInspect=${inspect} onRepair=${repair} onPutBack=${putBack} onDelete=${setRemoving}
+        onDeleteAll=${() => setRemovingAll(true)} />`}
     ${status.releases.length > 0 && html`
       <${Ornament} className="section-ornament" />
       <${VersionList} status=${status} />`}
@@ -349,7 +356,14 @@ export function UpdatesSection() {
         body=${t('installation.deleteBody')}
         confirmLabel=${t('action.delete')}
         onConfirm=${async () => { show(await api('updates/quarantine-delete', { id: removing.id })); setRemoving(null); }}
-        onClose=${() => setRemoving(null)} />`}`;
+        onClose=${() => setRemoving(null)} />`}
+    ${removingAll && html`
+      <${ConfirmDialog}
+        title=${t('installation.deleteAllTitle', { count: status.quarantine.length })}
+        body=${t('installation.deleteAllBody')}
+        confirmLabel=${t('installation.deleteAll')}
+        onConfirm=${async () => { show(await api('updates/quarantine-delete-all', {})); setRemovingAll(false); }}
+        onClose=${() => setRemovingAll(false)} />`}`;
 }
 
 /** The top of the page: an update under way, what the last one did, a newer version, or how to update by other means. */
@@ -522,8 +536,58 @@ function Rescuing({ version }) {
     </div>`;
 }
 
-/** What the last update or restore did. */
+// How long a result must stay on screen before it counts as seen.
+const SEEN_AFTER = 2000;
+
+/**
+ * Calls onSeen once, after the element has been on screen for a moment with
+ * the page in front: not while it sits in a hidden section or tab.
+ */
+function useSeen(ref, onSeen) {
+  useEffect(() => {
+    if (!onSeen || !ref.current || typeof IntersectionObserver === 'undefined') return undefined;
+    let timer = null;
+    let done = false;
+    const wait = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (document.visibilityState !== 'visible') return;
+        done = true;
+        observer.disconnect();
+        onSeen();
+      }, SEEN_AFTER);
+    };
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) wait();
+      else clearTimeout(timer);
+    }, { threshold: 0.3 });
+    observer.observe(ref.current);
+    const onVisibility = () => {
+      if (!done && document.visibilityState === 'visible' && ref.current?.getClientRects().length) wait();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      clearTimeout(timer);
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [Boolean(onSeen)]);
+}
+
+/**
+ * What the last update, fix or restore did. One that went well is forgotten
+ * on the server once it has been on screen a moment: it stays here until the
+ * page is left, and the next visit doesn't show it. One that failed stays
+ * until it is closed.
+ */
 function LastResult({ status, last, actions }) {
+  const box = useRef(null);
+  const failed = last.kind === 'rescued' || (last.kind === 'undone' && last.error && last.error.code !== 'update_cancelled');
+  useSeen(box, failed ? null : actions.forget);
+  return html`<div ref=${box}><${LastResultCard} status=${status} last=${last} actions=${actions} /></div>`;
+}
+
+function LastResultCard({ status, last, actions }) {
   const close = html`<button type="button" class="button" onClick=${actions.dismiss}>${t('action.close')}</button>`;
   if (last.kind === 'update') {
     const backup = status.backups.find((item) => item.id === last.backup);
@@ -618,7 +682,7 @@ function findingWhy(finding) {
  * extra, and what shouldn't be in Foliore's folders. Ticked items are fixed
  * together, with a backup first; what comes out goes to the quarantine.
  */
-function InstallationSection({ status, busy, inspecting, onInspect, onRepair, onPutBack, onDelete }) {
+function InstallationSection({ status, busy, inspecting, onInspect, onRepair, onPutBack, onDelete, onDeleteAll }) {
   const inspection = status.inspection;
   const [selected, setSelected] = useState(() => defaultSelection(inspection));
   const [fixing, setFixing] = useState(false);
@@ -733,7 +797,7 @@ function InstallationSection({ status, busy, inspecting, onInspect, onRepair, on
           <p class="hint">${t('installation.fixHint')}</p>` : modeHint && html`
           <p class="hint">${t(modeHint, { version: inspection.version })}</p>`}`}
       ${status.quarantine.length > 0 && html`
-        <${QuarantineList} entries=${status.quarantine} busy=${busy} onPutBack=${onPutBack} onDelete=${onDelete} />`}
+        <${QuarantineList} entries=${status.quarantine} busy=${busy} onPutBack=${onPutBack} onDelete=${onDelete} onDeleteAll=${onDeleteAll} />`}
     </section>`;
 }
 
@@ -779,7 +843,7 @@ function PhpChecks({ php }) {
 }
 
 /** What fixes took out of Foliore's folders: each can go back where it was, or be deleted. */
-function QuarantineList({ entries, busy, onPutBack, onDelete }) {
+function QuarantineList({ entries, busy, onPutBack, onDelete, onDeleteAll }) {
   return html`
     <div class="install-quarantine">
       <h3>${t('installation.quarantine')}</h3>
@@ -799,6 +863,12 @@ function QuarantineList({ entries, busy, onPutBack, onDelete }) {
             </div>
           </li>`)}
       </ul>
+      ${entries.length > 1 && html`
+        <div class="actions">
+          <button type="button" class="button small quiet" disabled=${busy} onClick=${onDeleteAll}>
+            <span class="icon icon-delete" aria-hidden="true"></span>${t('installation.deleteAll')}
+          </button>
+        </div>`}
       <p class="hint">${t('installation.quarantineHint')}</p>
     </div>`;
 }
