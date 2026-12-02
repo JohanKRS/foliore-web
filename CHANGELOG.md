@@ -4,6 +4,8 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-02
+
 ### Added
 
 - **Fill in several books with the AI at once.** In "Edit in batch", with an OpenAI key saved, "Fill in with AI" fills in every field of the chosen books together. The books of a series (or, without a series, of one author) go to the AI as one set, in reading order, so the titles, the series name, the tags and the About text follow one style across the series, and the About of a later volume doesn't give away how the earlier ones end. A long list goes in parts of four books, and each part receives the books already filled in as examples. Every book shows a preview with what changes before anything is saved, and each can be left out.
