@@ -9,6 +9,7 @@ import { LanguageList, draftFrom, fieldOf, metadataFrom } from './edit.js';
 import { MetadataLookupDialog, applyLookup } from './lookup.js';
 import { applyPreview, useAiStatus } from './ai.js';
 import { AiCoverDialog } from './ai-covers.js';
+import { useOpening } from '../conversations.js';
 import { Cover } from './library.js';
 import { sendToKindle } from '../kindle.js';
 import { KindleProgress, KindleResult, kindleFailure } from './kindle.js';
@@ -222,6 +223,9 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
   const [actionError, setActionError] = useState(null);
   const [saveError, setSaveError] = useState(null);
   const [dialog, setDialog] = useState(null);
+  // A conversation about the book's covers or details opened again from the AI's list, once the book is here whole.
+  const [reopen, setReopen] = useState(null);
+  const [conversationId, setConversationId] = useState(null);
   const [leaving, setLeaving] = useState(null);
   const [kindle, setKindle] = useState(null);
   // The book as it goes to share.js, from the tap on Share until its menu or dialog closes.
@@ -230,6 +234,17 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
   const [editing, setEditing] = useState(false);
   const ai = useAiStatus();
   const aiReady = Boolean(ai && ai.hasApiKey);
+  useOpening((conversation) => (conversation.kind === 'covers' || conversation.kind === 'metadata') && conversation.bookIds[0] === id, setReopen);
+  useEffect(() => {
+    if (!reopen || !book || book.partial || book.trashedAt) return;
+    setConversationId(reopen.id);
+    setDialog(reopen.kind === 'covers' ? 'covers' : 'lookup');
+    setReopen(null);
+  }, [reopen, book]);
+  const closeAi = () => {
+    setDialog(null);
+    setConversationId(null);
+  };
   const coverInput = useRef(null);
   const ids = useId();
   const fieldId = (name) => `${ids}-${name}`;
@@ -678,12 +693,13 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     <${BottomBar} active="library" actions=${barActions} onLeave=${leave} />
 
     ${dialog === 'lookup' && html`
-      <${MetadataLookupDialog} bookId=${book.id} draft=${metadataFrom(draft, book)} aiReady=${aiReady} onClose=${() => setDialog(null)}
+      <${MetadataLookupDialog} bookId=${book.id} draft=${metadataFrom(draft, book)} aiReady=${aiReady || conversationId !== null}
+        conversationId=${conversationId} onClose=${closeAi}
         onCoverChanged=${(next) => updated(next, t('book.coverUpdated'))}
         onApply=${(metadata, chosen) => { setDraft((current) => applyLookup(current, metadata, chosen)); setEditing(true); }}
         onApplyPreview=${(preview) => { setDraft((current) => applyPreview(current, preview)); setEditing(true); }} />`}
     ${dialog === 'covers' && html`
-      <${AiCoverDialog} bookId=${book.id} draft=${metadataFrom(draft, book)} coverSrc=${coverSrc} onClose=${() => setDialog(null)}
+      <${AiCoverDialog} bookId=${book.id} draft=${metadataFrom(draft, book)} coverSrc=${coverSrc} conversationId=${conversationId} onClose=${closeAi}
         onUsed=${(next) => updated(next, t('book.coverUpdated'))} />`}
     ${dialog === 'description' && html`
       <${DescriptionDialog} value=${draft.description} onClose=${() => setDialog(null)}

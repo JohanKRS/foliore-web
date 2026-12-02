@@ -22,6 +22,12 @@ final class Heartbeat
         self::$last = microtime(true);
     }
 
+    /** What beats now, to beat as well when work inside the job beats on its own. */
+    public static function current(): ?\Closure
+    {
+        return self::$beat;
+    }
+
     /** Whether a background job is running in this process. */
     public static function active(): bool
     {

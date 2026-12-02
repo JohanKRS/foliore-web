@@ -4,18 +4,23 @@
 // through BookTools, here in the page, only up to where they have read
 // unless they open it to the whole book, and answers with links to the
 // passages it means. They can also talk to it (VoiceCall): what both say
-// comes into the same conversation. It lasts while the book is open.
+// comes into the same conversation. The server keeps it (ReaderWork), to go
+// on with it the next time the book is open, until a new one starts.
 
 import { html, useEffect, useLayoutEffect, useRef, useState } from '../lib.js';
 import { api } from '../api.js';
 import { language, t } from '../i18n.js';
 import { canTalk, VoiceCall } from '../reader/voice-call.js';
 import { AiChat, AiMessage } from './ai-chat.js';
+import { useConversation } from '../conversations.js';
 
 // The conversation goes whole with every message (for OpenAI's prompt cache), under the server's limit on a request.
 const MAX_SENT = 700_000;
 // Rounds of tools for one message before giving up; the server makes the AI answer after 16 calls.
 const MAX_ROUNDS = 12;
+// What is kept on the server, at most, in bytes (under its limit on a request, both together).
+const MAX_KEPT_ENTRIES = 360_000;
+const MAX_KEPT_ITEMS = 560_000;
 let keys = 0;
 
 /** A translated line with one of its values in bold, wherever the language puts it. */
@@ -59,6 +64,27 @@ function trimmed(items) {
     kept = next > 0 ? kept.slice(next) : [];
   }
   return kept;
+}
+
+const bytes = (value) => new TextEncoder().encode(JSON.stringify(value)).length;
+
+/** A list without its oldest exchanges past max bytes: it then starts where the reader spoke (starts). */
+function fitted(list, max, starts) {
+  let kept = list;
+  while (kept.length && bytes(kept) > max) {
+    const next = kept.findIndex((one, index) => index > 0 && starts(one));
+    kept = next > 0 ? kept.slice(next) : [];
+  }
+  return kept;
+}
+
+/** The conversation as the server keeps it: what was said, without what only the page needs while it goes on. */
+function kept(entries, items) {
+  const said = entries.filter((entry) => !entry.pending).map(({ key, call, pending, running, ...entry }) => entry);
+  return {
+    entries: fitted(said, MAX_KEPT_ENTRIES, (entry) => entry.who === 'me'),
+    items: fitted(items, MAX_KEPT_ITEMS, (item) => item.role === 'user'),
+  };
 }
 
 const paragraphs = (text) => text.split(/\n\s*\n|\n/).map((part) => part.trim()).filter(Boolean);
@@ -216,11 +242,45 @@ export function ReaderChat({ id, tools, where, attachment, onAttachment, onGo, o
   const [wholeBook, setWholeBook] = useState(false);
   const [voice, setVoice] = useState(null);
   const items = useRef([]);
+  // The conversation kept on the server: taken up once as the chat opens, saved after each answer and call.
+  const { view, act, restart, loading } = useConversation('reader', [id]);
+  const restored = useRef(false);
+  const saved = useRef('');
   // What the voice conversation needs between events: the call, the AI's entry for what was said last, whose words are whose.
   const call = useRef(null);
   const talk = useRef(null);
   const latest = useRef({});
   latest.current = { entries, where, wholeBook };
+
+  useEffect(() => {
+    if (loading || restored.current) return;
+    restored.current = true;
+    const before = view ? view.entries || [] : [];
+    if (!before.length) return;
+    setEntries((now) => [...before.map((entry) => ({ steps: [], passages: [], ...entry, key: `${entry.who === 'me' ? 'm' : 'a'}${++keys}` })), ...now]);
+    items.current = [...(view.items || []), ...items.current];
+    saved.current = JSON.stringify({ entries: before, items: view.items || [] });
+  }, [loading]);
+
+  useEffect(() => {
+    if (loading || busy || voice || !entries.length) return;
+    const body = kept(entries, items.current);
+    const text = JSON.stringify(body);
+    if (text === saved.current) return;
+    saved.current = text;
+    act('save', body).catch(() => {
+      saved.current = '';
+    });
+  }, [entries, busy, voice, loading]);
+
+  /** A new conversation: the one before stays on the Conversations page. */
+  function startOver() {
+    restart();
+    items.current = [];
+    saved.current = '';
+    setEntries([]);
+    setError(null);
+  }
 
   async function send(text) {
     const here = where();
@@ -473,6 +533,12 @@ export function ReaderChat({ id, tools, where, attachment, onAttachment, onGo, o
       </div>
     <//>`;
 
+  const fresh = entries.length > 0 && html`
+    <button type="button" class="icon-button chat-new" aria-label=${t('reader.chatNew')} title=${t('reader.chatNew')}
+      disabled=${busy || Boolean(voice)} onClick=${startOver}>
+      <span class="icon icon-add-comment" aria-hidden="true"></span>
+    </button>`;
+
   const limitChoice = html`
     <label class="chat-limit">
       <span class=${`icon ${wholeBook ? 'icon-read' : 'icon-visibility-off'}`} aria-hidden="true"></span>
@@ -500,7 +566,7 @@ export function ReaderChat({ id, tools, where, attachment, onAttachment, onGo, o
   const grown = voice ? entries.reduce((sum, entry) => sum + 1 + (entry.reply || entry.text || '').length + (entry.steps?.length || 0) + (entry.running ? 1 : 0), 0) : 0;
 
   const talkButton = voiceModel && canTalk() && html`
-    <button type="button" class="icon-button chat-talk" aria-label=${t('reader.voiceStart')} title=${t('reader.voiceStart')} disabled=${busy} onClick=${startVoice}>
+    <button type="button" class="icon-button chat-talk" aria-label=${t('reader.voiceStart')} title=${t('reader.voiceStart')} disabled=${busy || loading} onClick=${startVoice}>
       <span class="icon icon-graphic-eq" aria-hidden="true"></span>
     </button>`;
 
@@ -517,9 +583,9 @@ export function ReaderChat({ id, tools, where, attachment, onAttachment, onGo, o
   return html`
     <div class=${`reader-chat ${beside ? 'beside' : 'sheet'} ${open ? 'open' : ''}`} inert=${!open}>
       ${!beside && html`<span class="reader-chat-grip" aria-hidden="true"></span>`}
-      <${AiChat} className="reader-ai-chat" beside messages=${messages} sending=${busy} canSend=${!busy} error=${error}
+      <${AiChat} className="reader-ai-chat" beside messages=${messages} sending=${busy} canSend=${!busy && !loading} error=${error}
         placeholder=${t(attachment ? 'reader.chatPlaceholderPassage' : 'reader.chatPlaceholder')}
-        draft=${draft} onDraft=${setDraft} onSend=${send} onClose=${onClose} head=${limitChoice} attachment=${passage}
+        draft=${draft} onDraft=${setDraft} onSend=${send} onClose=${onClose} head=${html`<span class="chat-head-tools">${limitChoice}${fresh}</span>`} attachment=${passage}
         working=${working} progress=${running ? running.steps.length * 2 + (running.step ? 1 : 0) : grown} focus=${focus}
         allowEmpty=${Boolean(attachment)} extra=${talkButton} compose=${panel} />
     </div>`;

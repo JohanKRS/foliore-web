@@ -55,10 +55,14 @@ export function AiMessage({ children }) {
  * allowEmpty sends with nothing written (a passage asked about alone);
  * compose takes the box's place (a voice conversation). Without open, the
  * box waits: it comes in once the AI has answered for the first time, so
- * the options' own button is the only one to press until then.
+ * the options' own button is the only one to press until then. With
+ * onStop, while the AI works (busy) the send button stops it when nothing
+ * is written, and a message can still be sent: the dialog stops what is
+ * going on and answers the message, to steer it.
  */
 export function AiChat({ empty, messages, sending, canSend, placeholder, error, draft, onDraft, onSend, onClose, beside, pasted = null,
-  head = null, attachment = null, extra = null, working = null, progress = 0, focus = 0, className = '', allowEmpty = false, compose = null, open = true }) {
+  head = null, attachment = null, extra = null, working = null, progress = 0, focus = 0, className = '', allowEmpty = false, compose = null, open = true,
+  busy = false, onStop = null }) {
   const log = useRef(null);
   const box = useRef(null);
   // A box that was waiting comes in moving; one there from the start just is.
@@ -93,7 +97,8 @@ export function AiChat({ empty, messages, sending, canSend, placeholder, error, 
     return () => watch.disconnect();
   }, [Boolean(compose), open]);
   const text = draft.trim();
-  const ready = (text || allowEmpty) && canSend && !sending && !pasted?.working;
+  const ready = (text || allowEmpty) && canSend && (!sending || onStop) && !pasted?.working;
+  const stopping = Boolean(onStop) && busy && !text;
   const send = () => {
     if (ready) onSend(text);
   };
@@ -131,9 +136,13 @@ export function AiChat({ empty, messages, sending, canSend, placeholder, error, 
             }}></textarea>
           ${pasted && html`<${AddImageButton} pasted=${pasted} disabled=${!canSend} />`}
           ${extra}
-          <button type="button" class="chat-send" aria-label=${t('ai.chatSend')} title=${t('ai.chatSend')} disabled=${!ready} onClick=${send}>
-            <span class="icon icon-arrow-up" aria-hidden="true"></span>
-          </button>
+          ${stopping ? html`
+            <button type="button" class="chat-send stop" aria-label=${t('ai.chatStop')} title=${t('ai.chatStop')} onClick=${onStop}>
+              <span class="icon icon-stop" aria-hidden="true"></span>
+            </button>` : html`
+            <button type="button" class="chat-send" aria-label=${t('ai.chatSend')} title=${t('ai.chatSend')} disabled=${!ready} onClick=${send}>
+              <span class="icon icon-arrow-up" aria-hidden="true"></span>
+            </button>`}
         </div>`}
       </div>`}
     </aside>`;

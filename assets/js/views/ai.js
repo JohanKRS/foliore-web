@@ -4,7 +4,8 @@
 // until the person applies a preview (and saves) or uses a cover.
 
 import { html, useEffect, useRef, useState } from '../lib.js';
-import { api, apiUrl } from '../api.js';
+import { api } from '../api.js';
+import { playSample } from '../reader/voice-call.js';
 import { errorText, language, t } from '../i18n.js';
 import { languageName } from '../languages.js';
 import { coverUrl, displayDescription, formatSeriesIndex, placeholderTone } from '../format.js';
@@ -243,33 +244,30 @@ function AiModelSettings({ status, onStatus, onTextLanguage }) {
     </div>`;
 }
 
-/** The voices to choose from, each with a short sample in the language chosen (ai/voice-sample). */
+/** The voices to choose from, each with a short sample in the language chosen, said by the voice conversation's model. */
 function VoicePicker({ value, language: spoken, disabled, onChange }) {
   const [playing, setPlaying] = useState(null);
   const [failed, setFailed] = useState(null);
-  const audio = useRef(null);
-  useEffect(() => () => audio.current?.pause(), []);
-  async function play(voice) {
-    audio.current?.pause();
+  const sample = useRef(null);
+  useEffect(() => () => sample.current?.stop(), []);
+  function play(voice) {
+    sample.current?.stop();
+    sample.current = null;
     if (playing === voice) {
       setPlaying(null);
       return;
     }
     setFailed(null);
     setPlaying(voice);
-    try {
-      const sound = new Audio(apiUrl('ai/voice-sample', { voice, language: spoken === 'book' || !spoken ? language() : spoken }));
-      audio.current = sound;
-      sound.onended = () => setPlaying((now) => (now === voice ? null : now));
-      sound.onerror = () => {
-        setFailed(voice);
-        setPlaying((now) => (now === voice ? null : now));
-      };
-      await sound.play();
-    } catch {
+    const now = playSample(voice, spoken === 'book' || !spoken ? language() : spoken);
+    sample.current = now;
+    now.done.then(() => {
+      setPlaying((current) => (current === voice && sample.current === now ? null : current));
+    }, () => {
+      if (sample.current !== now) return;
       setFailed(voice);
-      setPlaying((now) => (now === voice ? null : now));
-    }
+      setPlaying((current) => (current === voice ? null : current));
+    });
   }
   return html`
     <div class="field">
@@ -300,14 +298,13 @@ function useElapsed() {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-/** AiGeneratingStatus: what is running, for how long, and an optional hint under the bar. */
-export function AiWorking({ label, hint }) {
+/** AiGeneratingStatus: what is running, and for how long. */
+export function AiWorking({ label }) {
   const elapsed = useElapsed();
   return html`
     <div class="ai-working">
       <p class="ai-working-line"><span>${label}</span><span class="ai-elapsed">${elapsed}</span></p>
       <${Progress} label=${label} />
-      ${hint && html`<p class="small muted">${hint}</p>`}
     </div>`;
 }
 
@@ -422,7 +419,7 @@ export function useLibraryPicks(kind, ids, seriesName, authors = []) {
 }
 
 /** The books to tick as the style to keep, in one row of covers that scrolls sideways. */
-export function LibraryPicks({ picks, max, title, hint, chosenText, disabled }) {
+export function LibraryPicks({ picks, max, title, chosenText, disabled }) {
   const { books, chosen, choose } = picks;
   if (!books || !books.length) return null;
   const toggle = (id) => choose(chosen.includes(id) ? chosen.filter((other) => other !== id) : [...chosen, id]);
@@ -430,7 +427,7 @@ export function LibraryPicks({ picks, max, title, hint, chosenText, disabled }) 
   return html`
     <section class="series-references">
       <h3 class="series-references-title">${title}</h3>
-      <p class="hint">${chosen.length ? chosenText : hint}</p>
+      ${chosen.length > 0 && html`<p class="hint">${chosenText}</p>`}
       <div class="series-references-row" role="group" aria-label=${title}>
         ${books.map((book) => {
           const on = chosen.includes(book.id);
@@ -459,7 +456,7 @@ export const MAX_STYLE_REFERENCES = 6;
 export function StylePicks({ picks, disabled }) {
   return html`
     <${LibraryPicks} picks=${picks} max=${MAX_STYLE_REFERENCES} disabled=${disabled} title=${t('ai.keepStyleHeading')}
-      hint=${t('ai.keepStyleHint', { count: MAX_STYLE_REFERENCES })} chosenText=${t('ai.keepStyleChosen', { count: picks.chosen.length })} />`;
+      chosenText=${t('ai.keepStyleChosen', { count: picks.chosen.length })} />`;
 }
 
 /** Each field of a preview as it is shown, for one book's preview and the batch's. */

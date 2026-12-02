@@ -3,16 +3,18 @@
 // On a phone it is the app's (ui/TopChromeContent.kt and the bottom bar of
 // navigation/FolioreNavHost.kt): the screen's title in Cormorant at the top
 // with its actions on the right and the ornament under it, and at the bottom
-// the bar with Library and the account (whose menu has All covers, Settings,
-// the Trash, Install and Sign out) at its ends and, between them, the book
-// being read or, on a book's page, its actions. A tablet held upright (840 px
-// and wider) keeps it, with the app's tablet bar.
+// the bar with Library and the account (whose menu has All covers, the
+// Conversations, Settings, the Trash, Install and Sign out) at its ends and,
+// between them, the book being read or, on a book's page, its actions; over
+// it, while the AI works or has something new, a small bar (ai-activity.js).
+// A tablet held upright (840 px and wider) keeps it, with the app's tablet bar.
 //
 // On a computer, or a tablet turned sideways, the navigation is at the top, as
 // desktop apps have it: Foliore and the screen's name on the left; Library, the
-// screen's own actions and the account's menu (All covers, Settings, Install
-// and Sign out) on the right. A thin strip at the bottom shows the connection,
-// the version and the Trash. Both edges line up with the library's grid.
+// screen's own actions, the AI's work (see ai-activity.js) and the account's
+// menu (All covers, the Conversations, Settings, Install and Sign out) on the
+// right. A thin strip at the bottom shows the connection, the version and the
+// Trash. Both edges line up with the library's grid.
 
 import { assetUrl, createContext, html, useContext, useEffect, useRef, useState } from '../lib.js';
 import { api } from '../api.js';
@@ -21,11 +23,12 @@ import { forgetAccount, useOnline } from '../offline.js';
 import { useInstall } from '../pwa.js';
 import { roleLabel } from './accounts.js';
 import { Avatar } from './avatar.js';
+import { AiActivity, AiMiniBar } from './ai-activity.js';
 
 /**
  * What the signed-in screens share with their frame: the account, the Trash's
- * count, the version, signing out and the book being read ({ id, title, cover,
- * fraction }, or null).
+ * count, the version, signing out, the book being read ({ id, title, cover,
+ * fraction }, or null) and the library's books (null while they load).
  */
 export const ChromeContext = createContext(null);
 
@@ -166,6 +169,7 @@ function WideChrome({ page, title, actions, children, onLeave, selection = null,
           </a>
         </nav>
         ${actions && html`<div class="chrome-actions">${actions}</div>`}
+        <${AiActivity} books=${chrome.books} onLeave=${onLeave} />
         <${AccountMenu} chrome=${chrome} page=${page} onLeave=${onLeave} />
       </div>
       ${children}
@@ -247,7 +251,7 @@ function AccountMenu({ chrome, page, onLeave }) {
 
   return html`
     <div class="account-menu" ref=${root}>
-      <button type="button" class=${`account-button ${page === 'settings' || page === 'covers' ? 'current' : ''}`} aria-haspopup="menu" aria-expanded=${open}
+      <button type="button" class=${`account-button ${page === 'settings' || page === 'covers' || page === 'conversations' ? 'current' : ''}`} aria-haspopup="menu" aria-expanded=${open}
         title=${t('nav.account', { name })} onClick=${() => setOpen(!open)}>
         <${Avatar} account=${account} />
         <span class="account-name">${name}</span>
@@ -265,6 +269,10 @@ function AccountMenu({ chrome, page, onLeave }) {
           <a role="menuitem" class=${`menu-item ${page === 'covers' ? 'current' : ''}`} href="#/covers"
             onClick=${(event) => { event.preventDefault(); go('#/covers'); }}>
             <span class="icon icon-image" aria-hidden="true"></span>${t('nav.covers')}
+          </a>
+          <a role="menuitem" class=${`menu-item ${page === 'conversations' ? 'current' : ''}`} href="#/conversations"
+            onClick=${(event) => { event.preventDefault(); go('#/conversations'); }}>
+            <span class="icon icon-forum" aria-hidden="true"></span>${t('nav.conversations')}
           </a>
           <a role="menuitem" class=${`menu-item ${page === 'settings' ? 'current' : ''}`} href="#/settings"
             onClick=${(event) => { event.preventDefault(); go('#/settings'); }}>
@@ -379,7 +387,7 @@ export function BottomBar({ active, actions = null, selection = null, onLeave })
   const name = account.username || '';
   const library = active === 'library' && !actions;
   // Settings, the Trash and the covers are the account's own screens.
-  const mine = active === 'settings' || active === 'trash' || active === 'covers';
+  const mine = active === 'settings' || active === 'trash' || active === 'covers' || active === 'conversations';
   const status = !online && html`
     <p class="bar-status" role="status"><span class="icon icon-cloud-off" aria-hidden="true"></span>${t('offline.bar')}</p>`;
 
@@ -423,6 +431,7 @@ export function BottomBar({ active, actions = null, selection = null, onLeave })
       </nav>
     </div>`,
     menu && html`<${AccountSheet} chrome=${chrome} active=${active} from=${menu} onClose=${() => setMenu(null)} onLeave=${onLeave} />`,
+    chrome && active !== 'conversations' && html`<${AiMiniBar} books=${chrome.books} onLeave=${onLeave} />`,
   ];
 }
 
@@ -517,6 +526,7 @@ function AccountSheet({ chrome, active, from, onClose, onLeave }) {
           </span>
         </div>
         ${link('covers', 'image', t('nav.covers'))}
+        ${link('conversations', 'forum', t('nav.conversations'))}
         ${link('settings', 'settings', t('nav.settings'))}
         ${chrome.update && html`
           <a role="menuitem" class="menu-item menu-update" href="#/settings"
