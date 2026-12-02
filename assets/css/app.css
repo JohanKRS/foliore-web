@@ -4044,6 +4044,76 @@ input[type='search'] {
   margin: -0.25rem -0.75rem 0 0;
 }
 
+/* The keyboard shortcuts ("?"): a column for the library, the book and the reader; one under another on a narrow window. */
+.dialog.shortcuts {
+  width: min(48rem, calc(100vw - 2rem));
+}
+
+.shortcut-groups {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.75rem;
+}
+
+.shortcut-group h3 {
+  margin: 0 0 0.625rem;
+  font-family: var(--serif);
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.shortcut-group dl {
+  display: grid;
+  gap: 0.625rem;
+  margin: 0;
+}
+
+.shortcut-row {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.shortcut-row dt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.shortcut-row dd {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.shortcut-row kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.625rem;
+  height: 1.625rem;
+  padding: 0 0.4375rem;
+  border: 1px solid var(--field-line);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 0.8125rem;
+}
+
+.shortcut-plus {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+@media (max-width: 640px) {
+  .shortcut-groups {
+    grid-template-columns: 1fr;
+    gap: 1.25rem;
+  }
+}
+
 .dialog .actions {
   position: sticky;
   z-index: 2;

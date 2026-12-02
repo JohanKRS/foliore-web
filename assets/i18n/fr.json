@@ -1264,5 +1264,21 @@
   "installation.deleteAll": "Tout supprimer",
   "installation.deleteAllTitle.one": "Supprimer définitivement l’élément en quarantaine ?",
   "installation.deleteAllTitle.other": "Supprimer définitivement les {count} éléments en quarantaine ?",
-  "installation.deleteAllBody": "Aucun ne pourra plus être remis."
+  "installation.deleteAllBody": "Aucun ne pourra plus être remis.",
+  "shortcuts.title": "Raccourcis clavier",
+  "shortcuts.book": "Livre",
+  "shortcuts.covers": "Passer d’une couverture à l’autre",
+  "shortcuts.openBook": "Ouvrir le livre",
+  "shortcuts.search": "Rechercher",
+  "shortcuts.selectShown": "Sélectionner les livres affichés",
+  "shortcuts.leave": "Quitter la sélection ou la recherche",
+  "shortcuts.otherBook": "Livre précédent ou suivant",
+  "shortcuts.backToLibrary": "Revenir à la bibliothèque",
+  "shortcuts.turnPage": "Tourner la page",
+  "shortcuts.nextPage": "Page suivante",
+  "shortcuts.bars": "Masquer ou afficher les barres",
+  "shortcuts.searchBook": "Rechercher dans le livre",
+  "shortcuts.back": "Revenir",
+  "shortcuts.space": "Espace",
+  "shortcuts.ctrl": "Ctrl"
 }

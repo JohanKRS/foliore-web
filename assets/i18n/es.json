@@ -1264,5 +1264,21 @@
   "installation.deleteAll": "Borrar todo",
   "installation.deleteAllTitle.one": "¿Borrar para siempre el elemento de la cuarentena?",
   "installation.deleteAllTitle.other": "¿Borrar para siempre los {count} elementos de la cuarentena?",
-  "installation.deleteAllBody": "Después no se podrá reponer ninguno."
+  "installation.deleteAllBody": "Después no se podrá reponer ninguno.",
+  "shortcuts.title": "Atajos de teclado",
+  "shortcuts.book": "Libro",
+  "shortcuts.covers": "Moverse entre las portadas",
+  "shortcuts.openBook": "Abrir el libro",
+  "shortcuts.search": "Buscar",
+  "shortcuts.selectShown": "Seleccionar los mostrados",
+  "shortcuts.leave": "Salir de la selección o de la búsqueda",
+  "shortcuts.otherBook": "Libro anterior o siguiente",
+  "shortcuts.backToLibrary": "Volver a la biblioteca",
+  "shortcuts.turnPage": "Pasar la página",
+  "shortcuts.nextPage": "Página siguiente",
+  "shortcuts.bars": "Ocultar o mostrar las barras",
+  "shortcuts.searchBook": "Buscar en el libro",
+  "shortcuts.back": "Volver",
+  "shortcuts.space": "Espacio",
+  "shortcuts.ctrl": "Ctrl"
 }

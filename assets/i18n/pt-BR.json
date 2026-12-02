@@ -1264,5 +1264,21 @@
   "installation.deleteAll": "Excluir tudo",
   "installation.deleteAllTitle.one": "Apagar de vez o 1 item da quarentena?",
   "installation.deleteAllTitle.other": "Apagar de vez os {count} itens da quarentena?",
-  "installation.deleteAllBody": "Depois nenhum deles pode ser posto de volta."
+  "installation.deleteAllBody": "Depois nenhum deles pode ser posto de volta.",
+  "shortcuts.title": "Atalhos de teclado",
+  "shortcuts.book": "Livro",
+  "shortcuts.covers": "Andar entre as capas",
+  "shortcuts.openBook": "Abrir o livro",
+  "shortcuts.search": "Buscar",
+  "shortcuts.selectShown": "Selecionar os mostrados",
+  "shortcuts.leave": "Sair da seleção ou da busca",
+  "shortcuts.otherBook": "Livro anterior ou seguinte",
+  "shortcuts.backToLibrary": "Voltar para a biblioteca",
+  "shortcuts.turnPage": "Passar a página",
+  "shortcuts.nextPage": "Próxima página",
+  "shortcuts.bars": "Esconder ou mostrar as barras",
+  "shortcuts.searchBook": "Buscar no livro",
+  "shortcuts.back": "Voltar",
+  "shortcuts.space": "Espaço",
+  "shortcuts.ctrl": "Ctrl"
 }

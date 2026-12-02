@@ -19,6 +19,7 @@ import { useAiStatus } from './ai.js';
 import { useChatBeside } from './ai-chat.js';
 import { ReaderChat } from './reader-chat.js';
 import { dialogOpen, typing } from '../keys.js';
+import { useShortcutsList } from './shortcuts.js';
 
 const PREFERENCES_KEY = 'foliore.reader.preferences';
 const SAVE_DELAY_MS = 1500;
@@ -125,6 +126,8 @@ export function ReaderView({ id, account: who }) {
   const [bars, setBars] = useState({ top: 0, bottom: 0 });
   const ai = useAiStatus();
   const beside = useChatBeside();
+  // "?" lists the keyboard shortcuts; readerKey passes it on, also from the book's frame.
+  const [shortcutsList, openShortcuts] = useShortcutsList({ listen: false });
   const tools = useMemo(() => (publication ? new BookTools(publication) : null), [publication]);
   // The furthest place reached while the book is open: going back to a passage does not take the AI's limit back with it.
   const furthest = useRef(null);
@@ -296,7 +299,8 @@ export function ReaderView({ id, account: who }) {
 
   /**
    * Arrows, Page Up and Page Down, and Space (Shift+Space back) turn the page;
-   * F hides the bars or shows them again; / searches the book. Esc steps back
+   * F hides the bars or shows them again; / searches the book; ? lists the
+   * keys. Esc steps back
    * one thing at a time: the bars come back, then the passage selected is let
    * go, then the conversation closes, then the reader goes back to the book's page.
    */
@@ -332,6 +336,10 @@ export function ReaderView({ id, account: who }) {
         if (!now.publication) break;
         event.preventDefault();
         setDialog('search');
+        break;
+      case '?':
+        event.preventDefault();
+        openShortcuts();
         break;
       case 'Escape':
         event.preventDefault();
@@ -601,6 +609,7 @@ export function ReaderView({ id, account: who }) {
         <${Dialog} title=${image.alt || t('reader.imageOpen')} onClose=${() => setDialog(null)} className="reader-dialog image">
           <div class="reader-image"><img src=${image.src} alt=${image.alt} /></div>
         <//>`}
+      ${shortcutsList}
     </div>`;
 }
 

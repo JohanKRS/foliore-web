@@ -251,7 +251,7 @@ On a tablet held upright, the bar at the bottom holds **Library** at one end and
 
 ### Keyboard shortcuts
 
-On a computer, the keyboard goes around the library too. None of them acts while you type in a box, and Esc closes a dialog before anything else.
+On a computer, the keyboard goes around the library too, and **?** lists the shortcuts on any screen. None of them acts while you type in a box, and Esc closes a dialog before anything else.
 
 - **Library:** the arrow keys move between the covers as they stand on the screen (Home and End to the first and the last), Enter opens the book, / searches, Ctrl+A (⌘A) selects every book shown, and Esc stops selecting, then closes the search.
 - **A book’s page:** ← and → go to the book before or after it, in the library’s order (with its sort, filters and search); Esc goes back to the library, with that book in view; Enter opens the reader; Ctrl+S (⌘S) saves the changes. A book with unsaved changes asks first, as it does for a click.
@@ -561,7 +561,7 @@ No tablet em pé, a barra de baixo tem a **Biblioteca** numa ponta e a sua conta
 
 #### Atalhos de teclado
 
-No computador, o teclado também anda pela biblioteca. Nenhum atalho age enquanto você digita numa caixa, e o Esc fecha uma janela antes de qualquer outra coisa.
+No computador, o teclado também anda pela biblioteca, e **?** mostra a lista dos atalhos em qualquer tela. Nenhum atalho age enquanto você digita numa caixa, e o Esc fecha uma janela antes de qualquer outra coisa.
 
 - **Biblioteca:** as setas andam entre as capas como estão na tela (Home e End vão para a primeira e a última), Enter abre o livro, / busca, Ctrl+A (⌘A) seleciona todos os livros mostrados, e Esc sai da seleção e depois fecha a busca.
 - **Página de um livro:** ← e → vão para o livro anterior ou o seguinte, na ordem da biblioteca (com a ordenação, os filtros e a busca dela); Esc volta para a biblioteca, com esse livro à vista; Enter abre o leitor; Ctrl+S (⌘S) salva as mudanças. Um livro com mudanças não salvas pergunta antes, como num clique.

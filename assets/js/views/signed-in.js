@@ -16,6 +16,7 @@ import { SettingsView } from './settings.js';
 import { TrashView } from './trash.js';
 import { CoversView } from './covers.js';
 import { DuplicatesDialog, UploadPanel } from './import.js';
+import { useShortcutsList } from './shortcuts.js';
 
 const PAGES = ['library', 'settings', 'trash', 'covers'];
 
@@ -73,6 +74,8 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
   const [booksError, setBooksError] = useState(null);
   const [dragging, setDragging] = useState(false);
   const [reviewing, setReviewing] = useState(false);
+  // "?" lists the keyboard shortcuts.
+  const [shortcutsList] = useShortcutsList();
   const reloadTimer = useRef(null);
   const reloading = useRef(null);
 
@@ -270,6 +273,7 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
             ${route.page !== 'trash' && html`<a class="button small quiet" href="#/trash" onClick=${() => setTrashed(null)}>${t('trash.open')}</a>`}
           </div>
         <//>`}
+      ${shortcutsList}
       <${UploadPanel} uploads=${uploads} onReview=${() => setReviewing(true)} />
       ${reviewing && uploads.reviews.length > 0 && html`
         <${DuplicatesDialog} reviews=${uploads.reviews} onResolve=${uploads.resolve} onClose=${() => setReviewing(false)} />`}
