@@ -126,7 +126,6 @@ export function CoverStyle({ id, choices, onChange, disabled, pasted = null }) {
       </button>
       ${open && html`
         <div id=${`${id}-style`} class="cover-style-body">
-          <p class="hint">${t('ai.styleHint')}</p>
           <div class="style-tags" role="group" aria-label=${t('ai.styleHeading')}>
             ${TAGS.map((key) => {
               const on = choices.tags.includes(key);
@@ -150,13 +149,12 @@ export function CoverStyle({ id, choices, onChange, disabled, pasted = null }) {
 }
 
 /** How many versions, or series sets, to draw at once. */
-export function CountPicker({ name, label, value, onChange, disabled, hint }) {
+export function CountPicker({ name, label, value, onChange, disabled }) {
   return html`
     <div class="cover-count">
       <${ChoiceGroup} name=${name} label=${label} value=${value} disabled=${disabled} onChange=${onChange}
         options=${COUNTS.map((count) => ({ value: count, label: String(count) }))} />
       <span class="ai-ratio">${t('ai.aspectRatio')}</span>
-      ${hint && html`<p class="hint">${hint}</p>`}
     </div>`;
 }
 
@@ -635,10 +633,10 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
       ${onChatTab ? conversation : html`
       <${SourceSwitch} value=${mode} disabled=${working} onChange=${setMode} options=${modes} />
 
-      ${busy === 'brief' && html`<${AiWorking} label=${t('ai.researching')} hint=${t('ai.researchingHint')} />`}
+      ${busy === 'brief' && html`<${AiWorking} label=${t('ai.researching')} />`}
       ${busy === 'generate' && html`
-        <${AiWorking} label=${t('aiBatch.progressSeries', { done: ready, total: drawing.length })} hint=${t('ai.drawingHint')} />`}
-      ${busy === 'enhance' && html`<${AiWorking} label=${t('ai.enhancing')} hint=${t('aiBatch.progressSeriesHint')} />`}
+        <${AiWorking} label=${t('aiBatch.progressSeries', { done: ready, total: drawing.length })} />`}
+      ${busy === 'enhance' && html`<${AiWorking} label=${t('ai.enhancing')} />`}
       ${busy === 'find' && html`
         <${AiWorking} label=${checking ? t('ai.checkingCovers', { done: checking.done, total: checking.total }) : t('ai.progressFinding')} />`}
 

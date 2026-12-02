@@ -396,7 +396,7 @@ export function AiBatchFillDialog({ books, onDone, onClose }) {
       ${onChatTab ? conversation : html`
       <p class="muted">${t('aiBatch.fillIntro')}</p>
       ${running && html`
-        <${AiWorking} label=${t('aiBatch.progress', { done: running.done, total: running.total })} hint=${t('aiBatch.progressHint')} />`}
+        <${AiWorking} label=${t('aiBatch.progress', { done: running.done, total: running.total })} />`}
       ${applying && html`<${AiWorking} label=${t('aiBatch.applying', { done: applying.done, total: applying.total })} />`}
       ${error && html`<${AiError} error=${error} />`}
 
@@ -910,17 +910,16 @@ export function AiSeriesCoversDialog({ books, onDone, onClose }) {
       ${withChat && !beside && html`<${ChatTabs} value=${tab} onChange=${showTab} firstLabel=${t('ai.chatTabCovers')} unread=${unread} />`}
       ${onChatTab ? conversation : html`
       ${busy?.research !== undefined && html`
-        <${AiWorking} label=${t('aiBatch.researching', { done: busy.research, total: busy.total })} hint=${t('ai.researchingHint')} />`}
-      ${busy === 'planning' && html`<${AiWorking} label=${t('aiBatch.planning', { count: sets.length })} hint=${t('aiBatch.planningHint')} />`}
+        <${AiWorking} label=${t('aiBatch.researching', { done: busy.research, total: busy.total })} />`}
+      ${busy === 'planning' && html`<${AiWorking} label=${t('aiBatch.planning', { count: sets.length })} />`}
       ${busy === 'drawing' && html`
-        <${AiWorking} label=${t('aiBatch.progressSeries', { done: tiles.filter(finished).length, total: tiles.length })}
-          hint=${t('aiBatch.progressSetsHint')} />`}
+        <${AiWorking} label=${t('aiBatch.progressSeries', { done: tiles.filter(finished).length, total: tiles.length })} />`}
       ${busy?.done !== undefined && html`<${AiWorking} label=${t('aiBatch.applying', { done: busy.done, total: busy.total })} />`}
       ${error && html`<${AiError} error=${error} />`}
       <${SeriesReferences} references=${references} disabled=${working} />
       <${CoverStyle} id="series-cover" choices=${choices} onChange=${change} disabled=${working} pasted=${pasted} />
       <${CountPicker} name="cover-sets" label=${t('aiBatch.setsLabel')} value=${choices.sets} disabled=${working}
-        onChange=${(count) => change({ sets: count })} hint=${t('aiBatch.setsHint', { count: choices.sets * ordered.length })} />
+        onChange=${(count) => change({ sets: count })} />
 
       ${sets.length > 0 && html`
         <div class="cover-sets" role="radiogroup" aria-label=${t('aiBatch.setsLabel')}>

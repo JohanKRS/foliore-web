@@ -300,14 +300,13 @@ function useElapsed() {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-/** AiGeneratingStatus: what is running, for how long, and an optional hint under the bar. */
-export function AiWorking({ label, hint }) {
+/** AiGeneratingStatus: what is running, and for how long. */
+export function AiWorking({ label }) {
   const elapsed = useElapsed();
   return html`
     <div class="ai-working">
       <p class="ai-working-line"><span>${label}</span><span class="ai-elapsed">${elapsed}</span></p>
       <${Progress} label=${label} />
-      ${hint && html`<p class="small muted">${hint}</p>`}
     </div>`;
 }
 

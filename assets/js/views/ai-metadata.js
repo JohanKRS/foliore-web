@@ -130,7 +130,7 @@ export function AiMetadataDialog({ title, header, bookId, draft, onApply, onClos
       ${onChatTab ? conversation : html`
         ${header}
         <h3 class="lookup-label">${t('ai.previewLabel')}</h3>
-        ${running && html`<${AiWorking} label=${t('ai.progressMetadata')} hint=${t('ai.metadataHint')} />`}
+        ${running && html`<${AiWorking} label=${t('ai.progressMetadata')} />`}
         ${!running && error && html`<${AiError} error=${error} />`}
         ${!running && html`<${PreviewRows} preview=${preview} changed=${changed} />`}
         <${StylePicks} picks=${styles} disabled=${working} />
