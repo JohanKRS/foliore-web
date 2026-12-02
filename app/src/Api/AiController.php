@@ -24,6 +24,7 @@ use Foliore\Metadata\Fields;
 use Foliore\Metadata\Languages;
 use Foliore\Security\LibraryKey;
 use Foliore\Storage\BlobStore;
+use Foliore\Epub\CoverImage;
 use Foliore\Epub\EpubArchive;
 use Foliore\Epub\TextSample;
 use Foliore\Storage\TempFiles;
@@ -223,10 +224,13 @@ final class AiController
             throw new HttpError(400, 'invalid_field', 'books must list the set\'s books.', ['field' => 'books']);
         }
         $tags = CoverDesign::tags($data['tags'] ?? null);
-        $direction = CoverDesign::version($data['version'] ?? null, $tags !== []) ?? Guard::string($data, 'style', 500);
+        // With covers chosen from the library, the technique is theirs.
+        $direction = CoverDesign::version($data['version'] ?? null, $tags !== [] || ($data['references'] ?? []) !== []) ?? Guard::string($data, 'style', 500);
         $notes = is_string($data['notes'] ?? null) ? mb_substr($data['notes'], 0, CoverDesign::MAX_NOTES) : null;
-        $service = $this->service(Guard::libraryKey($this->app, $session));
-        return Response::json(['plan' => $this->call(static fn (): array => $service->coverPlan($books, $direction, $tags, $notes))]);
+        $key = Guard::libraryKey($this->app, $session);
+        $references = $this->references($data['references'] ?? null, $key);
+        $service = $this->service($key);
+        return Response::json(['plan' => $this->call(static fn (): array => $service->coverPlan($books, $direction, $tags, $notes, $references))]);
     }
 
     /** Addresses of covers the AI found on the web for this book, to download one by one. */
@@ -272,16 +276,18 @@ final class AiController
         $prompt = is_string($data['prompt'] ?? null) ? trim(mb_substr($data['prompt'], 0, 8000)) : '';
         $brief = is_string($data['brief'] ?? null) ? mb_substr($data['brief'], 0, CoverDesign::MAX_BRIEF) : null;
         $tags = CoverDesign::tags($data['tags'] ?? null);
+        $key = Guard::libraryKey($this->app, $session);
+        $references = $this->references($data['references'] ?? null, $key);
         // Each version the page asks for at once has its own direction; an older page sends its own words.
-        $style = CoverDesign::version($data['version'] ?? null, $tags !== []) ?? Guard::string($data, 'style', 500);
+        $style = CoverDesign::version($data['version'] ?? null, $tags !== [] || $references !== []) ?? Guard::string($data, 'style', 500);
         $notes = is_string($data['notes'] ?? null) ? mb_substr($data['notes'], 0, CoverDesign::MAX_NOTES) : null;
         $plan = CoverDesign::plan($data['plan'] ?? null);
         $planLines = $plan === null ? [] : CoverDesign::planLines($plan, $bookId);
-        $key = Guard::libraryKey($this->app, $session);
         // New covers are new: an earlier cover of the series is followed only when the person asks.
         $reference = ($data['followReference'] ?? false) === true ? $this->prompts()->referenceFor($bookId, $draft['seriesName']) : null;
         $model = null;
-        if (is_array($data['model'] ?? null)) {
+        // Covers the person chose from the library are the look; a model of the set is then not needed.
+        if ($references === [] && is_array($data['model'] ?? null)) {
             [$model, $modelReference] = $this->model($data['model'], $key);
             $reference = $modelReference ?? $reference;
         }
@@ -292,7 +298,7 @@ final class AiController
             }
         }
         $service = $this->service($key);
-        $cover = $this->call(static fn (): array => $service->generateCover($draft, $prompt, $style, $reference, $model, $set, $brief, $tags, $notes, $planLines));
+        $cover = $this->call(static fn (): array => $service->generateCover($draft, $prompt, $style, $reference, $model, $set, $brief, $tags, $notes, $planLines, $references));
         if (!AiService::usableCover($cover['bytes'])) {
             throw new HttpError(502, 'ai_request_failed', 'The image is not a usable cover.');
         }
@@ -301,6 +307,78 @@ final class AiController
         ]);
         // A sibling the image model could not draw from the model image is drawn from words, and says so.
         return Response::json(['candidate' => ['id' => $id, 'fromModel' => $cover['fromModel']] + self::size($cover['bytes'])]);
+    }
+
+    /**
+     * The covers in the library of the other books of these books' series,
+     * which the person can choose as the look of the new ones: in the order
+     * of the series, without the books being drawn.
+     */
+    public function seriesCovers(Request $request): Response
+    {
+        Guard::session($this->app, $request);
+        $data = $request->json();
+        $ids = [];
+        foreach (is_array($data['ids'] ?? null) ? array_slice(array_values($data['ids']), 0, self::MAX_SET) : [] as $id) {
+            $ids[] = $this->requireBook($id);
+        }
+        $books = new Books($this->app->pdo());
+        $names = [];
+        foreach ([is_string($data['seriesName'] ?? null) ? $data['seriesName'] : null, ...array_map(static fn (string $id): ?string => $books->get($id)['metadata']['seriesName'] ?? null, $ids)] as $name) {
+            $folded = self::seriesKey($name);
+            if ($folded !== '') {
+                $names[$folded] = true;
+            }
+        }
+        $covers = [];
+        foreach ($names === [] ? [] : $books->shelf(true) as $entry) {
+            $book = $entry['book'];
+            $metadata = $entry['metadata'];
+            if (in_array($book['id'], $ids, true) || $book['coverImagePath'] === null || !isset($names[self::seriesKey($metadata['seriesName'])])) {
+                continue;
+            }
+            $covers[] = [
+                'id' => $book['id'], 'title' => $metadata['title'], 'seriesName' => $metadata['seriesName'], 'seriesIndex' => $metadata['seriesIndex'],
+                'cover' => $book['coverThumbPath'], 'coverFull' => $book['coverImagePath'],
+            ];
+        }
+        usort($covers, static fn (array $a, array $b): int => ($a['seriesIndex'] ?? PHP_FLOAT_MAX) <=> ($b['seriesIndex'] ?? PHP_FLOAT_MAX)
+            ?: strnatcasecmp($a['title'], $b['title']));
+        return Response::json(['covers' => $covers]);
+    }
+
+    /** A series' name as compared: without case or extra spaces. */
+    private static function seriesKey(?string $name): string
+    {
+        return mb_strtolower(trim((string) preg_replace('/\s+/u', ' ', (string) $name)));
+    }
+
+    /**
+     * The covers the person chose from the library as the series' look,
+     * each fitted to the size the AI draws, in the order chosen.
+     *
+     * @return list<array{title: string, seriesIndex: ?float, bytes: string}>
+     */
+    private function references(mixed $ids, LibraryKey $key): array
+    {
+        if (!is_array($ids)) {
+            return [];
+        }
+        $books = new Books($this->app->pdo());
+        $blobs = new BlobStore($this->app->pdo(), $this->app->libraryDir());
+        $references = [];
+        foreach (array_slice(array_values(array_unique(array_filter($ids, 'is_string'))), 0, CoverDesign::MAX_REFERENCES) as $id) {
+            $book = $books->get($this->requireBook($id));
+            $blob = $book['book']['coverImagePath'] ?? null;
+            if (!is_string($blob)) {
+                continue;
+            }
+            $bytes = CoverImage::fitted($blobs->readString($blob, $key, EpubArchive::ENTRY_BYTES), 1024, 1536);
+            if ($bytes !== null) {
+                $references[] = ['title' => (string) $book['metadata']['title'], 'seriesIndex' => $book['metadata']['seriesIndex'], 'bytes' => $bytes];
+            }
+        }
+        return $references;
     }
 
     /**

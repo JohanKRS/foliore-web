@@ -8,6 +8,7 @@
 import { html, useEffect, useRef, useState } from '../lib.js';
 import { api, apiUrl } from '../api.js';
 import { t } from '../i18n.js';
+import { coverUrl, formatSeriesIndex } from '../format.js';
 import { ChoiceGroup, Dialog } from './common.js';
 import { AiDataNotice, AiError, AiWorking, FINAL_FAILURES, SourceSwitch } from './ai.js';
 
@@ -127,6 +128,65 @@ export function CountPicker({ name, label, value, onChange, disabled, hint }) {
     </div>`;
 }
 
+// Covers of a series' other books chosen as its look: the only covers from the library the AI is shown. They stay
+// chosen for the series while the page is open, so the next book of it starts with them.
+const MAX_REFERENCES = 4;
+const chosenReferences = new Map();
+const seriesKey = (name) => (name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+/**
+ * The library's covers of the other books of the series these books are
+ * in, and those the person chose, in the series' order.
+ */
+export function useSeriesReferences(ids, seriesName) {
+  const key = seriesKey(seriesName);
+  const [covers, setCovers] = useState(null);
+  const [chosen, setChosen] = useState(() => chosenReferences.get(key) || []);
+  useEffect(() => {
+    let alive = true;
+    api('ai/series-covers', { ids, seriesName: seriesName || undefined }).then((result) => {
+      if (alive) setCovers(result.covers);
+    }, () => {
+      if (alive) setCovers([]);
+    });
+    return () => { alive = false; };
+  }, []);
+  const choose = (next) => {
+    chosenReferences.set(key, next);
+    setChosen(next);
+  };
+  const ordered = (covers || []).filter((cover) => chosen.includes(cover.id)).map((cover) => cover.id);
+  return { covers, chosen: ordered, choose };
+}
+
+/** The covers of the series' other books, to tick the ones whose look the new covers keep. */
+export function SeriesReferences({ references, disabled }) {
+  const { covers, chosen, choose } = references;
+  if (!covers || !covers.length) return null;
+  const toggle = (id) => choose(chosen.includes(id) ? chosen.filter((other) => other !== id) : [...chosen, id]);
+  const full = chosen.length >= MAX_REFERENCES;
+  return html`
+    <section class="series-references">
+      <h3 class="series-references-title">${t('ai.referencesHeading')}</h3>
+      <p class="hint">${chosen.length ? t('ai.referencesChosen', { count: chosen.length }) : t('ai.referencesHint', { count: MAX_REFERENCES })}</p>
+      <div class="series-references-row" role="group" aria-label=${t('ai.referencesHeading')}>
+        ${covers.map((cover) => {
+          const on = chosen.includes(cover.id);
+          const number = formatSeriesIndex(cover.seriesIndex);
+          return html`
+            <button type="button" key=${cover.id} class=${`series-reference ${on ? 'selected' : ''}`} aria-pressed=${on}
+              disabled=${disabled || (!on && full)} title=${cover.title} onClick=${() => toggle(cover.id)}>
+              <span class="series-reference-frame">
+                <img src=${coverUrl(cover.id, cover.cover)} alt=${cover.title} loading="lazy" />
+                ${on && html`<span class="series-reference-check"><span class="icon icon-check" aria-hidden="true"></span></span>`}
+              </span>
+              <span class="series-reference-label">${number ? `#${number}` : cover.title}</span>
+            </button>`;
+        })}
+      </div>
+    </section>`;
+}
+
 // The resolution an improved cover is drawn at stays as chosen while the page is open.
 let keptScale = '1';
 const SCALE_LABELS = { '1.5': 'ai.scale15', '2': 'ai.scale2' };
@@ -176,12 +236,14 @@ function CoverOption({ bookId, label, note, candidate, src, selected, onSelect }
 
 const optionNote = (option) => (option.state === 'pending' ? t('ai.optionPending')
   : option.state === 'running' ? t('ai.optionGenerating')
-    : option.state === 'failed' ? t('aiBatch.failed') : t(`ai.version.${option.version}`));
+    : option.state === 'failed' ? t('aiBatch.failed')
+      : option.references && option.candidate?.fromModel === false ? t('ai.offReferences') : t(`ai.version.${option.version}`));
 
 export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose }) {
   const [mode, setMode] = useState('generate');
   const [choices, change] = useCoverChoices();
   const [reference, setReference] = useState(null);
+  const references = useSeriesReferences([bookId], draft.seriesName);
   const [follow, setFollow] = useState(false);
   const [options, setOptions] = useState([]);
   const [found, setFound] = useState(null);
@@ -216,8 +278,9 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
   const chosenScale = sizes && sizes.sizes.some((size) => size.scale === scale && size.unavailable) ? '1' : scale;
 
   async function generate() {
+    const picked = references.chosen;
     const pending = nextVersions(choices.versions).map((version, index) => ({
-      key: `${turn}-${index}`, number: index + 1, version, state: 'pending', candidate: null,
+      key: `${turn}-${index}`, number: index + 1, version, state: 'pending', candidate: null, references: picked.length > 0,
     }));
     const update = (key, change) => setOptions((current) => current.map((option) => (option.key === key ? { ...option, ...change } : option)));
     setOptions(pending);
@@ -241,7 +304,9 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
       update(option.key, { state: 'running' });
       try {
         const { candidate } = await api('ai/generate-cover', {
-          id: bookId, metadata: draft, version: option.version, brief, ...styleOf(choices), followReference: follow || undefined,
+          id: bookId, metadata: draft, version: option.version, brief, ...styleOf(choices),
+          references: picked.length ? picked : undefined,
+          followReference: (follow && !picked.length) || undefined,
         });
         if (!alive.current) return false;
         update(option.key, { state: 'done', candidate });
@@ -347,10 +412,11 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, onUsed, onClose 
       ${mode === 'find' && html`<p class="muted">${t('ai.findDescription')}</p>`}
       ${mode === 'generate' && html`
         <p class="muted">${t('ai.generateDescription')}</p>
+        <${SeriesReferences} references=${references} disabled=${working} />
         <${CoverStyle} id=${`${bookId}-cover`} choices=${choices} onChange=${change} disabled=${working} />
         <${CountPicker} name="cover-versions" label=${t('ai.versionsLabel')} value=${choices.versions} disabled=${working}
           onChange=${(versions) => change({ versions })} />
-        ${reference && html`
+        ${reference && !references.chosen.length && html`
           <label class="check-row cover-follow">
             <input type="checkbox" checked=${follow} disabled=${working} onChange=${(event) => setFollow(event.currentTarget.checked)} />
             <span>${t('ai.followReference', { title: reference.title })}</span>

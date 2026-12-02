@@ -460,6 +460,71 @@ final class AiTest extends TestCase
         $this->assertSame(200, $call('POST', 'ai/use-cover', ['id' => $bookId, 'candidate' => $candidate['id']])->status);
     }
 
+    public function testCoversChosenFromTheLibraryAreTheSeriesLook(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $ids = [];
+        foreach ([['one', 'The Saga', '1', true], ['two', 'the  saga ', '2', true], ['three', 'The Saga', '3', true], ['four', 'The Saga', '4', false], ['other', 'Another', '1', true]] as [$name, $series, $index, $cover]) {
+            $ids[$name] = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => $name, 'identifier' => "urn:uuid:$name", 'text' => "Text $name.",
+                'cover' => $cover ? self::jpeg(1400, 2100, [10, 20, 30]) : false]));
+            $this->assertSame(200, $call('POST', 'books/update', ['id' => $ids[$name], 'metadata' => ['title' => ucfirst($name), 'authors' => ['Ada Lovelace'],
+                'seriesName' => $series, 'seriesIndex' => $index]])->status);
+        }
+
+        // The other books of the series with a cover, in its order, whatever the case and spaces of its name.
+        $covers = self::body($call('POST', 'ai/series-covers', ['ids' => [$ids['three']]]))['covers'];
+        $this->assertSame([[$ids['one'], 'One', 1.0], [$ids['two'], 'Two', 2.0]],
+            array_map(static fn (array $cover): array => [$cover['id'], $cover['title'], (float) $cover['seriesIndex']], $covers));
+        $this->assertTrue(is_string($covers[0]['cover']) && is_string($covers[0]['coverFull']));
+        $this->assertSame(3, count(self::body($call('POST', 'ai/series-covers', ['ids' => [$ids['four']]]))['covers']), 'a book without a cover is not one');
+        $this->assertSame([], self::body($call('POST', 'ai/series-covers', ['ids' => [$ids['other']], 'seriesName' => 'Not a series']))['covers']);
+        $this->assertSame([], $this->sent, 'listing them asks OpenAI nothing');
+
+        // The plan of a set reads them and keeps their system and numbering.
+        $planned = ['concept' => 'C.', 'typography' => 'Didot caps, top.', 'layout' => 'L.', 'palette' => 'P.', 'technique' => 'T.', 'recurringElement' => 'R.', 'volumeMark' => 'Roman numerals.',
+            'covers' => [['bookId' => $ids['three'], 'titleText' => 'Three', 'subtitleText' => '', 'authorText' => 'Ada Lovelace', 'volumeText' => 'III', 'motif' => 'M.']]];
+        $this->answers[] = ['status' => 200, 'body' => self::answer($planned)];
+        $plan = self::body($call('POST', 'ai/cover-plan', ['version' => 'symbol', 'references' => [$ids['one'], $ids['two']],
+            'books' => [['id' => $ids['three'], 'metadata' => ['title' => 'Three', 'authors' => ['Ada Lovelace'], 'seriesName' => 'The Saga', 'seriesIndex' => 3]]]]))['plan'];
+        $this->assertSame($planned, $plan);
+        $content = $this->sent[0]['body']['input'][0]['content'];
+        $this->assertSame(['input_text', 'input_image', 'input_image'], array_column($content, 'type'));
+        $this->assertTrue(str_starts_with($content[1]['image_url'], 'data:image/jpeg;base64,'));
+        $this->assertSame([1024, 1536], array_slice(getimagesizefromstring(base64_decode(substr($content[1]['image_url'], 23))), 0, 2), 'fitted to the size the AI draws');
+        $this->assertTrue(str_contains($content[0]['text'], "covers the reader already has for other books of this series, chosen as the look every new cover must keep, in this order:\n1. One (#1)\n2. Two (#2)\n"));
+        $this->assertTrue(str_contains($content[0]['text'], 'Continue their numbering for the new books'));
+        $this->assertTrue(str_contains($content[0]['text'], 'Direction for this set: an idea built on one central symbol or object from the book\'s world, given an unexpected treatment, in the style asked for.'));
+
+        // Each cover is drawn from them, as one more volume; a model of the set is then not used.
+        $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(1024, 1536, [20, 20, 20]))]]])];
+        $candidate = self::body($call('POST', 'ai/generate-cover', ['id' => $ids['three'], 'metadata' => ['title' => 'Three', 'seriesName' => 'The Saga', 'seriesIndex' => 3],
+            'version' => 'place', 'references' => [$ids['one'], $ids['two']], 'model' => ['book' => $ids['one'], 'candidate' => 'missing']]))['candidate'];
+        $this->assertTrue($candidate['fromModel']);
+        $edit = $this->sent[1];
+        $this->assertSame('https://api.openai.com/v1/images/edits', $edit['url']);
+        $this->assertSame(2, count($edit['body']['images']));
+        $this->assertSame('high', $edit['body']['input_fidelity']);
+        $this->assertTrue(str_starts_with($edit['body']['images'][0]['image_url'], 'data:image/jpeg;base64,'));
+        $this->assertTrue(str_contains($edit['body']['prompt'], "Direction for this version, for its motif only (the look comes from the attached covers): an idea built on a place"));
+        $this->assertTrue(str_contains($edit['body']['prompt'], "chosen as the look this cover must keep:\n1. One (#1)\n2. Two (#2)\nDraw this book's cover as one more volume of that series"));
+        $this->assertTrue(str_contains($edit['body']['prompt'], 'continuing their numbering with this book\'s own number'));
+
+        // An image model that can't take them draws from the words, and says so.
+        $this->answers[] = ['status' => 400, 'body' => '{"error":{"message":"Unknown parameter: input_fidelity."}}'];
+        $this->answers[] = ['status' => 400, 'body' => '{"error":{"message":"Invalid images."}}'];
+        $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(1024, 1536, [20, 20, 20]))]]])];
+        $words = self::body($call('POST', 'ai/generate-cover', ['id' => $ids['three'], 'metadata' => ['title' => 'Three'], 'version' => 'place', 'references' => [$ids['one']]]))['candidate'];
+        $this->assertFalse($words['fromModel']);
+        $this->assertFalse(isset($this->sent[3]['body']['input_fidelity']));
+        $this->assertSame('https://api.openai.com/v1/images/generations', $this->sent[4]['url']);
+
+        // Without covers chosen, nothing from the library is sent.
+        $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(1024, 1536, [20, 20, 20]))]]])];
+        $call('POST', 'ai/generate-cover', ['id' => $ids['three'], 'metadata' => ['title' => 'Three'], 'version' => 'place']);
+        $this->assertSame('https://api.openai.com/v1/images/generations', $this->sent[5]['url']);
+        $this->assertFalse(str_contains($this->sent[5]['body']['prompt'], 'attached'));
+    }
+
     public function testACoverIsImprovedAtTheResolutionChosen(): void
     {
         [$app, $cookies, $csrf, $call] = $this->withKey();
