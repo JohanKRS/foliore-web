@@ -4023,6 +4023,21 @@ input[type='search'] {
   backdrop-filter: blur(2px);
 }
 
+/*
+ * A dialog's own scrolling stops at its ends instead of going on to the
+ * page behind it, and the page stays still while one is open (the wheel
+ * over the backdrop, or a swipe that starts on it, moves nothing).
+ */
+.dialog,
+.dialog.with-chat > .dialog-body,
+.ai-chat-log {
+  overscroll-behavior: contain;
+}
+
+html:has(.dialog[open]) {
+  overflow: hidden;
+}
+
 .dialog-body {
   padding: 1.25rem 1.5rem 1.5rem;
 }
