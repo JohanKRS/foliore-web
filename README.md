@@ -196,7 +196,7 @@ Kindle books in MOBI or AZW3 come in too. They are converted to EPUB in your bro
 
 ### Read in the browser
 
-**Read** on a book’s page opens the reader: pages or scrolling (the whole book as one scroll, with the chapters joined as you reach them), paper, light and dark themes (the dark one a little darker if you choose **Darker** under **Settings → Appearance**), the book’s own formatting or yours (font, size, spacing, margins), the table of contents, search, bookmarks, notes in a box, and fixed-layout books scaled to the window. The keyboard, the mouse wheel and taps on the page edges turn pages.
+**Read** on a book’s page opens the reader: pages or scrolling (the whole book as one scroll, with the chapters joined as you reach them), paper, light and dark themes (the dark one a little darker if you choose **Darker** under **Settings → Appearance**), the book’s own formatting or yours (font, size, spacing, margins), the table of contents, search, bookmarks, notes in a box, and fixed-layout books scaled to the window. The keyboard (see [Keyboard shortcuts](#keyboard-shortcuts)), the mouse wheel and taps on the page edges turn pages.
 
 Your place and your bookmarks are kept in the library, so any browser opens the book where you left it. The library shows under each cover how far you read, and can sort by **Recently read**.
 
@@ -249,9 +249,18 @@ On a computer, or a tablet turned sideways, 840 pixels wide or more, the header 
 
 On a tablet held upright, the bar at the bottom holds **Library** at one end and your account at the other, and the book’s page shows the cover on the left and its details on the right. On a phone, the bar at the bottom holds the same. Between the two stands the cover of the book you are reading, with the bar rising around it: tapping it goes on with the book (**Continue**), and the line along its foot shows how far you are. On a book’s page the middle holds the book’s actions: **Kindle**, **Read** (or **Save**, while there are changes) and **Share**; **Export** is with the file’s details. Your account, with your photo or initial and your name, opens **All covers**, **Settings**, the **Trash** (with the number of books in it), installs the app (when the browser offers it) and signs out.
 
+### Keyboard shortcuts
+
+On a computer, the keyboard goes around the library too, and **?** lists the shortcuts on any screen. None of them acts while you type in a box, and Esc closes a dialog before anything else.
+
+- **Library:** the arrow keys move between the covers as they stand on the screen (Home and End to the first and the last), Enter opens the book, / searches, Ctrl+A (⌘A) selects every book shown, and Esc stops selecting, then closes the search.
+- **A book’s page:** ← and → go to the book before or after it, in the library’s order (with its sort, filters and search); Esc goes back to the library, with that book in view; Enter opens the reader; Ctrl+S (⌘S) saves the changes. A book with unsaved changes asks first, as it does for a click.
+- **Reader:** ← and →, Page Up and Page Down, and Space (Shift+Space back) turn the page; F hides the bars or shows them again; / searches the book; Esc shows the bars, then lets go of the passage selected, then closes the conversation, then goes back to the book’s page.
+- **Trash and covers:** Esc goes back, to the book whose covers they are or to the library.
+
 ### Select several books
 
-In the library, point at a cover and click the round marker that appears on it, or Ctrl-click (⌘-click) a book, to start selecting; on a phone, hold a finger on a book. Then click or tap books to add or remove them, Shift-click to select every book between two, press Ctrl+A (⌘A) for all the books shown, and Esc to stop. **Select books** in the library’s options does the same. While you select, the header counts the books and has **Select all shown**; what to do with them is in the bar at the bottom on a phone or tablet, and in the header on a computer: edit them together (authors, tags, series and more), send them to the Kindle, share them or move them to the Trash.
+In the library, point at a cover and click the round marker that appears on it, or Ctrl-click (⌘-click) a book, to start selecting; on a phone, hold a finger on a book. Then click or tap books to add or remove them, Shift-click to select every book between two, press Ctrl+A (⌘A) for all the books shown, and Esc to stop. While you select, the header counts the books and has **Select all shown**; what to do with them is in the bar at the bottom on a phone or tablet, and in the header on a computer: edit them together (authors, tags, series and more), send them to the Kindle, share them or move them to the Trash.
 
 ### Trash
 
@@ -550,9 +559,18 @@ No computador, ou no tablet deitado, com 840 pixels de largura ou mais, o cabeç
 
 No tablet em pé, a barra de baixo tem a **Biblioteca** numa ponta e a sua conta na outra, e a página do livro mostra a capa à esquerda e os detalhes à direita. No celular, a barra de baixo tem o mesmo. Entre as duas fica a capa do livro que você está lendo, com a barra subindo em volta dela: tocar nela retoma a leitura (**Continuar**), e a linha no pé da capa mostra o quanto você já leu. Na página de um livro, o meio tem as ações dele: **Kindle**, **Ler** (ou **Salvar**, enquanto houver mudanças) e **Compartilhar**; **Exportar** fica junto dos dados do arquivo. A sua conta, com a sua foto ou inicial e o seu nome, abre **Todas as capas**, as **Configurações**, a **Lixeira** (com o número de livros nela), instala o app (quando o navegador oferece) e sai da conta.
 
+#### Atalhos de teclado
+
+No computador, o teclado também anda pela biblioteca, e **?** mostra a lista dos atalhos em qualquer tela. Nenhum atalho age enquanto você digita numa caixa, e o Esc fecha uma janela antes de qualquer outra coisa.
+
+- **Biblioteca:** as setas andam entre as capas como estão na tela (Home e End vão para a primeira e a última), Enter abre o livro, / busca, Ctrl+A (⌘A) seleciona todos os livros mostrados, e Esc sai da seleção e depois fecha a busca.
+- **Página de um livro:** ← e → vão para o livro anterior ou o seguinte, na ordem da biblioteca (com a ordenação, os filtros e a busca dela); Esc volta para a biblioteca, com esse livro à vista; Enter abre o leitor; Ctrl+S (⌘S) salva as mudanças. Um livro com mudanças não salvas pergunta antes, como num clique.
+- **Leitor:** ← e →, Page Up e Page Down, e Espaço (Shift+Espaço para voltar) passam a página; F esconde as barras ou mostra de novo; / busca no livro; Esc mostra as barras, depois solta o trecho selecionado, depois fecha a conversa e depois volta para a página do livro.
+- **Lixeira e capas:** Esc volta, para o livro das capas ou para a biblioteca.
+
 #### Selecionar vários livros
 
-Na biblioteca, passe o mouse sobre uma capa e clique no círculo que aparece nela, ou use Ctrl+clique (⌘+clique) num livro, para começar a selecionar; no celular, mantenha o dedo sobre um livro. Depois, clique ou toque nos livros para marcar ou desmarcar, use Shift+clique para marcar todos entre dois livros, Ctrl+A (⌘A) para todos os mostrados e Esc para sair. **Selecionar livros**, nas opções da biblioteca, faz o mesmo. Enquanto você seleciona, o cabeçalho conta os livros e tem o **Selecionar os mostrados**; o que fazer com eles fica na barra de baixo no celular e no tablet, e no cabeçalho no computador: editar juntos (autores, tags, série e mais), enviar ao Kindle, compartilhar ou mover para a Lixeira.
+Na biblioteca, passe o mouse sobre uma capa e clique no círculo que aparece nela, ou use Ctrl+clique (⌘+clique) num livro, para começar a selecionar; no celular, mantenha o dedo sobre um livro. Depois, clique ou toque nos livros para marcar ou desmarcar, use Shift+clique para marcar todos entre dois livros, Ctrl+A (⌘A) para todos os mostrados e Esc para sair. Enquanto você seleciona, o cabeçalho conta os livros e tem o **Selecionar os mostrados**; o que fazer com eles fica na barra de baixo no celular e no tablet, e no cabeçalho no computador: editar juntos (autores, tags, série e mais), enviar ao Kindle, compartilhar ou mover para a Lixeira.
 
 #### Lixeira
 

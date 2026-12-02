@@ -1,5 +1,5 @@
 import { html, useEffect, useId, useLayoutEffect, useRef, useState } from '../lib.js';
-import { pageReady } from '../transition.js';
+import { pageReady, slideTo } from '../transition.js';
 import { api, apiBinary, apiUrl } from '../api.js';
 import { errorText, t } from '../i18n.js';
 import { coverUrl, descriptionRuns, displayDescription, formatBytes, formatDate, formatDateTime, seriesLabel } from '../format.js';
@@ -14,7 +14,8 @@ import { Cover } from './library.js';
 import { sendToKindle } from '../kindle.js';
 import { KindleProgress, KindleResult, kindleFailure } from './kindle.js';
 import { ShareFlow } from './share.js';
-import { knownBook, loadDetails, rememberDetails } from '../books.js';
+import { knownBook, loadDetails, prefetchDetails, rememberDetails } from '../books.js';
+import { dialogOpen, nothingFocused, shortcut, typing, usingKeyboard } from '../keys.js';
 
 // Covers go up as JPEG no larger than the server keeps (2560 × 3840,
 // CoverImage), so a photo from a phone fits any host's upload limit.
@@ -44,6 +45,13 @@ async function coverForUpload(file) {
   context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
   return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob || file), 'image/jpeg', 0.92));
+}
+
+/** Goes to a screen of this page (#/...) or to the reader, a page of its own; replace keeps the history as it is. */
+function follow(href, replace = false) {
+  if (replace) location.replace(href);
+  else if (href.startsWith('#')) location.hash = href;
+  else location.href = href;
 }
 
 function download(url, fileName) {
@@ -196,8 +204,12 @@ function LeaveDialog({ saving, onSave, onDiscard, onClose }) {
  * and the file. On a phone or tablet the bottom bar holds Kindle, Read (Save
  * while there are changes) and Share between Library and the account, and
  * Export is with the file; on a computer they are all in the header.
+ *
+ * From the keyboard, the arrows go to the book before or after this one in
+ * the library's order (neighbours: { previous, next }), Esc back to the
+ * library, Enter to the reader, and Ctrl+S saves.
  */
-export function BookView({ id, onChanged, onTrash, banner }) {
+export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
   const wide = useWide();
   // The page shows at once what is known (see books.js): the book's details
   // from a moment ago, or its line from the library, marked partial, until
@@ -276,10 +288,13 @@ export function BookView({ id, onChanged, onTrash, banner }) {
   }, [book && book.title]);
 
   const dirty = Boolean(book && draft && JSON.stringify(draft) !== JSON.stringify(draftFrom(book)));
+  // Set once the unsaved-changes question was answered: the reader then opens without the browser asking again.
+  const answered = useRef(false);
 
   useEffect(() => {
     if (!dirty) return undefined;
     const warn = (event) => {
+      if (answered.current) return;
       event.preventDefault();
       event.returnValue = '';
     };
@@ -293,6 +308,56 @@ export function BookView({ id, onChanged, onTrash, banner }) {
     setLeaving(href);
     return true;
   }
+
+  // Read by the keys below, which are set up once.
+  const keys = useRef({});
+  keys.current = { dirty, busy, neighbours, canRead: Boolean(book && !book.trashedAt && !error), leave, save };
+
+  useEffect(() => {
+    const go = (href, slide = null, replace = false) => {
+      if (keys.current.leave(href)) return;
+      if (slide) slideTo(slide);
+      follow(href, replace);
+    };
+    const key = (event) => {
+      const now = keys.current;
+      // Ctrl+S (Cmd+S) saves the changes, also while typing in a box; never the browser's "Save page".
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 's') {
+        if (dialogOpen()) return;
+        event.preventDefault();
+        if (now.dirty && now.busy === null) now.save();
+        return;
+      }
+      // Esc in a box leaves the box; the next Esc goes back.
+      if (event.key === 'Escape' && typing(event.target) && !dialogOpen() && !event.defaultPrevented) {
+        event.target.blur();
+        return;
+      }
+      if (!shortcut(event)) return;
+      if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && !event.shiftKey) {
+        event.preventDefault();
+        const next = event.key === 'ArrowRight';
+        const other = next ? now.neighbours?.next : now.neighbours?.previous;
+        // Held down, the arrow runs through the books without the slide. Back still goes to the library.
+        if (other) go(`#/book/${encodeURIComponent(other)}`, event.repeat ? null : next ? 'next' : 'previous', true);
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        go('#/library');
+      } else if (event.key === 'Enter' && !event.repeat && nothingFocused(event) && now.canRead) {
+        event.preventDefault();
+        go(`index.php?read=${encodeURIComponent(id)}`);
+      }
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [id]);
+
+  // Going through the books from the keyboard, the ones on either side load meanwhile.
+  useEffect(() => {
+    if (!usingKeyboard() || !neighbours) return;
+    if (neighbours.next) prefetchDetails(neighbours.next);
+    if (neighbours.previous) prefetchDetails(neighbours.previous);
+  }, [neighbours && neighbours.previous, neighbours && neighbours.next]);
 
   function updated(next, message) {
     setBook(next);
@@ -644,6 +709,6 @@ export function BookView({ id, onChanged, onTrash, banner }) {
     ${dialog === 'technical' && html`<${TechnicalDialog} book=${book} onClose=${() => setDialog(null)} />`}
     ${leaving && html`
       <${LeaveDialog} saving=${busy === 'save'} onClose=${() => setLeaving(null)}
-        onDiscard=${() => { const href = leaving; setLeaving(null); setDraft(draftFrom(book)); location.hash = href; }}
-        onSave=${async () => { const href = leaving; if (await save()) { setLeaving(null); location.hash = href; } else setLeaving(null); }} />`}`;
+        onDiscard=${() => { const href = leaving; setLeaving(null); setDraft(draftFrom(book)); answered.current = true; follow(href); }}
+        onSave=${async () => { const href = leaving; if (await save()) { setLeaving(null); answered.current = true; follow(href); } else setLeaving(null); }} />`}`;
 }

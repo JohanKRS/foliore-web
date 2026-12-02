@@ -11,6 +11,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 - **Conversations**, in the account's menu: every conversation with the AI, newest first and by day, with the covers it drew, what it is doing now or the last thing said, and a dot on the ones with something new. Show only covers, details or the reader's, open one again where it was had, or delete one (its covers stay in All covers); on a phone, rest a finger on a conversation to delete it.
 - **The reader's conversation goes on next time.** It is kept on the server and comes back when the book is opened again, also on another device; a button beside "Up to where I am" starts a new one, and the one before stays in Conversations.
 - **Stop the AI, or steer it while it works.** While the AI researches, plans, draws or answers in a conversation beside covers or details, the send button becomes a stop button. Stopping leaves what it already finished (a cover being drawn is still shown when it comes, since it is paid for) and starts nothing more; a cover that was waiting is marked as not drawn. A message sent while it works stops it the same way, and the AI answers the message instead.
+- **Keyboard shortcuts on a computer.** On a book’s page, ← and → go to the book before or after it in the library’s order (its sort, filters and search), sliding the page the same way; Esc goes back to the library, with that book in view and under the keyboard; Enter opens the reader; Ctrl+S (⌘S) saves the changes. A book with unsaved changes asks first, as for a click. In the library the arrow keys move between the covers as they stand on the screen, with Home and End to the first and the last, and Esc also closes the search. In the reader Space and Shift+Space turn the page as the arrows do, F hides the bars or shows them again, / searches the book, and Esc steps back one thing at a time: the bars, the passage selected, the conversation, then the book’s page. Esc also goes back from the Trash and the covers, and **?** lists the shortcuts on any screen. No shortcut acts while you type in a box, and Esc closes a dialog first.
 
 ### Changed
 
@@ -20,10 +21,15 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 - **More style tags for AI covers, in less room**: 36 now, from Victorian and Bauhaus to woodcut, risograph, watercolour and cartographic. They are smaller and fill even rows; on a phone they are three rows that scroll sideways.
 - **Fewer lines of help in the AI dialogs**: the lines under the progress bars, under the style tags, under the count of covers and above the covers to generate are gone; the labels and the time running say enough.
 
+### Removed
+
+- **The Status filter and the Select books button in "Organize library".** The statuses came from the Android app: "Prepared" only says that Foliore has already written the EPUB it sends and downloads, which it does on its own; "Review" and "Errors" are already marked on the book's cover. Books are still selected with the round marker on a cover, Ctrl-click or Space on a computer, and by holding a finger on a book on a phone or tablet.
+
 ### Fixed
 
 - The library no longer scrolls behind an open dialog when the dialog reaches its end.
 - While a series' sets were being planned, the label counted every set, also the ones planned already.
+- The reader no longer turns the page on Alt+← and Alt+→, so the browser’s own Back and Forward work while reading, and the arrows turn the page again after clicking a button in the reader’s bars.
 
 ## [0.15.0] - 2026-12-02
 

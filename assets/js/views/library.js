@@ -16,10 +16,10 @@ import { PublicDomainLinks } from './public-domain.js';
 import { SHARE_MAX_BOOKS, ShareFlow } from './share.js';
 import { pageReady } from '../transition.js';
 import { prefetchDetails } from '../books.js';
+import { dialogOpen, shortcut, typing, usingKeyboard } from '../keys.js';
 
 // The library's display options are kept in this browser, like the app keeps them on the phone.
 const STORE = 'foliore.library';
-const FILTERS = ['all', 'needsReview', 'prepared', 'errors'];
 const SERIES = ['all', 'with', 'without'];
 const SORTS = ['importedNewest', 'recentlyRead', 'titleAsc', 'titleDesc', 'authorAsc', 'authorDesc', 'yearDesc', 'yearAsc', 'series'];
 // How big the grid is. A phone (a screen whose short side is under 600 px,
@@ -32,7 +32,7 @@ const PHONE = Math.min(window.screen.width, window.screen.height) < 600;
 const COLUMNS = PHONE ? ['auto', '1', '2', '3', '4'] : ['small', 'medium', 'large', 'xlarge'];
 const COLUMNS_KEY = PHONE ? 'columnsPhone' : 'coverSize';
 const COVER_WIDTHS = { small: 110, medium: 150, large: 200, xlarge: 260 };
-const DEFAULTS = { filter: 'all', series: 'all', sort: 'importedNewest', columns: PHONE ? '2' : 'medium', showTitle: true, showAuthor: true, showSeries: true };
+const DEFAULTS = { series: 'all', sort: 'importedNewest', columns: PHONE ? '2' : 'medium', showTitle: true, showAuthor: true, showSeries: true };
 
 function savedOptions() {
   try {
@@ -47,7 +47,6 @@ function loadOptions() {
   const pick = (name, allowed) => (allowed.includes(saved[name]) ? saved[name] : DEFAULTS[name]);
   const flag = (name) => (typeof saved[name] === 'boolean' ? saved[name] : DEFAULTS[name]);
   return {
-    filter: pick('filter', FILTERS),
     series: pick('series', SERIES),
     sort: pick('sort', SORTS),
     columns: COLUMNS.includes(saved[COLUMNS_KEY]) ? saved[COLUMNS_KEY] : DEFAULTS.columns,
@@ -159,15 +158,6 @@ const year = (book) => {
 };
 const authorKey = (book) => (book.sortAuthor || '').trim() || (book.authors || []).find((author) => author.trim()) || null;
 
-function matchesFilter(book, filter) {
-  switch (filter) {
-    case 'needsReview': return book.status === 'NEEDS_REVIEW';
-    case 'prepared': return book.status === 'PREPARED';
-    case 'errors': return book.status === 'ERROR';
-    default: return true;
-  }
-}
-
 function matchesSeries(book, series) {
   if (series === 'with') return hasSeries(book);
   if (series === 'without') return !hasSeries(book);
@@ -203,6 +193,99 @@ function sortBooks(books, sort) {
       || byTitle(a, b),
   }[sort] || byTitle;
   return [...books].sort(compare);
+}
+
+/** The books the library shows, in its order: its filters, its search and its sort. */
+function shownBooks(books, options, words) {
+  const filtered = books.filter((book) => matchesSeries(book, options.series) && matchesQuery(book, words));
+  return sortBooks(filtered, options.sort);
+}
+
+const searchWords = (query) => fold(query).split(/\s+/).filter(Boolean);
+
+/**
+ * The library's order around a book, for a book's page (its arrow keys): the
+ * books as the library shows them, or, for a book its filters or search leave
+ * out, every book in the library's sort. { previous, next }, each an id or null.
+ */
+export function libraryNeighbours(books, id) {
+  if (!books || !books.length) return { previous: null, next: null };
+  const options = loadOptions();
+  let order = shownBooks(books, options, searchWords(rememberedQuery));
+  if (!order.some((book) => book.id === id)) order = sortBooks(books, options.sort);
+  const at = order.findIndex((book) => book.id === id);
+  if (at < 0) return { previous: null, next: null };
+  return { previous: order[at - 1]?.id ?? null, next: order[at + 1]?.id ?? null };
+}
+
+// The book whose page was left for the library: its cover is brought into view
+// (the arrows may have gone far from where the library was left) and, when the
+// way back was the keyboard, it gets the focus, to go on from there.
+let leftBook = null;
+
+export function returningFrom(id) {
+  leftBook = id;
+}
+
+/** The space between the header and the bottom bar or strip, where a book can be seen. */
+function openArea() {
+  const top = document.querySelector('.top-chrome')?.getBoundingClientRect().bottom ?? 0;
+  const bottom = document.querySelector('.bottom-bar, .footer-strip')?.getBoundingClientRect().top ?? window.innerHeight;
+  return { top: Math.max(0, top), bottom: Math.min(window.innerHeight, bottom > top ? bottom : window.innerHeight) };
+}
+
+/** Scrolls as little as it takes for the element to show whole between the bars. */
+function bringIntoView(element, center = false) {
+  const box = element.getBoundingClientRect();
+  const area = openArea();
+  const gap = 12;
+  if (center && (box.top < area.top || box.bottom > area.bottom)) {
+    window.scrollBy(0, box.top - area.top - Math.max(gap, (area.bottom - area.top - box.height) / 2));
+  } else if (box.top < area.top + gap) {
+    window.scrollBy(0, box.top - area.top - gap);
+  } else if (box.bottom > area.bottom - gap) {
+    window.scrollBy(0, Math.min(box.bottom - area.bottom + gap, box.top - area.top - gap));
+  }
+}
+
+/**
+ * The arrow keys move the focus over the covers as they stand on the screen:
+ * left and right to the book before or after, up and down to the closest
+ * book of the row above or below; Home and End to the first and the last.
+ * With no book focused, an arrow starts at the first book on the screen.
+ * Returns whether the key was used.
+ */
+function moveInGrid(key) {
+  const items = [...document.querySelectorAll('.book-grid .tile-item')];
+  if (!items.length) return false;
+  const at = items.findIndex((item) => item.contains(document.activeElement));
+  let next = null;
+  if (at < 0) {
+    if (key === 'Home' || key === 'End') return false;
+    const area = openArea();
+    next = items.find((item) => item.getBoundingClientRect().bottom > area.top + 24) || items[0];
+  } else if (key === 'Home' || key === 'End') {
+    next = key === 'Home' ? items[0] : items[items.length - 1];
+  } else if (key === 'ArrowLeft' || key === 'ArrowRight') {
+    next = items[at + (key === 'ArrowRight' ? 1 : -1)] || null;
+  } else {
+    const from = items[at].getBoundingClientRect();
+    const down = key === 'ArrowDown';
+    const boxes = items.map((item) => [item, item.getBoundingClientRect()])
+      .filter(([, box]) => (down ? box.top > from.top + 2 : box.top < from.top - 2));
+    if (boxes.length) {
+      const row = down ? Math.min(...boxes.map(([, box]) => box.top)) : Math.max(...boxes.map(([, box]) => box.top));
+      const middle = from.left + from.width / 2;
+      const distance = (box) => Math.abs(box.left + box.width / 2 - middle);
+      next = boxes.filter(([, box]) => Math.abs(box.top - row) < 2)
+        .reduce((best, entry) => (!best || distance(entry[1]) < distance(best[1]) ? entry : best), null)[0];
+    }
+  }
+  if (next) {
+    next.querySelector('.tile')?.focus({ preventScroll: true });
+    bringIntoView(next);
+  }
+  return true;
 }
 
 /** The few states worth a badge on the cover; the rest are on the book's page. */
@@ -311,12 +394,10 @@ function gridLayout(columns) {
   return { className: 'auto', style: { '--cover-min': `${COVER_WIDTHS[columns] || 150}px` } };
 }
 
-function OrganizeDialog({ options, onChange, onSelect, onClose }) {
+function OrganizeDialog({ options, onChange, onClose }) {
   const set = (name) => (value) => onChange({ ...options, [name]: value });
   return html`
     <${Dialog} title=${t('organize.title')} onClose=${onClose} className="organize">
-      <${Choices} name="filter" legend=${t('organize.status')} values=${FILTERS} value=${options.filter}
-        labelKey=${(value) => t(`filter.${value}`)} onChange=${set('filter')} />
       <${Choices} name="series" legend=${t('organize.series')} values=${SERIES} value=${options.series} columns=${3}
         labelKey=${(value) => t(`seriesFilter.${value}`)} onChange=${set('series')} />
       <${Choices} name="sort" legend=${t('organize.sort')} values=${SORTS} value=${options.sort}
@@ -332,12 +413,6 @@ function OrganizeDialog({ options, onChange, onSelect, onClose }) {
               <span>${t(`organize.${name}`)}</span>
             </label>`)}
         </div>
-      </fieldset>
-      <fieldset class="option-group">
-        <legend>${t('library.selectBooks')}</legend>
-        <button type="button" class="button wide" onClick=${onSelect}>
-          <span class="icon icon-select" aria-hidden="true"></span>${t('library.selectBooks')}
-        </button>
       </fieldset>
       <div class="actions end">
         <button type="button" class="button" onClick=${() => onChange({ ...DEFAULTS })}>${t('organize.reset')}</button>
@@ -401,12 +476,8 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
   const press = useRef(null);
   const refocus = useRef(null);
 
-  const words = useMemo(() => fold(query).split(/\s+/).filter(Boolean), [query]);
-  const visible = useMemo(() => {
-    if (!books) return [];
-    const filtered = books.filter((book) => matchesFilter(book, options.filter) && matchesSeries(book, options.series) && matchesQuery(book, words));
-    return sortBooks(filtered, options.sort);
-  }, [books, options.filter, options.series, options.sort, words]);
+  const words = useMemo(() => searchWords(query), [query]);
+  const visible = useMemo(() => (books ? shownBooks(books, options, words) : []), [books, options.series, options.sort, words]);
 
   // The list goes back where it was left, once: as the screen opens with the books or, when they arrive
   // later (the page was loaded here), only if the person has not moved it yet.
@@ -416,6 +487,17 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
     if (!books || placed.current) return;
     placed.current = true;
     if (!late.current || window.scrollY === 0) window.scrollTo(0, rememberedScroll);
+  }, [Boolean(books)]);
+
+  // Back from a book's page: that book in view, and under the keyboard if the keyboard brought the library back.
+  useLayoutEffect(() => {
+    if (!books) return;
+    const id = leftBook;
+    leftBook = null;
+    const item = id && [...document.querySelectorAll('.book-grid .tile-item')].find((tile) => tile.dataset.book === id);
+    if (!item) return;
+    bringIntoView(item, true);
+    if (usingKeyboard()) item.querySelector('.tile')?.focus({ preventScroll: true });
   }, [Boolean(books)]);
 
   useLayoutEffect(() => {
@@ -454,29 +536,40 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
 
   // Read by the keyboard shortcuts below, which are set up once.
   const latest = useRef({});
-  latest.current = { batch, visible };
+  latest.current = { batch, visible, searching };
 
   useEffect(() => {
     const key = (event) => {
-      if (event.target.closest('input, textarea, select, [contenteditable], dialog') || document.querySelector('dialog[open]')) return;
-      // "/" jumps to the search box, as on many sites.
-      if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey) {
-        event.preventDefault();
-        setSearching(true);
-        requestAnimationFrame(() => searchInput.current?.focus());
-        return;
-      }
-      // Ctrl+A (Cmd+A) chooses every book shown, and Esc stops choosing.
+      // Ctrl+A (Cmd+A) chooses every book shown.
       if (event.key.toLowerCase() === 'a' && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
-        if (!latest.current.visible.length) return;
+        if (!latest.current.visible.length || typing(event.target) || dialogOpen()) return;
         event.preventDefault();
         setBatch(true);
         setSelected(new Set(latest.current.visible.map((book) => book.id)));
         return;
       }
-      if (event.key === 'Escape' && latest.current.batch) {
+      if (!shortcut(event)) return;
+      // "/" jumps to the search box, as on many sites.
+      if (event.key === '/') {
         event.preventDefault();
-        endBatch();
+        setSearching(true);
+        requestAnimationFrame(() => searchInput.current?.focus());
+        return;
+      }
+      // Esc stops choosing books, then closes the search.
+      if (event.key === 'Escape') {
+        if (latest.current.batch) {
+          event.preventDefault();
+          endBatch();
+        } else if (latest.current.searching) {
+          event.preventDefault();
+          setSearching(false);
+          setQuery('');
+        }
+        return;
+      }
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key) && !event.shiftKey) {
+        if (moveInGrid(event.key)) event.preventDefault();
       }
     };
     window.addEventListener('keydown', key);
@@ -652,7 +745,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
     setSharing(selectedIds.map((id) => byId.get(id)).filter(Boolean).map((book) => ({ id: book.id, title: book.title, authors: book.authors })));
   }
 
-  const filtered = options.filter !== 'all' || options.series !== 'all';
+  const filtered = options.series !== 'all';
 
   const hasBooks = Boolean(books && books.length > 0);
   const headerActions = html`
@@ -710,18 +803,15 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
       ${hasBooks && html`
         ${filtered && html`
           <p class="filters-line">
-            ${t('library.filteredBy', {
-              filters: [options.filter !== 'all' ? t(`filter.${options.filter}`) : null, options.series !== 'all' ? t(`seriesFilter.${options.series}`) : null]
-                .filter(Boolean).join(' · '),
-            })}
-            <button type="button" class="link-button" onClick=${() => changeOptions({ ...options, filter: 'all', series: 'all' })}>
+            ${t('library.filteredBy', { filters: t(`seriesFilter.${options.series}`) })}
+            <button type="button" class="link-button" onClick=${() => changeOptions({ ...options, series: 'all' })}>
               ${t('library.clearFilters')}
             </button>
           </p>`}
         ${visible.length === 0
           ? html`<div class="no-results">
               <p>${t('library.noResults')}</p>
-              <button type="button" class="button" onClick=${() => { setQuery(''); changeOptions({ ...options, filter: 'all', series: 'all' }); }}>
+              <button type="button" class="button" onClick=${() => { setQuery(''); changeOptions({ ...options, series: 'all' }); }}>
                 ${t('library.showAll')}
               </button>
             </div>`
@@ -736,8 +826,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
             </ul>`}`}
 
       ${organizing && html`
-        <${OrganizeDialog} options=${options} onChange=${changeOptions} onClose=${() => setOrganizing(false)}
-          onSelect=${() => { setOrganizing(false); setBatch(true); }} />`}
+        <${OrganizeDialog} options=${options} onChange=${changeOptions} onClose=${() => setOrganizing(false)} />`}
       ${kindle && kindle.progress && html`<${KindleProgress} progress=${kindle.progress} />`}
       ${kindle && kindle.report && (kindle.report.items.length === 1 || !kindle.report.emailCount && kindle.report.failure && kindle.report.failure.error
         ? html`<${KindleResult} report=${kindle.report} onClose=${() => setKindle(null)} />`
