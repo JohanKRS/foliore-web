@@ -60,6 +60,7 @@ export function PasswordField({ id, label, value, onInput, autocomplete, autofoc
     </div>`;
 }
 
+/** Radio buttons in a row; an option may carry a second line (detail) or be unavailable (disabled). */
 export function ChoiceGroup({ name, label, options, value, onChange, disabled = false }) {
   return html`
     <fieldset class="choices" disabled=${disabled}>
@@ -67,15 +68,17 @@ export function ChoiceGroup({ name, label, options, value, onChange, disabled = 
       <div class="segmented">
         ${options.map(
           (option) => html`
-            <label class=${option.value === value ? 'selected' : ''}>
+            <label class=${[option.value === value ? 'selected' : '', option.disabled ? 'unavailable' : ''].filter(Boolean).join(' ')}>
               <input
                 type="radio"
                 name=${name}
                 value=${option.value}
                 checked=${option.value === value}
+                disabled=${Boolean(option.disabled)}
                 onChange=${() => onChange(option.value)}
               />
               <span>${option.label}</span>
+              ${option.detail && html`<small class="choice-detail">${option.detail}</small>`}
             </label>`,
         )}
       </div>

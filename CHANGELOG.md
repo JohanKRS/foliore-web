@@ -6,6 +6,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ### Added
 
+- **A resolution for "Improve cover"**: the same as the cover's, 1.5 times or twice as large, each with the size it makes, next to the cover's own size. A cover smaller than the image API's standard size (1024 × 1536 for a 2:3 cover) comes out at least that large, and the larger scales start from there. Sizes beyond what the API draws (3840 pixels on the longer side, 8.3 megapixels) are turned off, and so are the larger scales with an image model before GPT Image 2, which draws only its standard size. Covers larger than 1024 × 1536 come back as JPEG, so they fit the answer.
 - **The server's PHP in Settings › Updates › Installation**: its version and the checks of the installer again (the extensions Foliore needs and the ones it uses, the limits on memory, time and request size), plus the command line PHP that runs AI requests in the background. Hosts change PHP after Foliore is installed, and choosing another PHP version often turns extensions off: Foliore notes what changed (for example "8.3.14 → 8.4.28 · sodium turned off") and shows it there for 30 days.
 - **A banner when PHP is missing an extension Foliore needs**, on every screen and on the sign-in page, saying which one and where to turn it on; and, for administrators, one when a change of PHP turned off an extension Foliore uses, until one of them opens Settings › Updates. An update doesn't start while an extension Foliore needs is off.
 - **Delete all** in the quarantine (Settings › Updates › Installation), after a confirmation, when it holds more than one item.
@@ -25,6 +26,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 - **The result of an update, a going back or a fix closes by itself.** Once it has been on screen for a moment it stays while the page is open, and the next visit doesn't show it again. A failure stays until it is closed.
 - **Password fields have an eye inside them** that shows or hides the password, instead of a "Show" button beside them, and they are as wide as the other fields. The eye leaves the focus in the field, so a phone's keyboard stays open.
 - The sign-in help no longer says that 0.1.0's user name was "admin".
+- **Covers are kept up to 2560 × 3840** instead of 1400 × 2100, so an improved cover keeps its resolution. This applies to covers set from now on, imported or uploaded; the thumbnails in the grid stay as they were.
 
 ## [0.13.2] - 2026-12-02
 

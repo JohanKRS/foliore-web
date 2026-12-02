@@ -12,6 +12,7 @@ use Foliore\Ai\Candidates;
 use Foliore\Ai\CoverDesign;
 use Foliore\Ai\CoverDownload;
 use Foliore\Ai\CoverPrompts;
+use Foliore\Ai\ImageSizes;
 use Foliore\Ai\MetadataStandard;
 use Foliore\Ai\OpenAi;
 use Foliore\App;
@@ -325,8 +326,23 @@ final class AiController
     }
 
     /**
+     * The cover's resolution and the ones it can be improved to with the
+     * image model in use: as it is, 1.5 times or twice as large.
+     */
+    public function enhanceSizes(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        $bookId = $this->requireBook($request->json()['id'] ?? null);
+        $key = Guard::libraryKey($this->app, $session);
+        $image = $this->coverOf($bookId, $key);
+        $service = $this->service($key);
+        return Response::json(['cover' => self::size($image), 'sizes' => $service->enhanceSizes($image)]);
+    }
+
+    /**
      * The book's cover redrawn at a better quality, kept as a candidate the
-     * person can use: as it is, or with only the changes they wrote.
+     * person can use: as it is, or with only the changes they wrote, at the
+     * resolution chosen.
      */
     public function enhanceCover(Request $request): Response
     {
@@ -334,19 +350,26 @@ final class AiController
         $data = $request->json();
         $bookId = $this->requireBook($data['id'] ?? null);
         $notes = is_string($data['notes'] ?? null) ? mb_substr($data['notes'], 0, CoverDesign::MAX_NOTES) : null;
+        $scale = in_array($data['scale'] ?? '1', ImageSizes::SCALES, true) ? (string) ($data['scale'] ?? '1') : '1';
         $key = Guard::libraryKey($this->app, $session);
-        $blob = (new Books($this->app->pdo()))->get($bookId)['book']['coverImagePath'] ?? null;
-        if (!is_string($blob)) {
-            throw new HttpError(404, 'not_found', 'The book has no cover to improve.');
-        }
-        $image = (new BlobStore($this->app->pdo(), $this->app->libraryDir()))->readString($blob, $key, EpubArchive::ENTRY_BYTES);
+        $image = $this->coverOf($bookId, $key);
         $service = $this->service($key);
-        $cover = $this->call(static fn (): array => $service->enhanceCover($image, $notes));
+        $cover = $this->call(static fn (): array => $service->enhanceCover($image, $notes, $scale));
         if (!AiService::usableCover($cover['bytes'])) {
             throw new HttpError(502, 'ai_request_failed', 'The image is not a usable cover.');
         }
         $id = $this->candidates()->put($bookId, $cover['bytes'], $key->publicKey, ['kind' => 'enhanced']);
         return Response::json(['candidate' => ['id' => $id] + self::size($cover['bytes'])]);
+    }
+
+    /** The book's cover as the library keeps it. */
+    private function coverOf(string $bookId, LibraryKey $key): string
+    {
+        $blob = (new Books($this->app->pdo()))->get($bookId)['book']['coverImagePath'] ?? null;
+        if (!is_string($blob)) {
+            throw new HttpError(404, 'not_found', 'The book has no cover to improve.');
+        }
+        return (new BlobStore($this->app->pdo(), $this->app->libraryDir()))->readString($blob, $key, EpubArchive::ENTRY_BYTES);
     }
 
     /** The series' visual reference the next generated covers follow, if any. */

@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace Foliore\Tests;
 
 use Foliore\Ai\AboutHtml;
+use Foliore\Ai\AiModels;
 use Foliore\Ai\CoverDownload;
 use Foliore\Ai\CoverDesign;
 use Foliore\Ai\CoverPrompts;
+use Foliore\Ai\ImageSizes;
 use Foliore\App;
 use Foliore\Background\Jobs;
 use Foliore\Background\Spawn;
@@ -456,6 +458,63 @@ final class AiTest extends TestCase
         $this->assertTrue(str_contains($this->sent[2]['body']['prompt'], "Change only this, as the reader asks: Remove the price sticker.\n"));
         $this->assertFalse(isset($this->sent[2]['body']['input_fidelity']));
         $this->assertSame(200, $call('POST', 'ai/use-cover', ['id' => $bookId, 'candidate' => $candidate['id']])->status);
+    }
+
+    public function testACoverIsImprovedAtTheResolutionChosen(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
+        // The cover is 600 × 900, smaller than the standard size; the newest image model (gpt-image-2.6) draws any size.
+        $sizes = self::body($call('POST', 'ai/enhance-sizes', ['id' => $bookId]));
+        $this->assertSame(['width' => 600, 'height' => 900], $sizes['cover']);
+        $this->assertSame([['1', 1024, 1536, 'standard'], ['1.5', 1536, 2304, null], ['2', 2048, 3072, null]],
+            array_map(static fn (array $size): array => [$size['scale'], $size['width'], $size['height'], $size['kind']], $sizes['sizes']));
+        $this->assertSame([], $this->sent, 'asking the sizes asks OpenAI nothing');
+
+        $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(2048, 3072, [40, 90, 160]))]]])];
+        $candidate = self::body($call('POST', 'ai/enhance-cover', ['id' => $bookId, 'scale' => '2']))['candidate'];
+        $this->assertSame([2048, 3072], [$candidate['width'], $candidate['height']]);
+        $edit = $this->sent[0]['body'];
+        $this->assertSame(['2048x3072', 'jpeg', '95'], [$edit['size'], $edit['output_format'], $edit['output_compression']]);
+
+        // The library keeps it at that size.
+        $book = self::body($call('POST', 'ai/use-cover', ['id' => $bookId, 'candidate' => $candidate['id']]))['book'];
+        $this->assertSame(['width' => 2048, 'height' => 3072], self::body($call('POST', 'ai/enhance-sizes', ['id' => $bookId]))['cover']);
+        $this->assertTrue(isset($book['id']));
+
+        // A model before GPT Image 2 draws only its own sizes, and a scale it can't draw is drawn at the cover's own.
+        $this->assertSame(200, $call('POST', 'ai/models', ['imageModel' => 'gpt-image-1.5'])->status);
+        $sizes = self::body($call('POST', 'ai/enhance-sizes', ['id' => $bookId]))['sizes'];
+        $this->assertSame([['1', 1024, 1536, null], ['1.5', null, null, 'model'], ['2', null, null, 'model']],
+            array_map(static fn (array $size): array => [$size['scale'], $size['width'], $size['height'], $size['unavailable']], $sizes));
+        $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(1024, 1536, [40, 90, 160]))]]])];
+        $this->assertSame(200, $call('POST', 'ai/enhance-cover', ['id' => $bookId, 'scale' => '1.5'])->status);
+        $this->assertSame('1024x1536', $this->sent[1]['body']['size']);
+        $this->assertFalse(isset($this->sent[1]['body']['output_format']), 'the standard size comes as the model draws it');
+    }
+
+    public function testImproveSizesFollowTheImageApisLimits(): void
+    {
+        $sizes = static fn (int $width, int $height, bool $anySize): array => array_map(
+            static fn (array $size): string => $size['width'] === null ? $size['unavailable'] : $size['width'] . 'x' . $size['height'] . ($size['kind'] === null ? '' : ' ' . $size['kind']),
+            ImageSizes::enhance($width, $height, $anySize),
+        );
+        $this->assertSame(['1408x2112 same', '2096x3152', 'limit'], $sizes(1400, 2100, true));
+        $this->assertSame(['1024x1536 same', '1536x2304', '2048x3072'], $sizes(1024, 1536, true));
+        $this->assertSame(['1200x1600 same', '1808x2400', '2400x3200'], $sizes(1200, 1600, true));
+        $this->assertSame(['2352x3520 largest', 'limit', 'limit'], $sizes(2560, 3840, true));
+        $this->assertSame(['1024x1536 standard', 'model', 'model'], $sizes(1400, 2100, false));
+        $this->assertSame(['1024x1536 same', 'model', 'model'], $sizes(1024, 1536, false));
+        foreach ([[1400, 2100], [1200, 1600], [700, 1100], [2560, 3840], [1000, 3200]] as [$width, $height]) {
+            foreach (ImageSizes::enhance($width, $height, true) as $size) {
+                if ($size['width'] !== null) {
+                    $this->assertSame(0, $size['width'] % 16 + $size['height'] % 16, "$width x $height");
+                    $this->assertTrue(max($size['width'], $size['height']) <= 3840 && $size['width'] * $size['height'] <= 8_294_400, "$width x $height");
+                }
+            }
+        }
+        $this->assertTrue(AiModels::anySize('gpt-image-2') && AiModels::anySize('gpt-image-2.6-flare'));
+        $this->assertFalse(AiModels::anySize('gpt-image-1.5') || AiModels::anySize('gpt-image-1-mini') || AiModels::anySize('gpt-6'));
     }
 
     public function testModelsComeFromTheKeysList(): void
