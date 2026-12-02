@@ -68,8 +68,12 @@ export function fieldOf(error) {
   return error.details?.field || null;
 }
 
-/** Sets the same values on many books. Empty fields change nothing. */
-export function BatchEditDialog({ ids, onDone, onClose }) {
+/**
+ * Sets the same values on many books. Empty fields change nothing. With an
+ * OpenAI API key, two buttons on top fill in every field of every book with
+ * the AI, or draw covers for them in one look (see ai-batch.js).
+ */
+export function BatchEditDialog({ ids, aiReady = false, onAi, onDone, onClose }) {
   const [draft, setDraft] = useState({ authors: '', sortAuthor: '', language: '', publisher: '', tags: '', seriesName: '', seriesIndexStart: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -111,9 +115,19 @@ export function BatchEditDialog({ ids, onDone, onClose }) {
   return html`
     <${Dialog} title=${t('batch.dialogTitle', { count: ids.length })} onClose=${busy ? () => {} : onClose} dismissable=${false}>
       <form onSubmit=${apply} novalidate>
+        ${aiReady && html`
+          <div class="batch-ai">
+            <button type="button" class="button" disabled=${busy} onClick=${() => onAi('fill')}>
+              <span class="icon icon-auto-awesome" aria-hidden="true"></span>${t('batch.aiFill')}
+            </button>
+            <button type="button" class="button" disabled=${busy} onClick=${() => onAi('covers')}>
+              <span class="icon icon-auto-awesome" aria-hidden="true"></span>${t('batch.aiCovers')}
+            </button>
+          </div>
+          <p class="hint">${t('batch.aiHint')}</p>`}
         <p class="muted">${t('batch.dialogBody')}</p>
         <${Field} id=${id('authors')} label=${t('edit.field.authors')} hint=${t('edit.authorsHint')} error=${fieldError('authors')}>
-          <input ...${bind('authors')} autofocus />
+          <input ...${bind('authors')} autofocus=${!aiReady} />
         <//>
         <${Field} id=${id('sortAuthor')} label=${t('edit.field.sortAuthor')} error=${fieldError('sortAuthor')}>
           <input ...${bind('sortAuthor')} maxlength="1000" />

@@ -4,6 +4,16 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Added
+
+- **Fill in several books with the AI at once.** In "Edit in batch", with an OpenAI key saved, "Fill in with AI" fills in every field of the chosen books together. The books of a series (or, without a series, of one author) go to the AI as one set, in reading order, so the titles, the series name, the tags and the About text follow one style across the series, and the About of a later volume doesn't give away how the earlier ones end. A long list goes in parts of four books, and each part receives the books already filled in as examples. Every book shows a preview with what changes before anything is saved, and each can be left out.
+- **Covers for a whole series.** "Covers for the series" draws two style options for the first book, or starts from a cover you choose, and then draws the other books from it, in the same style, with each book's own title. Every new cover shows next to the current one, and you choose which to use.
+- **Language of the AI's text** in Settings, AI: the tags and the About text can be written in each book's own language (the default) or in the app's language.
+
+### Changed
+
+- **The AI fills in every field to one standard**, also the ones that already have a value, as the person asked: the title as published, without the series or the volume, the authors written the same way in every book, the series as its publisher names it, the language as a code (shown by its name) and the tags as the book trade's Thema subject categories, by their readable names, with 1 to 3 genres and at most 3 subjects. Tags already in the library are reused with the same spelling. The preview still shows every change before it is saved.
+
 ## [0.9.2] - 2026-12-02
 
 ### Changed

@@ -4,6 +4,8 @@ import { errorText, language, t } from '../i18n.js';
 import { authorsLabel, coverUrl, placeholderTone, seriesLabel } from '../format.js';
 import { Dialog, Notice } from './common.js';
 import { BatchEditDialog } from './edit.js';
+import { AiBatchFillDialog, AiSeriesCoversDialog } from './ai-batch.js';
+import { useAiStatus } from './ai.js';
 import { BottomBar, ChromeButton, TopChrome, openSettingsAt } from './chrome.js';
 import { useInstall } from '../pwa.js';
 import { useKeptIds, useOnline } from '../offline.js';
@@ -300,6 +302,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
   const [kindle, setKindle] = useState(null);
   // The books being shared (see share.js), from the tap on Share until its menu or dialog closes.
   const [sharing, setSharing] = useState(null);
+  const ai = useAiStatus();
   // Without a connection, the books not kept in this browser are shown faded: they do not open.
   const online = useOnline();
   const kept = useKeptIds(!online);
@@ -632,8 +635,17 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
         : html`<${KindleBatchDialog} report=${kindle.report} onClose=${() => setKindle(null)}
             titles=${new Map((books || []).map((book) => [book.id, book.title]))} />`)}
       ${dialog === 'edit' && html`
-        <${BatchEditDialog} ids=${selectedIds} onClose=${() => setDialog(null)}
+        <${BatchEditDialog} ids=${selectedIds} onClose=${() => setDialog(null)} aiReady=${Boolean(ai && ai.hasApiKey)}
+          onAi=${(kind) => setDialog(`ai-${kind}`)}
           onDone=${async (count) => { setDialog(null); endBatch(); await onReload(); setNotice(t('batch.done', { count })); }} />`}
+      ${(dialog === 'ai-fill' || dialog === 'ai-covers') && (() => {
+        const byId = new Map((books || []).map((book) => [book.id, book]));
+        const chosen = selectedIds.map((id) => byId.get(id)).filter(Boolean);
+        const done = (message) => async (count) => { setDialog(null); endBatch(); await onReload(); setNotice(t(message, { count })); };
+        return dialog === 'ai-fill'
+          ? html`<${AiBatchFillDialog} books=${chosen} onClose=${() => setDialog('edit')} onDone=${done('batch.done')} />`
+          : html`<${AiSeriesCoversDialog} books=${chosen} onClose=${() => setDialog('edit')} onDone=${done('aiBatch.coversDone')} />`;
+      })()}
       ${sharing && html`
         <${ShareFlow} books=${sharing} onClose=${(shared) => { setSharing(null); if (shared) endBatch(); }} />`}
     </section>

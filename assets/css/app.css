@@ -4559,6 +4559,228 @@ a.tile.away .tile-text {
   gap: 0.5rem;
 }
 
+/* Editar em lote with the AI (ai-batch.js) */
+
+.batch-ai {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 0 0.25rem;
+}
+
+.batch-ai .button {
+  flex: 1 1 12rem;
+}
+
+.batch-ai + .hint {
+  margin: 0.4rem 0 1rem;
+}
+
+.batch-books {
+  display: grid;
+  gap: 0;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.batch-book {
+  display: grid;
+  grid-template-columns: auto 3.25rem minmax(0, 1fr);
+  align-items: start;
+  gap: 0.25rem 0.85rem;
+  padding: 0.8rem 0;
+  border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+}
+
+.batch-book.listed {
+  grid-template-columns: 3.25rem minmax(0, 1fr);
+}
+
+.batch-book:first-child {
+  border-top: 0;
+  padding-top: 0.25rem;
+}
+
+.batch-book-pick {
+  display: grid;
+  place-items: center;
+  min-width: 2rem;
+  min-height: 2.75rem;
+  margin-left: -0.35rem;
+  cursor: pointer;
+}
+
+.batch-book-pick input {
+  width: 1.2rem;
+  height: 1.2rem;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+.batch-book-cover .cover {
+  border-radius: 4px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+}
+
+.batch-book-cover .cover.placeholder {
+  padding: 10%;
+}
+
+.batch-book-cover .placeholder-title {
+  font-size: 0.6rem;
+}
+
+.batch-book-cover .placeholder-author {
+  display: none;
+}
+
+.batch-book-text {
+  min-width: 0;
+}
+
+.batch-book-text p {
+  margin: 0;
+}
+
+.batch-book-title {
+  font-family: var(--serif);
+  font-size: 1.15rem;
+  font-weight: 500;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.batch-book-tags {
+  margin-top: 0.2rem !important;
+  color: var(--primary);
+}
+
+.link-button.batch-book-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 36px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--primary);
+  text-decoration: none;
+}
+
+.batch-book-toggle .icon {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+.batch-book.left-out .batch-book-cover,
+.batch-book.left-out .batch-book-text {
+  opacity: 0.5;
+}
+
+.batch-diff {
+  grid-column: 2 / -1;
+  margin: 0.35rem 0 0;
+  padding: 0.75rem 0.9rem;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface) 65%, transparent);
+  font-size: 14px;
+}
+
+.batch-diff div {
+  grid-template-columns: minmax(5.5rem, 8rem) minmax(0, 1fr);
+}
+
+.batch-diff dd {
+  display: grid;
+  gap: 2px;
+}
+
+.batch-diff .changed dt {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.batch-diff .clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 7;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.batch-before {
+  font-size: 12.5px;
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--muted) 55%, transparent);
+  overflow-wrap: anywhere;
+}
+
+.batch-before.was-empty {
+  text-decoration: none;
+  font-style: italic;
+}
+
+.ai-batch-dialog .actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.series-step-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.series-step-head .ai-ratio {
+  padding: 0;
+  font-size: 0.85rem;
+}
+
+.series-source {
+  margin: 0.25rem 0 0;
+  font-size: 14px;
+}
+
+.series-cover {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+}
+
+.series-cover .cover-option {
+  width: 100%;
+}
+
+.cover-option-frame .cover {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+}
+
+.link-button.series-cover-redo {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--primary);
+  text-decoration: none;
+}
+
+.series-cover-redo .icon {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+
+.ai-text-language .choices {
+  margin: 0;
+}
+
 /* Recovery key */
 
 .recovery h2 {
