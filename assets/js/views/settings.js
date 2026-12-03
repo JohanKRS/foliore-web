@@ -20,9 +20,32 @@ import { UpdatesSection, takeReopenUpdates } from './updates.js';
 
 // The section shown on a computer, kept while the page stays open.
 let lastSection = 'profile';
+const FOCUS_TO_SECTION = {
+  'kindle-settings': 'kindle',
+  'updates-settings': 'updates',
+  'ai-settings': 'ai',
+  'accounts-settings': 'accounts',
+  'shares-settings': 'sharing',
+};
+
+export function resetSettingsSection() {
+  lastSection = 'profile';
+}
+
+function useDesktopSettings() {
+  const [desktop, setDesktop] = useState(() => window.matchMedia('(min-width: 960px)').matches);
+  useEffect(() => {
+    const query = window.matchMedia('(min-width: 960px)');
+    const update = () => setDesktop(query.matches);
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  return desktop;
+}
 
 export function SettingsView({ banner, bookCount = 0, trashCount = 0, onSignedOut, onLanguage }) {
   const chrome = useContext(ChromeContext);
+  const desktop = useDesktopSettings();
   const [settings, setSettings] = useState(null);
   const [error, setError] = useState(null);
   const [current, setCurrent] = useState(lastSection);
@@ -51,8 +74,13 @@ export function SettingsView({ banner, bookCount = 0, trashCount = 0, onSignedOu
     // ...and so does an update, after it reloads the page.
     const focus = settings && (takeSettingsFocus() || (takeReopenUpdates() ? 'updates-settings' : null));
     if (!focus) return;
-    const group = document.getElementById(focus)?.closest('.settings-group');
-    if (group) show(group.dataset.section);
+    const mapped = FOCUS_TO_SECTION[focus];
+    if (mapped) {
+      show(mapped);
+    } else {
+      const group = document.getElementById(focus)?.closest('.settings-group');
+      if (group) show(group.dataset.section);
+    }
     requestAnimationFrame(() => document.getElementById(focus)?.scrollIntoView({ block: 'start' }));
   }, [Boolean(settings)]);
 
@@ -70,30 +98,31 @@ export function SettingsView({ banner, bookCount = 0, trashCount = 0, onSignedOu
   // The app's settings: a short title over each part, with the ornament between them. On a
   // phone they follow one another; on a computer a list on the left shows one group at a time.
   const groups = [
-    { id: 'profile', icon: 'person', label: t('profile.title'), parts: [html`<${ProfileSection} />`] },
+    { id: 'profile', icon: 'person', label: t('profile.title'), render: () => [html`<${ProfileSection} />`] },
     { id: 'appearance', icon: 'palette', label: t('settings.appearance'),
-      parts: [html`<${Appearance} settings=${settings} onChange=${setSettings} onLanguage=${onLanguage} />`] },
-    { id: 'kindle', icon: 'mail', label: t('kindle.title'),
-      parts: [html`<${KindleSection} />`] },
-    { id: 'sharing', icon: 'share', label: t('shares.title'), parts: [html`<${SharesSection} />`] },
-    { id: 'ai', icon: 'auto-awesome', label: t('ai.title'), parts: [html`<${AiSection} />`] },
+      render: () => [html`<${Appearance} settings=${settings} onChange=${setSettings} onLanguage=${onLanguage} />`] },
+    { id: 'kindle', icon: 'mail', label: t('kindle.title'), render: () => [html`<${KindleSection} />`] },
+    { id: 'sharing', icon: 'share', label: t('shares.title'), render: () => [html`<${SharesSection} />`] },
+    { id: 'ai', icon: 'auto-awesome', label: t('ai.title'), render: () => [html`<${AiSection} />`] },
     { id: 'app', icon: 'install', label: t('pwa.title'),
-      parts: [html`<${InstallSection} />`, html`<${OfflineSection} account=${settings.account} />`] },
-    { id: 'trash', icon: 'delete', label: t('nav.trash'), parts: [html`<${TrashSection} count=${trashCount} />`] },
+      render: () => [html`<${InstallSection} />`, html`<${OfflineSection} account=${settings.account} />`] },
+    { id: 'trash', icon: 'delete', label: t('nav.trash'), render: () => [html`<${TrashSection} count=${trashCount} />`] },
     { id: 'security', icon: 'lock', label: t('settings.security'),
-      parts: [
+      render: () => [
         html`<${ChangePassword} onChanged=${reload} />`,
         html`<${RecoveryKeyCard} />`,
         html`<${SessionsCard} settings=${settings} onChanged=${reload} onSignedOut=${onSignedOut} />`,
       ] },
     settings.account.role === 'admin' && { id: 'accounts', icon: 'group', label: t('accounts.title'),
-      parts: [html`<${AccountsSection} onSignedOut=${onSignedOut} />`] },
+      render: () => [html`<${AccountsSection} onSignedOut=${onSignedOut} />`] },
     settings.account.role === 'admin' && { id: 'updates', icon: 'update', label: t('updates.title'), dot: Boolean(chrome.update),
-      parts: [html`<${UpdatesSection} />`] },
+      render: () => [html`<${UpdatesSection} />`] },
     { id: 'about', icon: 'info', label: t('settings.about'),
-      parts: [html`<${AboutSection} settings=${settings} />`, bookCount > 0 && html`<${PublicDomainLinks} />`].filter(Boolean) },
+      render: () => [html`<${AboutSection} settings=${settings} />`, bookCount > 0 && html`<${PublicDomainLinks} />`].filter(Boolean) },
   ].filter(Boolean);
   const shown = groups.some((group) => group.id === current) ? current : groups[0].id;
+  // On desktop only mount the visible section so opening Settings does not fire 6 concurrent API calls.
+  const mounted = desktop ? groups.filter((group) => group.id === shown) : groups;
 
   return page(html`
     <div class="settings-layout">
@@ -112,13 +141,16 @@ export function SettingsView({ banner, bookCount = 0, trashCount = 0, onSignedOu
         <p class="settings-nav-account">${t('settings.signedInAs', { name: settings.account.username, role: roleLabel(settings.account.role) })}</p>
       </nav>
       <div class="settings-groups">
-        ${groups.map((group, index) => html`
-          ${index > 0 && html`<${Ornament} className="section-ornament between-groups" />`}
-          <div key=${group.id} class=${`settings-group ${group.id === shown ? 'current' : ''}`} data-section=${group.id}>
-            ${group.parts.map((part, partIndex) => html`
-              ${partIndex > 0 && html`<${Ornament} className="section-ornament" />`}
-              ${part}`)}
-          </div>`)}
+        ${mounted.map((group, index) => {
+          const parts = group.render();
+          return html`
+            ${index > 0 && html`<${Ornament} className="section-ornament between-groups" />`}
+            <div key=${group.id} class=${`settings-group ${group.id === shown ? 'current' : ''}`} data-section=${group.id}>
+              ${parts.map((part, partIndex) => html`
+                ${partIndex > 0 && html`<${Ornament} className="section-ornament" />`}
+                ${part}`)}
+            </div>`;
+        })}
       </div>
     </div>`);
 }

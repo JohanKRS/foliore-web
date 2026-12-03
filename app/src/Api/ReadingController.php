@@ -66,9 +66,22 @@ final class ReadingController
         if (!is_bool($data['finished'] ?? null)) {
             throw new HttpError(400, 'invalid_field', 'finished must be true or false.', ['field' => 'finished']);
         }
-        $books = array_map(fn (mixed $id): array => $this->book($id), array_values($ids));
+        $bookIds = [];
+        foreach (array_values($ids) as $id) {
+            if (!is_string($id) || preg_match('/^[A-Za-z0-9._-]{1,64}$/', $id) !== 1) {
+                throw new HttpError(404, 'book_not_found');
+            }
+            $bookIds[] = $id;
+        }
+        $hashes = (new Books($this->app->pdo()))->contentHashes($bookIds);
+        $books = [];
+        foreach ($bookIds as $id) {
+            if (!isset($hashes[$id])) {
+                throw new HttpError(404, 'book_not_found');
+            }
+            $books[] = ['id' => $id, 'originalHashSha256' => $hashes[$id]];
+        }
         $reading = $this->reading();
-        $out = [];
         Database::transaction($this->app->pdo(), function () use ($books, $reading, $data): void {
             foreach ($books as $book) {
                 if ($data['finished']) {
@@ -78,8 +91,10 @@ final class ReadingController
                 }
             }
         });
+        $activity = $reading->activity($hashes);
+        $out = [];
         foreach ($books as $book) {
-            $out[$book['id']] = $reading->activityOf($book['id'], $book['originalHashSha256']);
+            $out[$book['id']] = $activity[$book['id']] ?? null;
         }
         return Response::json(['reading' => $out]);
     }
@@ -165,11 +180,11 @@ final class ReadingController
         if (!is_string($id) || preg_match('/^[A-Za-z0-9._-]{1,64}$/', $id) !== 1) {
             throw new HttpError(404, 'book_not_found');
         }
-        $book = (new Books($this->app->pdo()))->get($id);
-        if ($book === null) {
+        $hash = (new Books($this->app->pdo()))->contentHash($id);
+        if ($hash === null) {
             throw new HttpError(404, 'book_not_found');
         }
-        return ['id' => $book['book']['id'], 'originalHashSha256' => $book['book']['originalHashSha256']];
+        return ['id' => $id, 'originalHashSha256' => $hash];
     }
 
     private function locator(mixed $value): JsonObject

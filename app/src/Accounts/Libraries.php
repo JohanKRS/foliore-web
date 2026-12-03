@@ -21,7 +21,7 @@ final class Libraries
 {
     public const FOLDER = 'users';
     /** Tables of the main database that belong to the installation, not to the first account's library. */
-    private const INSTANCE_TABLES = ['settings', 'sessions', 'login_attempts', 'users', 'sqlite_sequence'];
+    private const INSTANCE_TABLES = ['settings', 'sessions', 'login_attempts', 'users', 'user_avatars', 'share', 'share_item', 'background_job', 'sqlite_sequence'];
     /** Settings of the main database that the sign-in page uses; they stay when that library starts over. */
     private const KEPT_SETTINGS = ['language', 'theme', 'installed_version'];
 

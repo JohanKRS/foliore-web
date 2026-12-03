@@ -5,7 +5,7 @@
 // for that book (#/covers/<id>). A cover can be looked at, used as the book's
 // cover again, saved or deleted; the one a book uses stays.
 
-import { html, useEffect, useMemo, useState } from '../lib.js';
+import { html, useEffect, useMemo, useRef, useState } from '../lib.js';
 import { api, apiUrl } from '../api.js';
 import { errorText, language, t } from '../i18n.js';
 import { authorsLabel, formatBytes, formatDateTime, formatSeriesIndex, seriesLabel } from '../format.js';
@@ -20,13 +20,21 @@ const FILTERS = ['all', 'generated', 'enhanced', 'found', 'uploaded', 'original'
 const ICONS = { generated: 'auto-awesome', enhanced: 'auto-awesome', found: 'search', uploaded: 'upload', original: 'restore', library: 'image' };
 
 const fold = (text) => String(text || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const shortDateFormats = new Map();
 
 /** A day under a cover: "2 Dec", with the year only when it is not this one. */
 function shortDate(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   const thisYear = date.getFullYear() === new Date().getFullYear();
-  return new Intl.DateTimeFormat(language(), thisYear ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' }).format(date);
+  const locale = language();
+  const key = `${locale}:${thisYear ? 1 : 0}`;
+  let fmt = shortDateFormats.get(key);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(locale, thisYear ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
+    shortDateFormats.set(key, fmt);
+  }
+  return fmt.format(date);
 }
 
 const imageUrl = (cover, full = false) => apiUrl('covers/image', { id: cover.id, size: full ? 'full' : undefined });
@@ -68,7 +76,7 @@ function Tile({ cover, picked, onPick }) {
     <button type="button" class=${`hist ${cover.current ? 'current' : ''} ${picked ? 'picked' : ''}`} aria-pressed=${picked}
       title=${origin(cover)} onClick=${onPick}>
       <span class="hist-frame">
-        <img src=${imageUrl(cover)} alt=${origin(cover)} loading="lazy" />
+        <img src=${imageUrl(cover)} alt=${origin(cover)} loading="lazy" decoding="async" />
         ${cover.current && html`<span class="hist-badge">${t('covers.inUse')}</span>`}
       </span>
       <span class="hist-source"><span class=${`icon icon-${ICONS[cover.source] || 'image'}`} aria-hidden="true"></span>${t(`covers.short.${cover.source}`)}</span>
@@ -124,12 +132,19 @@ export function CoversView({ bookId = null, books, onChanged, banner }) {
   const [confirm, setConfirm] = useState(null);
   const [busy, setBusy] = useState(null);
   const [zoom, setZoom] = useState(false);
+  const loadSeq = useRef(0);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
 
   async function load() {
+    const seq = ++loadSeq.current;
     try {
-      setData(await api('covers', undefined, bookId ? { book: bookId } : {}));
+      const result = await api('covers', undefined, bookId ? { book: bookId } : {});
+      if (!alive.current || seq !== loadSeq.current) return;
+      setData(result);
       setError(null);
     } catch (failure) {
+      if (!alive.current || seq !== loadSeq.current) return;
       setError(failure);
     }
   }
@@ -144,47 +159,68 @@ export function CoversView({ bookId = null, books, onChanged, banner }) {
     return () => clearTimeout(timer);
   }, [notice]);
 
+  const coversByBook = useMemo(() => {
+    const byBook = new Map();
+    const originals = new Set();
+    if (data) {
+      for (const cover of data.covers) {
+        let list = byBook.get(cover.bookId);
+        if (!list) {
+          list = [];
+          byBook.set(cover.bookId, list);
+        }
+        list.push(cover);
+        if (cover.source === 'original') originals.add(cover.bookId);
+      }
+    }
+    return { byBook, originals };
+  }, [data]);
+
   const shown = useMemo(() => {
     if (!data) return [];
     const words = fold(query).split(/\s+/).filter(Boolean);
     const matches = (book) => words.every((word) => fold([book.title, ...(book.authors || []), book.seriesName].join(' ')).includes(word));
     return groups(data.books.filter(matches)).map((group) => ({
       ...group,
-      books: group.books.map((book) => ({
-        book,
-        covers: data.covers.filter((cover) => cover.bookId === book.id && (filter === 'all' || cover.source === filter)),
-        hasOriginal: data.covers.some((cover) => cover.bookId === book.id && cover.source === 'original'),
-      })).filter((entry) => entry.covers.length > 0 || bookId !== null),
+      books: group.books.map((book) => {
+        const all = coversByBook.byBook.get(book.id) || [];
+        return {
+          book,
+          covers: filter === 'all' ? all : all.filter((cover) => cover.source === filter),
+          hasOriginal: coversByBook.originals.has(book.id),
+        };
+      }).filter((entry) => entry.covers.length > 0 || bookId !== null),
     })).filter((group) => group.books.length > 0);
-  }, [data, filter, query]);
+  }, [data, coversByBook, filter, query, bookId]);
 
   const visible = shown.flatMap((group) => group.books.flatMap((entry) => entry.covers));
   const chosen = data && picked ? data.covers.find((cover) => cover.id === picked) : null;
   const chosenBook = chosen ? data.books.find((book) => book.id === chosen.bookId) : null;
   // The covers of the chosen one's book, to go through when it is seen large.
-  const bookCovers = chosen ? data.covers.filter((cover) => cover.bookId === chosen.bookId) : [];
+  const bookCovers = chosen ? (coversByBook.byBook.get(chosen.bookId) || []) : [];
   const only = bookId && data ? data.books[0] : null;
 
-  async function act(name, work) {
+  async function act(name, work, { reloadsBooks = false } = {}) {
     setBusy(name);
     setActionError(null);
     setNotice(null);
     try {
       setNotice(await work());
-      await load();
+      if (!reloadsBooks) await load();
     } catch (failure) {
-      setActionError(failure);
+      if (alive.current) setActionError(failure);
     } finally {
-      setBusy(null);
+      if (alive.current) setBusy(null);
     }
   }
 
   const use = (cover) => act('use', async () => {
     const result = await api('covers/use', { id: cover.id });
     rememberDetails(result.book);
+    // onChanged reloads `books`, which triggers the [bookId, books] load effect once.
     await onChanged();
     return t('covers.used', { title: result.book.title });
-  });
+  }, { reloadsBooks: true });
 
   const remove = (cover) => act('delete', async () => {
     await api('covers/delete', { ids: [cover.id] });

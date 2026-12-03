@@ -21,68 +21,98 @@
       ink / count >= .005 && midtones <= ink * 5;
   }
 
-  function observe(root) {
-    const results = new Map(), seen = new WeakMap(), queue = [];
-    let pending = false, canvas;
-    const schedule = () => {
-      if (pending || !queue.length) return;
-      pending = true;
-      if (window.requestIdleCallback) window.requestIdleCallback(analyze, {timeout:200});
-      else setTimeout(analyze, 0);
-    };
-    function analyze() {
-      pending = false;
+  const results = new Map(), seen = new WeakMap(), queue = [];
+  let pending = false, canvas, observer = null, loadBound = false;
+  const schedule = () => {
+    if (pending || !queue.length) return;
+    pending = true;
+    if (window.requestIdleCallback) window.requestIdleCallback(analyze, {timeout:200});
+    else setTimeout(analyze, 0);
+  };
+  function analyze() {
+    pending = false;
+    while (queue.length) {
       const {image, source} = queue.shift();
-      if (image.isConnected && (image.currentSrc || image.src) === source) {
-        let drawing = results.get(source);
-        if (drawing === undefined) {
-          drawing = false;
-          try {
-            canvas ??= document.createElement('canvas');
-            const scale = Math.min(1, 96 / Math.max(image.naturalWidth, image.naturalHeight));
-            // Reset also clears a tainted canvas after an unsupported resource.
-            canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-            canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-            const context = canvas.getContext('2d', {willReadFrequently:true});
-            // Sampling without interpolation preserves the ink/paper distribution of fine lines.
-            context.imageSmoothingEnabled = false;
-            context.drawImage(image, 0, 0, canvas.width, canvas.height);
-            drawing = isInkDrawing(context.getImageData(0, 0, canvas.width, canvas.height));
-          } catch (_) { /* Failed analysis must never interfere with reading. */ }
-          if (results.size >= 128) results.delete(results.keys().next().value);
-          results.set(source, drawing);
-        }
-        image.classList.toggle('foliore-ink', drawing);
+      if (!image.isConnected || (image.currentSrc || image.src) !== source) continue;
+      let drawing = results.get(source);
+      if (drawing === undefined) {
+        drawing = false;
+        try {
+          canvas ??= document.createElement('canvas');
+          const scale = Math.min(1, 96 / Math.max(image.naturalWidth, image.naturalHeight));
+          // Reset also clears a tainted canvas after an unsupported resource.
+          canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+          canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+          const context = canvas.getContext('2d', {willReadFrequently:true});
+          // Sampling without interpolation preserves the ink/paper distribution of fine lines.
+          context.imageSmoothingEnabled = false;
+          context.drawImage(image, 0, 0, canvas.width, canvas.height);
+          drawing = isInkDrawing(context.getImageData(0, 0, canvas.width, canvas.height));
+        } catch (_) { /* Failed analysis must never interfere with reading. */ }
+        if (results.size >= 128) results.delete(results.keys().next().value);
+        results.set(source, drawing);
       }
-      schedule();
+      image.classList.toggle('foliore-ink', drawing);
+      break;
     }
-    function enqueue(image) {
-      if (image.tagName !== 'IMG' || !image.complete || !image.naturalWidth) return;
+    schedule();
+  }
+  function enqueueBatch(images) {
+    const candidates = [];
+    for (const image of images) {
+      if (image.tagName !== 'IMG' || !image.complete || !image.naturalWidth) continue;
       const source = image.currentSrc || image.src;
-      if (!source || seen.get(image) === source) return;
+      if (!source || seen.get(image) === source) continue;
       seen.set(image, source);
-      image.classList.remove('foliore-ink');
-      if (image.closest('[data-foliore-cover]') || /(?:^data:image\/gif[;,]|\.gif(?:[?#]|$))/i.test(source)) return;
-      const css = getComputedStyle(image);
-      if (css.filter !== 'none' || css.mixBlendMode !== 'normal') return;
-      queue.push({image, source}); schedule();
+      if (image.classList.contains('foliore-ink')) image.classList.remove('foliore-ink');
+      if (image.closest('[data-foliore-cover]') || /(?:^data:image\/gif[;,]|\.gif(?:[?#]|$))/i.test(source)) continue;
+      candidates.push({image, source});
     }
-    const images = [...root.querySelectorAll('img')];
+    if (!candidates.length) return;
+    // Batch style reads after any class removals to avoid read/write layout thrashing.
+    for (const item of candidates) {
+      const css = getComputedStyle(item.image);
+      if (css.filter !== 'none' || css.mixBlendMode !== 'normal') continue;
+      queue.push(item);
+    }
+    schedule();
+  }
+  function ensureShared() {
     if (typeof IntersectionObserver !== 'undefined') {
-      // Analyze nearby pages, not every illustration in a long chapter at once.
-      const observer = new IntersectionObserver(entries => entries.forEach(entry => {
-        if (entry.isIntersecting) enqueue(entry.target);
-      }), {rootMargin:'100% 100%'});
-      images.forEach(image => observer.observe(image));
+      if (!observer) {
+        // Analyze nearby pages, not every illustration in a long chapter at once.
+        observer = new IntersectionObserver(entries => {
+          const visible = [];
+          for (const entry of entries) if (entry.isIntersecting) visible.push(entry.target);
+          if (visible.length) enqueueBatch(visible);
+        }, {rootMargin:'100% 100%'});
+      }
+      if (!loadBound) {
+        loadBound = true;
+        document.addEventListener('load', event => {
+          const target = event.target;
+          if (target?.tagName === 'IMG' && target.closest?.('.foliore-chapter')) {
+            observer.unobserve(target); observer.observe(target);
+          }
+        }, true);
+      }
+    } else if (!loadBound) {
+      loadBound = true;
       document.addEventListener('load', event => {
-        if (event.target.tagName === 'IMG' && root.contains(event.target)) {
-          observer.unobserve(event.target); observer.observe(event.target);
-        }
+        const target = event.target;
+        if (target?.tagName === 'IMG' && target.closest?.('.foliore-chapter')) enqueueBatch([target]);
       }, true);
-    } else {
-      images.forEach(enqueue);
-      document.addEventListener('load', event => { if (root.contains(event.target)) enqueue(event.target); }, true);
     }
+  }
+  function observe(root) {
+    ensureShared();
+    const images = [...root.querySelectorAll('img')];
+    if (observer) {
+      images.forEach(image => observer.observe(image));
+      return () => { images.forEach(image => observer.unobserve(image)); };
+    }
+    enqueueBatch(images);
+    return () => {};
   }
 
   function css(theme, enabled) {

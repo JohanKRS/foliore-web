@@ -22,8 +22,13 @@ export function Lightbox({ items, start = 0, selected = null, onPick, onClose })
 
   useEffect(() => {
     const dialog = ref.current;
+    if (!dialog) return undefined;
+    const previous = document.activeElement;
     dialog.showModal();
-    return () => { if (dialog.open) dialog.close(); };
+    return () => {
+      if (dialog.open) dialog.close();
+      previous?.focus?.();
+    };
   }, []);
 
   const keys = (event) => {
@@ -55,7 +60,7 @@ export function Lightbox({ items, start = 0, selected = null, onPick, onClose })
         <span class="icon icon-close" aria-hidden="true"></span>
       </button>
       <div class="lightbox-stage" onPointerDown=${down} onPointerUp=${up} onPointerCancel=${() => { touch.current = null; }}>
-        <img key=${item.src} src=${item.src} alt=${item.label} draggable="false" />
+        <img key=${item.src} src=${item.src} alt=${item.label} decoding="async" draggable="false" />
       </div>
       ${many && html`
         <button type="button" class="lightbox-step prev icon-button" aria-label=${t('ai.zoomPrevious')} onClick=${() => go(-1)}>

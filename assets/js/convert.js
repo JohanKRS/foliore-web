@@ -59,6 +59,8 @@ async function extract(bytes) {
   const module = await wasmModule();
   const files = new Map();
   let memory = null;
+  let expanded = 0;
+  let overflow = false;
   const decoder = new TextDecoder();
   const unsupported = () => 52; // ENOSYS: libmobi only reads from memory here.
   const instance = await WebAssembly.instantiate(module, {
@@ -77,20 +79,30 @@ async function extract(bytes) {
     },
     foliore: {
       part(name, nameLength, data, size) {
+        if (size > ENTRY_BYTES || expanded + size > EXPANDED_BYTES || files.size >= ENTRIES) {
+          overflow = true;
+          return 4;
+        }
         const heap = new Uint8Array(memory.buffer);
-        files.set(decoder.decode(heap.slice(name, name + nameLength)), heap.slice(data, data + size));
+        expanded += size;
+        files.set(decoder.decode(heap.subarray(name, name + nameLength)), heap.slice(data, data + size));
         return 0;
       },
     },
   });
-  memory = instance.exports.memory;
-  instance.exports._initialize();
-  const pointer = instance.exports.foliore_alloc(bytes.length);
-  if (!pointer) throw new ConversionError('conversion_too_large');
-  new Uint8Array(memory.buffer).set(bytes, pointer);
-  const result = instance.exports.foliore_extract(pointer, bytes.length);
-  if (result !== 0) throw new ConversionError(EXTRACT_FAILURES[result] || 'conversion_failed');
-  return files;
+  try {
+    memory = instance.exports.memory;
+    instance.exports._initialize();
+    const pointer = instance.exports.foliore_alloc(bytes.length);
+    if (!pointer) throw new ConversionError('conversion_too_large');
+    new Uint8Array(memory.buffer).set(bytes, pointer);
+    const result = instance.exports.foliore_extract(pointer, bytes.length);
+    if (overflow) throw new ConversionError('conversion_too_large');
+    if (result !== 0) throw new ConversionError(EXTRACT_FAILURES[result] || 'conversion_failed');
+    return files;
+  } finally {
+    memory = null;
+  }
 }
 
 /** An XML file with one declaration (Chromium's serializer keeps the parsed one, others drop it). */
@@ -252,10 +264,19 @@ function normalize(files) {
   const title = textOf(metadata.getElementsByTagName('dc:title')[0]) || 'Book';
   const exists = (name) => files.has(name);
 
+  const manifestByHref = new Map();
+  const manifestById = new Map();
+  for (const element of children(manifest)) {
+    const href = element.getAttribute('href');
+    const id = element.getAttribute('id');
+    if (href) manifestByHref.set(href, element);
+    if (id) manifestById.set(id, element);
+  }
+
   for (const [name, bytes] of [...files]) {
     if (!/\.html$/.test(name)) continue;
     const page = normalizeHtml(decoder.decode(bytes), title, exists);
-    const item = children(manifest).find((element) => element.getAttribute('href') === name);
+    const item = manifestByHref.get(name);
     if (item) {
       const properties = new Set((item.getAttribute('properties') || '').split(' ').filter(Boolean));
       if (page.querySelector('svg')) properties.add('svg');
@@ -274,7 +295,7 @@ function normalize(files) {
   for (const date of [...metadata.getElementsByTagName('dc:date')]) date.removeAttribute('opf:event');
   const coverId = children(metadata).find((element) => element.localName === 'meta' && (element.getAttribute('name') || '').toLowerCase() === 'cover')
     ?.getAttribute('content');
-  children(manifest).find((element) => element.getAttribute('id') === coverId)?.setAttribute('properties', 'cover-image');
+  if (coverId) manifestById.get(coverId)?.setAttribute('properties', 'cover-image');
 
   const nav = window.document.implementation.createDocument(XHTML, 'html', null);
   const html = nav.documentElement;
@@ -302,7 +323,7 @@ function normalize(files) {
       }
     }
   };
-  const ncxName = children(manifest).find((element) => element.getAttribute('id') === spine.getAttribute('toc'))?.getAttribute('href');
+  const ncxName = manifestById.get(spine.getAttribute('toc'))?.getAttribute('href');
   if (ncxName && !ncxName.includes('/') && !ncxName.includes('\\') && files.has(ncxName)) {
     const ncx = xmlDocument(decoder.decode(files.get(ncxName)));
     const order = new Map();
@@ -319,7 +340,7 @@ function normalize(files) {
   }
   if (!list.children.length) {
     for (const reference of children(spine)) {
-      const item = children(manifest).find((element) => element.getAttribute('id') === reference.getAttribute('idref'));
+      const item = manifestById.get(reference.getAttribute('idref'));
       if (item) link(list, item.getAttribute('href'), title);
     }
   }
@@ -352,6 +373,9 @@ function crc32(bytes) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
+const ALREADY_COMPRESSED = /\.(?:jpe?g|png|webp|gif|woff2|mp3|mp4|m4a|ogg|aac)$/i;
+const DEFLATE_CONCURRENCY = 6;
+
 async function deflate(bytes) {
   if (typeof CompressionStream !== 'function') return null;
   try {
@@ -362,15 +386,37 @@ async function deflate(bytes) {
   }
 }
 
+function checkAborted(signal) {
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+}
+
 /** A plain ZIP: mimetype first and stored, every entry dated 1 January 1980 like the app's. */
-async function zip(entries) {
+async function zip(entries, signal = null) {
   const encoder = new TextEncoder();
+  // Compress text/XML entries in parallel with bounded concurrency; skip already-compressed media.
+  const compressedList = new Array(entries.length).fill(null);
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < entries.length) {
+      checkAborted(signal);
+      const index = cursor;
+      cursor += 1;
+      const [name, bytes, store] = entries[index];
+      if (!store && bytes.length > 64 && !ALREADY_COMPRESSED.test(name)) {
+        compressedList[index] = await deflate(bytes);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(DEFLATE_CONCURRENCY, entries.length) }, worker));
+  checkAborted(signal);
+
   const chunks = [];
   const central = [];
   let offset = 0;
-  for (const [name, bytes, store] of entries) {
+  for (let index = 0; index < entries.length; index += 1) {
+    const [name, bytes] = entries[index];
     const nameBytes = encoder.encode(name);
-    const compressed = store ? null : await deflate(bytes);
+    const compressed = compressedList[index];
     const deflated = compressed !== null && compressed.length < bytes.length;
     const data = deflated ? compressed : bytes;
     const crc = crc32(bytes);
@@ -418,17 +464,20 @@ const CONTAINER = '<?xml version="1.0" encoding="UTF-8"?>\n'
   + '<rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>';
 
 /** The EPUB for a MOBI or AZW3 file, as a Blob. Throws ConversionError. */
-export async function convertToEpub(file) {
+export async function convertToEpub(file, signal = null) {
+  checkAborted(signal);
   if (file.size <= 0) throw new ConversionError('conversion_failed');
   if (file.size > EPUB_BYTES) throw new ConversionError('too_large');
   try {
     const files = await extract(new Uint8Array(await file.arrayBuffer()));
+    checkAborted(signal);
     let expanded = 0;
     for (const bytes of files.values()) {
       expanded += bytes.length;
       if (bytes.length > ENTRY_BYTES || expanded > EXPANDED_BYTES) throw new ConversionError('conversion_too_large');
     }
     normalize(files);
+    checkAborted(signal);
     const names = [...files.keys()].sort();
     if (names.length < 1 || names.length > ENTRIES - 2 || !names.includes('content.opf')) throw new Error('Unexpected files');
     expanded = 0;
@@ -441,11 +490,11 @@ export async function convertToEpub(file) {
       ['mimetype', encoder.encode('application/epub+zip'), true],
       ['META-INF/container.xml', encoder.encode(CONTAINER), false],
       ...names.map((name) => [`OEBPS/${name}`, files.get(name), false]),
-    ]);
+    ], signal);
     if (epub.size > EPUB_BYTES) throw new ConversionError('conversion_too_large');
     return epub;
   } catch (error) {
-    if (error instanceof ConversionError) throw error;
+    if (error?.name === 'AbortError' || error instanceof ConversionError) throw error;
     if (error instanceof RangeError) throw new ConversionError('conversion_too_large');
     throw new ConversionError('conversion_failed');
   }

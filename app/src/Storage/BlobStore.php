@@ -144,14 +144,28 @@ final class BlobStore
     /** Deletes the given blobs that nothing refers to any more. */
     public function deleteUnused(array $ids): void
     {
-        foreach (array_unique(array_filter($ids, 'is_string')) as $id) {
-            if ($this->isReferenced($id)) {
-                continue;
+        $unique = array_values(array_unique(array_filter($ids, 'is_string')));
+        if ($unique === []) {
+            return;
+        }
+        $delete = $this->pdo->prepare('DELETE FROM blob WHERE id = ?');
+        $unlink = [];
+        $work = function () use ($unique, $delete, &$unlink): void {
+            foreach ($unique as $id) {
+                if ($this->isReferenced($id)) {
+                    continue;
+                }
+                $delete->execute([$id]);
+                if (self::validId($id)) {
+                    $unlink[] = $this->path($id);
+                }
             }
-            $this->pdo->prepare('DELETE FROM blob WHERE id = ?')->execute([$id]);
-            if (self::validId($id)) {
-                @unlink($this->path($id));
-            }
+        };
+        Database::transaction($this->pdo, static function () use ($unique, $delete, &$unlink, $work): void {
+            $work();
+        });
+        foreach ($unlink as $path) {
+            @unlink($path);
         }
     }
 
@@ -168,10 +182,16 @@ final class BlobStore
     private function isReferenced(string $id): bool
     {
         $statement = $this->pdo->prepare(
-            'SELECT 1 FROM book WHERE original_file_path = :id OR prepared_file_path = :id OR cover_image_path = :id OR cover_thumb_path = :id
+            'SELECT 1 FROM book WHERE original_file_path = :id
+             UNION ALL SELECT 1 FROM book WHERE prepared_file_path = :id
+             UNION ALL SELECT 1 FROM book WHERE cover_image_path = :id
+             UNION ALL SELECT 1 FROM book WHERE cover_thumb_path = :id
              UNION ALL SELECT 1 FROM book_original WHERE blob_id = :id
-             UNION ALL SELECT 1 FROM upload WHERE blob_id = :id OR source_blob_id = :id
-             UNION ALL SELECT 1 FROM cover_history WHERE cover_blob = :id OR thumb_blob = :id LIMIT 1'
+             UNION ALL SELECT 1 FROM upload WHERE blob_id = :id
+             UNION ALL SELECT 1 FROM upload WHERE source_blob_id = :id
+             UNION ALL SELECT 1 FROM cover_history WHERE cover_blob = :id
+             UNION ALL SELECT 1 FROM cover_history WHERE thumb_blob = :id
+             LIMIT 1'
         );
         $statement->execute(['id' => $id]);
         return $statement->fetchColumn() !== false;
@@ -226,7 +246,12 @@ final class BlobStore
             throw new \RuntimeException('Cannot write a book file');
         }
         $sha256 = hash_final($hash);
-        $this->pdo->prepare('INSERT INTO blob (id, sha256, size, created_at) VALUES (?, ?, ?, ?)')->execute([$id, $sha256, $size, $now]);
+        try {
+            $this->pdo->prepare('INSERT INTO blob (id, sha256, size, created_at) VALUES (?, ?, ?, ?)')->execute([$id, $sha256, $size, $now]);
+        } catch (\Throwable $error) {
+            @unlink($final);
+            throw $error;
+        }
         return ['id' => $id, 'sha256' => $sha256, 'size' => $size];
     }
 

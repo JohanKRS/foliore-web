@@ -1,7 +1,7 @@
 // The Trash (docs/trash.md): books deleted from the library stay here for
 // 30 days and can come back.
 
-import { html, useEffect, useState } from '../lib.js';
+import { html, useEffect, useRef, useState } from '../lib.js';
 import { api } from '../api.js';
 import { errorText, t } from '../i18n.js';
 import { authorsLabel, coverUrl, formatDate } from '../format.js';
@@ -54,12 +54,19 @@ export function TrashView({ books, onChanged, banner }) {
   const [notice, setNotice] = useState(null);
   const [dialog, setDialog] = useState(null);
   const [busy, setBusy] = useState(false);
+  const loadSeq = useRef(0);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
 
   async function load() {
+    const seq = ++loadSeq.current;
     try {
-      setTrash(await api('trash'));
+      const result = await api('trash');
+      if (!alive.current || seq !== loadSeq.current) return;
+      setTrash(result);
       setError(null);
     } catch (failure) {
+      if (!alive.current || seq !== loadSeq.current) return;
       setError(failure);
     }
   }
@@ -80,12 +87,12 @@ export function TrashView({ books, onChanged, banner }) {
     setNotice(null);
     try {
       setNotice(await work());
+      // onChanged reloads `books`, which triggers the [books] load effect once.
       await onChanged();
-      await load();
     } catch (failure) {
-      setActionError(failure);
+      if (alive.current) setActionError(failure);
     } finally {
-      setBusy(false);
+      if (alive.current) setBusy(false);
     }
   }
 

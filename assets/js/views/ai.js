@@ -5,7 +5,6 @@
 
 import { html, useEffect, useRef, useState } from '../lib.js';
 import { api } from '../api.js';
-import { playSample } from '../reader/voice-call.js';
 import { errorText, language, t } from '../i18n.js';
 import { languageName } from '../languages.js';
 import { coverUrl, displayDescription, formatSeriesIndex, placeholderTone } from '../format.js';
@@ -15,11 +14,13 @@ let known = null;
 let asking = null;
 let generation = 0;
 
-/** Forgets the answer, for the next account to sign in on this page. */
+/** Forgets the answer and cached AI form picks, for the next account to sign in on this page. */
 export function resetAiStatus() {
   known = null;
   asking = null;
   generation += 1;
+  metadataNotes = '';
+  keptPicks.clear();
 }
 
 /**
@@ -249,8 +250,14 @@ function VoicePicker({ value, language: spoken, disabled, onChange }) {
   const [playing, setPlaying] = useState(null);
   const [failed, setFailed] = useState(null);
   const sample = useRef(null);
-  useEffect(() => () => sample.current?.stop(), []);
+  const playToken = useRef(0);
+  useEffect(() => () => {
+    playToken.current += 1;
+    sample.current?.stop();
+  }, []);
   function play(voice) {
+    playToken.current += 1;
+    const token = playToken.current;
     sample.current?.stop();
     sample.current = null;
     if (playing === voice) {
@@ -259,12 +266,19 @@ function VoicePicker({ value, language: spoken, disabled, onChange }) {
     }
     setFailed(null);
     setPlaying(voice);
-    const now = playSample(voice, spoken === 'book' || !spoken ? language() : spoken);
-    sample.current = now;
-    now.done.then(() => {
-      setPlaying((current) => (current === voice && sample.current === now ? null : current));
+    import('../reader/voice-call.js').then(({ playSample }) => {
+      if (playToken.current !== token) return;
+      const now = playSample(voice, spoken === 'book' || !spoken ? language() : spoken);
+      sample.current = now;
+      now.done.then(() => {
+        setPlaying((current) => (current === voice && sample.current === now ? null : current));
+      }, () => {
+        if (sample.current !== now) return;
+        setFailed(voice);
+        setPlaying((current) => (current === voice ? null : current));
+      });
     }, () => {
-      if (sample.current !== now) return;
+      if (playToken.current !== token) return;
       setFailed(voice);
       setPlaying((current) => (current === voice ? null : current));
     });

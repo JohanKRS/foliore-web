@@ -142,12 +142,47 @@ final class Shares
         return $row === false ? null : $this->describe($row);
     }
 
+    /** How many active share links this account currently holds. */
+    public function countForUser(string $userId, int $now): int
+    {
+        $statement = $this->pdo->prepare('SELECT COUNT(*) FROM share WHERE user_id = ? AND expires_at > ?');
+        $statement->execute([$userId, $now]);
+        return (int) $statement->fetchColumn();
+    }
+
     /** An account's links, the newest first. @return list<array<string, mixed>> */
     public function forUser(string $userId, int $now): array
     {
         $statement = $this->pdo->prepare('SELECT id, user_id, created_at, expires_at FROM share WHERE user_id = ? AND expires_at > ? ORDER BY created_at DESC, rowid DESC');
         $statement->execute([$userId, $now]);
-        return array_map(fn (array $row): array => $this->describe($row), $statement->fetchAll());
+        $rows = $statement->fetchAll();
+        if ($rows === []) {
+            return [];
+        }
+        $ids = array_map(static fn (array $row): string => (string) $row['id'], $rows);
+        $marks = implode(',', array_fill(0, count($ids), '?'));
+        $itemsStmt = $this->pdo->prepare("SELECT share_id, position, book_id, title, authors, file_name, size, has_cover FROM share_item WHERE share_id IN ($marks) ORDER BY share_id, position");
+        $itemsStmt->execute($ids);
+        $byShare = [];
+        foreach ($itemsStmt->fetchAll() as $item) {
+            $authors = json_decode((string) $item['authors'], true);
+            $byShare[(string) $item['share_id']][] = [
+                'position' => (int) $item['position'],
+                'bookId' => (string) $item['book_id'],
+                'title' => (string) $item['title'],
+                'authors' => is_array($authors) ? array_values(array_filter($authors, 'is_string')) : [],
+                'fileName' => (string) $item['file_name'],
+                'size' => (int) $item['size'],
+                'hasCover' => (int) $item['has_cover'] === 1,
+            ];
+        }
+        return array_map(static fn (array $row): array => [
+            'id' => (string) $row['id'],
+            'userId' => (string) $row['user_id'],
+            'createdAt' => (int) $row['created_at'],
+            'expiresAt' => (int) $row['expires_at'],
+            'items' => $byShare[(string) $row['id']] ?? [],
+        ], $rows);
     }
 
     /** Ends one of an account's links, deleting its copies. */

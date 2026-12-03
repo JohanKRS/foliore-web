@@ -18,19 +18,36 @@ let strings = {};
 let english = {};
 let current = 'en';
 let plurals = new Intl.PluralRules('en');
+const loaded = new Map();
 
-async function fetchStrings(language) {
-  const response = await fetch(assetUrl(`assets/i18n/${language}.json`), { cache: 'no-cache' });
-  if (!response.ok) throw new Error(`Missing language ${language}`);
-  return response.json();
+function fetchStrings(language) {
+  const existing = loaded.get(language);
+  if (existing) return existing;
+  const request = fetch(assetUrl(`assets/i18n/${language}.json`)).then((response) => {
+    if (!response.ok) throw new Error(`Missing language ${language}`);
+    return response.json();
+  }).catch((error) => {
+    loaded.delete(language);
+    throw error;
+  });
+  loaded.set(language, request);
+  return request;
 }
 
 export async function loadLanguage(language) {
   const code = Object.hasOwn(LANGUAGES, language) ? language : 'en';
-  if (!Object.keys(english).length) {
-    english = await fetchStrings('en');
+  const needEnglish = !Object.keys(english).length;
+  if (code === 'en') {
+    if (needEnglish) english = await fetchStrings('en');
+    strings = english;
+  } else {
+    const [enDict, targetDict] = await Promise.all([
+      needEnglish ? fetchStrings('en') : english,
+      fetchStrings(code).catch(() => null),
+    ]);
+    english = enDict;
+    strings = targetDict || english;
   }
-  strings = code === 'en' ? english : await fetchStrings(code).catch(() => english);
   current = code;
   plurals = new Intl.PluralRules(code);
   document.documentElement.lang = code;

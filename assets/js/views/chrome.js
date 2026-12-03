@@ -456,12 +456,13 @@ function AccountSheet({ chrome, active, from, onClose, onLeave }) {
   useEffect(() => {
     // An entry in the history of its own, so that Back closes the menu and stays on the screen.
     history.pushState({ folioreMenu: true }, '');
+    let closeTimer = 0;
     const back = () => {
       ended.current = true;
       const then = leaving.current;
       leaving.current = null;
       setClosing(true);
-      setTimeout(() => {
+      closeTimer = setTimeout(() => {
         onClose();
         if (then) then();
       }, phone ? 180 : 90);
@@ -472,7 +473,8 @@ function AccountSheet({ chrome, active, from, onClose, onLeave }) {
         event.stopPropagation();
         close();
       } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        const list = [...root.current.querySelectorAll('[role=menuitem]')];
+        const list = root.current ? [...root.current.querySelectorAll('[role=menuitem]')] : [];
+        if (!list.length) return;
         event.preventDefault();
         const at = list.indexOf(document.activeElement);
         list[(at + (event.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length].focus();
@@ -482,8 +484,13 @@ function AccountSheet({ chrome, active, from, onClose, onLeave }) {
     document.addEventListener('keydown', key, true);
     requestAnimationFrame(() => root.current?.querySelector('[role=menuitem]')?.focus({ preventScroll: true }));
     return () => {
+      clearTimeout(closeTimer);
       window.removeEventListener('popstate', back);
       document.removeEventListener('keydown', key, true);
+      if (!ended.current && history.state?.folioreMenu) {
+        ended.current = true;
+        history.back();
+      }
     };
   }, []);
 

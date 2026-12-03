@@ -25,13 +25,17 @@ window.addEventListener('appinstalled', () => {
  * once it takes over, the library's lists are asked for again, through it, so
  * a copy is kept for the next time there is no connection.
  */
-export function registerServiceWorker() {
+export function registerServiceWorker(isSignedIn = () => false) {
   if (!('serviceWorker' in navigator) || !window.isSecureContext) return;
   if (!navigator.serviceWorker.controller) {
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      for (const route of ['state', 'books', 'trash', 'settings']) {
-        fetch(`index.php?api=${route}`, { credentials: 'same-origin', headers: { Accept: 'application/json' } }).catch(() => {});
-      }
+      if (!isSignedIn()) return;
+      setTimeout(() => {
+        if (!isSignedIn()) return;
+        for (const route of ['state', 'books', 'trash', 'settings']) {
+          fetch(`index.php?api=${route}`, { credentials: 'same-origin', headers: { Accept: 'application/json' } }).catch(() => {});
+        }
+      }, 1500);
     }, { once: true });
   }
   navigator.serviceWorker.register('index.php?pwa=sw', { scope: './' }).catch(() => {

@@ -87,14 +87,17 @@ export async function touchBook(account, id) {
   }
 }
 
-/** A kept book: { book, version, bytes }, or null. */
-export async function keptBook(account, id) {
+/** A kept book: { book, version, bytes }, or null. When expectedVersion is given, skips reading stale EPUB bytes. */
+export async function keptBook(account, id, expectedVersion = null) {
   if (!account || !hasCaches()) return null;
   try {
     const cache = await caches.open(BOOKS);
-    const [about, epub] = await Promise.all([cache.match(bookKey(account, id, 'about')), cache.match(bookKey(account, id, 'epub'))]);
-    if (!about || !epub) return null;
+    const about = await cache.match(bookKey(account, id, 'about'));
+    if (!about) return null;
     const entry = await about.json();
+    if (expectedVersion !== null && entry.about.version !== expectedVersion) return null;
+    const epub = await cache.match(bookKey(account, id, 'epub'));
+    if (!epub) return null;
     return { book: entry.book, version: entry.about.version, bytes: await epub.arrayBuffer() };
   } catch {
     return null;
@@ -106,16 +109,36 @@ export async function keptBooks(account) {
   if (!account || !hasCaches()) return [];
   try {
     const cache = await caches.open(BOOKS);
-    const entries = [];
-    for (const request of await cache.keys()) {
+    const matching = (await cache.keys()).filter((request) => {
       const url = new URL(request.url);
-      if (url.searchParams.get('account') !== account || url.searchParams.get('part') !== 'about') continue;
+      return url.searchParams.get('account') === account && url.searchParams.get('part') === 'about';
+    });
+    const entries = (await Promise.all(matching.map(async (request) => {
       const response = await cache.match(request);
-      if (response) entries.push((await response.json()).about);
-    }
+      return response ? (await response.json()).about : null;
+    }))).filter(Boolean);
     return entries.sort((a, b) => b.openedAt - a.openedAt);
   } catch {
     return [];
+  }
+}
+
+/** The ids of books kept for this account, read from cache keys without loading or parsing bodies. */
+async function keptBookIds(account) {
+  if (!account || !hasCaches()) return new Set();
+  try {
+    const cache = await caches.open(BOOKS);
+    const ids = new Set();
+    for (const request of await cache.keys()) {
+      const url = new URL(request.url);
+      if (url.searchParams.get('account') === account && url.searchParams.get('part') === 'about') {
+        const id = url.searchParams.get('book');
+        if (id) ids.add(id);
+      }
+    }
+    return ids;
+  } catch {
+    return new Set();
   }
 }
 
@@ -168,7 +191,7 @@ export function useKeptIds(enabled) {
   useEffect(() => {
     if (!enabled) return undefined;
     let cancelled = false;
-    keptBooks(keptFor()).then((books) => { if (!cancelled) setIds(new Set(books.map((book) => book.id))); });
+    keptBookIds(keptFor()).then((found) => { if (!cancelled) setIds(found); });
     return () => { cancelled = true; };
   }, [enabled]);
   return enabled ? ids : null;
@@ -233,14 +256,14 @@ let sending = null;
  * Sends the places read offline. Each one that the server took, or that no
  * longer has a book, is done; the rest wait for the next connection.
  */
-export function sendPending(account) {
+export function sendPending(account, knownState = null) {
   if (!account || sending) return sending || Promise.resolve();
   const waiting = Object.entries(read(PENDING_KEY) || {}).filter(([, item]) => item.account === account);
   if (waiting.length === 0 || navigator.onLine === false) return Promise.resolve();
   sending = (async () => {
     try {
       // The session may have changed while away: its current token, and still the same account.
-      const state = await api('state');
+      const state = knownState || await api('state');
       if (!state.authenticated || state.account?.id !== account) return;
       setCsrf(state.csrf);
     } catch {

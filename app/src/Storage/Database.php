@@ -8,6 +8,9 @@ use PDO;
 
 final class Database
 {
+    /** @var \WeakMap<PDO, int>|null */
+    private static ?\WeakMap $depth = null;
+
     public static function open(string $path): PDO
     {
         $pdo = new PDO('sqlite:' . $path, null, null, [
@@ -27,20 +30,48 @@ final class Database
         } catch (\PDOException) {
         }
         $pdo->exec('PRAGMA synchronous = NORMAL');
+        $pdo->exec('PRAGMA temp_store = MEMORY');
+        $pdo->exec('PRAGMA cache_size = -16000');
         return $pdo;
     }
 
-    /** Runs $work inside a write transaction that takes the lock up front. */
+    /** Runs $work inside a write transaction that takes the lock up front (re-entrant via SAVEPOINT). */
     public static function transaction(PDO $pdo, callable $work): mixed
     {
-        $pdo->exec('BEGIN IMMEDIATE');
+        self::$depth ??= new \WeakMap();
+        $level = self::$depth[$pdo] ?? 0;
+        if ($level === 0) {
+            $pdo->exec('BEGIN IMMEDIATE');
+        } else {
+            $savepoint = 'foliore_sp_' . $level;
+            $pdo->exec('SAVEPOINT ' . $savepoint);
+        }
+        self::$depth[$pdo] = $level + 1;
         try {
             $result = $work($pdo);
-            $pdo->exec('COMMIT');
+            if ($level === 0) {
+                $pdo->exec('COMMIT');
+            } else {
+                $pdo->exec('RELEASE SAVEPOINT foliore_sp_' . $level);
+            }
             return $result;
         } catch (\Throwable $error) {
-            $pdo->exec('ROLLBACK');
+            try {
+                if ($level === 0) {
+                    $pdo->exec('ROLLBACK');
+                } else {
+                    $pdo->exec('ROLLBACK TO SAVEPOINT foliore_sp_' . $level);
+                    $pdo->exec('RELEASE SAVEPOINT foliore_sp_' . $level);
+                }
+            } catch (\Throwable) {
+            }
             throw $error;
+        } finally {
+            if ($level === 0) {
+                unset(self::$depth[$pdo]);
+            } else {
+                self::$depth[$pdo] = $level;
+            }
         }
     }
 }

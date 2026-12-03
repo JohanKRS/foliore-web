@@ -20,6 +20,7 @@ final class Request
         public readonly array $server,
         public readonly array $cookies,
         private readonly string $body = '',
+        private readonly bool $oversized = false,
     ) {
     }
 
@@ -27,15 +28,18 @@ final class Request
     {
         $method = strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
         $body = '';
+        $oversized = false;
         if ($method === 'POST') {
             $length = (int) ($_SERVER['CONTENT_LENGTH'] ?? 0);
             $binary = str_starts_with(strtolower((string) ($_SERVER['CONTENT_TYPE'] ?? '')), 'application/octet-stream');
             $limit = $binary ? self::MAX_BINARY_BYTES : self::MAX_JSON_BYTES;
-            if ($length <= $limit) {
+            if ($length > $limit) {
+                $oversized = true;
+            } else {
                 $body = (string) file_get_contents('php://input', false, null, 0, $limit + 1);
             }
         }
-        return new self($method, $_GET, $_SERVER, array_map('strval', $_COOKIE), $body);
+        return new self($method, $_GET, $_SERVER, array_map('strval', $_COOKIE), $body, $oversized);
     }
 
     public function header(string $name): ?string
@@ -57,7 +61,7 @@ final class Request
     /** The raw body of a file upload. */
     public function binary(): string
     {
-        if (strlen($this->body) > self::MAX_BINARY_BYTES) {
+        if ($this->oversized || strlen($this->body) > self::MAX_BINARY_BYTES) {
             throw new HttpError(413, 'payload_too_large');
         }
         return $this->body;
@@ -66,11 +70,11 @@ final class Request
     /** @return array<string, mixed> */
     public function json(): array
     {
+        if ($this->oversized || strlen($this->body) > self::MAX_JSON_BYTES) {
+            throw new HttpError(413, 'payload_too_large');
+        }
         if ($this->body === '') {
             return [];
-        }
-        if (strlen($this->body) > self::MAX_JSON_BYTES) {
-            throw new HttpError(413, 'payload_too_large');
         }
         try {
             $data = json_decode($this->body, true, 32, JSON_THROW_ON_ERROR);

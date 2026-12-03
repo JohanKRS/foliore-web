@@ -52,12 +52,17 @@ final class PreparedEpub
 
             $changes = [$opfEntry => $updatedOpf];
             if ($coverJpeg !== null && $previousCover !== null) {
+                $coverBase = basename($previousCover);
+                $coverBaseEncoded = rawurlencode($coverBase);
                 foreach ($archive->listEntries() as $name) {
                     if (str_ends_with($name, '/') || $name === $previousCover || !in_array(self::extension($name), self::TEXT_EXTENSIONS, true)) {
                         continue;
                     }
                     $original = $name === $opfEntry ? $updatedOpf : $archive->readText($name);
                     if ($original === null) {
+                        continue;
+                    }
+                    if ($name !== $opfEntry && stripos($original, $coverBase) === false && stripos($original, $coverBaseEncoded) === false) {
                         continue;
                     }
                     $rewritten = CoverReferences::rewrite($original, $name, $previousCover, $coverEntry);

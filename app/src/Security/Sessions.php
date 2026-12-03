@@ -52,9 +52,16 @@ final class Sessions
             return null;
         }
         if ($now - (int) $row['last_seen_at'] >= self::TOUCH_INTERVAL) {
-            // Sliding expiry: a session in use stays signed in.
-            $this->pdo->prepare('UPDATE sessions SET last_seen_at = ?, expires_at = ? WHERE id_hash = ?')
-                ->execute([$now, $now + self::LIFETIME, $idHash]);
+            // Sliding expiry: a session in use stays signed in. Guard on last_seen_at and ignore busy locks so
+            // concurrent cover/asset bursts do not contend for a write lock every five minutes.
+            try {
+                $this->pdo->prepare('UPDATE sessions SET last_seen_at = ?, expires_at = ? WHERE id_hash = ? AND last_seen_at <= ?')
+                    ->execute([$now, $now + self::LIFETIME, $idHash, $now - self::TOUCH_INTERVAL]);
+            } catch (\PDOException $error) {
+                if (!in_array((int) ($error->errorInfo[1] ?? 0), [5, 6], true)) {
+                    throw $error;
+                }
+            }
         }
         return [
             'idHash' => $idHash,

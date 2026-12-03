@@ -8,6 +8,8 @@ const LOCAL_HEADER = 0x04034b50;
 export const MAX_ENTRIES = 10_000;
 export const ENTRY_BYTES = 64 * 1024 * 1024;
 
+const UTF8 = new TextDecoder('utf-8');
+
 export class ZipError extends Error {}
 
 export class ZipArchive {
@@ -21,7 +23,7 @@ export class ZipArchive {
     const view = new DataView(buffer);
     let end = -1;
     for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 22 - 65_535); i -= 1) {
-      if (view.getUint32(i, true) === END_OF_DIRECTORY) {
+      if (view.getUint32(i, true) === END_OF_DIRECTORY && view.getUint16(i + 20, true) === bytes.length - i - 22) {
         end = i;
         break;
       }
@@ -30,7 +32,6 @@ export class ZipArchive {
     const count = view.getUint16(end + 10, true);
     const offset = view.getUint32(end + 16, true);
     if (count > MAX_ENTRIES || offset >= bytes.length) throw new ZipError('Unsupported ZIP archive');
-    const names = new TextDecoder('utf-8');
     const entries = new Map();
     let at = offset;
     for (let i = 0; i < count; i += 1) {
@@ -42,7 +43,8 @@ export class ZipArchive {
       const extraLength = view.getUint16(at + 30, true);
       const commentLength = view.getUint16(at + 32, true);
       const local = view.getUint32(at + 42, true);
-      const name = names.decode(bytes.subarray(at + 46, at + 46 + nameLength));
+      if (at + 46 + nameLength + extraLength + commentLength > bytes.length) throw new ZipError('Damaged ZIP directory');
+      const name = UTF8.decode(bytes.subarray(at + 46, at + 46 + nameLength));
       if (!name.endsWith('/')) entries.set(name, { method, compressedSize, size, local });
       at += 46 + nameLength + extraLength + commentLength;
     }
@@ -58,20 +60,44 @@ export class ZipArchive {
     const entry = this.entries.get(name);
     if (!entry) return null;
     if (entry.size > limit || entry.compressedSize > limit) throw new ZipError(`${name} is too large`);
-    const view = new DataView(this.bytes.buffer, this.bytes.byteOffset);
+    if (entry.local + 30 > this.bytes.length) throw new ZipError(`Damaged ZIP entry ${name}`);
+    const view = new DataView(this.bytes.buffer, this.bytes.byteOffset, this.bytes.byteLength);
     if (view.getUint32(entry.local, true) !== LOCAL_HEADER) throw new ZipError(`Damaged ZIP entry ${name}`);
     const start = entry.local + 30 + view.getUint16(entry.local + 26, true) + view.getUint16(entry.local + 28, true);
+    if (start + entry.compressedSize > this.bytes.length) throw new ZipError(`Damaged ZIP entry ${name}`);
     const data = this.bytes.subarray(start, start + entry.compressedSize);
     if (entry.method === 0) return data.slice();
     if (entry.method !== 8) throw new ZipError(`Unsupported compression in ${name}`);
     const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-    const inflated = new Uint8Array(await new Response(stream).arrayBuffer());
-    if (inflated.length > limit) throw new ZipError(`${name} is too large`);
+    const reader = stream.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > limit) {
+          reader.cancel().catch(() => {});
+          throw new ZipError(`${name} is too large`);
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    if (chunks.length === 1) return chunks[0];
+    const inflated = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      inflated.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
     return inflated;
   }
 
   async text(name, limit) {
     const bytes = await this.read(name, limit);
-    return bytes === null ? null : new TextDecoder('utf-8').decode(bytes);
+    return bytes === null ? null : UTF8.decode(bytes);
   }
 }

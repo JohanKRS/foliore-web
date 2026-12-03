@@ -13,6 +13,8 @@ use PDO;
  */
 final class Migrator
 {
+    public const LATEST_VERSION = 19;
+
     public function __construct(
         private readonly PDO $pdo,
         private readonly string $migrationsDir,
@@ -48,6 +50,9 @@ final class Migrator
     public function migrate(): int
     {
         $current = $this->currentVersion();
+        if ($current === self::LATEST_VERSION && $this->isDefaultDir()) {
+            return 0;
+        }
         $pending = array_filter($this->available(), static fn (int $version): bool => $version > $current, ARRAY_FILTER_USE_KEY);
         if ($pending === []) {
             return 0;
@@ -74,6 +79,17 @@ final class Migrator
         return $applied;
     }
 
+    private function isDefaultDir(): bool
+    {
+        $default = dirname(__DIR__, 2) . '/migrations';
+        if ($this->migrationsDir === $default) {
+            return true;
+        }
+        $realDir = realpath($this->migrationsDir);
+        $realDefault = realpath($default);
+        return $realDir !== false && $realDir === $realDefault;
+    }
+
     private function backup(int $fromVersion): void
     {
         if ($this->backupDir === null) {
@@ -83,8 +99,19 @@ final class Migrator
             throw new \RuntimeException('Cannot create the backup folder before updating the database.');
         }
         $target = sprintf('%s/foliore-v%03d-%s.sqlite', $this->backupDir, $fromVersion, gmdate('Ymd-His'));
-        if (!is_file($target)) {
-            $this->pdo->exec('VACUUM INTO ' . $this->pdo->quote($target));
+        if (is_file($target)) {
+            return;
+        }
+        // Write to a unique temp name then atomically rename so concurrent first requests do not collide in VACUUM INTO.
+        $temp = $target . '.' . bin2hex(random_bytes(4)) . '.tmp';
+        try {
+            $this->pdo->exec('VACUUM INTO ' . $this->pdo->quote($temp));
+            if (is_file($target) || !@rename($temp, $target)) {
+                @unlink($temp);
+            }
+        } catch (\Throwable $error) {
+            @unlink($temp);
+            throw $error;
         }
     }
 }

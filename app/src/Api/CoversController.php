@@ -38,27 +38,43 @@ final class CoversController
         $books = new Books($this->app->pdo());
         $history = $this->history();
         $bookId = isset($request->query['book']) ? $this->book($request->query['book'], $books) : null;
-        $shelf = $bookId === null ? $books->shelf(true) : [$books->get($bookId)];
+        $shelf = $bookId === null ? $books->shelfSummaries(true) : [$books->get($bookId)];
         $byId = [];
         foreach ($shelf as $item) {
-            $byId[$item['book']['id']] = $item;
+            if ($item !== null) {
+                $byId[$item['book']['id']] = $item;
+            }
+        }
+        $entries = $history->entriesWithSizes($bookId);
+        // Track which (bookId, coverBlob) pairs are already in cover_history without N separate holding() queries.
+        $held = [];
+        foreach ($entries as $entry) {
+            $held[$entry['bookId'] . ':' . $entry['cover']] = true;
+        }
+        $addedMissing = false;
+        foreach ($byId as $id => $item) {
             // A cover from before the history began, or set some other way, joins it.
             $cover = $item['book']['coverImagePath'];
             $thumb = $item['book']['coverThumbPath'];
-            if ($cover !== null && $thumb !== null && $history->holding($item['book']['id'], $cover) === null) {
-                $history->add($item['book']['id'], 'library', $cover, $thumb, 0, 0, $item['book']['updatedAt']);
+            if ($cover !== null && $thumb !== null && !isset($held[$id . ':' . $cover])) {
+                $history->add($id, 'library', $cover, $thumb, 0, 0, $item['book']['updatedAt']);
+                $addedMissing = true;
             }
         }
-        $blobs = new BlobStore($this->app->pdo(), $this->app->libraryDir());
+        if ($addedMissing) {
+            $entries = $history->entriesWithSizes($bookId);
+        }
         $covers = [];
+        $booksWithCovers = [];
         $total = 0;
-        foreach ($history->entries($bookId) as $entry) {
+        foreach ($entries as $entry) {
             $item = $byId[$entry['bookId']] ?? null;
             if ($item === null) {
                 continue;
             }
-            $bytes = ($blobs->info($entry['cover'])['size'] ?? 0) + ($blobs->info($entry['thumb'])['size'] ?? 0);
+            $bytes = $entry['bytes'];
             $total += $bytes;
+            $booksWithCovers[$entry['bookId']] = true;
             $covers[] = [
                 'id' => $entry['id'],
                 'bookId' => $entry['bookId'],
@@ -73,7 +89,7 @@ final class CoversController
         }
         $listed = [];
         foreach ($byId as $id => $item) {
-            if ($bookId !== null || array_filter($covers, static fn (array $cover): bool => $cover['bookId'] === $id) !== []) {
+            if ($bookId !== null || isset($booksWithCovers[$id])) {
                 $listed[] = LibraryController::summary($item);
             }
         }
@@ -90,14 +106,26 @@ final class CoversController
             throw new HttpError(404, 'not_found');
         }
         $full = ($request->query['size'] ?? '') === 'full' || isset($request->query['download']);
+        $blob = $full ? $entry['cover'] : $entry['thumb'];
+        $etag = '"' . $blob . '"';
+        if (!isset($request->query['download']) && !($full && $entry['width'] === 0)) {
+            $ifNoneMatch = trim((string) $request->header('If-None-Match'));
+            if ($ifNoneMatch === $etag || $ifNoneMatch === 'W/' . $etag) {
+                $response = new Response(304, '', 'image/jpeg');
+                $response->headers['ETag'] = $etag;
+                $response->headers['Cache-Control'] = 'private, max-age=31536000, immutable';
+                return $response;
+            }
+        }
         $image = (new BlobStore($this->app->pdo(), $this->app->libraryDir()))
-            ->readString($full ? $entry['cover'] : $entry['thumb'], Guard::libraryKey($this->app, $session), EpubArchive::ENTRY_BYTES);
+            ->readString($blob, Guard::libraryKey($this->app, $session), EpubArchive::ENTRY_BYTES);
         if ($full && $entry['width'] === 0) {
             // Covers from before the history learn their size the first time they are opened.
             [$width, $height] = CoverHistory::size($image);
             $history->setSize($entry['id'], $width, $height);
         }
         $response = new Response(200, $image, 'image/jpeg');
+        $response->headers['ETag'] = $etag;
         $response->headers['Cache-Control'] = 'private, max-age=31536000, immutable';
         if (isset($request->query['download'])) {
             $title = (string) ((new Books($this->app->pdo()))->get($entry['bookId'])['metadata']['title'] ?? 'cover');
@@ -127,24 +155,34 @@ final class CoversController
         if (!is_array($ids) || $ids === [] || count($ids) > self::MAX_DELETE) {
             throw new HttpError(400, 'invalid_field', 'ids must be a list of covers.', ['field' => 'ids']);
         }
-        $books = new Books($this->app->pdo());
+        $pdo = $this->app->pdo();
+        $books = new Books($pdo);
         $history = $this->history();
         $blobs = [];
         $deleted = 0;
         $kept = 0;
-        foreach (array_unique(array_filter($ids, 'is_string')) as $id) {
-            $entry = $history->get($id);
-            if ($entry === null) {
-                continue;
+        $bookCovers = [];
+        \Foliore\Storage\Database::transaction($pdo, function () use ($ids, $books, $history, $pdo, &$blobs, &$deleted, &$kept, &$bookCovers): void {
+            $removeStmt = $pdo->prepare('DELETE FROM cover_history WHERE id = ?');
+            foreach (array_unique(array_filter($ids, 'is_string')) as $id) {
+                $entry = $history->get($id);
+                if ($entry === null) {
+                    continue;
+                }
+                $bookId = $entry['bookId'];
+                if (!array_key_exists($bookId, $bookCovers)) {
+                    $bookCovers[$bookId] = $books->coverBlob($bookId, true);
+                }
+                if ($bookCovers[$bookId] === $entry['cover']) {
+                    $kept++;
+                    continue;
+                }
+                $removeStmt->execute([$id]);
+                array_push($blobs, $entry['cover'], $entry['thumb']);
+                $deleted++;
             }
-            if (($books->get($entry['bookId'])['book']['coverImagePath'] ?? null) === $entry['cover']) {
-                $kept++;
-                continue;
-            }
-            array_push($blobs, ...$history->remove($id));
-            $deleted++;
-        }
-        (new BlobStore($this->app->pdo(), $this->app->libraryDir()))->deleteUnused($blobs);
+        });
+        (new BlobStore($pdo, $this->app->libraryDir()))->deleteUnused($blobs);
         return Response::json(['deleted' => $deleted, 'inUse' => $kept]);
     }
 

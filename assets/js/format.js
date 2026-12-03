@@ -3,12 +3,25 @@
 import { apiUrl } from './api.js';
 import { language, t } from './i18n.js';
 
+const formatters = new Map();
+function cachedFormatter(kind, locale, key, build) {
+  const id = `${kind}:${locale}:${key}`;
+  let formatter = formatters.get(id);
+  if (!formatter) {
+    formatter = build();
+    if (formatters.size > 64) formatters.clear();
+    formatters.set(id, formatter);
+  }
+  return formatter;
+}
+
 /** "2026-11-30T12:00:00Z" → "30 Nov 2026". */
 export function formatDate(value) {
   if (!value) return null;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat(language(), { dateStyle: 'medium' }).format(date);
+  const locale = language();
+  return cachedFormatter('date', locale, 'medium', () => new Intl.DateTimeFormat(locale, { dateStyle: 'medium' })).format(date);
 }
 
 /** "2026-11-30T12:00:00Z" → "30 Nov 2026, 12:00". */
@@ -16,7 +29,8 @@ export function formatDateTime(value) {
   if (!value) return null;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat(language(), { dateStyle: 'medium', timeStyle: 'short' }).format(date);
+  const locale = language();
+  return cachedFormatter('datetime', locale, 'medium-short', () => new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' })).format(date);
 }
 
 /** A publication date as stored (1990, 1990-05 or 1990-05-05), in words. */
@@ -27,28 +41,35 @@ export function formatPublished(value) {
   const [, year, month, day] = match;
   if (!month) return year;
   const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day || 1)));
-  const options = day ? { dateStyle: 'long', timeZone: 'UTC' } : { year: 'numeric', month: 'long', timeZone: 'UTC' };
-  return new Intl.DateTimeFormat(language(), options).format(date);
+  const locale = language();
+  const fmt = day
+    ? cachedFormatter('pub', locale, 'ymd', () => new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }))
+    : cachedFormatter('pub', locale, 'ym', () => new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'long', timeZone: 'UTC' }));
+  return fmt.format(date);
 }
+
+const BYTE_UNITS = ['byte', 'kilobyte', 'megabyte', 'gigabyte'];
 
 export function formatBytes(bytes) {
   if (typeof bytes !== 'number') return null;
-  const units = ['byte', 'kilobyte', 'megabyte', 'gigabyte'];
   let value = bytes;
   let unit = 0;
-  while (value >= 1000 && unit < units.length - 1) {
+  while (value >= 1000 && unit < BYTE_UNITS.length - 1) {
     value /= 1000;
     unit += 1;
   }
-  return new Intl.NumberFormat(language(), {
-    style: 'unit', unit: units[unit], unitDisplay: 'short', maximumFractionDigits: unit < 2 ? 0 : 1,
-  }).format(value);
+  const locale = language();
+  const fmt = cachedFormatter('bytes', locale, String(unit), () => new Intl.NumberFormat(locale, {
+    style: 'unit', unit: BYTE_UNITS[unit], unitDisplay: 'short', maximumFractionDigits: unit < 2 ? 0 : 1,
+  }));
+  return fmt.format(value);
 }
 
 /** Series number without a needless ".0": 2 → "2", 2.5 → "2.5" (or "2,5"). */
 export function formatSeriesIndex(value) {
   if (value === null || value === undefined || value === '') return null;
-  return new Intl.NumberFormat(language(), { maximumFractionDigits: 2 }).format(Number(value));
+  const locale = language();
+  return cachedFormatter('series', locale, '2', () => new Intl.NumberFormat(locale, { maximumFractionDigits: 2 })).format(Number(value));
 }
 
 export function seriesLabel(book) {
@@ -62,7 +83,8 @@ export function authorsLabel(authors) {
   const list = (authors || []).filter((author) => author.trim() !== '');
   if (!list.length) return t('book.unknownAuthor');
   try {
-    return new Intl.ListFormat(language(), { type: 'conjunction' }).format(list);
+    const locale = language();
+    return cachedFormatter('list', locale, 'conjunction', () => new Intl.ListFormat(locale, { type: 'conjunction' })).format(list);
   } catch {
     return list.join(', ');
   }
@@ -97,6 +119,7 @@ const EM_OFF = '\u0002';
 const STRONG_ON = '\u0003';
 const STRONG_OFF = '\u0004';
 const MARKS = /[\u0001-\u0004]/g;
+const markedCache = new Map();
 
 /**
  * The description as plain text with marks where italics and bold begin and
@@ -108,6 +131,7 @@ const MARKS = /[\u0001-\u0004]/g;
 function markedDescription(raw) {
   const text = String(raw || '').trim();
   if (!text) return '';
+  if (markedCache.has(text)) return markedCache.get(text);
   let marked = text;
   if (HTML_MARKUP.test(text)) {
     const body = new DOMParser().parseFromString(text, 'text/html').body;
@@ -151,9 +175,12 @@ function markedDescription(raw) {
     const end = line.slice(start.length).match(/[\s\u0001-\u0004]*$/)[0];
     return start.replace(/\s/g, '') + line.slice(start.length, line.length - end.length) + end.replace(/\s/g, '');
   });
-  return lines.join('\n')
+  const result = lines.join('\n')
     .replace(/\n(?:[\u0001-\u0004]*\n){2,}/g, (gap) => `\n\n${gap.replace(/\n/g, '')}`)
     .replace(/^[\s\u0001-\u0004]+|[\s\u0001-\u0004]+$/g, (edge) => edge.replace(/\s/g, ''));
+  if (markedCache.size >= 64) markedCache.delete(markedCache.keys().next().value);
+  markedCache.set(text, result);
+  return result;
 }
 
 /** A description as the app shows it (toDisplayDescription): plain text, paragraphs kept. */

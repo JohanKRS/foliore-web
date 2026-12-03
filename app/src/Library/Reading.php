@@ -47,30 +47,58 @@ final class Reading
         if ($incoming->isEmpty()) {
             return false;
         }
-        return Database::transaction($this->pdo, function () use ($incoming): bool {
-            $current = $this->state();
-            $merged = $current->merge($incoming);
-            $stored = [];
-            foreach ([['position', 'bookId', $current->positions], ['bookmark', 'id', $current->bookmarks]] as [$kind, $key, $records]) {
-                foreach ($records as $record) {
-                    $stored[$kind . ':' . $record->get($key)] = Json::encode($record);
+        return Database::transaction($this->pdo, fn (): bool => $this->mergeInTransaction($incoming));
+    }
+
+    private function mergeInTransaction(ReadingState $incoming): bool
+    {
+        $existingPositions = [];
+        $existingBookmarks = [];
+        $fetch = $this->pdo->prepare('SELECT record_json FROM reading_record WHERE kind = ? AND id = ?');
+        $seen = [];
+        foreach ([['position', 'bookId', $incoming->positions], ['bookmark', 'id', $incoming->bookmarks]] as [$kind, $key, $records]) {
+            foreach ($records as $record) {
+                $id = (string) $record->get($key);
+                $tag = $kind . ':' . $id;
+                if (isset($seen[$tag])) {
+                    continue;
+                }
+                $seen[$tag] = true;
+                $fetch->execute([$kind, $id]);
+                $json = $fetch->fetchColumn();
+                if ($json === false) {
+                    continue;
+                }
+                $decoded = Json::decodeObject((string) $json);
+                if ($kind === 'position') {
+                    $existingPositions[] = $decoded;
+                } else {
+                    $existingBookmarks[] = $decoded;
                 }
             }
-            $write = $this->pdo->prepare('INSERT INTO reading_record (kind, id, book_id, record_json) VALUES (?, ?, ?, ?)
-                ON CONFLICT (kind, id) DO UPDATE SET book_id = excluded.book_id, record_json = excluded.record_json');
-            $changed = false;
-            foreach ([['position', 'bookId', $merged->positions], ['bookmark', 'id', $merged->bookmarks]] as [$kind, $key, $records]) {
-                foreach ($records as $record) {
-                    $id = (string) $record->get($key);
-                    $json = Json::encode($record);
-                    if (($stored[$kind . ':' . $id] ?? null) !== $json) {
-                        $write->execute([$kind, $id, (string) $record->get('bookId'), $json]);
-                        $changed = true;
-                    }
+        }
+        $current = ReadingState::of($existingPositions, $existingBookmarks);
+        $merged = $current->merge($incoming);
+        $stored = [];
+        foreach ([['position', 'bookId', $current->positions], ['bookmark', 'id', $current->bookmarks]] as [$kind, $key, $records]) {
+            foreach ($records as $record) {
+                $stored[$kind . ':' . $record->get($key)] = Json::encode($record);
+            }
+        }
+        $write = $this->pdo->prepare('INSERT INTO reading_record (kind, id, book_id, record_json) VALUES (?, ?, ?, ?)
+            ON CONFLICT (kind, id) DO UPDATE SET book_id = excluded.book_id, record_json = excluded.record_json');
+        $changed = false;
+        foreach ([['position', 'bookId', $merged->positions], ['bookmark', 'id', $merged->bookmarks]] as [$kind, $key, $records]) {
+            foreach ($records as $record) {
+                $id = (string) $record->get($key);
+                $json = Json::encode($record);
+                if (($stored[$kind . ':' . $id] ?? null) !== $json) {
+                    $write->execute([$kind, $id, (string) $record->get('bookId'), $json]);
+                    $changed = true;
                 }
             }
-            return $changed;
-        });
+        }
+        return $changed;
     }
 
     public function forget(string $bookId): void
@@ -115,13 +143,22 @@ final class Reading
         if ($current !== null && $recordedAt !== null && (int) $current->int('clock') > $recordedAt) {
             return false;
         }
-        return $this->merge(ReadingState::of([new JsonObject([
-            'bookId' => $bookId,
-            'contentHash' => $contentHash,
-            'locator' => $locator,
-            'clock' => new JsonNumber((string) $this->nextClock()),
-            'deviceId' => $this->deviceId,
-        ])]));
+        return Database::transaction($this->pdo, function () use ($bookId, $contentHash, $locator, $recordedAt): bool {
+            $fresh = $this->position($bookId, $contentHash);
+            if ($fresh !== null && Json::equals($fresh->object('locator'), $locator)) {
+                return false;
+            }
+            if ($fresh !== null && $recordedAt !== null && (int) $fresh->int('clock') > $recordedAt) {
+                return false;
+            }
+            return $this->mergeInTransaction(ReadingState::of([new JsonObject([
+                'bookId' => $bookId,
+                'contentHash' => $contentHash,
+                'locator' => $locator,
+                'clock' => new JsonNumber((string) $this->nextClock()),
+                'deviceId' => $this->deviceId,
+            ])]));
+        });
     }
 
     /** From here on, a book read this far is read: the reader is at its end. */
@@ -165,8 +202,10 @@ final class Reading
      */
     public function markUnread(string $bookId): void
     {
-        $this->pdo->prepare("DELETE FROM reading_record WHERE kind = 'position' AND book_id = ?")->execute([$bookId]);
-        $this->pdo->prepare('DELETE FROM reading_progress WHERE book_id = ?')->execute([$bookId]);
+        Database::transaction($this->pdo, function () use ($bookId): void {
+            $this->pdo->prepare("DELETE FROM reading_record WHERE kind = 'position' AND book_id = ?")->execute([$bookId]);
+            $this->pdo->prepare('DELETE FROM reading_progress WHERE book_id = ?')->execute([$bookId]);
+        });
     }
 
     /**
@@ -238,41 +277,45 @@ final class Reading
     /** ReadingStateRepository.addBookmark: one bookmark per point of the book. */
     public function addBookmark(string $bookId, string $contentHash, JsonObject $locator, string $title): ?string
     {
-        foreach ($this->bookmarks($bookId, $contentHash) as $bookmark) {
-            $other = $bookmark->object('locator');
-            if ($other?->get('href') === $locator->get('href') && $other?->int('textOffset') === $locator->int('textOffset')) {
-                return null;
+        return Database::transaction($this->pdo, function () use ($bookId, $contentHash, $locator, $title): ?string {
+            foreach ($this->bookmarks($bookId, $contentHash) as $bookmark) {
+                $other = $bookmark->object('locator');
+                if ($other?->get('href') === $locator->get('href') && $other?->int('textOffset') === $locator->int('textOffset')) {
+                    return null;
+                }
             }
-        }
-        $id = Installer::uuid();
-        $this->merge(ReadingState::of([], [new JsonObject([
-            'id' => $id,
-            'bookId' => $bookId,
-            'contentHash' => $contentHash,
-            'locator' => $locator,
-            'title' => mb_substr($title, 0, 240),
-            'clock' => new JsonNumber((string) $this->nextClock()),
-            'deviceId' => $this->deviceId,
-            'deleted' => false,
-        ])]));
-        return $id;
+            $id = Installer::uuid();
+            $this->mergeInTransaction(ReadingState::of([], [new JsonObject([
+                'id' => $id,
+                'bookId' => $bookId,
+                'contentHash' => $contentHash,
+                'locator' => $locator,
+                'title' => mb_substr($title, 0, 240),
+                'clock' => new JsonNumber((string) $this->nextClock()),
+                'deviceId' => $this->deviceId,
+                'deleted' => false,
+            ])]));
+            return $id;
+        });
     }
 
     /** ReadingStateRepository.deleteBookmark: a newer copy of the record, marked deleted. */
     public function deleteBookmark(string $id): bool
     {
-        $stmt = $this->pdo->prepare("SELECT record_json FROM reading_record WHERE kind = 'bookmark' AND id = ?");
-        $stmt->execute([$id]);
-        $json = $stmt->fetchColumn();
-        if ($json === false) {
-            return false;
-        }
-        $bookmark = Json::decodeObject((string) $json);
-        return $this->merge(ReadingState::of([], [$bookmark->with([
-            'deleted' => true,
-            'clock' => new JsonNumber((string) $this->nextClock()),
-            'deviceId' => $this->deviceId,
-        ])]));
+        return Database::transaction($this->pdo, function () use ($id): bool {
+            $stmt = $this->pdo->prepare("SELECT record_json FROM reading_record WHERE kind = 'bookmark' AND id = ?");
+            $stmt->execute([$id]);
+            $json = $stmt->fetchColumn();
+            if ($json === false) {
+                return false;
+            }
+            $bookmark = Json::decodeObject((string) $json);
+            return $this->mergeInTransaction(ReadingState::of([], [$bookmark->with([
+                'deleted' => true,
+                'clock' => new JsonNumber((string) $this->nextClock()),
+                'deviceId' => $this->deviceId,
+            ])]));
+        });
     }
 
     /**
@@ -323,7 +366,13 @@ final class Reading
 
     private function nextClock(): int
     {
-        return $this->state()->nextClock(($this->nowMillis)());
+        $now = ($this->nowMillis)();
+        try {
+            $max = (int) $this->pdo->query("SELECT COALESCE(MAX(CAST(json_extract(record_json, '$.clock') AS INTEGER)), 0) FROM reading_record")->fetchColumn();
+            return max($now, $max + 1);
+        } catch (\PDOException) {
+            return $this->state()->nextClock($now);
+        }
     }
 
     /** @return list<JsonObject> */

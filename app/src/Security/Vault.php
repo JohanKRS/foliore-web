@@ -107,8 +107,16 @@ final class Vault
 
     public static function openFromSession(Settings $settings, ?string $sealed, string $token): ?LibraryKey
     {
-        if ($sealed === null || !self::exists($settings)) {
+        if ($sealed === null) {
             return null;
+        }
+        $publicRaw = $settings->get(self::PUBLIC_KEY);
+        if ($publicRaw === null) {
+            return null;
+        }
+        $publicKey = base64_decode($publicRaw, true);
+        if ($publicKey === false || strlen($publicKey) !== SODIUM_CRYPTO_BOX_PUBLICKEYBYTES) {
+            throw new VaultError('vault_missing');
         }
         $raw = base64_decode($sealed, true);
         if ($raw === false || strlen($raw) <= SODIUM_CRYPTO_SECRETBOX_NONCEBYTES) {
@@ -122,7 +130,7 @@ final class Vault
         if ($secret === false || strlen($secret) !== SODIUM_CRYPTO_BOX_SECRETKEYBYTES) {
             return null;
         }
-        return new LibraryKey(self::publicKey($settings), $secret);
+        return new LibraryKey($publicKey, $secret);
     }
 
     /** Groups of four letters and digits, such as ABCD-EFGH-... (32 characters). */

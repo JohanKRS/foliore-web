@@ -1,4 +1,4 @@
-import { html, useEffect, useLayoutEffect, useMemo, useRef, useState } from '../lib.js';
+import { html, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from '../lib.js';
 import { api } from '../api.js';
 import { errorText, language, t } from '../i18n.js';
 import { authorsLabel, coverUrl, placeholderTone, seriesLabel } from '../format.js';
@@ -158,6 +158,27 @@ const year = (book) => {
 };
 const authorKey = (book) => (book.sortAuthor || '').trim() || (book.authors || []).find((author) => author.trim()) || null;
 
+// Cache folded search haystacks per book object so typing in search does not re-run NFD normalization across the whole library.
+const searchCache = new WeakMap();
+function searchText(book) {
+  let text = searchCache.get(book);
+  if (text === undefined) {
+    text = fold([book.title, book.subtitle, ...(book.authors || []), book.seriesName, book.isbn, ...(book.tags || [])].join('\n'));
+    searchCache.set(book, text);
+  }
+  return text;
+}
+
+const collators = new Map();
+function getCollator(locale) {
+  let collator = collators.get(locale);
+  if (!collator) {
+    collator = new Intl.Collator(locale, { sensitivity: 'base', numeric: true });
+    collators.set(locale, collator);
+  }
+  return collator;
+}
+
 function matchesSeries(book, series) {
   if (series === 'with') return hasSeries(book);
   if (series === 'without') return !hasSeries(book);
@@ -166,28 +187,46 @@ function matchesSeries(book, series) {
 
 function matchesQuery(book, words) {
   if (!words.length) return true;
-  const text = fold([book.title, book.subtitle, ...(book.authors || []), book.seriesName, book.isbn, ...(book.tags || [])].join('\n'));
+  const text = searchText(book);
   return words.every((word) => text.includes(word));
 }
 
 /** The app's orders; ties fall back to the title. Books without the sorted value go last. */
 function sortBooks(books, sort) {
-  const collator = new Intl.Collator(language(), { sensitivity: 'base', numeric: true });
+  const collator = getCollator(language());
   const byTitle = (a, b) => collator.compare(a.title || '', b.title || '');
   const missingLast = (a, b) => (a === null) - (b === null);
-  const newest = (a, b) => (b.importedAt || '').localeCompare(a.importedAt || '') || byTitle(a, b);
+  const newest = (a, b) => {
+    const ai = a.importedAt || '';
+    const bi = b.importedAt || '';
+    return (ai === bi ? 0 : bi > ai ? 1 : -1) || byTitle(a, b);
+  };
   // A book marked read by hand without being opened here has no time it was read.
   const readAt = (book) => book.reading?.lastReadAt || null;
+  if (sort === 'authorAsc' || sort === 'authorDesc') {
+    const authors = new Map(books.map((book) => [book, authorKey(book)]));
+    const dir = sort === 'authorAsc' ? 1 : -1;
+    return [...books].sort((a, b) => {
+      const ka = authors.get(a);
+      const kb = authors.get(b);
+      return missingLast(ka, kb) || dir * collator.compare(ka || '', kb || '') || byTitle(a, b);
+    });
+  }
+  if (sort === 'yearDesc' || sort === 'yearAsc') {
+    const years = new Map(books.map((book) => [book, year(book)]));
+    const dir = sort === 'yearAsc' ? 1 : -1;
+    return [...books].sort((a, b) => {
+      const ya = years.get(a);
+      const yb = years.get(b);
+      return missingLast(ya, yb) || dir * ((ya ?? 0) - (yb ?? 0)) || byTitle(a, b);
+    });
+  }
   const compare = {
     importedNewest: newest,
     // Books never opened keep the newest-first order below the ones being read.
     recentlyRead: (a, b) => missingLast(readAt(a), readAt(b)) || (readAt(b) ?? 0) - (readAt(a) ?? 0) || newest(a, b),
     titleAsc: byTitle,
     titleDesc: (a, b) => byTitle(b, a),
-    authorAsc: (a, b) => missingLast(authorKey(a), authorKey(b)) || collator.compare(authorKey(a) || '', authorKey(b) || '') || byTitle(a, b),
-    authorDesc: (a, b) => missingLast(authorKey(a), authorKey(b)) || collator.compare(authorKey(b) || '', authorKey(a) || '') || byTitle(a, b),
-    yearDesc: (a, b) => missingLast(year(a), year(b)) || (year(b) ?? 0) - (year(a) ?? 0) || byTitle(a, b),
-    yearAsc: (a, b) => missingLast(year(a), year(b)) || (year(a) ?? 0) - (year(b) ?? 0) || byTitle(a, b),
     series: (a, b) => (!hasSeries(a)) - (!hasSeries(b))
       || collator.compare(a.seriesName || '', b.seriesName || '')
       || (a.seriesIndex ?? Number.MAX_VALUE) - (b.seriesIndex ?? Number.MAX_VALUE)
@@ -368,6 +407,56 @@ const readPercent = (book) => {
   return typeof book.reading?.fraction === 'number' ? Math.min(100, Math.max(0, Math.floor(book.reading.fraction * 100))) : 0;
 };
 
+// Shared ResizeObserver + batched read/write rAF queue so N finished tiles cause 2 reflows instead of 2N.
+const tileWidths = new WeakMap();
+const pendingTiles = new Set();
+let tileFlush = 0;
+let sharedTileObserver = null;
+
+function flushTiles() {
+  tileFlush = 0;
+  const dirty = [];
+  for (const title of pendingTiles) {
+    if (!title.isConnected) continue;
+    const width = title.clientWidth;
+    if (width === tileWidths.get(title)) continue;
+    tileWidths.set(title, width);
+    dirty.push(title);
+  }
+  pendingTiles.clear();
+  if (!dirty.length) return;
+  for (const title of dirty) title.classList.remove('cut');
+  const cut = dirty.map((title) => {
+    const text = title.firstElementChild;
+    return Boolean(text && (text.scrollHeight > text.clientHeight + 1 || text.scrollWidth > text.clientWidth + 1));
+  });
+  for (let i = 0; i < dirty.length; i += 1) {
+    if (cut[i]) dirty[i].classList.add('cut');
+  }
+}
+
+function scheduleTile(title) {
+  pendingTiles.add(title);
+  if (!tileFlush) tileFlush = requestAnimationFrame(flushTiles);
+}
+
+function observeTile(title) {
+  tileWidths.delete(title);
+  scheduleTile(title);
+  if (typeof ResizeObserver === 'undefined') return () => { pendingTiles.delete(title); };
+  if (!sharedTileObserver) {
+    sharedTileObserver = new ResizeObserver((entries) => {
+      for (const entry of entries) scheduleTile(entry.target);
+    });
+  }
+  sharedTileObserver.observe(title);
+  return () => {
+    sharedTileObserver?.unobserve(title);
+    pendingTiles.delete(title);
+    tileWidths.delete(title);
+  };
+}
+
 /**
  * The title, and a ✓ in a full circle right after its last word when the book
  * is read. A title cut at two lines would cut its ✓ too: the ✓ then stands
@@ -379,19 +468,7 @@ function TileTitle({ book }) {
   useLayoutEffect(() => {
     const title = ref.current;
     if (!done || !title) return undefined;
-    let width = -1;
-    const fit = () => {
-      if (title.clientWidth === width) return;
-      width = title.clientWidth;
-      title.classList.remove('cut');
-      const text = title.firstElementChild;
-      title.classList.toggle('cut', text.scrollHeight > text.clientHeight + 1 || text.scrollWidth > text.clientWidth + 1);
-    };
-    fit();
-    if (typeof ResizeObserver === 'undefined') return undefined;
-    const watch = new ResizeObserver(fit);
-    watch.observe(title);
-    return () => watch.disconnect();
+    return observeTile(title);
   }, [done, book.title]);
   if (!done) return html`<span class="tile-title">${book.title}</span>`;
   const title = String(book.title || '').trim();
@@ -410,15 +487,15 @@ function TileTitle({ book }) {
  * book with Ctrl, Cmd or Shift, starts selecting. While selecting, the book is a
  * toggle button and the marker shows whether it is chosen.
  */
-function BookTile({ book, options, batch, selected, away, onPick }) {
+const BookTile = memo(function BookTile({ book, showTitle, showAuthor, showSeries, batch, selected, away, onPick }) {
   const badge = gridBadge(book);
   const percent = readPercent(book);
-  const series = options.showSeries ? seriesLabel(book) : null;
-  const showText = options.showTitle || options.showAuthor || series;
+  const series = showSeries ? seriesLabel(book) : null;
+  const showText = showTitle || showAuthor || series;
   const inner = html`
     <span class="tile-cover">
       <${Cover} title=${book.title} authors=${book.authors} src=${coverUrl(book.id, book.cover)} toneKey=${book.id}
-        shapeKey=${book.cover} alt=${options.showTitle ? '' : t('book.coverOf', { title: book.title })} />
+        shapeKey=${book.cover} alt=${showTitle ? '' : t('book.coverOf', { title: book.title })} />
       ${badge && html`<span class=${`badge ${badge.tone}`}>${badge.label}</span>`}
       ${percent > 0 && html`
         <span class="tile-progress" aria-hidden="true"><span style=${{ width: `${percent}%` }}></span></span>
@@ -426,8 +503,8 @@ function BookTile({ book, options, batch, selected, away, onPick }) {
       <span class="tile-check" aria-hidden="true" title=${batch ? undefined : t('library.selectBook')}></span>
     </span>
     <span class=${`tile-text ${showText ? '' : 'bare'}`}>
-      ${options.showTitle && html`<${TileTitle} book=${book} />`}
-      ${options.showAuthor && html`<span class="tile-author">${authorsLabel(book.authors)}</span>`}
+      ${showTitle && html`<${TileTitle} book=${book} />`}
+      ${showAuthor && html`<span class="tile-author">${authorsLabel(book.authors)}</span>`}
       ${series && html`<span class="tile-series">${series}</span>`}
     </span>`;
   const link = (event) => {
@@ -451,7 +528,7 @@ function BookTile({ book, options, batch, selected, away, onPick }) {
             onPointerDown=${(event) => { if (event.button === 0) prefetchDetails(book.id); }}
             title=${away ? t('offline.notKept') : undefined}>${inner}</a>`}
     </li>`;
-}
+});
 
 function Choices({ name, legend, values, labelKey, value, onChange, columns = 2 }) {
   return html`
@@ -702,15 +779,18 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
     event.currentTarget.value = '';
   }
 
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+
   /**
    * Chooses a book, or unchooses it, and starts choosing books if that had not
    * started. With Shift, every book shown from the last one chosen up to this
    * one is chosen too, as in file managers.
    */
-  function pick(id, range = false) {
+  const pick = useCallback((id, range = false) => {
     if (document.activeElement?.closest?.('.tile-item')?.dataset.book === id) refocus.current = id;
     setBatch(true);
-    const ids = visible.map((book) => book.id);
+    const ids = visibleRef.current.map((book) => book.id);
     const from = range ? ids.indexOf(anchor.current) : -1;
     const to = ids.indexOf(id);
     if (from >= 0 && to >= 0) {
@@ -725,7 +805,12 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
       else next.add(id);
       return next;
     });
-  }
+  }, []);
+
+  useEffect(() => () => {
+    clearTimeout(press.current?.timer);
+    clearTimeout(press.current?.clear);
+  }, []);
 
   /** A finger resting on a book chooses it, without opening it or the browser's menu for the link. */
   function pressStart(event) {
@@ -736,6 +821,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
     const id = event.target.closest('.tile-item')?.dataset.book;
     if (!id) return;
     clearTimeout(press.current?.timer);
+    clearTimeout(press.current?.clear);
     const current = { id, x: event.clientX, y: event.clientY, fired: false };
     current.timer = setTimeout(() => {
       current.fired = true;
@@ -758,9 +844,14 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
 
   function pressEnd() {
     const current = press.current;
-    if (current && !current.fired) {
+    if (!current) return;
+    if (!current.fired) {
       clearTimeout(current.timer);
       press.current = null;
+    } else {
+      // Clear if the browser does not synthesize a click after a long press, so the next tap is never swallowed.
+      clearTimeout(current.clear);
+      current.clear = setTimeout(() => { if (press.current === current) press.current = null; }, 400);
     }
   }
 
@@ -769,6 +860,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
     if (!press.current?.fired) return;
     event.preventDefault();
     event.stopPropagation();
+    clearTimeout(press.current.clear);
     press.current = null;
   }
 
@@ -806,8 +898,21 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
   }
 
   // In the order shown, so a batch series number follows the grid.
-  const selectedIds = visible.filter((book) => selected.has(book.id)).map((book) => book.id)
-    .concat([...selected].filter((id) => !visible.some((book) => book.id === id)));
+  const selectedIds = useMemo(() => {
+    if (selected.size === 0) return [];
+    const shown = [];
+    const shownSet = new Set();
+    for (const book of visible) {
+      if (selected.has(book.id)) {
+        shown.push(book.id);
+        shownSet.add(book.id);
+      }
+    }
+    for (const id of selected) {
+      if (!shownSet.has(id)) shown.push(id);
+    }
+    return shown;
+  }, [visible, selected]);
 
   /** Deleting moves the books to the Trash; the snackbar offers Undo. */
   async function trashSelected() {
@@ -877,7 +982,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
         icon: allRead ? 'remove-done' : 'done-outline', label: t(allRead ? 'book.unfinished' : 'book.finished'),
         disabled: none || working, onClick: () => finishSelected(!allRead),
       },
-      { icon: 'delete', label: t('action.delete'), danger: true, disabled: none, onClick: trashSelected },
+      { icon: 'delete', label: t('action.delete'), danger: true, disabled: none || working, onClick: trashSelected },
     ],
   };
 
@@ -929,8 +1034,9 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
               onClickCapture=${pressClick} onContextMenu=${pressMenu}
               onMouseDown=${(event) => { if (event.shiftKey && event.target.closest('.tile')) event.preventDefault(); }}>
               ${visible.map((book) => html`
-                <${BookTile} key=${book.id} book=${book} options=${options} batch=${batch}
-                  selected=${selected.has(book.id)} away=${kept !== null && !kept.has(book.id)} onPick=${pick} />`)}
+                <${BookTile} key=${book.id} book=${book} showTitle=${options.showTitle} showAuthor=${options.showAuthor}
+                  showSeries=${options.showSeries} batch=${batch} selected=${selected.has(book.id)}
+                  away=${kept !== null && !kept.has(book.id)} onPick=${pick} />`)}
             </ul>`}`}
 
       ${organizing && html`

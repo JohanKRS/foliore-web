@@ -94,9 +94,9 @@ final class Editor
         }
         return Database::transaction($this->pdo, function () use ($bookIds, $authors, $tags, $sortAuthor, $language, $publisher, $seriesName, $seriesStart): int {
             $updated = 0;
-            foreach (array_values(array_unique($bookIds)) as $index => $bookId) {
+            foreach (array_values(array_unique($bookIds)) as $bookId) {
                 $current = $this->books->get($bookId);
-                if ($current === null) {
+                if ($current === null || $current['book']['trashedAt'] !== null) {
                     continue;
                 }
                 $book = $this->edited($current['book']);
@@ -107,7 +107,7 @@ final class Editor
                 $metadata['publisher'] = $publisher ?? $metadata['publisher'];
                 $metadata['tags'] = $tags ?? $metadata['tags'];
                 $metadata['seriesName'] = $seriesName ?? $metadata['seriesName'];
-                $metadata['seriesIndex'] = $seriesStart === null ? $metadata['seriesIndex'] : $seriesStart + $index;
+                $metadata['seriesIndex'] = $seriesStart === null ? $metadata['seriesIndex'] : $seriesStart + $updated;
                 $metadata['source'] = 'MANUAL';
                 $this->books->saveBook($book);
                 $this->books->saveMetadata($bookId, $metadata);
@@ -464,7 +464,7 @@ final class Editor
     /** Deletes every book in the Trash permanently. */
     public function emptyTrash(): int
     {
-        return $this->delete(array_map(static fn (array $item): string => $item['book']['id'], $this->books->shelf(false)));
+        return $this->delete(array_keys($this->books->trashedAt()));
     }
 
     /** Deletes permanently the books 30 days in the Trash (docs/trash.md). */

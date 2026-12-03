@@ -16,11 +16,13 @@ import { useConversation } from '../conversations.js';
 
 // The conversation goes whole with every message (for OpenAI's prompt cache), under the server's limit on a request.
 const MAX_SENT = 700_000;
+const MAX_ITEMS = 600;
 // Rounds of tools for one message before giving up; the server makes the AI answer after 16 calls.
 const MAX_ROUNDS = 12;
 // What is kept on the server, at most, in bytes (under its limit on a request, both together).
 const MAX_KEPT_ENTRIES = 360_000;
 const MAX_KEPT_ITEMS = 560_000;
+const UTF8 = new TextEncoder();
 let keys = 0;
 
 /** A translated line with one of its values in bold, wherever the language puts it. */
@@ -56,26 +58,21 @@ function upcoming(tools, call, limit) {
   return { kind: 'contents', scope };
 }
 
-/** The conversation's oldest exchanges left out, when it grows past what one request takes. */
-function trimmed(items) {
-  let kept = items;
-  while (kept.length && JSON.stringify(kept).length > MAX_SENT) {
-    const next = kept.findIndex((item, index) => index > 0 && item.role === 'user');
+const bytes = (value) => UTF8.encode(JSON.stringify(value)).length;
+
+/** A list without its oldest exchanges past max bytes or maxCount: it then starts where the reader spoke (starts). */
+function fitted(list, max, starts, maxCount = Infinity) {
+  let kept = list;
+  while (kept.length && (kept.length > maxCount || bytes(kept) > max)) {
+    const next = kept.findIndex((one, index) => index > 0 && starts(one));
     kept = next > 0 ? kept.slice(next) : [];
   }
   return kept;
 }
 
-const bytes = (value) => new TextEncoder().encode(JSON.stringify(value)).length;
-
-/** A list without its oldest exchanges past max bytes: it then starts where the reader spoke (starts). */
-function fitted(list, max, starts) {
-  let kept = list;
-  while (kept.length && bytes(kept) > max) {
-    const next = kept.findIndex((one, index) => index > 0 && starts(one));
-    kept = next > 0 ? kept.slice(next) : [];
-  }
-  return kept;
+/** The conversation's oldest exchanges left out, when it grows past what one request takes. */
+function trimmed(items) {
+  return fitted(items, MAX_SENT, (item) => item.role === 'user', MAX_ITEMS);
 }
 
 /** The conversation as the server keeps it: what was said, without what only the page needs while it goes on. */
@@ -83,7 +80,7 @@ function kept(entries, items) {
   const said = entries.filter((entry) => !entry.pending).map(({ key, call, pending, running, ...entry }) => entry);
   return {
     entries: fitted(said, MAX_KEPT_ENTRIES, (entry) => entry.who === 'me'),
-    items: fitted(items, MAX_KEPT_ITEMS, (item) => item.role === 'user'),
+    items: fitted(items, MAX_KEPT_ITEMS, (item) => item.role === 'user', MAX_ITEMS),
   };
 }
 
@@ -118,12 +115,14 @@ const VOICE_STATES = {
  * The line that moves with the voice: the reader's, in grey, while it
  * listens; the AI's, in brass, while it speaks; nearly still in between.
  */
-function VoiceLine({ call, state }) {
+function VoiceLine({ call, state, visible = true }) {
   const canvas = useRef(null);
   const now = useRef(state);
   now.current = state;
   useEffect(() => {
+    if (!visible) return undefined;
     const element = canvas.current;
+    if (!element) return undefined;
     const context = element.getContext('2d');
     const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const start = performance.now();
@@ -131,8 +130,15 @@ function VoiceLine({ call, state }) {
     let level = 0;
     let color = '';
     let shown = '';
+    let lastDraw = 0;
     const draw = (time) => {
+      if (document.visibilityState === 'hidden') {
+        frame = 0;
+        return;
+      }
       frame = requestAnimationFrame(draw);
+      if (still && time - lastDraw < 100) return;
+      lastDraw = time;
       const ratio = window.devicePixelRatio || 1;
       const width = Math.round(element.clientWidth * ratio);
       const height = Math.round(element.clientHeight * ratio);
@@ -142,7 +148,7 @@ function VoiceLine({ call, state }) {
         element.height = height;
       }
       const phase = now.current;
-      if (phase !== shown) {
+      if (phase !== shown || !color) {
         shown = phase;
         color = getComputedStyle(element).color;
       }
@@ -172,14 +178,24 @@ function VoiceLine({ call, state }) {
       }
       context.globalAlpha = 1;
     };
-    frame = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(frame);
-  }, [call]);
+    const resume = () => {
+      if (document.visibilityState !== 'hidden' && !frame) frame = requestAnimationFrame(draw);
+    };
+    const themeWatch = typeof MutationObserver !== 'undefined' ? new MutationObserver(() => { color = ''; }) : null;
+    themeWatch?.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-dark'] });
+    document.addEventListener('visibilitychange', resume);
+    resume();
+    return () => {
+      cancelAnimationFrame(frame);
+      themeWatch?.disconnect();
+      document.removeEventListener('visibilitychange', resume);
+    };
+  }, [call, visible]);
   return html`<canvas ref=${canvas} class=${`chat-voice-line ${state}`} aria-hidden="true"></canvas>`;
 }
 
 /** The voice conversation in place of the box: the line, what is happening, and the buttons to write, mute and hang up. */
-function VoicePanel({ call, voice, placeholder, onTyping, onMute, onEnd, onSay }) {
+function VoicePanel({ call, voice, placeholder, visible, onTyping, onMute, onEnd, onSay }) {
   const [draft, setDraft] = useState('');
   const box = useRef(null);
   useLayoutEffect(() => {
@@ -215,7 +231,7 @@ function VoicePanel({ call, voice, placeholder, onTyping, onMute, onEnd, onSay }
               <span class="icon icon-arrow-up" aria-hidden="true"></span>
             </button>
           </div>`
-        : html`<${VoiceLine} call=${call} state=${quiet ? 'muted' : voice.state} />`}
+        : html`<${VoiceLine} call=${call} state=${quiet ? 'muted' : voice.state} visible=${visible} />`}
       <div class="chat-voice-bar">
         <span class="chat-voice-state" role="status">${quiet ? t('reader.voiceMuted') : t(VOICE_STATES[voice.state] || VOICE_STATES.connecting)}</span>
         ${button(t('reader.voiceType'), 'icon-keyboard', onTyping, voice.typing)}
@@ -235,6 +251,12 @@ function VoicePanel({ call, voice, placeholder, onTyping, onMute, onEnd, onSay }
  */
 export function ReaderChat({ id, tools, where, attachment, onAttachment, onGo, onClose, focus, beside, open, active, voice: voiceModel }) {
   const [entries, setEntries] = useState([]);
+  const entriesRef = useRef([]);
+  const updateEntries = (updater) => {
+    const next = typeof updater === 'function' ? updater(entriesRef.current) : updater;
+    entriesRef.current = next;
+    setEntries(next);
+  };
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [running, setRunning] = useState(null);
@@ -257,9 +279,15 @@ export function ReaderChat({ id, tools, where, attachment, onAttachment, onGo, o
     restored.current = true;
     const before = view ? view.entries || [] : [];
     if (!before.length) return;
-    setEntries((now) => [...before.map((entry) => ({ steps: [], passages: [], ...entry, key: `${entry.who === 'me' ? 'm' : 'a'}${++keys}` })), ...now]);
+    const hydrated = before.map((entry) => (entry.who === 'ai'
+      ? { steps: [], passages: [], ...entry, key: `a${++keys}` }
+      : { ...entry, key: `m${++keys}` }));
     items.current = [...(view.items || []), ...items.current];
-    saved.current = JSON.stringify({ entries: before, items: view.items || [] });
+    updateEntries((now) => {
+      const merged = [...hydrated, ...now];
+      if (!now.length) saved.current = JSON.stringify(kept(merged, items.current));
+      return merged;
+    });
   }, [loading]);
 
   useEffect(() => {
@@ -278,7 +306,7 @@ export function ReaderChat({ id, tools, where, attachment, onAttachment, onGo, o
     restart();
     items.current = [];
     saved.current = '';
-    setEntries([]);
+    updateEntries([]);
     setError(null);
   }
 
@@ -289,7 +317,7 @@ export function ReaderChat({ id, tools, where, attachment, onAttachment, onGo, o
     const mine = { key: `m${++keys}`, who: 'me', text, quote };
     // The limit as it is now: the section being read, up to the end of the page or of the passage asked about.
     const limit = limitFor(here, quote, wholeBook);
-    setEntries((now) => [...now, mine]);
+    updateEntries((now) => [...now, mine]);
     setDraft('');
     onAttachment(null);
     setBusy(true);
@@ -330,10 +358,10 @@ export function ReaderChat({ id, tools, where, attachment, onAttachment, onGo, o
           passages.push({ ...found, label: passage.label || t('reader.chatGoTo') });
         }
       }
-      setEntries((now) => [...now, { key: `a${++keys}`, who: 'ai', steps, reply: answer.reply || '', passages }]);
+      updateEntries((now) => [...now, { key: `a${++keys}`, who: 'ai', steps, reply: answer.reply || '', passages }]);
     } catch (failure) {
       // Nothing of this message stays: it comes back to the box, with its passage.
-      setEntries((now) => now.filter((entry) => entry !== mine));
+      updateEntries((now) => now.filter((entry) => entry !== mine));
       setDraft((now) => now || text);
       if (quote) onAttachment(quote);
       setError(failure);
@@ -343,7 +371,7 @@ export function ReaderChat({ id, tools, where, attachment, onAttachment, onGo, o
     }
   }
 
-  const patch = (key, change) => setEntries((now) => now.map((entry) => (entry.key === key ? { ...entry, ...change } : entry)));
+  const patch = (key, change) => updateEntries((now) => now.map((entry) => (entry.key === key ? { ...entry, ...change } : entry)));
 
   /** The AI's entry for what the reader said last, made when it first looks in the book or speaks. */
   function aiTurn() {
@@ -351,7 +379,7 @@ export function ReaderChat({ id, tools, where, attachment, onAttachment, onGo, o
     if (!state.turn) {
       state.turn = { key: `a${++keys}`, parts: new Map(), steps: [] };
       const key = state.turn.key;
-      setEntries((now) => [...now, { key, who: 'ai', steps: [], reply: '', passages: [], call: true }]);
+      updateEntries((now) => [...now, { key, who: 'ai', steps: [], reply: '', passages: [], call: true }]);
     }
     return state.turn;
   }
@@ -375,18 +403,21 @@ export function ReaderChat({ id, tools, where, attachment, onAttachment, onGo, o
 
   async function startVoice() {
     if (call.current || busy) return;
-    const { entries: shown, where: now } = latest.current;
+    const { where: now } = latest.current;
+    const shown = entriesRef.current;
     const here = now();
     const quote = attachment;
     const limit = limitFor(here, quote, wholeBook);
     talk.current = { turn: null, owners: new Map(), heard: new Set(), quote, keepQuote: quote, section: here.section, wholeBook };
     const current = new VoiceCall({
       runTool: async (name, args) => {
+        if (call.current !== current) return JSON.stringify({ error: 'The call ended.' });
         const turn = aiTurn();
         const state = talk.current;
         const reach = limitFor(latest.current.where(), state.keepQuote, latest.current.wholeBook);
         patch(turn.key, { running: upcoming(tools, { name, arguments: args }, reach) });
         const { output, step } = await tools.run(name, args, reach);
+        if (call.current !== current) return output;
         if (step) turn.steps.push(step);
         patch(turn.key, { running: null, steps: [...turn.steps] });
         return output;
@@ -402,9 +433,9 @@ export function ReaderChat({ id, tools, where, attachment, onAttachment, onGo, o
             state.turn = null;
             const passage = state.quote;
             state.quote = null;
-            setEntries((now) => [...now, { key, who: 'me', text, quote: passage, spoken: true, pending: !done, call: true }]);
+            updateEntries((now) => [...now, { key, who: 'me', text, quote: passage, spoken: true, pending: !done, call: true }]);
           } else if (done && !text) {
-            setEntries((now) => now.flatMap((entry) => (entry.key !== key ? [entry] : entry.quote ? [{ ...entry, pending: false }] : [])));
+            updateEntries((now) => now.flatMap((entry) => (entry.key !== key ? [entry] : entry.quote ? [{ ...entry, pending: false }] : [])));
           } else {
             patch(key, { text, pending: !done });
           }
@@ -452,13 +483,13 @@ export function ReaderChat({ id, tools, where, attachment, onAttachment, onGo, o
     call.current = null;
     current.hangUp();
     setVoice(null);
-    const said = latest.current.entries.filter((entry) => entry.call && (entry.who === 'me' ? entry.text || entry.quote : entry.reply));
+    const said = entriesRef.current.filter((entry) => entry.call && (entry.who === 'me' ? entry.text || entry.quote : entry.reply));
     const spoken = said.map((entry) => (entry.who === 'me'
       ? { role: 'user', content: `${entry.quote ? `[The passage I selected: "${entry.quote.text.slice(0, 1000)}"]\n` : ''}${entry.text}`.slice(0, 4000) }
       : { role: 'assistant', content: entry.reply.slice(0, 4000) }));
     items.current = [...items.current, ...spoken];
     // Words still on their way when it ended are left out.
-    setEntries((now) => now
+    updateEntries((now) => now
       .filter((entry) => !entry.call || (entry.who === 'me' ? entry.text || entry.quote : entry.reply || entry.steps.length))
       .map((entry) => (entry.call ? { ...entry, call: false, pending: false, running: null } : entry)));
   }
@@ -469,7 +500,7 @@ export function ReaderChat({ id, tools, where, attachment, onAttachment, onGo, o
     noteWhere();
     talk.current.turn = null;
     talk.current.quote = null;
-    setEntries((now) => [...now, { key: `m${++keys}`, who: 'me', text, call: true }]);
+    updateEntries((now) => [...now, { key: `m${++keys}`, who: 'me', text, call: true }]);
     current.say(text);
   }
 
@@ -571,7 +602,7 @@ export function ReaderChat({ id, tools, where, attachment, onAttachment, onGo, o
     </button>`;
 
   const panel = voice && html`
-    <${VoicePanel} call=${call.current} voice=${voice} placeholder=${t('reader.chatPlaceholder')}
+    <${VoicePanel} call=${call.current} voice=${voice} placeholder=${t('reader.chatPlaceholder')} visible=${open}
       onTyping=${() => setVoice((now) => now && { ...now, typing: !now.typing })}
       onMute=${() => setVoice((now) => {
         if (!now) return now;

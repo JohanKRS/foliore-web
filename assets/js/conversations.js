@@ -71,15 +71,28 @@ if (typeof document !== 'undefined') {
   });
 }
 
+/** Forgets all conversation state for the next account to sign in on this page. */
+export function resetConversations() {
+  clearTimeout(listTimer);
+  listTimer = null;
+  listing = null;
+  list = null;
+  kicked.clear();
+  opening = null;
+}
+
 /** One conversation changed in a dialog: the list shows it as it is now. */
-function changed(conversation) {
+function changed(conversation, { refresh = true } = {}) {
   if (!list) return;
   const row = { ...conversation };
   delete row.view;
+  const previous = list.find((one) => one.id === row.id);
   const others = list.filter((one) => one.id !== row.id);
-  publish([{ ...(list.find((one) => one.id === row.id) || { summary: {} }), ...row }, ...others]);
-  // Its summary comes with the next list.
-  refreshConversations();
+  publish([{ ...(previous || { summary: {} }), ...row }, ...others]);
+  // Refresh the summary only when needed (actions or status changes), not on every 1.5s working poll.
+  if (refresh || (previous && previous.status !== row.status)) {
+    refreshConversations();
+  }
 }
 
 /** The person's conversations, newest first; null until the first answer. */
@@ -185,43 +198,69 @@ export function useOpening(claims, open) {
 export function useConversation(kind, bookIds, { id = null } = {}) {
   const [conversation, setConversation] = useState(undefined);
   const alive = useRef(true);
-  const visible = useRef(true);
+  const generation = useRef(0);
   useEffect(() => () => { alive.current = false; }, []);
 
-  const take = (result) => {
+  const take = (result, { refresh = true, gen = generation.current } = {}) => {
     startRunners(result.kick);
-    if (alive.current) setConversation(result.conversation);
-    if (result.conversation) changed(result.conversation);
+    if (!alive.current || gen !== generation.current) return result.conversation;
+    setConversation(result.conversation);
+    if (result.conversation) changed(result.conversation, { refresh });
     return result.conversation;
   };
 
   useEffect(() => {
+    const gen = generation.current;
     const ask = id ? api('ai/conversations/get', { id, seen: true }) : api('ai/conversations/find', { kind, bookIds });
-    ask.then(take, () => { if (alive.current) setConversation(null); });
+    ask.then((result) => take(result, { refresh: false, gen }), () => {
+      if (alive.current && gen === generation.current) setConversation(null);
+    });
   }, []);
 
-  // Followed while the AI works; seen while the page is in sight.
+  // Followed while the AI works; pauses while the tab is hidden and resumes immediately on return.
   useEffect(() => {
     if (!conversation || conversation.status !== 'working') return undefined;
-    const timer = setTimeout(() => {
-      visible.current = document.visibilityState !== 'hidden';
-      api('ai/conversations/get', { id: conversation.id, seen: visible.current }).then(take, () => {
-        // A failed poll is asked again a moment later.
-        if (alive.current) setConversation((now) => (now ? { ...now } : now));
-      });
-    }, FOLLOW_MS);
-    return () => clearTimeout(timer);
+    let timer = null;
+    const gen = generation.current;
+    const poll = () => {
+      if (!alive.current || gen !== generation.current) return;
+      if (document.visibilityState === 'hidden') return;
+      api('ai/conversations/get', { id: conversation.id, seen: true }).then(
+        (result) => take(result, { refresh: false, gen }),
+        () => {
+          if (alive.current && gen === generation.current) setConversation((now) => (now ? { ...now } : now));
+        },
+      );
+    };
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        clearTimeout(timer);
+        poll();
+      }
+    };
+    if (document.visibilityState !== 'hidden') {
+      timer = setTimeout(poll, FOLLOW_MS);
+    }
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [conversation]);
 
   async function act(action, data = {}) {
+    const gen = generation.current;
     const result = await api('ai/conversations/act', {
       ...(conversation ? { id: conversation.id } : { kind, bookIds }), action, uiLanguage: language(), ...data,
     });
-    return take(result);
+    return take(result, { refresh: true, gen });
   }
 
   /** The next act starts a new conversation; the one before stays in the list. */
-  const restart = () => setConversation(null);
+  const restart = () => {
+    generation.current += 1;
+    setConversation(null);
+  };
 
   return { conversation, view: conversation ? conversation.view : null, act, restart, loading: conversation === undefined };
 }

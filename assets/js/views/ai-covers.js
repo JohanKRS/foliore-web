@@ -30,6 +30,12 @@ const COUNTS = [1, 2, 3, 4];
 // The tags, notes and counts stay as chosen while the page is open, for one book and for a series.
 const kept = { tags: [], notes: '', versions: 2, sets: 2 };
 
+export function resetCoverChoices() {
+  Object.assign(kept, { tags: [], notes: '', versions: 2, sets: 2 });
+  briefs.clear();
+  keptScale = '1';
+}
+
 export function useCoverChoices() {
   const [choices, setChoices] = useState(() => ({ ...kept }));
   return [choices, (change) => {
@@ -161,15 +167,19 @@ function useBalancedRows(row, key) {
       const next = balancedBreaks(widths, element.clientWidth, gap);
       setBreaks((current) => (current.size === next.size && [...next].every((index) => current.has(index)) ? current : next));
     };
+    let alive = true;
     const watch = new ResizeObserver(() => {
       if (element.clientWidth === width) return;
       width = element.clientWidth;
       measure();
     });
     watch.observe(element);
-    document.fonts?.ready.then(measure, () => {});
+    document.fonts?.ready.then(() => { if (alive) measure(); }, () => {});
     measure();
-    return () => watch.disconnect();
+    return () => {
+      alive = false;
+      watch.disconnect();
+    };
   }, [key]);
   return breaks;
 }

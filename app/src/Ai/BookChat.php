@@ -206,7 +206,7 @@ final class BookChat
             } elseif ($type === 'message') {
                 $text = OpenAi::outputText(['output' => [$item]]);
                 if ($text !== null) {
-                    $items[] = ['role' => 'assistant', 'content' => $text];
+                    $items[] = ['role' => 'assistant', 'content' => mb_strcut($text, 0, self::MAX_OUTPUT, 'UTF-8')];
                     $said = $text;
                 }
             }
@@ -217,8 +217,12 @@ final class BookChat
         if ($said === null) {
             throw new AiFailure('request_failed', 'Empty answer in the conversation');
         }
-        $decoded = json_decode(trim($said), true);
-        $reply = is_array($decoded) && is_string($decoded['reply'] ?? null) ? trim($decoded['reply']) : trim($said);
+        $trimmed = trim($said);
+        $decoded = json_decode($trimmed, true);
+        if (!is_array($decoded) && (($response['status'] ?? null) === 'incomplete' || str_starts_with($trimmed, '{'))) {
+            throw new AiFailure('request_failed', 'The answer in the conversation was cut off');
+        }
+        $reply = is_array($decoded) && is_string($decoded['reply'] ?? null) ? trim($decoded['reply']) : $trimmed;
         $passages = [];
         foreach (is_array($decoded['passages'] ?? null) ? array_slice($decoded['passages'], 0, 3) : [] as $passage) {
             if (is_array($passage) && is_int($passage['section'] ?? null) && is_string($passage['quote'] ?? null) && trim($passage['quote']) !== '') {
@@ -229,7 +233,8 @@ final class BookChat
         if ($reply === '') {
             throw new AiFailure('request_failed', 'Empty answer in the conversation');
         }
-        return ['items' => $items, 'calls' => [], 'reply' => mb_substr($reply, 0, 8000), 'passages' => $passages];
+        $reply = mb_strcut(mb_substr($reply, 0, 8000), 0, self::MAX_OUTPUT, 'UTF-8');
+        return ['items' => $items, 'calls' => [], 'reply' => $reply, 'passages' => $passages];
     }
 
     /**

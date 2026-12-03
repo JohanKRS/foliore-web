@@ -39,6 +39,15 @@ final class ShareController
         if (!is_array($ids) || $ids === [] || count($ids) > Shares::MAX_BOOKS || array_filter($ids, static fn (mixed $id): bool => !is_string($id) || $id === '' || strlen($id) > 64) !== []) {
             throw new HttpError(400, 'invalid_field', 'ids must list from 1 to ' . Shares::MAX_BOOKS . ' books.', ['field' => 'ids']);
         }
+        $shares = $this->shares();
+        $now = $this->app->now();
+        $shares->purge($now);
+        if ($shares->countForUser($session['account']->id, $now) >= Shares::MAX_LINKS) {
+            throw new HttpError(409, 'too_many_shares', 'This account has too many links. End some of them in Settings.');
+        }
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(300);
+        }
         $key = Guard::libraryKey($this->app, $session);
         $editor = LibraryController::editorFor($this->app);
         $blobs = new BlobStore($this->app->pdo(), $this->app->libraryDir());
@@ -58,7 +67,7 @@ final class ShareController
                 },
             ];
         }
-        $made = $this->shares()->create($session['account']->id, $books, $this->app->now());
+        $made = $shares->create($session['account']->id, $books, $now);
         return Response::json([
             'share' => self::describe($made['share']),
             // Relative to the folder Foliore is in; the page makes the whole address from its own.

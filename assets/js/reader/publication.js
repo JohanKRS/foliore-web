@@ -65,7 +65,14 @@ export function parseBookLink(href) {
 }
 
 const localName = (element) => element.localName.split(':').pop().toLowerCase();
-const local = (root, name) => [...root.getElementsByTagName('*')].filter((element) => localName(element) === name);
+function local(root, name) {
+  const all = root.getElementsByTagName('*');
+  const result = [];
+  for (let i = 0; i < all.length; i += 1) {
+    if (localName(all[i]) === name) result.push(all[i]);
+  }
+  return result;
+}
 const words = (value) => String(value || '').split(/\s+/).filter(Boolean);
 const collapse = (text) => String(text || '').replace(/\s+/g, ' ').trim();
 
@@ -80,6 +87,7 @@ export class Publication {
   constructor(zip) {
     this.zip = zip;
     this.sections = [];
+    this.sectionByHref = new Map();
     this.toc = [];
     this.rtl = false;
     this.mediaTypes = new Map();
@@ -88,9 +96,13 @@ export class Publication {
     this.coverImages = new Set();
     this.coverSections = new Set();
     this.urls = new Map();
-    this.styles = new Map();
     this.chapters = new Map();
     this.fragments = new Map();
+    this.textCache = new Map();
+  }
+
+  sectionIndex(href) {
+    return typeof href === 'string' && this.sectionByHref.has(href) ? this.sectionByHref.get(href) : -1;
   }
 
   static async open(buffer) {
@@ -192,10 +204,15 @@ export class Publication {
     }
     const sectionPaths = new Set(this.sections.map((section) => section.href));
     this.toc = toc.filter((entry) => sectionPaths.has(entry.href)).slice(0, 5000);
-    this.sections = this.sections.map((section, index) => ({
-      ...section,
-      title: this.toc.find((entry) => entry.href === section.href && entry.title.trim())?.title || String(index + 1),
-    }));
+    const tocTitles = new Map();
+    for (const entry of this.toc) {
+      if (entry.title.trim() && !tocTitles.has(entry.href)) tocTitles.set(entry.href, entry.title);
+    }
+    this.sectionByHref = new Map();
+    this.sections = this.sections.map((section, index) => {
+      if (!this.sectionByHref.has(section.href)) this.sectionByHref.set(section.href, index);
+      return { ...section, title: tocTitles.get(section.href) || String(index + 1) };
+    });
     if (!this.toc.length) this.toc = this.sections.map((section) => ({ title: section.title, href: section.href, fragment: null, depth: 0 }));
   }
 
@@ -256,14 +273,18 @@ export class Publication {
       const href = match[2] ?? match[4];
       if (!found.has(href)) found.set(href, null);
     }
+    const jobs = [];
     for (const href of found.keys()) {
       if (/^data:/i.test(href.trim())) {
         found.set(href, href);
         continue;
       }
       const resolved = resolve(base, href);
-      found.set(href, resolved && depth < 4 ? await this.resourceUrl(resolved[0], depth + 1) : null);
+      if (resolved && depth < 4) {
+        jobs.push(this.resourceUrl(resolved[0], depth + 1).then((target) => found.set(href, target)));
+      }
     }
+    if (jobs.length) await Promise.all(jobs);
     return css.replace(pattern, (whole, quote, urlHref, importQuote, importHref) => {
       const target = found.get(urlHref ?? importHref);
       if (importHref !== undefined) return target ? `@import url("${target}")` : '@import url("about:invalid")';
@@ -284,11 +305,14 @@ export class Publication {
       for (const name of ['href', 'src', 'xlink:href', 'action']) {
         if ((element.getAttribute(name) || '').trim().toLowerCase().startsWith('javascript:')) element.removeAttribute(name);
       }
+      if (words(element.getAttribute('epub:type')).includes('cover') || words(element.getAttribute('role')).includes('doc-cover')) {
+        element.setAttribute('data-foliore-cover', 'true');
+      }
     }
-    const section = this.sections.find((item) => item.href === path);
+    const section = this.sections[this.sectionIndex(path)];
     const fixed = section?.fixed === true;
+    const original = fixed ? doc.querySelector('meta[name=viewport]')?.getAttribute('content') : null;
     doc.head.querySelectorAll('meta[name=viewport]').forEach((element) => element.remove());
-    const original = fixed ? new DOMParser().parseFromString(source, 'text/html').querySelector('meta[name=viewport]')?.getAttribute('content') : null;
     const viewport = doc.createElement('meta');
     viewport.setAttribute('name', 'viewport');
     viewport.setAttribute('content', original || 'width=device-width, initial-scale=1.0');
@@ -303,11 +327,6 @@ export class Publication {
     style.id = 'foliore-style';
     doc.head.append(style);
     if (this.coverSections.has(path)) doc.body.setAttribute('data-foliore-cover', 'true');
-    for (const element of doc.querySelectorAll('*')) {
-      if (words(element.getAttribute('epub:type')).includes('cover') || words(element.getAttribute('role')).includes('doc-cover')) {
-        element.setAttribute('data-foliore-cover', 'true');
-      }
-    }
     for (const image of doc.querySelectorAll('img[src]')) {
       if (this.coverImages.has(resolve(path, image.getAttribute('src'))?.[0])) image.setAttribute('data-foliore-cover', 'true');
     }
@@ -461,12 +480,19 @@ export class Publication {
 
   /** EpubPublication.text: the chapter's text as the reader counts it, for search. */
   async text(index) {
-    const path = this.sections[index].href;
-    const source = await this.zip.text(path, XML_BYTES);
-    if (source === null) return '';
-    const doc = this.sanitize(source, path);
-    doc.querySelectorAll('script, style, nav, noscript, iframe, object').forEach((element) => element.remove());
-    return doc.body.textContent;
+    if (this.textCache.has(index)) return this.textCache.get(index);
+    const pending = (async () => {
+      const path = this.sections[index].href;
+      const source = await this.zip.text(path, XML_BYTES);
+      if (source === null) return '';
+      const doc = new DOMParser().parseFromString(source, 'text/html');
+      doc.querySelectorAll('script, style, nav, noscript, iframe, frame, frameset, object, embed, form, input, button, textarea, audio, video, mark[data-foliore-hidden]')
+        .forEach((element) => element.remove());
+      return doc.body?.textContent || '';
+    })();
+    this.textCache.set(index, pending);
+    pending.catch(() => this.textCache.delete(index));
+    return pending;
   }
 
   /** EpubPublication.linkedText: the text a link points at outside the reading order, such as a note. */
@@ -487,5 +513,6 @@ export class Publication {
     this.urls.clear();
     this.chapters.clear();
     this.fragments.clear();
+    this.textCache.clear();
   }
 }

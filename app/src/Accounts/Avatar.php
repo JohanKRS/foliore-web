@@ -71,13 +71,23 @@ final class Avatar
 
     public function image(string $userId): ?string
     {
-        $statement = $this->pdo->prepare('SELECT image FROM user_avatars WHERE user_id = ?');
+        return $this->imageWithVersion($userId)['image'] ?? null;
+    }
+
+    /** @return array{image: string, version: int}|null */
+    public function imageWithVersion(string $userId): ?array
+    {
+        $statement = $this->pdo->prepare('SELECT image, updated_at FROM user_avatars WHERE user_id = ?');
         $statement->execute([$userId]);
-        $image = $statement->fetchColumn();
+        $row = $statement->fetch();
+        if ($row === false) {
+            return null;
+        }
+        $image = $row['image'];
         if (is_resource($image)) {
             $image = stream_get_contents($image);
         }
-        return is_string($image) && $image !== '' ? $image : null;
+        return is_string($image) && $image !== '' ? ['image' => $image, 'version' => (int) $row['updated_at']] : null;
     }
 
     public function version(string $userId): ?int
@@ -86,6 +96,16 @@ final class Avatar
         $statement->execute([$userId]);
         $version = $statement->fetchColumn();
         return $version === false ? null : (int) $version;
+    }
+
+    /** @return array<string, int> user_id => updated_at */
+    public function versions(): array
+    {
+        $versions = [];
+        foreach ($this->pdo->query('SELECT user_id, updated_at FROM user_avatars') as $row) {
+            $versions[(string) $row['user_id']] = (int) $row['updated_at'];
+        }
+        return $versions;
     }
 
     /** Where the page gets the photo; the version makes a changed photo a new address. */

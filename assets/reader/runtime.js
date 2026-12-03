@@ -28,30 +28,44 @@
   const blockFor = href => href ? blocks().find(block => block.dataset.href === href) || null : null;
   // ends: no chapter can join in that direction; pending: the chapter asked for and not answered yet.
   const ends = {'-1': false, '1': false}, pending = {'-1': null, '1': null};
-  let pendingTimer = 0, owed = 0, owedAt = 0;
+  let pendingTimer = 0, owed = 0, owedAt = 0, stepTimer = 0, fillFrame = 0;
   // The cover opens no viewer: it is the book's first page, where a tap turns the page.
   const isCover = image => !!image.closest?.('[data-foliore-cover]');
   function label(image) { if (!isCover(image)) image.setAttribute('aria-label', [options.imageOpenLabel, image.getAttribute('alt')].filter(Boolean).join(': ')); }
-  function setup(block, href) {
+  function prepareBlock(block, href) {
     block.classList.add('foliore-chapter'); block.dataset.href = href || '';
     if (!fixed) block.querySelectorAll('table').forEach(table => {
       const frame = document.createElement('div'); frame.className = 'foliore-table'; table.replaceWith(frame); frame.append(table);
     });
-    if (!fixed) block.querySelectorAll('img').forEach(image => {
-      for (let node = image; node && node !== block && /^[\s"'“”‘’«»‹›„‚]*$/.test(node.textContent); node = node.parentElement) {
-        const css = getComputedStyle(node);
-        if (css.float === 'none') continue;
-        // A raised floating initial can start in the previous column even with break-inside:avoid.
-        if (parseFloat(css.marginTop) < 0) node.classList.add('foliore-raised-image');
-        break;
-      }
-    });
     const images = [...block.querySelectorAll('img,svg image')];
     images.forEach(image => { if (isCover(image)) return; image.setAttribute('role', 'button'); image.setAttribute('tabindex', '0'); label(image); });
-    chapters.set(block, {images, text:null});
-    FolioreImageTone.observe(block);
+    chapters.set(block, {images, text:null, nodes:null, dispose:null});
   }
-  setup(primary, document.body.dataset.folioreHref);
+  function activateBlock(block) {
+    if (!fixed) {
+      // Batch getComputedStyle reads before adding classes to avoid layout thrashing.
+      const raised = [];
+      block.querySelectorAll('img').forEach(image => {
+        for (let node = image; node && node !== block && /^[\s"'“”‘’«»‹›„‚]*$/.test(node.textContent); node = node.parentElement) {
+          const css = getComputedStyle(node);
+          if (css.float === 'none') continue;
+          // A raised floating initial can start in the previous column even with break-inside:avoid.
+          if (parseFloat(css.marginTop) < 0) raised.push(node);
+          break;
+        }
+      });
+      raised.forEach(node => node.classList.add('foliore-raised-image'));
+    }
+    const data = chapters.get(block);
+    if (data) data.dispose = FolioreImageTone.observe(block);
+  }
+  function disposeBlock(block) {
+    const data = chapters.get(block);
+    if (data?.dispose) { data.dispose(); data.dispose = null; }
+    block.remove();
+  }
+  prepareBlock(primary, document.body.dataset.folioreHref);
+  activateBlock(primary);
   function resetOuterScroll() {
     if (fixed) return;
     for (const node of [document.documentElement, document.body]) {
@@ -78,10 +92,14 @@
   }
   function send(value) { if (window.FolioreBridge) window.FolioreBridge.message(JSON.stringify(value)); }
   function nodes(block) {
+    const data = chapters.get(block);
+    if (data?.nodes) return data.nodes;
     const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, {acceptNode(n) {
       return n.parentElement && !n.parentElement.closest('script,style,nav,noscript,iframe,object,mark[data-foliore-hidden]') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
     }});
-    const result = []; let n; while ((n = walker.nextNode())) result.push(n); return result;
+    const result = []; let n; while ((n = walker.nextNode())) result.push(n);
+    if (data) data.nodes = result;
+    return result;
   }
   function allText(block) { const data = chapters.get(block); return data ? data.text ??= nodes(block).map(n => n.textContent).join('') : ''; }
   // The chapter being read: the one at the reading line, near the top of the screen.
@@ -93,26 +111,45 @@
     for (const block of list) { if (block.offsetTop <= line) found = block; else break; }
     return found;
   }
+  function caretAtPoint(x, y) {
+    if (document.caretRangeFromPoint) {
+      const range = document.caretRangeFromPoint(x, y);
+      return range ? {node:range.startContainer, offset:range.startOffset} : null;
+    }
+    if (document.caretPositionFromPoint) {
+      const pos = document.caretPositionFromPoint(x, y);
+      return pos ? {node:pos.offsetNode, offset:pos.offset} : null;
+    }
+    return null;
+  }
   function currentOffset(block) {
-    let range;
     const inset = Math.max(options.margin, (innerWidth - 720) / 2) + 8;
     const x = Math.max(8, Math.min(innerWidth - 8, textDirection === 'rtl' ? innerWidth - inset : inset)), y = Math.min(innerHeight - 8, options.margin + 8);
-    if (document.caretRangeFromPoint) range = document.caretRangeFromPoint(x, y);
-    if (range && range.startContainer.nodeType === Node.TEXT_NODE && block.contains(range.startContainer)) {
-      let offset = 0; for (const n of nodes(block)) { if (n === range.startContainer) {
-        let start = range.startOffset;
-        while (start > 0 && !/\s/.test(n.textContent[start - 1]) && range.startOffset - start < 40) start--;
+    const list = nodes(block);
+    const caret = caretAtPoint(x, y);
+    if (caret && caret.node?.nodeType === Node.TEXT_NODE && block.contains(caret.node)) {
+      let offset = 0; for (const n of list) { if (n === caret.node) {
+        let start = caret.offset;
+        while (start > 0 && !/\s/.test(n.textContent[start - 1]) && caret.offset - start < 40) start--;
         return offset + start;
       } offset += n.length; }
     }
     let offset = 0;
-    for (const n of nodes(block)) {
+    const r = document.createRange();
+    let lastParent = null, lastTableRect = null;
+    for (const n of list) {
       if (n.textContent.trim()) {
-        const r = document.createRange(); r.selectNodeContents(n); const rects = r.getClientRects();
-        const table = n.parentElement.closest('.foliore-table')?.getBoundingClientRect();
-        const left = Math.max(0, table?.left || 0), top = Math.max(0, table?.top || 0);
-        const right = Math.min(innerWidth, table?.right ?? innerWidth), bottom = Math.min(innerHeight, table?.bottom ?? innerHeight);
-        if (left < right && top < bottom && [...rects].some(r => r.bottom > top && r.top < bottom && r.right > left && r.left < right)) return offset;
+        r.selectNodeContents(n); const rects = r.getClientRects();
+        const parent = n.parentElement;
+        if (parent !== lastParent) { lastParent = parent; lastTableRect = parent.closest('.foliore-table')?.getBoundingClientRect() || null; }
+        const left = Math.max(0, lastTableRect?.left || 0), top = Math.max(0, lastTableRect?.top || 0);
+        const right = Math.min(innerWidth, lastTableRect?.right ?? innerWidth), bottom = Math.min(innerHeight, lastTableRect?.bottom ?? innerHeight);
+        if (left < right && top < bottom) {
+          for (let i = 0; i < rects.length; i++) {
+            const box = rects[i];
+            if (box.bottom > top && box.top < bottom && box.right > left && box.left < right) return offset;
+          }
+        }
       }
       offset += n.length;
     }
@@ -151,7 +188,7 @@
     lastLocator = next; send({...next, user:!!user});
   }
   function atOffset(block, offset, quote) {
-    const list = nodes(block); const text = list.map(n => n.textContent).join('');
+    const list = nodes(block); const text = allText(block);
     if (quote && text.slice(offset, offset + quote.length) !== quote) {
       const next = text.indexOf(quote, Math.max(0, offset - 500));
       const anywhere = next >= 0 ? next : text.indexOf(quote); if (anywhere >= 0) offset = anywhere;
@@ -175,6 +212,7 @@
   }
   function goPosition(loc, fragment, user) {
     const version = layoutVersion;
+    clearTimeout(stepTimer); stepTimer = 0;
     suppress = true; measure();
     let block = loc?.href ? blockFor(loc.href) : current();
     // A document that does not name its chapter holds just the one it was opened for.
@@ -195,13 +233,14 @@
   }
   // Pages and fixed layout show one chapter: the one being read stays, the others leave.
   function keepOne(block) {
-    blocks().forEach(other => { if (other !== block) other.remove(); });
+    blocks().forEach(other => { if (other !== block) disposeBlock(other); });
     primary = block;
     for (const direction of ['-1', '1']) { ends[direction] = false; pending[direction] = null; }
   }
   function configure(settings, loc, fragment, user, resizing = false) {
     // Shown anyway if laying the chapter out fails, rather than left hidden.
     clearTimeout(revealTimer); revealTimer = setTimeout(reveal, 1500);
+    clearTimeout(stepTimer); stepTimer = 0;
     if (!resizing) resizeAnchor = null;
     const previous = ready ? locator() : null;
     const version = ++layoutVersion;
@@ -211,7 +250,7 @@
     const width = fixed ? innerWidth : viewport.clientWidth, height = fixed ? innerHeight : viewport.clientHeight;
     const palette = {paper:['#f7f2e8','#302b24'], light:['#ffffff','#202020'], dark:[options.darker ? '#0f1110' : '#191c1b','#e4e3dd']}[options.theme] || ['#f7f2e8','#302b24'];
     const m = Math.max(options.margin, (width - 720) / 2), vertical = options.margin;
-    pageWidth = width; columnGap = 2 * m;
+    pageWidth = Math.max(1, width); columnGap = 2 * m;
     const colors = `html,body{background:${palette[0]}!important;color:${palette[1]}!important;}#foliore-viewport{background:${palette[0]}!important;}`;
     // Between two chapters of the scroll: room and a small mark, nothing to tap or wait for.
     const joined = flowing() ? `.foliore-chapter{display:flow-root!important}.foliore-chapter+.foliore-chapter{position:relative!important;margin-top:${4 * vertical + 48}px!important}.foliore-chapter+.foliore-chapter::before{content:"";position:absolute;left:50%;top:${-(2 * vertical + 28)}px;width:7px;height:7px;margin-left:-4px;border:1px solid ${palette[1]};opacity:.35;transform:rotate(45deg)}` : '';
@@ -297,9 +336,10 @@
     block.innerHTML = fragment.html || '';
     block.querySelectorAll('script').forEach(script => script.remove());
     addStyles(fragment.styles);
-    setup(block, fragment.href);
+    prepareBlock(block, fragment.href);
     if (direction > 0) { content.append(block); if (owed && viewport.scrollTop === owedAt) scrollOwed(owedAt + owed); }
     else keepPlace(edge, () => content.prepend(block));
+    activateBlock(block);
     if (query) mark(block, 0);
     trim();
     // The host learns which chapters the document holds now.
@@ -312,14 +352,32 @@
     if (list.length <= 3) return;
     const reading = current(), top = viewport.scrollTop, far = 6 * innerHeight;
     const first = list[0], last = list[list.length - 1];
-    if (first !== reading && first.offsetTop + first.offsetHeight < top - far) { keepPlace(list[1], () => first.remove()); ends[-1] = false; pending[-1] = null; }
-    if (last !== reading && last.offsetTop > top + innerHeight + far) { last.remove(); ends[1] = false; pending[1] = null; }
+    if (first !== reading && first.offsetTop + first.offsetHeight < top - far) { keepPlace(list[1], () => disposeBlock(first)); ends[-1] = false; pending[-1] = null; }
+    if (last !== reading && last.offsetTop > top + innerHeight + far) { disposeBlock(last); ends[1] = false; pending[1] = null; }
   }
   function mark(block, count) {
-    const needle = query.toLocaleLowerCase();
-    for (const n of nodes(block)) { if (count > 250) break; const i = n.textContent.toLocaleLowerCase().indexOf(needle); if (i < 0) continue;
-      const after = n.splitText(i); after.splitText(query.length); const mark = document.createElement('mark'); mark.className='foliore-match'; after.replaceWith(mark); mark.append(after); count++;
+    const needle = query.toLowerCase();
+    if (!needle) return count;
+    let changed = false;
+    for (const initial of [...nodes(block)]) {
+      let node = initial;
+      while (count <= 250) {
+        const text = node.textContent;
+        const lower = text.toLowerCase();
+        // Avoid UTF-16 offset drift if lowercasing changed length.
+        if (lower.length !== text.length) break;
+        const i = lower.indexOf(needle);
+        if (i < 0) break;
+        const match = node.splitText(i);
+        const rest = match.splitText(needle.length);
+        const el = document.createElement('mark'); el.className = 'foliore-match';
+        match.replaceWith(el); el.append(match);
+        count++; changed = true;
+        node = rest;
+      }
+      if (count > 250) break;
     }
+    if (changed) { const data = chapters.get(block); if (data) data.nodes = null; }
     return count;
   }
   function step(direction) {
@@ -327,7 +385,12 @@
     if (paginated()) {
       measure(); const next = page + direction;
       if (next < 0 || next >= pages) send({event:'chapter', direction});
-      else { page = next; suppress = true; showPage(); const version = layoutVersion; setTimeout(() => { if (version !== layoutVersion) return; suppress = false; report(true); }, 40); }
+      else {
+        page = next; suppress = true; showPage();
+        const version = layoutVersion;
+        clearTimeout(stepTimer);
+        stepTimer = setTimeout(() => { stepTimer = 0; if (version !== layoutVersion) return; suppress = false; report(true); }, 40);
+      }
     } else {
       const top = scroller().scrollTop, end = maxScroll();
       if ((direction < 0 && top <= 2) || (direction > 0 && top >= end - 2)) {
@@ -336,7 +399,12 @@
       } else scrollTo(0, Math.max(0, Math.min(end, top + direction * innerHeight * 0.85)), true);
     }
   }
-  window.FolioreReader = {configure, step, attach, report:() => report(false), position:locator, flush:() => {if(timer){clearTimeout(timer);timer=0;report(true, true)}}, seek:(value) => goPosition({progression:value}, null, true), go:(loc, fragment) => goPosition(loc, fragment, true),
+  window.FolioreReader = {configure, step, attach, report:() => report(false), position:locator,
+    flush:() => {
+      if (stepTimer) { clearTimeout(stepTimer); stepTimer = 0; suppress = false; report(true); }
+      if (timer) { clearTimeout(timer); timer = 0; report(true, true); }
+    },
+    seek:(value) => goPosition({progression:value}, null, true), go:(loc, fragment) => goPosition(loc, fragment, true),
     // The passage selected, for the host's "Ask the AI": its text, its chapter, where it starts in the chapter's text, and its lines on screen.
     selection() {
       const chosen = getSelection();
@@ -353,7 +421,12 @@
     },
     clearSelection() { getSelection()?.removeAllRanges(); },
     highlight(value) {
-      document.querySelectorAll('mark.foliore-match').forEach(n => n.replaceWith(document.createTextNode(n.textContent))); content.normalize();
+      const existing = document.querySelectorAll('mark.foliore-match');
+      if (existing.length) {
+        existing.forEach(n => n.replaceWith(document.createTextNode(n.textContent)));
+        content.normalize();
+        blocks().forEach(block => { const data = chapters.get(block); if (data) data.nodes = null; });
+      }
       query = value || '';
       if (!query) return;
       let count = 0; for (const block of blocks()) count = mark(block, count);
@@ -363,9 +436,11 @@
     resetOuterScroll();
     if (owed && e.target === viewport && viewport.scrollTop !== owedAt) owed = 0;
     if (suppress || !ready) return;
-    if (flowing() && e.target === viewport) fill();
+    if (flowing() && e.target === viewport && !fillFrame) {
+      fillFrame = requestAnimationFrame(() => { fillFrame = 0; fill(); });
+    }
     if (paginated() && !e.target.closest?.('.foliore-table')) return;
-    clearTimeout(timer); timer=setTimeout(() => {timer=0;report(true, true)}, 180);
+    clearTimeout(timer); timer = setTimeout(() => { timer = 0; if (flowing()) trim(); report(true, true); }, 180);
   }, {passive:true,capture:true});
   document.addEventListener('selectionchange', resetOuterScroll);
   document.addEventListener('click', e => {

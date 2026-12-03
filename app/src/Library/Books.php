@@ -27,6 +27,13 @@ final class Books
         t.manifest_item_count, t.spine_item_count, t.warnings_json, t.errors_json
         FROM book b JOIN book_metadata m ON m.book_id = b.id LEFT JOIN epub_technical_info t ON t.book_id = b.id';
 
+    /** Lightweight columns needed by LibraryController::summary() and readingActivity(), skipping technical info and large JSON/description columns. */
+    private const SUMMARY_SELECT = 'SELECT b.id, b.original_hash_sha256, b.cover_image_path, b.cover_thumb_path,
+        b.imported_at, b.updated_at, b.status, b.revision, b.trashed_at,
+        m.title, m.subtitle, m.authors_json, m.sort_author, m.language, m.publisher, m.published_date,
+        m.tags_json, m.isbn, m.series_name, m.series_index
+        FROM book b JOIN book_metadata m ON m.book_id = b.id';
+
     public function __construct(private readonly PDO $pdo)
     {
     }
@@ -47,11 +54,69 @@ final class Books
         return $row === false ? null : self::fromRow($row);
     }
 
+    /** Single-row primary-key lookup for serving a book's cover without joining metadata or technical tables. */
+    public function coverBlob(string $id, bool $full): ?string
+    {
+        $column = $full ? 'cover_image_path' : 'cover_thumb_path';
+        $statement = $this->pdo->prepare("SELECT $column FROM book WHERE id = ?");
+        $statement->execute([$id]);
+        $blob = $statement->fetchColumn();
+        return is_string($blob) && $blob !== '' ? $blob : null;
+    }
+
+    /** Single-row lookup for reading operations that only need the book's content hash. */
+    public function contentHash(string $id): ?string
+    {
+        $statement = $this->pdo->prepare('SELECT original_hash_sha256 FROM book WHERE id = ?');
+        $statement->execute([$id]);
+        $hash = $statement->fetchColumn();
+        return is_string($hash) ? $hash : null;
+    }
+
+    /**
+     * Batch lookup of content hashes by book id.
+     *
+     * @param list<string> $ids
+     * @return array<string, string>
+     */
+    public function contentHashes(array $ids): array
+    {
+        $unique = array_values(array_unique($ids));
+        if ($unique === []) {
+            return [];
+        }
+        $hashes = [];
+        foreach (array_chunk($unique, 400) as $chunk) {
+            $marks = implode(',', array_fill(0, count($chunk), '?'));
+            $statement = $this->pdo->prepare("SELECT id, original_hash_sha256 FROM book WHERE id IN ($marks)");
+            $statement->execute($chunk);
+            foreach ($statement->fetchAll() as $row) {
+                $hashes[(string) $row['id']] = (string) $row['original_hash_sha256'];
+            }
+        }
+        return $hashes;
+    }
+
     /** The books in the library (true) or in the Trash (false). @return list<array{book: array, metadata: array, technical: ?array}> */
     public function shelf(bool $library): array
     {
         $rows = $this->pdo->query(self::SELECT . ' WHERE b.trashed_at IS ' . ($library ? 'NULL' : 'NOT NULL') . ' ORDER BY b.imported_at DESC, m.title')->fetchAll();
         return array_map([self::class, 'fromRow'], $rows);
+    }
+
+    /** Lighter shelf projection for grid/trash/covers listing without description, identifiers or technical info. @return list<array{book: array, metadata: array}> */
+    public function shelfSummaries(bool $library): array
+    {
+        $rows = $this->pdo->query(self::SUMMARY_SELECT . ' WHERE b.trashed_at IS ' . ($library ? 'NULL' : 'NOT NULL') . ' ORDER BY b.imported_at DESC, m.title')->fetchAll();
+        return array_map([self::class, 'fromSummaryRow'], $rows);
+    }
+
+    /** Only the tag lists of active books, avoiding a full 3-table shelf load. @return list<list<string>> */
+    public function libraryTagLists(): array
+    {
+        $rows = $this->pdo->query("SELECT m.tags_json FROM book b JOIN book_metadata m ON m.book_id = b.id WHERE b.trashed_at IS NULL AND m.tags_json != '[]' ORDER BY b.imported_at DESC, m.title")
+            ->fetchAll(PDO::FETCH_COLUMN);
+        return array_map(static fn (mixed $json): array => self::list($json), $rows);
     }
 
     public function count(): int
@@ -300,6 +365,37 @@ final class Books
                 'spineItemCount' => (int) $row['spine_item_count'],
                 'warnings' => self::list($row['warnings_json']),
                 'errors' => self::list($row['errors_json']),
+            ],
+        ];
+    }
+
+    /** @return array{book: array, metadata: array} */
+    private static function fromSummaryRow(array $row): array
+    {
+        return [
+            'book' => [
+                'id' => (string) $row['id'],
+                'coverImagePath' => self::nullable($row['cover_image_path']),
+                'coverThumbPath' => self::nullable($row['cover_thumb_path']),
+                'originalHashSha256' => (string) $row['original_hash_sha256'],
+                'importedAt' => (string) $row['imported_at'],
+                'updatedAt' => (string) $row['updated_at'],
+                'status' => in_array($row['status'], self::STATUSES, true) ? (string) $row['status'] : 'ERROR',
+                'revision' => (int) $row['revision'],
+                'trashedAt' => self::nullable($row['trashed_at'] ?? null),
+            ],
+            'metadata' => [
+                'title' => (string) $row['title'],
+                'subtitle' => self::nullable($row['subtitle']),
+                'authors' => self::list($row['authors_json']),
+                'sortAuthor' => self::nullable($row['sort_author']),
+                'language' => self::nullable($row['language']),
+                'publisher' => self::nullable($row['publisher']),
+                'publishedDate' => EpubParser::publicationDateOrNull(self::nullable($row['published_date'])),
+                'tags' => self::list($row['tags_json']),
+                'isbn' => self::nullable($row['isbn']),
+                'seriesName' => self::nullable($row['series_name']),
+                'seriesIndex' => $row['series_index'] === null ? null : (float) $row['series_index'],
             ],
         ];
     }

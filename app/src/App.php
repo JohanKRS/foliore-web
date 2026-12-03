@@ -38,6 +38,8 @@ final class App
     private ?PDO $pdo = null;
     private ?Account $account = null;
     private ?PDO $libraryPdo = null;
+    private ?Settings $instanceSettings = null;
+    private ?Settings $librarySettings = null;
     /** @var \Closure(): int */
     private \Closure $clock;
     private readonly bool $realClock;
@@ -79,6 +81,8 @@ final class App
         $this->pdo = null;
         $this->account = null;
         $this->libraryPdo = null;
+        $this->instanceSettings = null;
+        $this->librarySettings = null;
     }
 
     public function now(): int
@@ -112,7 +116,7 @@ final class App
     /** Settings of the main database: the sign-in page's language and theme. */
     public function instanceSettings(): Settings
     {
-        return new Settings($this->instancePdo());
+        return $this->instanceSettings ??= new Settings($this->instancePdo());
     }
 
     /** Makes $account's library the one this request works on. */
@@ -120,6 +124,7 @@ final class App
     {
         if ($this->account !== null && $this->account->libraryDir !== $account->libraryDir) {
             $this->libraryPdo = null;
+            $this->librarySettings = null;
         }
         $this->account = $account;
     }
@@ -128,6 +133,8 @@ final class App
     public function closeLibrary(): void
     {
         $this->libraryPdo = null;
+        $this->librarySettings = null;
+        $this->instanceSettings = null;
     }
 
     public function account(): ?Account
@@ -167,7 +174,10 @@ final class App
     /** The signed-in account's settings. */
     public function settings(): Settings
     {
-        return new Settings($this->pdo());
+        if ($this->requireAccount()->ownsMainLibrary()) {
+            return $this->instanceSettings();
+        }
+        return $this->librarySettings ??= new Settings($this->pdo());
     }
 
     private function requireAccount(): Account
@@ -195,6 +205,9 @@ final class App
 
     public function handle(Request $request): Response
     {
+        // Clear per-request settings cache in case one App instance handles multiple requests (e.g. tests).
+        $this->instanceSettings = null;
+        $this->librarySettings = null;
         $route = $request->route();
         // index.php?pwa=manifest and index.php?pwa=sw: the app's manifest and service worker.
         $pwa = $request->query['pwa'] ?? null;

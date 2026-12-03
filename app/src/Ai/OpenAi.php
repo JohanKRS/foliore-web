@@ -282,6 +282,7 @@ final class OpenAi
                 is_string($payload) ? ['Content-Type: application/json'] : [],
             ),
             CURLOPT_USERAGENT => Fetcher::userAgent(),
+            CURLOPT_ENCODING => '',
             CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_CONNECTTIMEOUT => 20,
