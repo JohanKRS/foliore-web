@@ -917,27 +917,6 @@ button.ghost:hover {
   padding-left: 18px;
 }
 
-.chrome-search input::-webkit-search-cancel-button {
-  display: none;
-  -webkit-appearance: none;
-}
-
-/* The search box is as wide as the grid under it. */
-.chrome-search {
-  position: relative;
-  padding: 4px var(--side, 16px) 16px;
-}
-
-.chrome-search input {
-  padding-right: 3rem;
-}
-
-.chrome-search .icon-button {
-  position: absolute;
-  right: calc(var(--side, 16px) + 4px);
-  top: 8px;
-}
-
 .banners {
   display: grid;
   gap: 0;
@@ -2217,14 +2196,14 @@ button.ghost:hover {
     margin-right: 10px;
   }
 
-  /* The search under the header starts where the covers do. */
-  .top-chrome.wide .chrome-search {
-    padding-left: 28px;
-    padding-right: 28px;
+  /* A screen without actions, before the AI has done anything. */
+  .top-chrome.wide .chrome-actions:empty {
+    display: none;
   }
 
-  .top-chrome.wide .chrome-search .icon-button {
-    right: 32px;
+  /* The search before Library, as far from it as Library is from the actions. */
+  .top-chrome.wide .chrome-lead {
+    margin-right: 6px;
   }
 
   .bottom-bar {
@@ -4203,17 +4182,20 @@ html:has(.dialog[open]) {
 }
 
 .top-chrome.selecting,
+.top-chrome.searching,
 .bottom-bar.selecting {
   background: color-mix(in srgb, var(--accent) 9%, var(--chrome));
 }
 
 /* Under the tinted header the ornament is a plain hairline, on the header's own edge (without the diamond it has no height to centre). */
-.top-chrome.selecting .chrome-ornament {
+.top-chrome.selecting .chrome-ornament,
+.top-chrome.searching .chrome-ornament {
   bottom: 0;
   gap: 0;
 }
 
-.top-chrome.selecting .chrome-ornament span {
+.top-chrome.selecting .chrome-ornament span,
+.top-chrome.searching .chrome-ornament span {
   display: none;
 }
 
@@ -4247,6 +4229,37 @@ html:has(.dialog[open]) {
 
 .selection-row .chrome-actions {
   animation: selection-fade 220ms var(--fast-out-slow-in) 80ms both;
+}
+
+/* The search's field stands where the title was, in its letters, and comes in as the selection's count does. */
+.search-field,
+.search-field:focus {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  margin: 0;
+  padding: 0 0 0 8px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  outline: none;
+  caret-color: var(--accent);
+  font-family: var(--serif);
+  font-size: 28px;
+  font-weight: 400;
+  line-height: 34px;
+  animation: selection-rise 280ms var(--fast-out-slow-in) both;
+}
+
+.search-field::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.search-field::-webkit-search-cancel-button {
+  display: none;
+  -webkit-appearance: none;
 }
 
 .selection-nav {
@@ -4332,7 +4345,8 @@ html:has(.dialog[open]) {
     padding-left: 20px;
   }
 
-  .top-chrome.wide .selection-title {
+  .top-chrome.wide .selection-title,
+  .top-chrome.wide .search-field {
     padding-left: 10px;
     border-left: 0;
     font-size: 26px;
@@ -8885,11 +8899,10 @@ a.tile.away .tile-text {
  * with its ring and its list on a computer; the small bar over the bottom bar
  * and its sheet on a phone; and the Conversations page.
  */
+/* The last of the header's actions, as far from them as they are from each other. */
 .ai-activity-menu {
   position: relative;
   flex: none;
-  /* As far from the account as the header's other buttons are. */
-  margin-right: 10px;
 }
 
 .ai-activity {
@@ -8905,9 +8918,10 @@ a.tile.away .tile-text {
   cursor: pointer;
 }
 
+/* Like the header's other icons, no background: the pointer only deepens its color. */
 .ai-activity:hover,
 .ai-activity.open {
-  background: var(--surface-variant);
+  color: color-mix(in srgb, var(--brass) 70%, var(--ink));
 }
 
 .ai-activity .icon {

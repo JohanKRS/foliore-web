@@ -953,10 +953,21 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
   const filtered = options.series !== 'all';
 
   const hasBooks = Boolean(books && books.length > 0);
-  const headerActions = html`
-    ${hasBooks && html`<${ChromeButton} icon="tune" label=${t('organize.title')} onClick=${() => setOrganizing(true)} />`}
-    ${hasBooks && html`<${ChromeButton} icon="search" label=${t('library.searchLabel')} pressed=${searching} onClick=${toggleSearch} />`}
-    <${ChromeButton} icon="add" label=${t('library.import')} onClick=${pickFiles} />`;
+  const organizeButton = hasBooks && html`<${ChromeButton} icon="tune" label=${t('organize.title')} onClick=${() => setOrganizing(true)} />`;
+  const searchButton = hasBooks && html`<${ChromeButton} icon="search" label=${t('library.searchLabel')} onClick=${toggleSearch} />`;
+  const importButton = html`<${ChromeButton} icon="add" label=${t('library.import')} onClick=${pickFiles} />`;
+  // On a computer the search comes before Library, and Import before the organizing (see WideChrome).
+  const headerActions = wide ? html`${importButton}${organizeButton}` : html`${organizeButton}${searchButton}${importButton}`;
+  // Searching, the field takes the header's row, as choosing books does.
+  const search = hasBooks && searching && {
+    query,
+    label: t('library.searchLabel'),
+    placeholder: t('library.searchPlaceholder'),
+    closeLabel: t('library.clearSearch'),
+    inputRef: searchInput,
+    onInput: setQuery,
+    onClose: toggleSearch,
+  };
 
   // While books are being chosen the header counts them and the bars hold what to do with them (see TopChrome).
   const none = selected.size === 0;
@@ -987,18 +998,8 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
   };
 
   return html`
-    <${TopChrome} title="Foliore" page="library" actions=${headerActions} selection=${selection || null}>
-      ${hasBooks && searching && html`
-        <div class="chrome-search">
-          <input ref=${searchInput} type="search" value=${query} placeholder=${t('library.searchPlaceholder')}
-            aria-label=${t('library.searchLabel')} onInput=${(event) => setQuery(event.currentTarget.value)}
-            onKeyDown=${(event) => { if (event.key === 'Escape') toggleSearch(); }} />
-          <button type="button" class="icon-button" aria-label=${t('library.clearSearch')} title=${t('library.clearSearch')}
-            onClick=${toggleSearch}>
-            <span class="icon icon-close" aria-hidden="true"></span>
-          </button>
-        </div>`}
-    <//>
+    <${TopChrome} title="Foliore" page="library" actions=${headerActions} lead=${wide ? searchButton : null}
+      selection=${selection || null} search=${search || null} />
     <section class="page-body library">
       <input ref=${fileInput} type="file" multiple accept=".epub,.mobi,.azw3,application/epub+zip,application/x-mobipocket-ebook,application/vnd.amazon.ebook" class="visually-hidden"
         tabindex="-1" aria-hidden="true" onChange=${filesChosen} />
