@@ -2,6 +2,13 @@
 
 All notable changes to Foliore Web are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- **Closing the AI's fill-in or series covers closes Edit too.** Opened from Edit on the chosen books, they used to bring Edit back when closed; now you land on the library, with the books still chosen.
+- **Series covers start with one set,** instead of two. More can still be chosen before drawing.
+
 ## [0.17.0] - 2026-12-03
 
 ### Added

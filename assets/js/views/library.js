@@ -1189,8 +1189,8 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
         const chosen = selectedIds.map((id) => byId.get(id)).filter(Boolean);
         const done = (message) => async (count) => { setDialog(null); endBatch(); await onReload(); setNotice(t(message, { count })); };
         return dialog === 'ai-fill'
-          ? html`<${AiBatchFillDialog} books=${chosen} onClose=${() => setDialog('edit')} onDone=${done('batch.done')} />`
-          : html`<${AiSeriesCoversDialog} books=${chosen} onClose=${() => setDialog('edit')} onDone=${done('aiBatch.coversDone')} />`;
+          ? html`<${AiBatchFillDialog} books=${chosen} onClose=${() => setDialog(null)} onDone=${done('batch.done')} />`
+          : html`<${AiSeriesCoversDialog} books=${chosen} onClose=${() => setDialog(null)} onDone=${done('aiBatch.coversDone')} />`;
       })()}
       ${reopened && books && (() => {
         const byId = new Map(books.map((book) => [book.id, book]));
