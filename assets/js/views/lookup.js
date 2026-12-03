@@ -191,7 +191,7 @@ export function MetadataLookupDialog({ bookId, draft, aiReady = false, conversat
   if (source === 'ai') {
     return html`
       <${AiMetadataDialog} title=${t('ai.metadataTitle')} header=${sources} bookId=${bookId} draft=${draft} conversationId=${conversationId} onClose=${onClose}
-        onApply=${(preview) => { onApplyPreview(preview); onClose(); }} />`;
+        onApply=${(preview, saved) => { onApplyPreview(preview, saved); onClose(); }} />`;
   }
   return html`
     <${Dialog} title=${aiReady ? t('ai.metadataTitle') : t('lookup.button')} onClose=${onClose} className="lookup-dialog">

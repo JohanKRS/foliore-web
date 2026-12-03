@@ -1675,6 +1675,17 @@ final class AiTest extends TestCase
         $this->assertSame($conversation['id'], $found['id']);
         $this->assertSame(null, self::body($call('POST', 'ai/conversations/find', ['kind' => 'metadata', 'bookIds' => [$bookId]]))['conversation']);
 
+        // The version used is kept as applied, without dating the conversation; only a version of it can be.
+        $this->assertSame(null, $view['applied']);
+        $used = $view['options'][1]['candidate']['id'];
+        $this->assertSame(200, $call('POST', 'ai/use-cover', ['id' => $bookId, 'candidate' => $used])->status);
+        $this->now += 5;
+        $applied = self::body($call('POST', 'ai/conversations/act', ['id' => $conversation['id'], 'action' => 'applied', 'candidate' => $used]))['conversation'];
+        $this->assertSame([$used, $conversation['updatedAt']], [$applied['view']['applied'], $applied['updatedAt']]);
+        $this->assertSame($used, self::body($call('POST', 'ai/conversations/get', ['id' => $conversation['id']]))['conversation']['view']['applied']);
+        $this->assertSame(400, $call('POST', 'ai/conversations/act', ['id' => $conversation['id'], 'action' => 'applied', 'candidate' => 'nothing'])->status);
+        $this->assertSame(404, $call('POST', 'ai/conversations/act', ['kind' => 'covers', 'bookIds' => [$bookId], 'action' => 'applied', 'candidate' => $used])->status);
+
         // A message: the answer, and what it asks to draw again, drawn from the version it names.
         array_push($this->answers, ['status' => 200, 'body' => self::answer(['reply' => 'Redesenho a versão 1.', 'redraw' => [
             ['from' => 1, 'keep' => 'The compass.', 'change' => 'Bigger title.', 'label' => 'título maior'],
@@ -1765,6 +1776,13 @@ final class AiTest extends TestCase
         $this->assertTrue(str_contains($this->sent[7]['body']['input'][0]['content'][0]['text'], 'Cohesion mode: collection'), 'review respects collection cohesion');
         $this->assertSame([['kind' => 'sets', 'key' => 'r1', 'keys' => ['s1'], 'first' => true]], $conversation['view']['chat']['log']);
 
+        // The covers used are kept as applied, book by book; a cover not of the conversation is not.
+        $this->assertSame([], (array) $conversation['view']['applied']);
+        $firstCover = $set['tiles'][$first]['candidate']['id'];
+        $view = self::body($call('POST', 'ai/conversations/act', ['id' => $conversation['id'], 'action' => 'applied',
+            'covers' => [$first => $firstCover, $second => 'nothing']]))['conversation']['view'];
+        $this->assertSame([$first => $firstCover], $view['applied']);
+
         // Some covers again in their set from the conversation; once the first candidate is gone, its history is the model.
         array_map('unlink', glob($app->libraryDir() . '/tmp/ai/*') ?: []);
         array_push($this->answers, ['status' => 200, 'body' => self::answer(['reply' => 'Refaço o livro 2.', 'redraw' => [
@@ -1780,6 +1798,7 @@ final class AiTest extends TestCase
         array_push($this->answers, $image([30, 30, 30]), $ok);
         $view = self::body($call('POST', 'ai/conversations/act', ['id' => $conversation['id'], 'action' => 'redo', 'set' => 's1', 'book' => $first]))['conversation']['view'];
         $this->assertSame(true, $view['sets'][0]['tiles'][$second]['stale']);
+        $this->assertFalse($view['applied'][$first] === $view['sets'][0]['tiles'][$first]['candidate']['id'], 'a cover drawn again is not the one applied');
         array_push($this->answers, $image([40, 40, 40]), $ok);
         $view = self::body($call('POST', 'ai/conversations/act', ['id' => $conversation['id'], 'action' => 'redo-stale', 'set' => 's1']))['conversation']['view'];
         $this->assertFalse(isset($view['sets'][0]['tiles'][$second]['stale']));
@@ -1812,6 +1831,15 @@ final class AiTest extends TestCase
         $last = end($view['chat']['log']);
         $this->assertSame(['O Mapa Antigo', 'O Mapa', 'Mudei o título.'], [$view['preview']['title'], $last['before']['title'], $last['text']]);
 
+        // The preview saved is kept as applied until the AI brings another; the one before it was not.
+        $this->assertFalse($view['applied']);
+        $this->assertFalse(self::body($call('POST', 'ai/conversations/act', ['id' => $conversation['id'], 'action' => 'applied', 'key' => $view['chat']['log'][0]['key']]))['conversation']['view']['applied']);
+        $this->assertTrue(self::body($call('POST', 'ai/conversations/act', ['id' => $conversation['id'], 'action' => 'applied', 'key' => $last['key']]))['conversation']['view']['applied']);
+        $this->assertSame(400, $call('POST', 'ai/conversations/act', ['id' => $conversation['id'], 'action' => 'applied', 'key' => 'm99'])->status);
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'Mudei de novo.', 'preview' => array_diff_key($book($first, 'O Mapa Novo', 1), ['id' => 1])])];
+        $this->assertFalse(self::body($call('POST', 'ai/conversations/act', ['id' => $conversation['id'], 'action' => 'ask', 'text' => 'Outro título.']))['conversation']['view']['applied']);
+        $this->sent = [];
+
         // Several books: the first alone, then the others with it as an example; the round goes into the conversation.
         array_push($this->answers, ['status' => 200, 'body' => self::answer(['books' => [$book($second, 'O Mar', 2)]])],
             ['status' => 200, 'body' => self::answer(['books' => [$book($first, 'O Mapa', 1)]])]);
@@ -1820,11 +1848,14 @@ final class AiTest extends TestCase
         $this->assertSame(['O Mapa', 'O Mar'], [$view['results'][$first]['preview']['title'], $view['results'][$second]['preview']['title']]);
         $this->assertSame([['kind' => 'previews', 'key' => 'm1', 'books' => [['id' => $first, 'preview' => $view['results'][$first]['preview']],
             ['id' => $second, 'preview' => $view['results'][$second]['preview']]]]], $view['chat']['log']);
-        $this->assertTrue(str_contains($this->sent[3]['body']['input'][0]['content'][0]['text'], 'O Mar'), 'the book filled in first is the second\'s example');
+        $this->assertTrue(str_contains($this->sent[1]['body']['input'][0]['content'][0]['text'], 'O Mar'), 'the book filled in first is the second\'s example');
         $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'Troquei a série.', 'books' => [['book' => 2, 'preview' => ['seriesName' => 'A Saga'] + $book($second, 'O Mar', 2)]]])];
         $batch = self::body($call('POST', 'ai/conversations/find', ['kind' => 'batch', 'bookIds' => [$second, $first]]))['conversation'];
+        $applied = self::body($call('POST', 'ai/conversations/act', ['id' => $batch['id'], 'action' => 'applied', 'books' => [$first, $second, 'other']]))['conversation']['view'];
+        $this->assertSame([$first, $second], $applied['applied']);
         $view = self::body($call('POST', 'ai/conversations/act', ['id' => $batch['id'], 'action' => 'ask', 'text' => 'A Saga.']))['conversation']['view'];
         $this->assertSame(['A Saga', 'Mapas'], [$view['results'][$second]['preview']['seriesName'], end($view['chat']['log'])['before'][$second]['seriesName']]);
+        $this->assertSame([$first], $view['applied'], 'a book the conversation changed can be applied again');
 
         // The reader's conversation is kept as the page has it.
         $saved = self::body($call('POST', 'ai/conversations/act', ['kind' => 'reader', 'bookIds' => [$first], 'action' => 'save',
@@ -1833,7 +1864,7 @@ final class AiTest extends TestCase
         $this->assertSame(['idle', 'A cartógrafa.'], [$saved['status'], $saved['view']['entries'][1]['reply']]);
         $listed = array_column(self::body($call('GET', 'ai/conversations'))['conversations'], null, 'kind');
         $this->assertSame(['ai', 'A cartógrafa.'], [$listed['reader']['summary']['who'], $listed['reader']['summary']['text']]);
-        $this->assertSame(['Troquei a série.', 'Mudei o título.'], [$listed['batch']['summary']['text'], $listed['metadata']['summary']['text']]);
+        $this->assertSame(['Troquei a série.', 'Mudei de novo.'], [$listed['batch']['summary']['text'], $listed['metadata']['summary']['text']]);
 
         // Put away from the phone's bar: seen as they are, without opening them.
         $this->assertSame(400, $call('POST', 'ai/conversations/seen', ['ids' => 'all'])->status);

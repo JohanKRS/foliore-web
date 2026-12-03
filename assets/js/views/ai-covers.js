@@ -341,7 +341,7 @@ export function reviewLabel({ verdict, corrections }) {
 }
 
 /** A cover to choose, which also opens large (onZoom). */
-function CoverOption({ bookId, label, note, candidate, src, selected, onSelect, onZoom }) {
+function CoverOption({ bookId, label, note, candidate, src, selected, applied = false, onSelect, onZoom }) {
   const image = candidate ? candidateUrl(bookId, candidate) : src;
   return html`
     <div class="cover-option-item">
@@ -351,7 +351,9 @@ function CoverOption({ bookId, label, note, candidate, src, selected, onSelect, 
           ${image
             ? html`<img src=${image} alt=${label} />`
             : html`<span class="cover-option-empty"><strong>${label}</strong><span>${note}</span></span>`}
-          ${selected && html`<span class="cover-option-badge">${t('ai.optionSelected')}</span>`}
+          ${applied
+            ? html`<${AppliedBadge} />`
+            : selected && html`<span class="cover-option-badge">${t('ai.optionSelected')}</span>`}
         </span>
         <span class="cover-option-label">${label}</span>
         ${note && html`<span class="cover-option-note">${note}</span>`}
@@ -360,6 +362,10 @@ function CoverOption({ bookId, label, note, candidate, src, selected, onSelect, 
       ${image && onZoom && html`<${ZoomButton} onClick=${onZoom} />`}
     </div>`;
 }
+
+/** A cover already used from the conversation: it is not offered again. */
+export const AppliedBadge = () => html`
+  <span class="cover-option-badge applied"><span class="icon icon-check" aria-hidden="true"></span>${t('ai.optionApplied')}</span>`;
 
 // A cover the AI drew is shown from the book's history, where it stays after the temporary one is gone.
 export const candidateUrl = (bookId, candidate) => (candidate.history ? apiUrl('covers/image', { id: candidate.history, size: 'full' })
@@ -447,6 +453,8 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
   const options = view ? view.options : [];
   const chat = view ? view.chat : null;
   const drawing = view ? view.drawing : [];
+  // The version used as the book's cover from this conversation, kept with it.
+  const appliedId = view ? view.applied : null;
   // What the AI is doing on the server, or what this dialog is doing itself (finding, improving, using a cover).
   const working = busy !== null || Boolean(view && view.busy);
   const aiBusy = view ? view.busy : null;
@@ -474,15 +482,18 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
     if (key === 'chat') setUnread(0);
   };
 
-  // The first cover of the newest round that is ready is selected, as is the newest one ready when the dialog opens.
+  // The first cover of the newest round that is ready is selected, as is the newest one ready when the dialog opens;
+  // a conversation opened again whose cover was used shows that one, as applied.
   const round = drawing.join();
   const shownRound = useRef(null);
   useEffect(() => {
     if (!view) return;
     const ready = options.filter((option) => option.state === 'done' && option.candidate);
     if (shownRound.current !== round) {
+      const opening = shownRound.current === null;
       shownRound.current = round;
-      const first = ready.find((option) => drawing.includes(option.key)) || (drawing.length ? null : ready[0]);
+      const used = opening && appliedId ? ready.find((option) => option.candidate.id === appliedId) : null;
+      const first = used || ready.find((option) => drawing.includes(option.key)) || (drawing.length ? null : ready[0]);
       choose('generate', first ? first.candidate.id : null);
       return;
     }
@@ -495,6 +506,8 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
   // An answer that came while the covers were in sight is counted on the conversation's tab.
   const said = useRef(null);
   useEffect(() => {
+    // A conversation opened again starts counting once it is here: what it already holds is not new.
+    if (loading) return;
     const count = chat ? chat.log.filter((entry) => entry.kind !== 'user').length : 0;
     if (said.current !== null && count > said.current && !beside && tab !== 'chat') setUnread((now) => now + count - said.current);
     said.current = count;
@@ -610,6 +623,8 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
     setError(null);
     try {
       const { book } = await api('ai/use-cover', { id: bookId, candidate, history: historyOf.get(candidate) });
+      // A version drawn in the conversation is kept as applied there, so it is not offered again.
+      if (mode === 'generate') await act('applied', { candidate }).catch(() => {});
       onUsed(book);
       onClose();
     } catch (failure) {
@@ -623,6 +638,8 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
   const stoppable = ['brief', 'themes', 'generate', 'chat'].includes(aiBusy);
   const historyOf = new Map(options.filter((option) => option.candidate).map((option) => [option.candidate.id, option.candidate.history]));
   const shownError = error || (mode === 'generate' && view ? asError(view.error) : null);
+  // The version chosen is the book's cover from this conversation already: nothing to use.
+  const usedAlready = mode === 'generate' && Boolean(appliedId) && selected.generate === appliedId && busy !== 'use';
   const ready = options.filter((option) => drawing.includes(option.key) && ['done', 'failed'].includes(option.state)).length;
   const shownOptions = options.length ? options : Array.from({ length: choices.versions }, (_, index) => ({ key: `empty-${index}`, number: index + 1, state: 'pending' }));
   const modes = [{ value: 'find', label: t('ai.modeFind') }, { value: 'generate', label: t('ai.modeGenerate') }];
@@ -721,6 +738,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
           ${shownOptions.map((option) => html`
             <${CoverOption} key=${option.key} bookId=${bookId} label=${t('ai.versionNumber', { number: option.number })} note=${optionNote(option)}
               candidate=${option.candidate} selected=${Boolean(option.candidate) && selected.generate === option.candidate.id}
+              applied=${Boolean(option.candidate) && option.candidate.id === appliedId}
               onSelect=${() => choose('generate', option.candidate.id)} onZoom=${option.candidate && (() => openZoom(option.candidate.id))} />`)}
         </div>`}
       ${mode === 'enhance' && html`
@@ -758,9 +776,15 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
             <span class="icon icon-auto-awesome" aria-hidden="true"></span>
             ${busy === 'enhance' ? t('ai.enhancing') : enhanced ? t('ai.enhanceAgain') : t('ai.enhance')}
           </button>`}
-        <button type="button" class="button primary" disabled=${working || !selected[mode]} onClick=${use}>
-          ${busy === 'use' ? t('status.saving') : t('ai.useCover')}
-        </button>
+        ${usedAlready
+          ? html`
+            <button type="button" class="button primary" disabled>
+              <span class="icon icon-check" aria-hidden="true"></span>${t('ai.coverApplied')}
+            </button>`
+          : html`
+            <button type="button" class="button primary" disabled=${working || !selected[mode]} onClick=${use}>
+              ${busy === 'use' ? t('status.saving') : t('ai.useCover')}
+            </button>`}
       </div>`}
       ${zoom && zoomItems.length > 0 && html`
         <${Lightbox} items=${zoomItems} start=${zoom.start} selected=${selected[mode]} onClose=${() => setZoom(null)}

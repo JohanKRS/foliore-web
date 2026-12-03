@@ -470,11 +470,32 @@ final class SeriesWork extends Work
         return self::lastEntries($log);
     }
 
+    /**
+     * The covers used as the books' covers, the last one of each book: the
+     * page shows them as applied, and does not offer them again.
+     */
+    public function markApplied(array $state, array $data): array
+    {
+        $applied = $state['applied'] ?? [];
+        foreach (is_array($data['covers'] ?? null) ? $data['covers'] : [] as $book => $candidate) {
+            foreach ($state['sets'] as $set) {
+                $tile = $set['tiles'][(string) $book] ?? null;
+                if (is_string($candidate) && ($tile['state'] ?? null) === 'done' && ($tile['candidate']['id'] ?? null) === $candidate) {
+                    $applied[(string) $book] = $candidate;
+                    break;
+                }
+            }
+        }
+        $state['applied'] = $applied;
+        return $state;
+    }
+
     public function view(array $state): array
     {
         return [
             'bookIds' => array_column($state['books'], 'id'),
             'sets' => array_map(static fn (array $set): array => ['tiles' => (object) $set['tiles']] + $set, $state['sets']),
+            'applied' => (object) ($state['applied'] ?? []),
             'chat' => $state['chat'],
             'busy' => $this->busy($state),
             'error' => $state['error'],

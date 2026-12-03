@@ -143,11 +143,29 @@ final class MetadataWork extends Work
         return $state;
     }
 
+    /**
+     * The preview saved in the book, named by the entry of the conversation
+     * that brought it: the page shows it as applied until the AI brings
+     * another one.
+     */
+    public function markApplied(array $state, array $data): array
+    {
+        foreach ($state['chat']['log'] ?? [] as $entry) {
+            if (is_string($data['key'] ?? null) && ($entry['key'] ?? null) === $data['key'] && is_array($entry['preview'] ?? null)) {
+                $state['applied'] = [$state['bookId'] => self::digest($entry['preview'])];
+                return $state;
+            }
+        }
+        throw new HttpError(400, 'invalid_field', 'key must name a preview of this conversation.', ['field' => 'key']);
+    }
+
     public function view(array $state): array
     {
+        $applied = $state['applied'][$state['bookId']] ?? null;
         return [
             'bookId' => $state['bookId'],
             'preview' => $state['preview'],
+            'applied' => $applied !== null && is_array($state['preview']) && $applied === self::digest($state['preview']),
             'chat' => $state['chat'],
             'busy' => $this->busy($state),
             'error' => $state['error'],

@@ -331,11 +331,25 @@ final class CoversWork extends Work
         return self::lastEntries($log);
     }
 
+    /** The version used as the book's cover: the page shows it as applied, and does not offer it again. */
+    public function markApplied(array $state, array $data): array
+    {
+        $candidate = $data['candidate'] ?? null;
+        foreach ($state['options'] as $option) {
+            if (is_string($candidate) && $option['state'] === 'done' && ($option['candidate']['id'] ?? null) === $candidate) {
+                $state['applied'] = [$state['bookId'] => $candidate];
+                return $state;
+            }
+        }
+        throw new HttpError(400, 'invalid_field', 'candidate must be a version of this conversation.', ['field' => 'candidate']);
+    }
+
     public function view(array $state): array
     {
         return [
             'bookId' => $state['bookId'],
             'options' => $state['options'],
+            'applied' => $state['applied'][$state['bookId']] ?? null,
             'chat' => $state['chat'],
             'drawing' => $state['drawing'],
             'busy' => $this->busy($state),
