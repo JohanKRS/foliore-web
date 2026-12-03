@@ -58,6 +58,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 - **AI covers cost less.** What the AI finds on the web about a book before drawing its covers is kept with the book, so more covers, another set or a cover drawn again start from it without searching again; it is searched again only when the book's title, authors or series change, and it goes with the book when the book is deleted. Requests to the text model now carry a prompt cache key and put first what they share (the instructions, the covers a set must look like, the set's plan), so OpenAI reads that part from its prompt cache, at a fraction of the price, for every cover of a set and every check of a cover drawn again.
 - **Fewer lines to read.** The AI dialogs and a book's covers page leave out the explanations under titles and boxes that said nothing you needed; the progress of drawing says only how long a cover takes, and the books or covers chosen as the style say how many.
 
+### Changed
+
+- **On a computer, the round marker that chooses a book is a little smaller** (24 px instead of 28), and a cover no longer darkens under the mouse. On phones and tablets the marker keeps its size.
+
 ## [0.14.0] - 2026-12-02
 
 ### Added
