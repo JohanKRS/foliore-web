@@ -5072,6 +5072,112 @@ a.tile.away .tile-text {
   outline-offset: 1px;
 }
 
+/*
+ * The library's filters and look (OrganizeMenu in library.js): a small window
+ * under the header's button, as the AI's list, with the page still in view.
+ * On a phone it spans the library's width under the header.
+ */
+.organize-menu {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.organize-pop {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: -6px;
+  z-index: 40;
+  width: 420px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 120px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 14px 14px 2px;
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  text-align: start;
+}
+
+.top-chrome:not(.wide) .organize-menu {
+  position: static;
+}
+
+.top-chrome:not(.wide) .organize-pop {
+  top: calc(100% + 6px);
+  left: var(--library-side);
+  right: var(--library-side);
+  width: auto;
+  max-width: none;
+  max-height: calc(100dvh - 100% - var(--bottom-bar, 0px) - 24px);
+}
+
+.organize-pop .option-group {
+  margin-bottom: 14px;
+}
+
+.organize-pop legend {
+  margin-bottom: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/*
+ * Chips as wide as their words, never broken over two lines; each row filled,
+ * its chips as even as the words let them be. An order and its reverse keep
+ * to one row (chip-pair).
+ */
+.organize-pop .option-chips label {
+  flex: 1 1 0;
+  min-width: auto;
+  min-height: 34px;
+  padding: 0.2rem 0.5rem;
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+
+.organize-pop .chip-pair {
+  display: flex;
+  flex: 2 1 0;
+  gap: 8px;
+}
+
+.organize-pop .chip-pair:has(> :only-child) {
+  flex-grow: 1;
+}
+
+/* A very narrow screen may break a chip's words, rather than have it stick out. */
+@media (max-width: 370px) {
+  .organize-pop .option-chips label {
+    min-width: 0;
+    white-space: normal;
+  }
+}
+
+.organize-reset {
+  display: block;
+  width: calc(100% + 28px);
+  margin: 0 -14px;
+  padding: 12px 14px 12px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  color: var(--primary);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+
+.organize-reset:hover {
+  text-decoration: underline;
+}
+
 /* Import */
 
 .upload-panel {

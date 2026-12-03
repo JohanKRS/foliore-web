@@ -2,7 +2,7 @@ import { html, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, u
 import { api } from '../api.js';
 import { errorText, language, t } from '../i18n.js';
 import { authorsLabel, coverUrl, placeholderTone, seriesLabel } from '../format.js';
-import { Dialog, Notice } from './common.js';
+import { Notice } from './common.js';
 import { BatchEditDialog } from './edit.js';
 import { AiBatchFillDialog, AiSeriesCoversDialog } from './ai-batch.js';
 import { useOpening } from '../conversations.js';
@@ -21,6 +21,8 @@ import { dialogOpen, shortcut, typing, usingKeyboard } from '../keys.js';
 // The library's display options are kept in this browser, like the app keeps them on the phone.
 const STORE = 'foliore.library';
 const SERIES = ['all', 'with', 'without'];
+// Where the person is with each book: not opened yet, being read, read.
+const READING = ['all', 'unread', 'reading', 'read'];
 const SORTS = ['importedNewest', 'recentlyRead', 'titleAsc', 'titleDesc', 'authorAsc', 'authorDesc', 'yearDesc', 'yearAsc', 'series'];
 // How big the grid is. A phone (a screen whose short side is under 600 px,
 // held either way) has a fixed width, so it picks books per row: Auto (columns
@@ -32,7 +34,7 @@ const PHONE = Math.min(window.screen.width, window.screen.height) < 600;
 const COLUMNS = PHONE ? ['auto', '1', '2', '3', '4'] : ['small', 'medium', 'large', 'xlarge'];
 const COLUMNS_KEY = PHONE ? 'columnsPhone' : 'coverSize';
 const COVER_WIDTHS = { small: 110, medium: 150, large: 200, xlarge: 260 };
-const DEFAULTS = { series: 'all', sort: 'importedNewest', columns: PHONE ? '2' : 'medium', showTitle: true, showAuthor: true, showSeries: true };
+const DEFAULTS = { reading: 'all', series: 'all', sort: 'importedNewest', columns: PHONE ? '2' : 'medium', showTitle: true, showAuthor: true, showSeries: true };
 
 function savedOptions() {
   try {
@@ -47,6 +49,7 @@ function loadOptions() {
   const pick = (name, allowed) => (allowed.includes(saved[name]) ? saved[name] : DEFAULTS[name]);
   const flag = (name) => (typeof saved[name] === 'boolean' ? saved[name] : DEFAULTS[name]);
   return {
+    reading: pick('reading', READING),
     series: pick('series', SERIES),
     sort: pick('sort', SORTS),
     columns: COLUMNS.includes(saved[COLUMNS_KEY]) ? saved[COLUMNS_KEY] : DEFAULTS.columns,
@@ -185,6 +188,20 @@ function matchesSeries(book, series) {
   return true;
 }
 
+/** A book opened and not at its end, or read and opened again since. */
+function beingRead(book) {
+  return Boolean(book.reading && book.reading.lastReadAt && !(book.reading.fraction >= FINISHED)
+    && (!isFinished(book) || isReread(book)));
+}
+
+/** A book read again is both being read and read, as its tile shows. */
+function matchesReading(book, reading) {
+  if (reading === 'read') return isFinished(book);
+  if (reading === 'reading') return beingRead(book);
+  if (reading === 'unread') return !isFinished(book) && !beingRead(book);
+  return true;
+}
+
 function matchesQuery(book, words) {
   if (!words.length) return true;
   const text = searchText(book);
@@ -235,9 +252,14 @@ function sortBooks(books, sort) {
   return [...books].sort(compare);
 }
 
-/** The books the library shows, in its order: its filters, its search and its sort. */
-function shownBooks(books, options, words) {
-  const filtered = books.filter((book) => matchesSeries(book, options.series) && matchesQuery(book, words));
+/**
+ * The books the library shows, in its order: its filters, its search and its
+ * sort. held: books marked read or not read while choosing books, which stay
+ * where they are until the choosing ends, though the filter would now leave them out.
+ */
+function shownBooks(books, options, words, held = null) {
+  const filtered = books.filter((book) => matchesSeries(book, options.series) && matchesQuery(book, words)
+    && (matchesReading(book, options.reading) || Boolean(held && held.has(book.id))));
   return sortBooks(filtered, options.sort);
 }
 
@@ -359,10 +381,7 @@ export function Cover({ title, authors, src, toneKey, alt = '', large = false, s
 
 /** A book opened and not finished: the ones Continue offers, the last read first. */
 export function booksBeingRead(books) {
-  return (books || [])
-    .filter((book) => book.reading && book.reading.lastReadAt && !(book.reading.fraction >= FINISHED)
-      && (!isFinished(book) || isReread(book)))
-    .sort((a, b) => b.reading.lastReadAt - a.reading.lastReadAt);
+  return (books || []).filter(beingRead).sort((a, b) => b.reading.lastReadAt - a.reading.lastReadAt);
 }
 
 /**
@@ -530,16 +549,23 @@ const BookTile = memo(function BookTile({ book, showTitle, showAuthor, showSerie
     </li>`;
 });
 
-function Choices({ name, legend, values, labelKey, value, onChange, columns = 2 }) {
+/**
+ * One choice of the library's look. pairs: the values in pairs that keep to
+ * one row (an order and its reverse), the rows filled with as many as fit.
+ */
+function Choices({ name, legend, values, labelKey, value, onChange, pairs = false }) {
+  const chip = (option) => html`
+    <label key=${option} class=${option === value ? 'selected' : ''}>
+      <input type="radio" name=${name} checked=${option === value} onChange=${() => onChange(option)} />
+      <span>${labelKey(option)}</span>
+    </label>`;
+  const groups = [];
+  if (pairs) for (let at = 0; at < values.length; at += 2) groups.push(values.slice(at, at + 2));
   return html`
     <fieldset class="option-group">
       <legend>${legend}</legend>
-      <div class=${`option-chips columns-${columns}`}>
-        ${values.map((option) => html`
-          <label class=${option === value ? 'selected' : ''}>
-            <input type="radio" name=${name} checked=${option === value} onChange=${() => onChange(option)} />
-            <span>${labelKey(option)}</span>
-          </label>`)}
+      <div class="option-chips">
+        ${pairs ? groups.map((group) => html`<span key=${group[0]} class="chip-pair">${group.map(chip)}</span>`) : values.map(chip)}
       </div>
     </fieldset>`;
 }
@@ -555,31 +581,108 @@ function gridLayout(columns) {
   return { className: 'auto', style: { '--cover-min': `${COVER_WIDTHS[columns] || 150}px` } };
 }
 
-function OrganizeDialog({ options, onChange, onClose }) {
+const isDefault = (options) => Object.keys(DEFAULTS).every((name) => options[name] === DEFAULTS[name]);
+
+/**
+ * The tap that closes a small window on a phone only closes it, as a menu's
+ * does: a book under it does not open while Back is taking the window's entry
+ * out of the history.
+ */
+function swallowNextClick() {
+  const swallow = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  document.addEventListener('click', swallow, { capture: true, once: true });
+  // A scroll ends without a click: the next real tap is not lost.
+  setTimeout(() => document.removeEventListener('click', swallow, { capture: true }), 600);
+}
+
+/**
+ * The header's button for the library's filters and how it looks, and the
+ * small window it opens under it, as the AI's list does: the page stays in
+ * view and changes as the choices are made. A click outside, Esc or the
+ * button closes it; on a phone, Back too.
+ */
+function OrganizeMenu({ options, onChange, wide }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef(null);
+  // Closes it, taking its entry out of the history on a phone.
+  const closeRef = useRef(null);
   const set = (name) => (value) => onChange({ ...options, [name]: value });
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const away = (event) => {
+      if (root.current?.contains(event.target)) return;
+      if (!wide) swallowNextClick();
+      close();
+    };
+    const key = (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+      root.current?.querySelector('.chrome-button')?.focus();
+    };
+    // On a phone, an entry in the history of its own, so that Back closes it and stays on the library.
+    let entry = false;
+    const back = () => {
+      entry = false;
+      setOpen(false);
+    };
+    if (!wide) {
+      history.pushState({ folioreMenu: true }, '');
+      entry = true;
+      window.addEventListener('popstate', back);
+    }
+    let closing = false;
+    function close() {
+      if (closing) return;
+      closing = true;
+      if (entry) history.back();
+      else setOpen(false);
+    }
+    closeRef.current = close;
+    document.addEventListener('pointerdown', away);
+    document.addEventListener('keydown', key, true);
+    return () => {
+      closeRef.current = null;
+      document.removeEventListener('pointerdown', away);
+      document.removeEventListener('keydown', key, true);
+      window.removeEventListener('popstate', back);
+      if (entry && history.state?.folioreMenu) history.back();
+    };
+  }, [open, wide]);
+
   return html`
-    <${Dialog} title=${t('organize.title')} onClose=${onClose} className="organize">
-      <${Choices} name="series" legend=${t('organize.series')} values=${SERIES} value=${options.series} columns=${3}
-        labelKey=${(value) => t(`seriesFilter.${value}`)} onChange=${set('series')} />
-      <${Choices} name="sort" legend=${t('organize.sort')} values=${SORTS} value=${options.sort}
-        labelKey=${(value) => t(`sort.${value}`)} onChange=${set('sort')} />
-      <${Choices} name="columns" legend=${t(PHONE ? 'organize.grid' : 'organize.coverSize')} values=${COLUMNS} value=${options.columns}
-        columns=${COLUMNS.length} labelKey=${columnsLabel} onChange=${set('columns')} />
-      <fieldset class="option-group">
-        <legend>${t('organize.display')}</legend>
-        <div class="option-chips columns-3">
-          ${['showTitle', 'showAuthor', 'showSeries'].map((name) => html`
-            <label class=${options[name] ? 'selected' : ''}>
-              <input type="checkbox" checked=${options[name]} onChange=${(event) => onChange({ ...options, [name]: event.currentTarget.checked })} />
-              <span>${t(`organize.${name}`)}</span>
-            </label>`)}
-        </div>
-      </fieldset>
-      <div class="actions end">
-        <button type="button" class="button" onClick=${() => onChange({ ...DEFAULTS })}>${t('organize.reset')}</button>
-        <button type="button" class="button primary" onClick=${onClose}>${t('action.done')}</button>
-      </div>
-    <//>`;
+    <div class="organize-menu" ref=${root}>
+      <${ChromeButton} icon="tune" label=${t('organize.title')} pressed=${open}
+        onClick=${() => (open ? closeRef.current?.() : setOpen(true))} />
+      ${open && html`
+        <div class="organize-pop" role="dialog" aria-label=${t('organize.title')}>
+          <${Choices} name="reading" legend=${t('organize.reading')} values=${READING} value=${options.reading}
+            labelKey=${(value) => t(`readingFilter.${value}`)} onChange=${set('reading')} />
+          <${Choices} name="series" legend=${t('organize.series')} values=${SERIES} value=${options.series}
+            labelKey=${(value) => t(`seriesFilter.${value}`)} onChange=${set('series')} />
+          <${Choices} name="sort" legend=${t('organize.sort')} values=${SORTS} value=${options.sort} pairs
+            labelKey=${(value) => t(`sort.${value}`)} onChange=${set('sort')} />
+          <${Choices} name="columns" legend=${t(PHONE ? 'organize.grid' : 'organize.coverSize')} values=${COLUMNS} value=${options.columns}
+            labelKey=${columnsLabel} onChange=${set('columns')} />
+          <fieldset class="option-group">
+            <legend>${t('organize.display')}</legend>
+            <div class="option-chips">
+              ${['showTitle', 'showAuthor', 'showSeries'].map((name) => html`
+                <label class=${options[name] ? 'selected' : ''}>
+                  <input type="checkbox" checked=${options[name]} onChange=${(event) => onChange({ ...options, [name]: event.currentTarget.checked })} />
+                  <span>${t(`organize.${name}`)}</span>
+                </label>`)}
+            </div>
+          </fieldset>
+          ${!isDefault(options) && html`
+            <button type="button" class="organize-reset" onClick=${() => onChange({ ...DEFAULTS })}>${t('organize.reset')}</button>`}
+        </div>`}
+    </div>`;
 }
 
 /**
@@ -614,9 +717,10 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
   const [options, setOptions] = useState(loadOptions);
   const [query, setQuery] = useState(rememberedQuery);
   const [searching, setSearching] = useState(rememberedQuery !== '');
-  const [organizing, setOrganizing] = useState(false);
   const [batch, setBatch] = useState(false);
   const [selected, setSelected] = useState(() => new Set());
+  // The books marked read or not read while choosing books: shown until the choosing ends (see shownBooks).
+  const [held, setHeld] = useState(null);
   const [dialog, setDialog] = useState(null);
   // A series' covers or a batch opened again from the AI's list: its own dialog, on the books still here.
   const [reopened, setReopened] = useState(null);
@@ -640,7 +744,8 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
   const refocus = useRef(null);
 
   const words = useMemo(() => searchWords(query), [query]);
-  const visible = useMemo(() => (books ? shownBooks(books, options, words) : []), [books, options.series, options.sort, words]);
+  const visible = useMemo(() => (books ? shownBooks(books, options, words, held) : []),
+    [books, options.reading, options.series, options.sort, words, held]);
 
   // The list goes back where it was left, once: as the screen opens with the books or, when they arrive
   // later (the page was loaded here), only if the person has not moved it yet.
@@ -758,6 +863,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
   }, [books]);
 
   function changeOptions(next) {
+    if (next.reading !== options.reading || next.series !== options.series) setHeld(null);
     setOptions(next);
     saveOptions(next);
   }
@@ -896,6 +1002,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
     if (focused) refocus.current = focused;
     setBatch(false);
     setSelected(new Set());
+    setHeld(null);
     anchor.current = null;
   }
 
@@ -927,13 +1034,17 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
     }
   }
 
-  /** Marks the books chosen read, or not read (their progress and place go: they open from the start). */
+  /**
+   * Marks the books chosen read, or not read (their progress and place go: they
+   * open from the start). The choosing goes on, so that they can be marked back.
+   */
   async function finishSelected(finished) {
     setNotice(null);
     setMarking(true);
+    const shown = new Set(visible.map((book) => book.id));
+    setHeld((current) => new Set([...(current || []), ...selectedIds.filter((id) => shown.has(id))]));
     try {
       await markFinished(selectedIds, finished);
-      endBatch();
       await onReload();
     } catch (failure) {
       setNotice({ tone: 'danger', text: errorText(failure) });
@@ -952,10 +1063,15 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
     setSharing(selectedIds.map((id) => byId.get(id)).filter(Boolean).map((book) => ({ id: book.id, title: book.title, authors: book.authors })));
   }
 
-  const filtered = options.series !== 'all';
+  // The filters on, by name: "Showing only: Reading, With series".
+  const filters = [
+    options.reading !== 'all' && t(`readingFilter.${options.reading}`),
+    options.series !== 'all' && t(`seriesFilter.${options.series}`),
+  ].filter(Boolean);
+  const showAll = () => changeOptions({ ...options, reading: 'all', series: 'all' });
 
   const hasBooks = Boolean(books && books.length > 0);
-  const organizeButton = hasBooks && html`<${ChromeButton} icon="tune" label=${t('organize.title')} onClick=${() => setOrganizing(true)} />`;
+  const organizeButton = hasBooks && html`<${OrganizeMenu} options=${options} onChange=${changeOptions} wide=${wide} />`;
   const searchButton = hasBooks && html`<${ChromeButton} icon="search" label=${t('library.searchLabel')} onClick=${toggleSearch} />`;
   const importButton = html`<${ChromeButton} icon="add" label=${t('library.import')} onClick=${pickFiles} />`;
   // On a computer the search is a field always open before Library, shaped as the account's pill; Esc empties it.
@@ -1035,17 +1151,17 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
 
       ${hasBooks && html`
         ${wide && !batch && !searchOpen && html`<${ContinueShelf} books=${books} />`}
-        ${filtered && html`
+        ${filters.length > 0 && html`
           <p class="filters-line">
-            ${t('library.filteredBy', { filters: t(`seriesFilter.${options.series}`) })}
-            <button type="button" class="link-button" onClick=${() => changeOptions({ ...options, series: 'all' })}>
+            ${t('library.filteredBy', { filters: filters.join(', ') })}
+            <button type="button" class="link-button" onClick=${showAll}>
               ${t('library.clearFilters')}
             </button>
           </p>`}
         ${visible.length === 0
           ? html`<div class="no-results">
               <p>${t('library.noResults')}</p>
-              <button type="button" class="button" onClick=${() => { setQuery(''); changeOptions({ ...options, series: 'all' }); }}>
+              <button type="button" class="button" onClick=${() => { setQuery(''); showAll(); }}>
                 ${t('library.showAll')}
               </button>
             </div>`
@@ -1060,8 +1176,6 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
                   away=${kept !== null && !kept.has(book.id)} onPick=${pick} />`)}
             </ul>`}`}
 
-      ${organizing && html`
-        <${OrganizeDialog} options=${options} onChange=${changeOptions} onClose=${() => setOrganizing(false)} />`}
       ${kindle && kindle.progress && html`<${KindleProgress} progress=${kindle.progress} />`}
       ${kindle && kindle.report && (kindle.report.items.length === 1 || !kindle.report.emailCount && kindle.report.failure && kindle.report.failure.error
         ? html`<${KindleResult} report=${kindle.report} onClose=${() => setKindle(null)} />`
