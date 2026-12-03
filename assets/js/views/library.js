@@ -699,7 +699,9 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
 
   // Read by the keyboard shortcuts below, which are set up once.
   const latest = useRef({});
-  latest.current = { batch, visible, searching };
+  // On a phone the search opens in the header's row; on a computer its field is always in the header.
+  const searchOpen = searching || query !== '';
+  latest.current = { batch, visible, searching: searchOpen, wide };
 
   useEffect(() => {
     const key = (event) => {
@@ -715,8 +717,8 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
       // "/" jumps to the search box, as on many sites.
       if (event.key === '/') {
         event.preventDefault();
-        setSearching(true);
-        requestAnimationFrame(() => searchInput.current?.focus());
+        if (!latest.current.wide) setSearching(true);
+        requestAnimationFrame(() => searchInput.current?.select());
         return;
       }
       // Esc stops choosing books, then closes the search.
@@ -761,7 +763,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
   }
 
   function toggleSearch() {
-    if (searching) {
+    if (searchOpen) {
       setSearching(false);
       setQuery('');
     } else {
@@ -956,10 +958,28 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
   const organizeButton = hasBooks && html`<${ChromeButton} icon="tune" label=${t('organize.title')} onClick=${() => setOrganizing(true)} />`;
   const searchButton = hasBooks && html`<${ChromeButton} icon="search" label=${t('library.searchLabel')} onClick=${toggleSearch} />`;
   const importButton = html`<${ChromeButton} icon="add" label=${t('library.import')} onClick=${pickFiles} />`;
-  // On a computer the search comes before Library, and Import before the organizing (see WideChrome).
+  // On a computer the search is a field always open before Library, shaped as the account's pill; Esc empties it.
+  const searchField = hasBooks && html`
+    <label class="search-pill">
+      <span class="icon icon-search" aria-hidden="true"></span>
+      <input ref=${searchInput} type="search" value=${query} placeholder=${t('library.searchPlaceholder')} aria-label=${t('library.searchLabel')}
+        autocomplete="off" spellcheck="false" onInput=${(event) => setQuery(event.currentTarget.value)}
+        onKeyDown=${(event) => {
+          if (event.key !== 'Escape') return;
+          event.preventDefault();
+          if (query) setQuery('');
+          else event.currentTarget.blur();
+        }} />
+      ${query && html`
+        <button type="button" class="search-pill-clear" aria-label=${t('library.clearSearch')} title=${t('library.clearSearch')}
+          onClick=${() => { setQuery(''); searchInput.current?.focus(); }}>
+          <span class="icon icon-close" aria-hidden="true"></span>
+        </button>`}
+    </label>`;
+  // On a computer Import comes before the organizing (see WideChrome).
   const headerActions = wide ? html`${importButton}${organizeButton}` : html`${organizeButton}${searchButton}${importButton}`;
-  // Searching, the field takes the header's row, as choosing books does.
-  const search = hasBooks && searching && {
+  // Searching on a phone, the field takes the header's row, as choosing books does.
+  const search = hasBooks && !wide && searchOpen && {
     query,
     label: t('library.searchLabel'),
     placeholder: t('library.searchPlaceholder'),
@@ -998,7 +1018,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
   };
 
   return html`
-    <${TopChrome} title="Foliore" page="library" actions=${headerActions} lead=${wide ? searchButton : null}
+    <${TopChrome} title="Foliore" page="library" actions=${headerActions} lead=${wide ? searchField : null}
       selection=${selection || null} search=${search || null} />
     <section class="page-body library">
       <input ref=${fileInput} type="file" multiple accept=".epub,.mobi,.azw3,application/epub+zip,application/x-mobipocket-ebook,application/vnd.amazon.ebook" class="visually-hidden"
@@ -1014,7 +1034,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
       ${books && books.length === 0 && html`<${EmptyLibrary} onPick=${pickFiles} />`}
 
       ${hasBooks && html`
-        ${wide && !batch && !searching && html`<${ContinueShelf} books=${books} />`}
+        ${wide && !batch && !searchOpen && html`<${ContinueShelf} books=${books} />`}
         ${filtered && html`
           <p class="filters-line">
             ${t('library.filteredBy', { filters: t(`seriesFilter.${options.series}`) })}

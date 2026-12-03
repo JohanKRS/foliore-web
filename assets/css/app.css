@@ -2201,9 +2201,88 @@ button.ghost:hover {
     display: none;
   }
 
-  /* The search before Library, as far from it as Library is from the actions. */
+  /* The library's search before Library, as far from it as Library is from the actions. */
   .top-chrome.wide .chrome-lead {
     margin-right: 6px;
+  }
+
+  /* Always open, in the account's pill, only wider. */
+  .search-pill {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: clamp(200px, 24vw, 340px);
+    height: 40px;
+    padding: 0 6px 0 12px;
+    border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+    border-radius: 20px;
+    background: var(--surface);
+    color: var(--nav-muted);
+    font-weight: 400;
+    cursor: text;
+  }
+
+  .search-pill:hover,
+  .search-pill:focus-within {
+    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+
+  .search-pill > .icon {
+    flex: none;
+    width: 20px;
+    height: 20px;
+  }
+
+  .search-pill input,
+  .search-pill input:focus {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    height: 38px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    outline: none;
+    caret-color: var(--accent);
+    color: var(--ink);
+    font-size: 14px;
+    font-weight: 500;
+  }
+
+  .search-pill input::placeholder {
+    color: var(--muted);
+    font-weight: 400;
+    opacity: 1;
+  }
+
+  .search-pill input::-webkit-search-cancel-button {
+    display: none;
+    -webkit-appearance: none;
+  }
+
+  .search-pill-clear {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: var(--nav-muted);
+    cursor: pointer;
+  }
+
+  .search-pill-clear:hover {
+    color: var(--ink);
+  }
+
+  .search-pill-clear .icon {
+    width: 18px;
+    height: 18px;
   }
 
   .bottom-bar {
@@ -4231,7 +4310,7 @@ html:has(.dialog[open]) {
   animation: selection-fade 220ms var(--fast-out-slow-in) 80ms both;
 }
 
-/* The search's field stands where the title was, in its letters, and comes in as the selection's count does. */
+/* On a phone the search's field stands where the title was, in its letters, and comes in as the selection's count does. */
 .search-field,
 .search-field:focus {
   flex: 1;
@@ -4345,8 +4424,7 @@ html:has(.dialog[open]) {
     padding-left: 20px;
   }
 
-  .top-chrome.wide .selection-title,
-  .top-chrome.wide .search-field {
+  .top-chrome.wide .selection-title {
     padding-left: 10px;
     border-left: 0;
     font-size: 26px;

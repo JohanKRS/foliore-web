@@ -6,8 +6,9 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ### Changed
 
-- **The library's search takes the header's place, as choosing books does:** a button to close it and the field where the title was, coming in with the same short motion, on a computer and on a phone. The books no longer move down when it opens.
-- **On a computer, the header's buttons come in a new order:** search, Library, Import, organizing, the AI's work and the account. The ✦ of the AI's work is as far from the other icons as they are from each other, and has no round background under the mouse.
+- **On a computer, the library's search is always open in the header,** a field shaped as the account's pill, before Library; then come Import, organizing, the AI's work and the account. "/" goes to it and Esc empties it.
+- **On a phone, the library's search takes the header's place, as choosing books does:** a button to close it and the field where the title was, coming in with the same short motion. The books no longer move down when it opens.
+- The ✦ of the AI's work is as far from the header's other icons as they are from each other, and has no round background under the mouse.
 
 ## [0.16.1] - 2026-12-03
 

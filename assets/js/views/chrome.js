@@ -69,10 +69,10 @@ export function Ornament({ className = '' }) {
  * bottom bar). selection: { title, hint, closeLabel, onClose, all, actions },
  * all and each action being { icon, label, onClick, disabled, pressed, danger }.
  *
- * A search takes the header over the same way: a button to close it and the
- * field where the title was. search: { query, label, placeholder, closeLabel,
- * inputRef, onInput, onClose }. lead is what comes before Library in the wide
- * header (the library's search).
+ * On a phone a search takes the header over the same way: a button to close it
+ * and the field where the title was. search: { query, label, placeholder,
+ * closeLabel, inputRef, onInput, onClose }. lead is what comes before Library
+ * in the wide header (the library's search field).
  */
 export function TopChrome({ title, actions, lead = null, children, page, selection = null, search = null }) {
   const wide = useWide();
@@ -82,8 +82,7 @@ export function TopChrome({ title, actions, lead = null, children, page, selecti
   if (selection || search) selected.current = true;
   const back = selected.current && !selection && !search ? 'after-selection' : '';
   if (wide && chrome) {
-    return html`<${WideChrome} page=${page} title=${title} actions=${actions} lead=${lead} selection=${selection} search=${search}
-      back=${back}>${children}<//>`;
+    return html`<${WideChrome} page=${page} title=${title} actions=${actions} lead=${lead} selection=${selection} back=${back}>${children}<//>`;
   }
   return html`
     <header class=${`top-chrome ${page === 'library' ? 'on-library' : ''} ${selection ? 'selecting' : search ? 'searching' : ''}`}>
@@ -149,10 +148,10 @@ export function BackChrome({ title, onBack, actions, onLeave }) {
 
 /**
  * The wide header: Foliore, which also goes back to the library, the screen's
- * name (Settings, the Trash, a book), then on the right the library's search,
- * Library, the screen's actions, the AI's work and the account's menu.
+ * name (Settings, the Trash, a book), then on the right the library's search
+ * field, Library, the screen's actions, the AI's work and the account's menu.
  */
-function WideChrome({ page, title, actions, lead = null, children, onLeave, selection = null, search = null, back = '' }) {
+function WideChrome({ page, title, actions, lead = null, children, onLeave, selection = null, back = '' }) {
   const chrome = useContext(ChromeContext);
   const go = (event, href) => {
     if (onLeave && onLeave(href)) event.preventDefault();
@@ -173,14 +172,6 @@ function WideChrome({ page, title, actions, lead = null, children, onLeave, sele
                 danger=${action.danger} onClick=${action.onClick} />`)}
           </div>
         </div>
-        ${children}
-        <${Ornament} className="chrome-ornament" />
-      </header>`;
-  }
-  if (search) {
-    return html`
-      <header class="top-chrome wide searching">
-        <${SearchRow} title=${title} search=${search} />
         ${children}
         <${Ornament} className="chrome-ornament" />
       </header>`;
