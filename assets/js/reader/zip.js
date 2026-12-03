@@ -21,13 +21,19 @@ export class ZipArchive {
   static open(buffer) {
     const bytes = new Uint8Array(buffer);
     const view = new DataView(buffer);
+    // The record whose comment reaches the end of the file; else, for a file with bytes after it,
+    // the last signature found, as before.
     let end = -1;
+    let loose = -1;
     for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 22 - 65_535); i -= 1) {
-      if (view.getUint32(i, true) === END_OF_DIRECTORY && view.getUint16(i + 20, true) === bytes.length - i - 22) {
+      if (view.getUint32(i, true) !== END_OF_DIRECTORY) continue;
+      if (view.getUint16(i + 20, true) === bytes.length - i - 22) {
         end = i;
         break;
       }
+      if (loose < 0) loose = i;
     }
+    if (end < 0) end = loose;
     if (end < 0) throw new ZipError('Not a ZIP archive');
     const count = view.getUint16(end + 10, true);
     const offset = view.getUint32(end + 16, true);

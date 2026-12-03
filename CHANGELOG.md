@@ -2,6 +2,22 @@
 
 All notable changes to Foliore Web are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- **Faster to open and to use.** The page loads a screen's code only when it is first shown (Settings, Trash, Covers, Conversations, the reader, the Kindle converter), the library and the covers ask the server for less, covers and photos are checked instead of downloaded again, scripts and styles stay in the browser between updates, and the database has indexes for what it looks up most.
+
+### Fixed
+
+- Starting the first account's library over (a forgotten password without the recovery key) no longer deletes the other accounts' photos, shared links and AI work in progress.
+- A request larger than the server takes is answered as too large instead of being read as empty.
+- The same upload finished twice at once is imported only once, and an import that fails keeps the uploaded file, so it can be tried again.
+- "Edit in batch" leaves out books in the Trash and numbers a series without gaps.
+- When a voice conversation in the reader ends, its last words stay, and long answers in books in non-Latin scripts no longer fail.
+- In the reader, search marks every match in a paragraph, not only the first, and a sideways swipe on a trackpad turns the pages of right-to-left books the right way.
+- After a long press on a book on a phone, the next tap is no longer lost.
+
 ## [0.16.0] - 2026-12-02
 
 ### Added

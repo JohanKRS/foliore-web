@@ -13,8 +13,6 @@ use PDO;
  */
 final class Migrator
 {
-    public const LATEST_VERSION = 19;
-
     public function __construct(
         private readonly PDO $pdo,
         private readonly string $migrationsDir,
@@ -50,9 +48,6 @@ final class Migrator
     public function migrate(): int
     {
         $current = $this->currentVersion();
-        if ($current === self::LATEST_VERSION && $this->isDefaultDir()) {
-            return 0;
-        }
         $pending = array_filter($this->available(), static fn (int $version): bool => $version > $current, ARRAY_FILTER_USE_KEY);
         if ($pending === []) {
             return 0;
@@ -77,17 +72,6 @@ final class Migrator
             });
         }
         return $applied;
-    }
-
-    private function isDefaultDir(): bool
-    {
-        $default = dirname(__DIR__, 2) . '/migrations';
-        if ($this->migrationsDir === $default) {
-            return true;
-        }
-        $realDir = realpath($this->migrationsDir);
-        $realDefault = realpath($default);
-        return $realDir !== false && $realDir === $realDefault;
     }
 
     private function backup(int $fromVersion): void

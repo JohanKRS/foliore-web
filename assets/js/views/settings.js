@@ -1,4 +1,4 @@
-import { html, useContext, useEffect, useRef, useState, applyTheme } from '../lib.js';
+import { html, Fragment, useContext, useEffect, useRef, useState, applyTheme } from '../lib.js';
 import { api, apiBinary } from '../api.js';
 import { errorText, language, t } from '../i18n.js';
 import {
@@ -49,6 +49,7 @@ export function SettingsView({ banner, bookCount = 0, trashCount = 0, onSignedOu
   const [settings, setSettings] = useState(null);
   const [error, setError] = useState(null);
   const [current, setCurrent] = useState(lastSection);
+  const opened = useRef(new Set());
 
   async function reload() {
     try {
@@ -121,8 +122,10 @@ export function SettingsView({ banner, bookCount = 0, trashCount = 0, onSignedOu
       render: () => [html`<${AboutSection} settings=${settings} />`, bookCount > 0 && html`<${PublicDomainLinks} />`].filter(Boolean) },
   ].filter(Boolean);
   const shown = groups.some((group) => group.id === current) ? current : groups[0].id;
-  // On desktop only mount the visible section so opening Settings does not fire 6 concurrent API calls.
-  const mounted = desktop ? groups.filter((group) => group.id === shown) : groups;
+  // On a computer a section is mounted the first time it is shown, not all at once, and then stays
+  // (hidden by the CSS), so what is typed in it, or an update running in it, goes on.
+  opened.current.add(shown);
+  const mounted = desktop ? groups.filter((group) => opened.current.has(group.id)) : groups;
 
   return page(html`
     <div class="settings-layout">
@@ -143,13 +146,14 @@ export function SettingsView({ banner, bookCount = 0, trashCount = 0, onSignedOu
       <div class="settings-groups">
         ${mounted.map((group, index) => {
           const parts = group.render();
-          return html`
+          // Keyed as a whole, so a section mounted later does not remount the ones after it.
+          return html`<${Fragment} key=${group.id}>
             ${index > 0 && html`<${Ornament} className="section-ornament between-groups" />`}
-            <div key=${group.id} class=${`settings-group ${group.id === shown ? 'current' : ''}`} data-section=${group.id}>
+            <div class=${`settings-group ${group.id === shown ? 'current' : ''}`} data-section=${group.id}>
               ${parts.map((part, partIndex) => html`
                 ${partIndex > 0 && html`<${Ornament} className="section-ornament" />`}
                 ${part}`)}
-            </div>`;
+            </div><//>`;
         })}
       </div>
     </div>`);

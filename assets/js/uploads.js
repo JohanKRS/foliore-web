@@ -8,13 +8,13 @@ import { ApiError, api, apiBinary } from './api.js';
 
 const RETRIES = 5;
 
-/** Lightweight format check so uploading/dropping EPUBs does not eagerly load convert.js. */
+// The Kindle files the server takes (UploadController::EXTENSIONS), as convert.js converts them.
+const KINDLE_FORMATS = ['mobi', 'azw3'];
+
+/** The file's format by its name, here so that adding EPUBs does not load convert.js. */
 export function ebookFormat(name) {
-  const lower = String(name || '').toLowerCase();
-  if (lower.endsWith('.epub')) return 'epub';
-  if (lower.endsWith('.mobi') || lower.endsWith('.prc')) return 'mobi';
-  if (lower.endsWith('.azw3') || lower.endsWith('.kf8') || lower.endsWith('.azw')) return 'azw3';
-  return null;
+  const extension = /\.([a-z0-9]+)$/i.exec(String(name || ''))?.[1]?.toLowerCase();
+  return extension === 'epub' || KINDLE_FORMATS.includes(extension) ? extension : null;
 }
 
 function pause(ms, signal) {
