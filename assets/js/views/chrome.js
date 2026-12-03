@@ -126,13 +126,14 @@ function SearchRow({ title, search }) {
 
 /**
  * The book page's top bar: Back on the left, the screen's name in the middle.
- * On a wide screen it is the same header as everywhere else, with the book's
- * actions on the right; onLeave may stop a move away (unsaved changes ask first).
+ * On a wide screen it is the same header as everywhere else, with Read in the
+ * middle (lead) and the book's actions on the right; onLeave may stop a move
+ * away (unsaved changes ask first).
  */
-export function BackChrome({ title, onBack, actions, onLeave }) {
+export function BackChrome({ title, onBack, actions, lead = null, onLeave }) {
   const wide = useWide();
   const chrome = useContext(ChromeContext);
-  if (wide && chrome) return html`<${WideChrome} page="book" title=${title} actions=${actions} onLeave=${onLeave} />`;
+  if (wide && chrome) return html`<${WideChrome} page="book" title=${title} actions=${actions} lead=${lead} onLeave=${onLeave} />`;
   return html`
     <header class="top-chrome back">
       <div class="top-chrome-row">
@@ -148,8 +149,9 @@ export function BackChrome({ title, onBack, actions, onLeave }) {
 
 /**
  * The wide header: Foliore, which also goes back to the library, the screen's
- * name (Settings, the Trash, a book), then on the right the library's search
- * field, Library, the screen's actions, the AI's work and the account's menu.
+ * name (Settings, the Trash, a book), the screen's main thing in the middle
+ * (the library's search, a book's Read), then on the right Library, the
+ * screen's actions, the AI's work and the account's menu.
  */
 function WideChrome({ page, title, actions, lead = null, children, onLeave, selection = null, back = '' }) {
   const chrome = useContext(ChromeContext);
@@ -323,11 +325,12 @@ function SteadyLabel({ text }) {
  * The wide header's text action, with no background: a link (href), a submit
  * button for a form (form) or a button (onClick). The hover makes it bold.
  */
-export function ChromeTextButton({ icon, label, href, form, onClick, disabled = false, danger = false }) {
+export function ChromeTextButton({ icon, label, href, form, onClick, disabled = false, danger = false, pill = false }) {
   const inside = html`<span class=${`icon icon-${icon}`} aria-hidden="true"></span><${SteadyLabel} text=${label} />`;
-  if (href) return html`<a class="chrome-text-button" href=${href}>${inside}</a>`;
+  const shape = pill ? 'chrome-pill-button' : '';
+  if (href) return html`<a class=${`chrome-text-button ${shape}`} href=${href}>${inside}</a>`;
   return html`
-    <button type=${form ? 'submit' : 'button'} form=${form} class=${`chrome-text-button ${danger ? 'danger' : ''}`}
+    <button type=${form ? 'submit' : 'button'} form=${form} class=${`chrome-text-button ${shape} ${danger ? 'danger' : ''}`}
       disabled=${disabled} onClick=${onClick}>${inside}</button>`;
 }
 

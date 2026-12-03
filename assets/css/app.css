@@ -2286,6 +2286,26 @@ button.ghost:hover {
     height: 18px;
   }
 
+  /* A book's Read (or Save) in the middle of the header: the search's pill, in the accent. */
+  .chrome-text-button.chrome-pill-button {
+    min-height: 40px;
+    height: 40px;
+    padding: 0 22px 0 18px;
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+    border-radius: 20px;
+    background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+    line-height: 38px;
+  }
+
+  .chrome-text-button.chrome-pill-button:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+  }
+
+  .chrome-text-button.chrome-pill-button:disabled {
+    border-color: color-mix(in srgb, var(--line) 85%, transparent);
+    background: var(--surface);
+  }
+
   .bottom-bar {
     display: none;
   }
@@ -4917,8 +4937,8 @@ a.tile.away .tile-text {
 .tile-title {
   font-family: var(--serif);
   font-weight: 600;
-  font-size: 15px;
-  line-height: 18px;
+  font-size: 16px;
+  line-height: 19px;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
