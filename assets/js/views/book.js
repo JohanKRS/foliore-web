@@ -564,19 +564,21 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     { icon: 'share', label: t('share.button'), onClick: share, disabled: working },
   ];
 
-  // On a computer the same actions sit in the header: Export, Share and Kindle as icons, then Read (or Save).
+  // On a computer Read (or Save) stands in the middle of the header, where the library's search is, and the rest
+  // are icons after Library: Read or not, then sending it out, from Kindle to the file itself.
+  const headerRead = dirty
+    ? html`<${ChromeTextButton} icon="save" label=${saveLabel} form=${formId} disabled=${working} pill />`
+    : html`<${ChromeTextButton} icon="read" label=${readLabel} href=${readHref} pill />`;
   const headerActions = html`
-    <${ChromeButton} icon="download" label=${exportLabel} disabled=${working} onClick=${downloadEpub} />
-    <${ChromeButton} icon="share" label=${t('share.button')} disabled=${working} onClick=${share} />
-    <${ChromeButton} icon="mail" label=${t('kindle.button')} disabled=${working} onClick=${sendKindle} />
     <${ChromeButton} icon=${finished ? 'done' : 'done-outline'} label=${finishedLabel} pressed=${finished}
       disabled=${working} onClick=${toggleFinished} />
-    ${dirty
-      ? html`<${ChromeTextButton} icon="save" label=${saveLabel} form=${formId} disabled=${working} />`
-      : html`<${ChromeTextButton} icon="read" label=${readLabel} href=${readHref} />`}`;
+    <${ChromeButton} icon="mail" label=${t('kindle.button')} disabled=${working} onClick=${sendKindle} />
+    <${ChromeButton} icon="share" label=${t('share.button')} disabled=${working} onClick=${share} />
+    <${ChromeButton} icon="download" label=${exportLabel} disabled=${working} onClick=${downloadEpub} />`;
 
   return html`
-    <${BackChrome} title=${t('edit.title')} onBack=${back} actions=${wide ? headerActions : null} onLeave=${leave} />
+    <${BackChrome} title=${t('edit.title')} onBack=${back} actions=${wide ? headerActions : null} lead=${wide ? headerRead : null}
+      onLeave=${leave} />
     <div class="book-page">
       <div class="book-side">
         <a class="book-cover" href=${readHref} aria-label=${t('book.openReader', { title: book.title })}>

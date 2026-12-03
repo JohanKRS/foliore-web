@@ -15,6 +15,8 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 - **On a computer, the library's search is always open in the middle of the header,** a field shaped as the account's pill (in a narrower window it stands just before Library); on the right come Library, Import, organizing, the AI's work and the account. "/" goes to it and Esc empties it.
 - **On a phone, the library's search takes the header's place, as choosing books does:** a button to close it and the field where the title was, coming in with the same short motion. The books no longer move down when it opens.
 - The ✦ of the AI's work is as far from the header's other icons as they are from each other, and has no round background under the mouse.
+- **On a computer, a book's Read (or Save, with changes not saved yet) stands in the middle of the header,** a pill in the accent where the library's search is; on the right come Library, Read or not, Kindle, Share, Export, the AI's work and the account.
+- **The titles under the covers in the library are a little larger** (16 px instead of 15).
 
 ## [0.16.1] - 2026-12-03
 
