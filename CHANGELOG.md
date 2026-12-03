@@ -12,6 +12,9 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 - **The library's filters and look open in a small window under their button,** like the AI's list, instead of a dialog over the page. Choices apply as they are made; a click outside, Esc or Back closes it.
 - **Marking books read or unread while choosing books keeps them chosen,** so they can be marked back at once. Books marked while a reading filter is on stay in view until the choosing ends.
+- **On a computer, the library's search is always open in the middle of the header,** a field shaped as the account's pill (in a narrower window it stands just before Library); on the right come Library, Import, organizing, the AI's work and the account. "/" goes to it and Esc empties it.
+- **On a phone, the library's search takes the header's place, as choosing books does:** a button to close it and the field where the title was, coming in with the same short motion. The books no longer move down when it opens.
+- The ✦ of the AI's work is as far from the header's other icons as they are from each other, and has no round background under the mouse.
 
 ## [0.16.1] - 2026-12-03
 

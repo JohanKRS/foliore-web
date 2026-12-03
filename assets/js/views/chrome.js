@@ -68,19 +68,24 @@ export function Ornament({ className = '' }) {
  * on a computer the selection's actions too (on a phone they are in the
  * bottom bar). selection: { title, hint, closeLabel, onClose, all, actions },
  * all and each action being { icon, label, onClick, disabled, pressed, danger }.
+ *
+ * On a phone a search takes the header over the same way: a button to close it
+ * and the field where the title was. search: { query, label, placeholder,
+ * closeLabel, inputRef, onInput, onClose }. lead is what comes before Library
+ * in the wide header (the library's search field).
  */
-export function TopChrome({ title, actions, children, page, selection = null }) {
+export function TopChrome({ title, actions, lead = null, children, page, selection = null, search = null }) {
   const wide = useWide();
   const chrome = useContext(ChromeContext);
-  // Coming back from a selection, the header's own row fades in instead of popping.
+  // Coming back from a selection or a search, the header's own row fades in instead of popping.
   const selected = useRef(false);
-  if (selection) selected.current = true;
-  const back = selected.current && !selection ? 'after-selection' : '';
+  if (selection || search) selected.current = true;
+  const back = selected.current && !selection && !search ? 'after-selection' : '';
   if (wide && chrome) {
-    return html`<${WideChrome} page=${page} title=${title} actions=${actions} selection=${selection} back=${back}>${children}<//>`;
+    return html`<${WideChrome} page=${page} title=${title} actions=${actions} lead=${lead} selection=${selection} back=${back}>${children}<//>`;
   }
   return html`
-    <header class=${`top-chrome ${page === 'library' ? 'on-library' : ''} ${selection ? 'selecting' : ''}`}>
+    <header class=${`top-chrome ${page === 'library' ? 'on-library' : ''} ${selection ? 'selecting' : search ? 'searching' : ''}`}>
       ${selection
         ? html`
           <div class="top-chrome-row selection-row" key="selection">
@@ -91,7 +96,9 @@ export function TopChrome({ title, actions, children, page, selection = null }) 
                 disabled=${selection.all.disabled} onClick=${selection.all.onClick} />
             </div>
           </div>`
-        : html`
+        : search
+          ? html`<${SearchRow} title=${title} search=${search} />`
+          : html`
           <div class=${`top-chrome-row ${back}`} key="title">
             <h1 class="chrome-title">${title}</h1>
             ${actions && html`<div class="chrome-actions">${actions}</div>`}
@@ -99,6 +106,22 @@ export function TopChrome({ title, actions, children, page, selection = null }) 
       ${children}
       <${Ornament} className="chrome-ornament" />
     </header>`;
+}
+
+/** The search's own header row: a button to close it, and the field where the title was. */
+function SearchRow({ title, search }) {
+  return html`
+    <div class="top-chrome-row selection-row search-row" key="search">
+      <h1 class="visually-hidden">${title}</h1>
+      <${ChromeButton} icon="close" label=${search.closeLabel} onClick=${search.onClose} />
+      <input ref=${search.inputRef} class="search-field" type="search" value=${search.query} placeholder=${search.placeholder}
+        aria-label=${search.label} autocomplete="off" spellcheck="false" onInput=${(event) => search.onInput(event.currentTarget.value)}
+        onKeyDown=${(event) => {
+          if (event.key !== 'Escape') return;
+          event.preventDefault();
+          search.onClose();
+        }} />
+    </div>`;
 }
 
 /**
@@ -125,10 +148,10 @@ export function BackChrome({ title, onBack, actions, onLeave }) {
 
 /**
  * The wide header: Foliore, which also goes back to the library, the screen's
- * name (Settings, the Trash, a book), then on the right Library, the screen's
- * actions and the account's menu.
+ * name (Settings, the Trash, a book), then on the right the library's search
+ * field, Library, the screen's actions, the AI's work and the account's menu.
  */
-function WideChrome({ page, title, actions, children, onLeave, selection = null, back = '' }) {
+function WideChrome({ page, title, actions, lead = null, children, onLeave, selection = null, back = '' }) {
   const chrome = useContext(ChromeContext);
   const go = (event, href) => {
     if (onLeave && onLeave(href)) event.preventDefault();
@@ -163,14 +186,14 @@ function WideChrome({ page, title, actions, children, onLeave, selection = null,
         </a>
         <h1 class=${library ? 'visually-hidden' : 'chrome-page-title'}>${title}</h1>
         <span class="chrome-spacer"></span>
+        ${lead && html`<div class="chrome-actions chrome-lead">${lead}</div>`}
         <nav class="app-tabs" aria-label=${t('nav.label')}>
           <a href="#/library" class=${`app-tab ${library ? 'active' : ''}`} aria-current=${library ? 'page' : undefined}
             onClick=${(event) => go(event, '#/library')}>
             <span class="icon icon-collection" aria-hidden="true"></span><${SteadyLabel} text=${t('nav.library')} />
           </a>
         </nav>
-        ${actions && html`<div class="chrome-actions">${actions}</div>`}
-        <${AiActivity} books=${chrome.books} onLeave=${onLeave} />
+        <div class="chrome-actions">${actions}<${AiActivity} books=${chrome.books} onLeave=${onLeave} /></div>
         <${AccountMenu} chrome=${chrome} page=${page} onLeave=${onLeave} />
       </div>
       ${children}

@@ -804,7 +804,9 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
 
   // Read by the keyboard shortcuts below, which are set up once.
   const latest = useRef({});
-  latest.current = { batch, visible, searching };
+  // On a phone the search opens in the header's row; on a computer its field is always in the header.
+  const searchOpen = searching || query !== '';
+  latest.current = { batch, visible, searching: searchOpen, wide };
 
   useEffect(() => {
     const key = (event) => {
@@ -820,8 +822,8 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
       // "/" jumps to the search box, as on many sites.
       if (event.key === '/') {
         event.preventDefault();
-        setSearching(true);
-        requestAnimationFrame(() => searchInput.current?.focus());
+        if (!latest.current.wide) setSearching(true);
+        requestAnimationFrame(() => searchInput.current?.select());
         return;
       }
       // Esc stops choosing books, then closes the search.
@@ -867,7 +869,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
   }
 
   function toggleSearch() {
-    if (searching) {
+    if (searchOpen) {
       setSearching(false);
       setQuery('');
     } else {
@@ -1069,10 +1071,39 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
   const showAll = () => changeOptions({ ...options, reading: 'all', series: 'all' });
 
   const hasBooks = Boolean(books && books.length > 0);
-  const headerActions = html`
-    ${hasBooks && html`<${OrganizeMenu} options=${options} onChange=${changeOptions} wide=${wide} />`}
-    ${hasBooks && html`<${ChromeButton} icon="search" label=${t('library.searchLabel')} pressed=${searching} onClick=${toggleSearch} />`}
-    <${ChromeButton} icon="add" label=${t('library.import')} onClick=${pickFiles} />`;
+  const organizeButton = hasBooks && html`<${OrganizeMenu} options=${options} onChange=${changeOptions} wide=${wide} />`;
+  const searchButton = hasBooks && html`<${ChromeButton} icon="search" label=${t('library.searchLabel')} onClick=${toggleSearch} />`;
+  const importButton = html`<${ChromeButton} icon="add" label=${t('library.import')} onClick=${pickFiles} />`;
+  // On a computer the search is a field always open before Library, shaped as the account's pill; Esc empties it.
+  const searchField = hasBooks && html`
+    <label class="search-pill">
+      <span class="icon icon-search" aria-hidden="true"></span>
+      <input ref=${searchInput} type="search" value=${query} placeholder=${t('library.searchPlaceholder')} aria-label=${t('library.searchLabel')}
+        autocomplete="off" spellcheck="false" onInput=${(event) => setQuery(event.currentTarget.value)}
+        onKeyDown=${(event) => {
+          if (event.key !== 'Escape') return;
+          event.preventDefault();
+          if (query) setQuery('');
+          else event.currentTarget.blur();
+        }} />
+      ${query && html`
+        <button type="button" class="search-pill-clear" aria-label=${t('library.clearSearch')} title=${t('library.clearSearch')}
+          onClick=${() => { setQuery(''); searchInput.current?.focus(); }}>
+          <span class="icon icon-close" aria-hidden="true"></span>
+        </button>`}
+    </label>`;
+  // On a computer Import comes before the organizing (see WideChrome).
+  const headerActions = wide ? html`${importButton}${organizeButton}` : html`${organizeButton}${searchButton}${importButton}`;
+  // Searching on a phone, the field takes the header's row, as choosing books does.
+  const search = hasBooks && !wide && searchOpen && {
+    query,
+    label: t('library.searchLabel'),
+    placeholder: t('library.searchPlaceholder'),
+    closeLabel: t('library.clearSearch'),
+    inputRef: searchInput,
+    onInput: setQuery,
+    onClose: toggleSearch,
+  };
 
   // While books are being chosen the header counts them and the bars hold what to do with them (see TopChrome).
   const none = selected.size === 0;
@@ -1103,18 +1134,8 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
   };
 
   return html`
-    <${TopChrome} title="Foliore" page="library" actions=${headerActions} selection=${selection || null}>
-      ${hasBooks && searching && html`
-        <div class="chrome-search">
-          <input ref=${searchInput} type="search" value=${query} placeholder=${t('library.searchPlaceholder')}
-            aria-label=${t('library.searchLabel')} onInput=${(event) => setQuery(event.currentTarget.value)}
-            onKeyDown=${(event) => { if (event.key === 'Escape') toggleSearch(); }} />
-          <button type="button" class="icon-button" aria-label=${t('library.clearSearch')} title=${t('library.clearSearch')}
-            onClick=${toggleSearch}>
-            <span class="icon icon-close" aria-hidden="true"></span>
-          </button>
-        </div>`}
-    <//>
+    <${TopChrome} title="Foliore" page="library" actions=${headerActions} lead=${wide ? searchField : null}
+      selection=${selection || null} search=${search || null} />
     <section class="page-body library">
       <input ref=${fileInput} type="file" multiple accept=".epub,.mobi,.azw3,application/epub+zip,application/x-mobipocket-ebook,application/vnd.amazon.ebook" class="visually-hidden"
         tabindex="-1" aria-hidden="true" onChange=${filesChosen} />
@@ -1129,7 +1150,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
       ${books && books.length === 0 && html`<${EmptyLibrary} onPick=${pickFiles} />`}
 
       ${hasBooks && html`
-        ${wide && !batch && !searching && html`<${ContinueShelf} books=${books} />`}
+        ${wide && !batch && !searchOpen && html`<${ContinueShelf} books=${books} />`}
         ${filters.length > 0 && html`
           <p class="filters-line">
             ${t('library.filteredBy', { filters: filters.join(', ') })}
