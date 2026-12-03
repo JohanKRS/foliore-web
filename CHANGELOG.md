@@ -2,14 +2,17 @@
 
 All notable changes to Foliore Web are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.17.1] - 2026-12-03
 
 ### Changed
 
 - **The AI's conversations keep what was applied from them.** Back in a conversation whose cover was used, the cover shows as applied and **Use cover** reads **Cover applied** until another version is chosen; a series' covers used show as applied and are not ticked again; a preview saved with the book reads **Preview applied**; and books of a batch whose previews were saved show as applied and are left out of **Apply**. Something new from the AI (a new preview, a book changed in the conversation, a cover drawn again) can be applied as before.
-
 - **Closing the AI's fill-in or series covers closes Edit too.** Opened from Edit on the chosen books, they used to bring Edit back when closed; now you land on the library, with the books still chosen.
 - **Series covers start with one set,** instead of two. More can still be chosen before drawing.
+
+### Fixed
+
+- A conversation with the AI opened again on a phone no longer shows an unread answer on its Conversation tab.
 
 ## [0.17.0] - 2026-12-03
 
