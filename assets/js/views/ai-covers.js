@@ -19,19 +19,20 @@ import { AddImageButton, MAX_PASTED, PastedImages, pasteHandlers, usePasted } fr
 export const COVERS_AT_ONCE = 2;
 /** The style tags (CoverDesign::TAGS), which mix. */
 const TAGS = [
-  'classic', 'retro', 'victorian', 'artnouveau', 'artdeco', 'bauhaus', 'constructivist', 'modernist',
-  'retrofuturist', 'popart', 'psychedelic', 'brutalist', 'pulp', 'gothic', 'noir', 'typographic',
-  'illustrated', 'painterly', 'watercolour', 'lineart', 'printmaking', 'woodblock', 'risograph', 'collage',
-  'papercut', 'photographic', 'cinematic', 'botanical', 'cartographic', 'minimal', 'abstract', 'surreal',
-  'playful', 'pastel', 'monochrome', 'neon',
+  'classic', 'editorial', 'clothbound', 'letterpress', 'retro', 'victorian', 'baroque', 'illuminated',
+  'artnouveau', 'artdeco', 'bauhaus', 'constructivist', 'modernist', 'retrofuturist', 'popart', 'psychedelic',
+  'brutalist', 'pulp', 'gothic', 'noir', 'typographic', 'illustrated', 'painterly', 'impressionist',
+  'expressionist', 'gouache', 'watercolour', 'charcoal', 'lineart', 'printmaking', 'screenprint', 'woodblock',
+  'risograph', 'folkart', 'stainedglass', 'collage', 'papercut', 'photographic', 'cinematic', 'botanical',
+  'cartographic', 'minimal', 'abstract', 'surreal', 'playful', 'pastel', 'monochrome', 'neon',
 ];
 const COUNTS = [1, 2, 3, 4];
 
-// The tags, notes and counts stay as chosen while the page is open, for one book and for a series.
-const kept = { tags: [], notes: '', versions: 2, sets: 2 };
+// The tags, notes, cohesion and counts stay as chosen while the page is open, for one book and for a series.
+const kept = { tags: [], notes: '', versions: 2, sets: 2, cohesion: 'collection' };
 
 export function resetCoverChoices() {
-  Object.assign(kept, { tags: [], notes: '', versions: 2, sets: 2 });
+  Object.assign(kept, { tags: [], notes: '', versions: 2, sets: 2, cohesion: 'collection' });
   briefs.clear();
   keptScale = '1';
 }
@@ -186,11 +187,31 @@ function useBalancedRows(row, key) {
 
 export function CoverStyle({ id, choices, onChange, disabled, pasted = null }) {
   const [open, setOpen] = useState(true);
+  const [tip, setTip] = useState(null);
+  const [lastTag, setLastTag] = useState(null);
+  const bodyRef = useRef(null);
   const tagRow = useRef(null);
   const breaks = useBalancedRows(tagRow, `${open}/${choices.tags.join()}`);
-  const toggle = (key) => onChange({ tags: choices.tags.includes(key) ? choices.tags.filter((tag) => tag !== key) : [...choices.tags, key] });
+  const toggle = (key) => {
+    setLastTag(key);
+    onChange({ tags: choices.tags.includes(key) ? choices.tags.filter((tag) => tag !== key) : [...choices.tags, key] });
+  };
+  const showTip = (key, element) => {
+    const body = bodyRef.current;
+    if (!body || !element) return;
+    const bodyRect = body.getBoundingClientRect();
+    const rect = element.getBoundingClientRect();
+    const center = rect.left - bodyRect.left + rect.width / 2;
+    const half = Math.min(136, Math.max(80, bodyRect.width / 2 - 8));
+    const left = Math.max(half, Math.min(bodyRect.width - half, center));
+    const top = rect.top - bodyRect.top;
+    const below = top < 72;
+    setTip({ key, left, y: below ? rect.bottom - bodyRect.top + 8 : top - 8, below });
+  };
+  const hideTip = (key) => setTip((current) => (current && current.key === key ? null : current));
   const summary = [...choices.tags.map((key) => t(`ai.tag.${key}`)), choices.notes.trim() ? t('ai.withNotes') : null,
     pasted && pasted.images.length ? t('ai.withImages', { count: pasted.images.length }) : null].filter(Boolean).join(', ');
+  const captionKey = lastTag && choices.tags.includes(lastTag) ? lastTag : choices.tags[choices.tags.length - 1] || null;
   return html`
     <section class="cover-style">
       <button type="button" class="cover-style-toggle" aria-expanded=${open} aria-controls=${`${id}-style`} onClick=${() => setOpen(!open)}>
@@ -200,17 +221,32 @@ export function CoverStyle({ id, choices, onChange, disabled, pasted = null }) {
         <span class=${`icon ${open ? 'icon-expand-less' : 'icon-expand-more'}`} aria-hidden="true"></span>
       </button>
       ${open && html`
-        <div id=${`${id}-style`} class="cover-style-body">
+        <div id=${`${id}-style`} class="cover-style-body" ref=${bodyRef} onMouseLeave=${() => setTip(null)}>
           <div class="style-tags" role="group" aria-label=${t('ai.styleHeading')} ref=${tagRow}>
             ${TAGS.map((key, index) => {
               const on = choices.tags.includes(key);
+              const activeTip = tip && tip.key === key;
               return html`
                 ${breaks.has(index) && html`<span key=${`break-${key}`} class="style-break" aria-hidden="true"></span>`}
-                <button type="button" key=${key} class="style-tag" aria-pressed=${on} disabled=${disabled} onClick=${() => toggle(key)}>
+                <button type="button" key=${key} class="style-tag" aria-pressed=${on} disabled=${disabled}
+                  aria-describedby=${activeTip ? `${id}-tag-tip` : undefined}
+                  onMouseEnter=${(event) => showTip(key, event.currentTarget)}
+                  onMouseLeave=${() => hideTip(key)}
+                  onFocus=${(event) => showTip(key, event.currentTarget)}
+                  onBlur=${() => hideTip(key)}
+                  onClick=${() => toggle(key)}>
                   ${on && html`<span class="icon icon-check" aria-hidden="true"></span>`}${t(`ai.tag.${key}`)}
                 </button>`;
             })}
           </div>
+          ${tip && html`
+            <div id=${`${id}-tag-tip`} role="tooltip" class=${`style-tooltip ${tip.below ? 'below' : ''}`}
+              style=${{ left: `${tip.left}px`, top: `${tip.y}px` }}>
+              <strong>${t(`ai.tag.${tip.key}`)}</strong>
+              <span>${t(`ai.tagHint.${tip.key}`)}</span>
+            </div>`}
+          ${captionKey && html`
+            <p class="style-tag-caption"><strong>${t(`ai.tag.${captionKey}`)}:</strong> ${t(`ai.tagHint.${captionKey}`)}</p>`}
           <div class="field">
             <label for=${`${id}-notes`}>${t('ai.notesLabel')}</label>
             <div class=${pasted ? 'notes-box' : ''} ...${pasted ? pasteHandlers(pasted, disabled) : {}}>

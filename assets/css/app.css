@@ -6436,6 +6436,7 @@ a.tile.away .tile-text {
 }
 
 .cover-style-body {
+  position: relative;
   padding-bottom: 0.85rem;
 }
 
@@ -6535,6 +6536,63 @@ a.tile.away .tile-text {
   outline-offset: 1px;
 }
 
+.style-tooltip {
+  position: absolute;
+  z-index: 20;
+  width: max-content;
+  max-width: min(272px, calc(100% - 16px));
+  padding: 0.5rem 0.7rem;
+  border: 1px solid color-mix(in srgb, var(--line) 90%, transparent);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  font-size: 13px;
+  line-height: 1.4;
+  pointer-events: none;
+  transform: translate(-50%, -100%);
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.style-tooltip.below {
+  transform: translate(-50%, 0);
+}
+
+.style-tooltip strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--primary);
+}
+
+.style-tooltip span {
+  color: var(--ink);
+}
+
+.style-tag-caption {
+  display: none;
+  margin: 0.45rem 0 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.style-tag-caption strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+@media (hover: none) {
+  .style-tooltip {
+    display: none;
+  }
+
+  .style-tag-caption {
+    display: block;
+  }
+}
+
 .cover-style .field {
   margin: 0.85rem 0 0;
 }
@@ -6549,6 +6607,22 @@ a.tile.away .tile-text {
 
 .cover-changes {
   margin: 0.25rem 0 0.5rem;
+}
+
+.cover-cohesion {
+  margin: 0.75rem 0 0.9rem;
+}
+
+.cover-cohesion .choices {
+  margin: 0;
+}
+
+.cover-cohesion fieldset:disabled .segmented {
+  opacity: 0.5;
+}
+
+.cover-cohesion .hint {
+  margin: 0.35rem 0 0;
 }
 
 .cover-count {

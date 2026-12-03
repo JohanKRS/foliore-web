@@ -8,7 +8,7 @@ import { api } from '../api.js';
 import { t } from '../i18n.js';
 import { authorsLabel, coverUrl, seriesLabel } from '../format.js';
 import { loadDetails, rememberDetails } from '../books.js';
-import { Dialog } from './common.js';
+import { ChoiceGroup, Dialog } from './common.js';
 import { Cover } from './library.js';
 import { AiChat, ChatTabs, useChatBeside } from './ai-chat.js';
 import {
@@ -577,7 +577,7 @@ export function AiSeriesCoversDialog({ books, conversationId = null, onDone, onC
   /** New sets from the options, before the ones drawn; the conversation shows them too. */
   async function generate() {
     await send('generate', {
-      books: await details(), titles, sets: choices.sets, ...styleOf(choices, pasted), picked: references.chosen,
+      books: await details(), titles, sets: choices.sets, cohesion: choices.cohesion, ...styleOf(choices, pasted), picked: references.chosen,
     });
   }
 
@@ -595,7 +595,7 @@ export function AiSeriesCoversDialog({ books, conversationId = null, onDone, onC
     setMessage('');
     setSendError(null);
     try {
-      await act('ask', { text, images, titles, style: styleOf(choices, pasted), picked: references.chosen });
+      await act('ask', { text, images, titles, cohesion: choices.cohesion, style: styleOf(choices, pasted), picked: references.chosen });
     } catch (failure) {
       if (!alive.current) return;
       setMessage(text);
@@ -699,6 +699,15 @@ export function AiSeriesCoversDialog({ books, conversationId = null, onDone, onC
       ${shownError && html`<${AiError} error=${shownError} />`}
       <${SeriesReferences} references=${references} disabled=${working} />
       <${CoverStyle} id="series-cover" choices=${choices} onChange=${change} disabled=${working} pasted=${pasted} />
+      <div class="cover-cohesion">
+        <${ChoiceGroup} name="cover-cohesion" label=${t('aiBatch.cohesionLabel')} value=${choices.cohesion} disabled=${working}
+          onChange=${(cohesion) => change({ cohesion })}
+          options=${[
+            { value: 'collection', label: t('aiBatch.cohesionCollection') },
+            { value: 'uniform', label: t('aiBatch.cohesionUniform') },
+          ]} />
+        <p class="hint">${t(choices.cohesion === 'uniform' ? 'aiBatch.cohesionUniformHint' : 'aiBatch.cohesionCollectionHint')}</p>
+      </div>
       <${CountPicker} name="cover-sets" label=${t('aiBatch.setsLabel')} value=${choices.sets} disabled=${working}
         onChange=${(count) => change({ sets: count })} />
 
