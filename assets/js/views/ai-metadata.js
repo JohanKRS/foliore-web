@@ -1,14 +1,15 @@
 // The AI tab of the metadata dialog: a preview of the book's details, filled
 // and checked on the web from what is in the editor, and a conversation
 // beside it to ask about it or change it. Applying the preview puts every
-// field into the editor; saving keeps them.
+// field into the editor; saving keeps them, and the conversation then keeps
+// that it was applied, so the same preview is not offered again.
 
 import { html, useEffect, useRef, useState } from '../lib.js';
 import { t } from '../i18n.js';
 import { Dialog } from './common.js';
 import { AiDataNotice, AiError, AiWorking, MetadataNotes, PreviewRows, StylePicks, changedFields, useLibraryPicks, useMetadataNotes } from './ai.js';
 import { AiChat, ChatTabs, useChatBeside } from './ai-chat.js';
-import { asError, useConversation } from '../conversations.js';
+import { asError, markApplied, useConversation } from '../conversations.js';
 
 /** The fields an answer changed, from the preview before it. */
 const fieldsOf = (entry) => (entry.preview && entry.before ? changedFields(entry.before, entry.preview) : []);
@@ -25,7 +26,7 @@ export function AiMetadataDialog({ title, header, bookId, draft, conversationId 
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
   // The preview and the conversation are kept on the server, which fills and answers while the dialog is closed.
-  const { view, act, loading } = useConversation('metadata', [bookId], { id: conversationId });
+  const { conversation: kept, view, act, loading } = useConversation('metadata', [bookId], { id: conversationId });
   const preview = view ? view.preview : null;
   const chat = view ? view.chat : null;
   const running = Boolean(view && view.busy === 'preview');
@@ -33,6 +34,8 @@ export function AiMetadataDialog({ title, header, bookId, draft, conversationId 
   // The fields the last answer changed, marked in the preview until the next one.
   const last = chat ? [...chat.log].reverse().find((entry) => entry.kind === 'preview' || (entry.kind === 'assistant' && entry.preview)) : null;
   const changed = last && last.kind === 'assistant' ? new Set(changedFields(last.before, last.preview)) : null;
+  // The preview shown was saved with the book already: it is not offered again until the AI brings another.
+  const applied = Boolean(view && view.applied);
 
   const showTab = (key) => {
     setTab(key);
@@ -42,6 +45,8 @@ export function AiMetadataDialog({ title, header, bookId, draft, conversationId 
   // An answer that came while the preview was in sight is counted on the conversation's tab.
   const said = useRef(null);
   useEffect(() => {
+    // A conversation opened again starts counting once it is here: what it already holds is not new.
+    if (loading) return;
     const count = chat ? chat.log.filter((entry) => entry.kind !== 'user').length : 0;
     if (said.current !== null && count > said.current && !beside && tab !== 'chat') setUnread((now) => now + count - said.current);
     said.current = count;
@@ -130,8 +135,9 @@ export function AiMetadataDialog({ title, header, bookId, draft, conversationId 
             </button>`}
           ${ready
             ? html`
-              <button type="button" class="button primary" onClick=${() => onApply(preview)}>
-                <span class="icon icon-check" aria-hidden="true"></span>${t('ai.applyPreview')}
+              <button type="button" class="button primary" disabled=${applied}
+                onClick=${() => onApply(preview, kept && last ? () => markApplied(kept.id, { key: last.key }).catch(() => {}) : null)}>
+                <span class="icon icon-check" aria-hidden="true"></span>${applied ? t('ai.previewApplied') : t('ai.applyPreview')}
               </button>`
             : html`
               <button type="button" class="button primary" disabled=${working || loading} onClick=${generate}>

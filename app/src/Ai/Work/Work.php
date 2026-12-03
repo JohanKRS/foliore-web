@@ -72,6 +72,16 @@ abstract class Work
     /** What the page shows of the conversation. */
     abstract public function view(array $state): array;
 
+    /**
+     * What the person applied from the conversation (a cover used, a preview
+     * saved), kept with it: the page then shows it as applied and does not
+     * offer it again until the AI brings something new.
+     */
+    public function markApplied(array $state, array $data): array
+    {
+        throw new HttpError(400, 'invalid_field', 'Unknown action.', ['field' => 'action']);
+    }
+
     /** What the page shows as under way, as it used to keep it (busy, running…); null when nothing is. */
     abstract protected function busy(array $state): mixed;
 
@@ -360,6 +370,12 @@ abstract class Work
         $all = array_values(array_unique([...($style['images'] ?? []), ...$images]));
         $style['images'] = $all === [] ? null : array_slice($all, -CoverDesign::MAX_PASTED);
         return $style;
+    }
+
+    /** What a preview was when it was applied, to tell whether it is still what the conversation shows. */
+    protected static function digest(array $preview): string
+    {
+        return sha1(json_encode($preview, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     }
 
     /** Leaves out the keys whose value is null, as the page's JSON did. */

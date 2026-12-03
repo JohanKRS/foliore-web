@@ -15,7 +15,7 @@ import {
   AiDataNotice, AiError, AiWorking, MetadataNotes, PREVIEW_ROWS, StylePicks, useLibraryPicks, useMetadataNotes,
 } from './ai.js';
 import {
-  CountPicker, CoverStyle, ReviewLine, SeriesReferences, candidateUrl, myMessage, reviewLabel, styleOf,
+  AppliedBadge, CountPicker, CoverStyle, ReviewLine, SeriesReferences, candidateUrl, myMessage, reviewLabel, styleOf,
   useCoverChoices, useSeriesReferences,
 } from './ai-covers.js';
 import { Lightbox, ZoomButton } from './lightbox.js';
@@ -106,16 +106,18 @@ function BookThumb({ book }) {
 }
 
 /** One book of the batch: what the AI would set, and on request each field next to what it has now. */
-function BatchBookPreview({ book, result, started, waiting, included, open, touched, disabled, onInclude, onOpen }) {
+function BatchBookPreview({ book, result, started, waiting, included, applied, open, touched, disabled, onInclude, onOpen }) {
   const preview = result?.preview;
   const changed = preview ? changedFields(result.current, preview) : [];
   const shown = preview || book;
   const line = [authorsLabel(shown.authors), seriesLabel(shown)].filter(Boolean).join(' · ');
+  // A preview saved already is not offered again: the AI has to bring the book again first.
+  const offered = Boolean(preview) && changed.length > 0 && !applied;
   return html`
-    <li id=${`batch-book-${book.id}`} class=${`batch-book ${started ? '' : 'listed'} ${preview && (!included || !changed.length) ? 'left-out' : ''} ${open ? 'open' : ''} ${touched ? 'chat-touched' : ''}`}>
+    <li id=${`batch-book-${book.id}`} class=${`batch-book ${started ? '' : 'listed'} ${preview && (!included || !offered) ? 'left-out' : ''} ${open ? 'open' : ''} ${touched ? 'chat-touched' : ''}`}>
       ${started && html`
         <label class="batch-book-pick" title=${t('aiBatch.include', { title: shown.title })}>
-          <input type="checkbox" checked=${Boolean(preview) && included && changed.length > 0} disabled=${!preview || !changed.length || disabled}
+          <input type="checkbox" checked=${offered && included} disabled=${!offered || disabled}
             aria-label=${t('aiBatch.include', { title: shown.title })} onChange=${() => onInclude(book.id)} />
         </label>`}
       <${BookThumb} book=${book} />
@@ -126,10 +128,13 @@ function BatchBookPreview({ book, result, started, waiting, included, open, touc
         ${result && !preview && html`<p class="small error-text">${t('aiBatch.noPreview')}</p>`}
         ${preview && preview.tags.length > 0 && html`<p class="small batch-book-tags">${preview.tags.join(', ')}</p>`}
         ${preview && html`
-          <button type="button" class="link-button batch-book-toggle" aria-expanded=${open} onClick=${() => onOpen(book.id)}>
-            ${changed.length ? t('aiBatch.changes', { count: changed.length }) : t('aiBatch.noChanges')}
-            <span class=${`icon ${open ? 'icon-expand-less' : 'icon-expand-more'}`} aria-hidden="true"></span>
-          </button>`}
+          <span class="batch-book-state">
+            <button type="button" class="link-button batch-book-toggle" aria-expanded=${open} onClick=${() => onOpen(book.id)}>
+              ${changed.length ? t('aiBatch.changes', { count: changed.length }) : t('aiBatch.noChanges')}
+              <span class=${`icon ${open ? 'icon-expand-less' : 'icon-expand-more'}`} aria-hidden="true"></span>
+            </button>
+            ${applied && html`<span class="batch-book-applied"><span class="icon icon-check" aria-hidden="true"></span>${t('aiBatch.applied')}</span>`}
+          </span>`}
       </div>
       ${preview && open && html`
         <dl class="ai-preview batch-diff">
@@ -190,6 +195,8 @@ export function AiBatchFillDialog({ books, conversationId = null, onDone, onClos
   const running = view && view.busy && typeof view.busy === 'object' ? view.busy : null;
   const asking = Boolean(view && view.busy === 'chat');
   const included = { has: (id) => !excluded.has(id) };
+  // The books whose previews were saved from this conversation, as they are now.
+  const appliedIds = useMemo(() => new Set(view ? view.applied || [] : []), [view?.applied]);
   const lastEntry = chat && chat.log.length ? chat.log[chat.log.length - 1] : null;
   // The changes of an answer: each book it brought whole, with the fields it changed.
   const changesOf = (entry) => entry.books.map((item) => ({ id: item.id, fields: changedFields(entry.before[item.id] || item.preview, item.preview) }))
@@ -205,6 +212,8 @@ export function AiBatchFillDialog({ books, conversationId = null, onDone, onClos
   // An answer that came while the books were in sight is counted on the conversation's tab; the books it changed open, and are kept.
   const said = useRef(null);
   useEffect(() => {
+    // A conversation opened again starts counting once it is here: what it already holds is not new.
+    if (loading) return;
     const log = chat ? chat.log : [];
     const count = log.filter((entry) => entry.kind !== 'user').length;
     if (said.current !== null && count > said.current) {
@@ -281,29 +290,35 @@ export function AiBatchFillDialog({ books, conversationId = null, onDone, onClos
     setTimeout(() => document.getElementById(`batch-book-${id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60);
   }
 
-  /** The books the person kept whose preview changes something. */
+  /** The books the person kept whose preview changes something, and was not saved already. */
   const applicable = useMemo(() => ordered.filter((book) => {
     const result = results.get(book.id);
-    return !excluded.has(book.id) && result?.preview && changedFields(result.current, result.preview).length > 0;
-  }), [ordered, results, excluded]);
+    return !excluded.has(book.id) && !appliedIds.has(book.id) && result?.preview && changedFields(result.current, result.preview).length > 0;
+  }), [ordered, results, excluded, appliedIds]);
 
   async function apply() {
     const chosen = applicable;
+    const done = [];
     setError(null);
+    // The books saved are kept as applied in the conversation, so they are not offered again.
+    const keep = () => (done.length ? act('applied', { books: done }).catch(() => {}) : null);
     for (let index = 0; index < chosen.length; index += 1) {
       setApplying({ done: index, total: chosen.length });
       try {
         const result = await api('books/update', { id: chosen[index].id, metadata: metadataOf(results.get(chosen[index].id).preview) });
         rememberDetails(result.book);
         saved.current += 1;
+        done.push(chosen[index].id);
         setExcluded((current) => new Set([...current, chosen[index].id]));
       } catch (failure) {
+        await keep();
         if (!alive.current) return;
         setError(failure);
         setApplying(null);
         return;
       }
     }
+    await keep();
     onDone(saved.current);
   }
 
@@ -318,6 +333,8 @@ export function AiBatchFillDialog({ books, conversationId = null, onDone, onClos
   const started = results.size > 0 || running;
   const missing = ordered.filter((book) => results.has(book.id) && !results.get(book.id).preview).map((book) => book.id);
   const kept = applicable.length;
+  // Nothing left to save, and what was saved came from here: the button says so.
+  const allApplied = kept === 0 && ordered.some((book) => appliedIds.has(book.id));
   // Once filled in, the books show in the order of their new series and numbers.
   const shown = useMemo(() => (running ? ordered : inSets(ordered.map((book) => {
     const preview = results.get(book.id)?.preview;
@@ -372,7 +389,7 @@ export function AiBatchFillDialog({ books, conversationId = null, onDone, onClos
         ${shown.map((book) => html`
           <${BatchBookPreview} key=${book.id} book=${book} result=${results.get(book.id)} started=${Boolean(started)}
             waiting=${Boolean(running) && !results.has(book.id)}
-            included=${included.has(book.id)} open=${open.has(book.id)} touched=${touched.has(book.id)} disabled=${working}
+            included=${included.has(book.id)} applied=${appliedIds.has(book.id)} open=${open.has(book.id)} touched=${touched.has(book.id)} disabled=${working}
             onInclude=${toggle(setExcluded)} onOpen=${toggle(setOpen)} />`)}
       </ul>
 
@@ -389,7 +406,7 @@ export function AiBatchFillDialog({ books, conversationId = null, onDone, onClos
         ${started && !running
           ? html`
             <button type="button" class="button primary" disabled=${working || kept === 0} onClick=${apply}>
-              <span class="icon icon-check" aria-hidden="true"></span>${kept ? t('aiBatch.apply', { count: kept }) : t('action.apply')}
+              <span class="icon icon-check" aria-hidden="true"></span>${kept ? t('aiBatch.apply', { count: kept }) : allApplied ? t('aiBatch.applied') : t('action.apply')}
             </button>`
           : html`
             <button type="button" class="button primary" disabled=${working || loading} onClick=${() => generate(ordered.map((book) => book.id))}>
@@ -419,7 +436,7 @@ async function coverDraft(book) {
   };
 }
 
-function CoverTile({ book, tile, label, note, status, selected, disabled, onSelect, onRedo, onZoom }) {
+function CoverTile({ book, tile, label, note, status, selected, applied = false, disabled, onSelect, onRedo, onZoom }) {
   const candidate = tile?.candidate;
   return html`
     <div class="series-cover">
@@ -430,7 +447,9 @@ function CoverTile({ book, tile, label, note, status, selected, disabled, onSele
             ${candidate
               ? html`<img src=${candidateUrl(book.id, candidate)} alt=${label} />`
               : html`<span class="cover-option-empty"><strong>${label}</strong><span>${status ?? note}</span></span>`}
-            ${selected && html`<span class="cover-option-badge">${t('ai.optionSelected')}</span>`}
+            ${applied
+              ? html`<${AppliedBadge} />`
+              : selected && html`<span class="cover-option-badge">${t('ai.optionSelected')}</span>`}
           </span>
           <span class="cover-option-label">${label}</span>
           ${note && html`<span class="cover-option-note">${note}</span>`}
@@ -511,6 +530,9 @@ export function AiSeriesCoversDialog({ books, conversationId = null, onDone, onC
   const references = useSeriesReferences(sorted.map((book) => book.id), sorted.find((book) => book.seriesName)?.seriesName);
   const sets = view ? view.sets : [];
   const chat = view ? view.chat : null;
+  // The cover used for each book from this conversation, kept with it: those are not offered again.
+  const appliedCovers = view && view.applied ? view.applied : {};
+  const isApplied = (entry, book) => Boolean(entry.tiles[book.id]?.candidate) && appliedCovers[book.id] === entry.tiles[book.id].candidate.id;
   const [chosen, setChosen] = useState(null);
   const [left, setLeft] = useState(() => new Set());
   const [saving, setSaving] = useState(null);
@@ -539,9 +561,22 @@ export function AiSeriesCoversDialog({ books, conversationId = null, onDone, onC
     if (key === 'chat') setUnread(0);
   };
 
-  // The first set whose first cover is drawn is chosen, until the person chooses one.
+  // The first set whose first cover is drawn is chosen, until the person chooses one. A conversation opened again
+  // whose covers were used shows the set they came from, with nothing else ticked: nothing is used without a choice.
+  const opened = useRef(false);
   useEffect(() => {
-    if (!first || (chosen && sets.some((entry) => entry.key === chosen))) return;
+    if (!first || !view) return;
+    if (!opened.current && sets.length) {
+      opened.current = true;
+      const used = sets.map((entry) => [entry, ordered.filter((book) => isApplied(entry, book)).length])
+        .filter(([, count]) => count > 0).sort((a, b) => b[1] - a[1])[0];
+      if (used) {
+        setChosen(used[0].key);
+        setLeft(new Set(ordered.filter((book) => !isApplied(used[0], book)).map((book) => book.id)));
+        return;
+      }
+    }
+    if (chosen && sets.some((entry) => entry.key === chosen)) return;
     const ready = sets.find((entry) => entry.tiles[first.id]?.state === 'done');
     if (ready) setChosen(ready.key);
   }, [view]);
@@ -549,6 +584,8 @@ export function AiSeriesCoversDialog({ books, conversationId = null, onDone, onC
   // An answer that came while the covers were in sight is counted on the conversation's tab.
   const said = useRef(null);
   useEffect(() => {
+    // A conversation opened again starts counting once it is here: what it already holds is not new.
+    if (loading) return;
     const count = chat ? chat.log.filter((entry) => entry.kind !== 'user').length : 0;
     if (said.current !== null && count > said.current && !beside && tab !== 'chat') setUnread((now) => now + count - said.current);
     said.current = count;
@@ -610,6 +647,8 @@ export function AiSeriesCoversDialog({ books, conversationId = null, onDone, onC
       setLeft(new Set());
       return;
     }
+    // A cover used already stays as it is: it is not used again.
+    if (isApplied(entry, book)) return;
     setLeft((current) => {
       const next = new Set(current);
       if (next.has(book.id)) next.delete(book.id);
@@ -619,10 +658,15 @@ export function AiSeriesCoversDialog({ books, conversationId = null, onDone, onC
   }
 
   const chosenSet = sets.find((entry) => entry.key === chosen);
-  const toUse = chosenSet ? ordered.filter((book) => chosenSet.tiles[book.id]?.candidate && !left.has(book.id)) : [];
+  const toUse = chosenSet ? ordered.filter((book) => chosenSet.tiles[book.id]?.candidate && !left.has(book.id) && !isApplied(chosenSet, book)) : [];
+  // Every cover of the set that was used came from here, and nothing else is ticked.
+  const setApplied = Boolean(chosenSet) && toUse.length === 0 && ordered.some((book) => isApplied(chosenSet, book));
 
   async function use() {
+    const used = {};
     setError(null);
+    // The covers used are kept as applied in the conversation, so they are not offered again.
+    const keep = () => (Object.keys(used).length ? act('applied', { covers: used }).catch(() => {}) : null);
     for (let index = 0; index < toUse.length; index += 1) {
       setSaving({ done: index, total: toUse.length });
       const { candidate } = chosenSet.tiles[toUse[index].id];
@@ -630,13 +674,16 @@ export function AiSeriesCoversDialog({ books, conversationId = null, onDone, onC
         const result = await api('ai/use-cover', { id: toUse[index].id, candidate: candidate.id, history: candidate.history || undefined });
         rememberDetails(result.book);
         saved.current += 1;
+        used[toUse[index].id] = candidate.id;
       } catch (failure) {
+        await keep();
         if (!alive.current) return;
         setError(failure);
         setSaving(null);
         return;
       }
     }
+    await keep();
     onDone(saved.current);
   }
 
@@ -731,8 +778,8 @@ export function AiSeriesCoversDialog({ books, conversationId = null, onDone, onC
                     const isModel = book.id === first.id;
                     return html`
                       <${CoverTile} key=${book.id} book=${book} tile=${tile} label=${book.title} disabled=${working}
-                        note=${coverNote(tile, isModel, book)} status=${tileStatus(tile)}
-                        selected=${isChosen && Boolean(tile?.candidate) && !left.has(book.id)} onSelect=${() => pick(entry, book)}
+                        note=${coverNote(tile, isModel, book)} status=${tileStatus(tile)} applied=${isApplied(entry, book)}
+                        selected=${isChosen && Boolean(tile?.candidate) && !left.has(book.id) && !isApplied(entry, book)} onSelect=${() => pick(entry, book)}
                         onRedo=${finished(tile) ? () => redo(entry, book) : null} onZoom=${tile?.candidate && (() => openZoom(tile.candidate.id))} />`;
                   })}
                 </div>
@@ -755,7 +802,8 @@ export function AiSeriesCoversDialog({ books, conversationId = null, onDone, onC
           ${working && busy?.done === undefined && busy !== 'chat' ? t('ai.generating') : sets.length ? t('aiBatch.generateNewSets') : t('aiBatch.generateSets', { count: choices.sets })}
         </button>
         <button type="button" class="button primary" disabled=${working || toUse.length === 0} onClick=${use}>
-          ${toUse.length ? t('aiBatch.useCovers', { count: toUse.length }) : t('ai.useCover')}
+          ${toUse.length ? t('aiBatch.useCovers', { count: toUse.length })
+            : setApplied ? html`<span class="icon icon-check" aria-hidden="true"></span>${t('aiBatch.coversApplied')}` : t('ai.useCover')}
         </button>
       </div>`}
       ${zoom && zoomItems.length > 0 && html`

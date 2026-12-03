@@ -237,11 +237,33 @@ final class BatchWork extends Work
         return $state;
     }
 
+    /** The books whose previews were saved: the page shows them as applied until the AI brings them again. */
+    public function markApplied(array $state, array $data): array
+    {
+        $applied = $state['applied'] ?? [];
+        foreach (self::ids($data['books'] ?? null, count($state['bookIds'])) as $id) {
+            $preview = $state['results'][$id]['preview'] ?? null;
+            if (is_array($preview)) {
+                $applied[$id] = self::digest($preview);
+            }
+        }
+        $state['applied'] = $applied;
+        return $state;
+    }
+
     public function view(array $state): array
     {
+        $applied = [];
+        foreach ($state['applied'] ?? [] as $id => $digest) {
+            $preview = $state['results'][(string) $id]['preview'] ?? null;
+            if (is_array($preview) && $digest === self::digest($preview)) {
+                $applied[] = (string) $id;
+            }
+        }
         return [
             'bookIds' => $state['bookIds'],
             'results' => (object) array_map(static fn (array $result): array => ['current' => $result['current'], 'preview' => $result['preview']], $state['results']),
+            'applied' => $applied,
             'chat' => $state['chat'],
             'busy' => $this->busy($state),
             'error' => $state['error'],

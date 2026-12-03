@@ -124,6 +124,15 @@ export async function stopConversation(id) {
   if (result.conversation) changed(result.conversation);
 }
 
+/**
+ * What the person applied from a conversation, from outside its dialog (a
+ * preview saved with the book): kept with it, so it is not offered again.
+ */
+export async function markApplied(id, data) {
+  const result = await api('ai/conversations/act', { id, action: 'applied', ...data });
+  if (result.conversation) changed(result.conversation, { refresh: false });
+}
+
 /** Something came in the conversation since the person last saw it. */
 export const isNew = (conversation) => conversation.updatedAt > conversation.seenAt;
 

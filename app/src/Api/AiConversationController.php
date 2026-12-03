@@ -81,8 +81,8 @@ final class AiConversationController
 
     /**
      * What the person did in a conversation (asked for covers, wrote,
-     * stopped…); without an id, in a new one about these books. The work it
-     * makes starts at once, in processes of its own.
+     * stopped, applied what it brought…); without an id, in a new one about
+     * these books. The work it makes starts at once, in processes of its own.
      */
     public function act(Request $request): Response
     {
@@ -93,6 +93,9 @@ final class AiConversationController
         $conversations = $this->conversations();
         $now = $this->app->now();
         if (($data['id'] ?? null) === null) {
+            if ($action === 'applied') {
+                throw new HttpError(404, 'conversation_not_found');
+            }
             $kind = self::kind($data);
             $bookIds = self::bookIds($data);
             $hashes = (new Books($this->app->pdo()))->contentHashes($bookIds);
@@ -112,7 +115,10 @@ final class AiConversationController
             $kind = $meta['kind'];
         }
         $work = Work::for($kind);
-        $changed = $conversations->change($id, $key, static fn (array $state): array => $work->act($state, $action, $data), $now);
+        // What the person applied from it is kept with it, whatever the AI is doing.
+        $changed = $conversations->change($id, $key, static fn (array $state): array => $action === 'applied'
+            ? $work->markApplied($state, $data)
+            : $work->act($state, $action, $data), $now);
         if ($changed === null) {
             throw new HttpError(404, 'conversation_not_found');
         }

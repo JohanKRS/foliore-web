@@ -251,6 +251,8 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     setConversationId(null);
   };
   const coverInput = useRef(null);
+  // A preview of the AI applied to the boxes: once the book is saved with it, its conversation keeps that it was applied.
+  const appliedPreview = useRef(null);
   const ids = useId();
   const fieldId = (name) => `${ids}-${name}`;
   const formId = `${ids}-form`;
@@ -397,6 +399,9 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     setNotice(null);
     try {
       const result = await api('books/update', { id: book.id, metadata: metadataFrom(draft, book) });
+      const applied = appliedPreview.current;
+      appliedPreview.current = null;
+      if (applied) applied();
       setBook(result.book);
       setDraft(draftFrom(result.book));
       setEditing(false);
@@ -725,7 +730,7 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
         conversationId=${conversationId} onClose=${closeAi}
         onCoverChanged=${(next) => updated(next, t('book.coverUpdated'))}
         onApply=${(metadata, chosen) => { setDraft((current) => applyLookup(current, metadata, chosen)); setEditing(true); }}
-        onApplyPreview=${(preview) => { setDraft((current) => applyPreview(current, preview)); setEditing(true); }} />`}
+        onApplyPreview=${(preview, saved) => { setDraft((current) => applyPreview(current, preview)); setEditing(true); appliedPreview.current = saved; }} />`}
     ${dialog === 'covers' && html`
       <${AiCoverDialog} bookId=${book.id} draft=${metadataFrom(draft, book)} coverSrc=${coverSrc} conversationId=${conversationId} onClose=${closeAi}
         onUsed=${(next) => updated(next, t('book.coverUpdated'))} />`}
@@ -737,6 +742,6 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     ${dialog === 'technical' && html`<${TechnicalDialog} book=${book} onClose=${() => setDialog(null)} />`}
     ${leaving && html`
       <${LeaveDialog} saving=${busy === 'save'} onClose=${() => setLeaving(null)}
-        onDiscard=${() => { const href = leaving; setLeaving(null); setDraft(draftFrom(book)); answered.current = true; follow(href); }}
+        onDiscard=${() => { const href = leaving; setLeaving(null); setDraft(draftFrom(book)); appliedPreview.current = null; answered.current = true; follow(href); }}
         onSave=${async () => { const href = leaving; if (await save()) { setLeaving(null); answered.current = true; follow(href); } else setLeaving(null); }} />`}`;
 }
