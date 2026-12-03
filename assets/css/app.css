@@ -2249,6 +2249,7 @@ button.ghost:hover {
     color: var(--ink);
     font-size: 14px;
     font-weight: 500;
+    text-overflow: ellipsis;
   }
 
   .search-pill input::placeholder {
@@ -2301,6 +2302,25 @@ button.ghost:hover {
     backdrop-filter: blur(24px) saturate(1.1);
     -webkit-backdrop-filter: blur(24px) saturate(1.1);
     view-transition-name: fl-footer;
+  }
+}
+
+/* With room enough the library's search stands in the middle of the page, as wide as the room up to Library allows. */
+@media (min-width: 1180px) and (hover: hover), (min-width: 1180px) and (orientation: landscape) {
+  .top-chrome.wide .top-chrome-row {
+    position: relative;
+  }
+
+  .top-chrome.wide .chrome-lead {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    margin: 0;
+    transform: translate(-50%, -50%);
+  }
+
+  .top-chrome.wide .chrome-lead .search-pill {
+    width: clamp(300px, 100vw - 870px, 420px);
   }
 }
 
