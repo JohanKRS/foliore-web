@@ -33,13 +33,26 @@ final class ProfileController
         if ($id !== $session['account']->id && !$session['account']->isAdmin()) {
             throw new HttpError(404, 'not_found');
         }
-        $image = (new Avatar($this->app->instancePdo()))->image($id);
-        if ($image === null) {
+        $avatar = (new Avatar($this->app->instancePdo()))->imageWithVersion($id);
+        if ($avatar === null) {
             throw new HttpError(404, 'not_found');
         }
-        $response = new Response(200, $image, 'image/jpeg');
-        // The address carries the photo's version, so a changed photo gets a new one.
-        $response->headers['Cache-Control'] = 'private, max-age=31536000, immutable';
+        $version = (string) $avatar['version'];
+        $etag = '"avatar-' . $id . '-' . $version . '"';
+        $cacheControl = (string) ($request->query['v'] ?? '') === $version
+            ? 'private, max-age=31536000, immutable'
+            : 'private, no-cache';
+        $ifNoneMatch = trim((string) $request->header('If-None-Match'));
+        if ($ifNoneMatch === $etag || $ifNoneMatch === 'W/' . $etag) {
+            $response = new Response(304, '', 'image/jpeg');
+            $response->headers['ETag'] = $etag;
+            $response->headers['Cache-Control'] = $cacheControl;
+            return $response;
+        }
+        $response = new Response(200, $avatar['image'], 'image/jpeg');
+        $response->headers['ETag'] = $etag;
+        // Immutable only when the address carries the served photo's version.
+        $response->headers['Cache-Control'] = $cacheControl;
         return $response;
     }
 

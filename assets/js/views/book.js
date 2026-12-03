@@ -1,4 +1,4 @@
-import { html, useEffect, useId, useLayoutEffect, useRef, useState } from '../lib.js';
+import { html, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from '../lib.js';
 import { pageReady, slideTo } from '../transition.js';
 import { api, apiBinary, apiUrl } from '../api.js';
 import { errorText, t } from '../i18n.js';
@@ -30,21 +30,26 @@ async function coverForUpload(file) {
     // A format this browser cannot draw: the server decides.
     return file;
   }
-  const scale = Math.min(1, COVER_WIDTH / bitmap.width, COVER_HEIGHT / bitmap.height);
-  if (scale === 1 && file.type === 'image/jpeg' && file.size <= 4 * 1024 * 1024) {
-    bitmap.close();
-    return file;
-  }
   const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-  const context = canvas.getContext('2d');
-  context.fillStyle = '#ffffff';
-  context.fillRect(0, 0, canvas.width, canvas.height);
-  context.imageSmoothingQuality = 'high';
-  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob || file), 'image/jpeg', 0.92));
+  try {
+    const scale = Math.min(1, COVER_WIDTH / bitmap.width, COVER_HEIGHT / bitmap.height);
+    if (scale === 1 && file.type === 'image/jpeg' && file.size <= 4 * 1024 * 1024) {
+      return file;
+    }
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext('2d');
+    if (!context) return file;
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    return await new Promise((resolve) => canvas.toBlob((blob) => resolve(blob || file), 'image/jpeg', 0.92));
+  } finally {
+    bitmap.close();
+    canvas.width = 0;
+    canvas.height = 0;
+  }
 }
 
 /** Goes to a screen of this page (#/...) or to the reader, a page of its own; replace keeps the history as it is. */
@@ -287,7 +292,8 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     if (book) document.title = `${book.title} · Foliore`;
   }, [book && book.title]);
 
-  const dirty = Boolean(book && draft && JSON.stringify(draft) !== JSON.stringify(draftFrom(book)));
+  const savedDraftJson = useMemo(() => (book ? JSON.stringify(draftFrom(book)) : null), [book]);
+  const dirty = Boolean(savedDraftJson && draft && JSON.stringify(draft) !== savedDraftJson);
   // Set once the unsaved-changes question was answered: the reader then opens without the browser asking again.
   const answered = useRef(false);
 

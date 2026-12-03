@@ -92,6 +92,11 @@ export function MetadataLookupDialog({ bookId, draft, aiReady = false, conversat
   const [, setResolvingCount] = useState(0);
   const ids = useId();
   const search = useRef(0);
+  const alive = useRef(true);
+  useEffect(() => () => {
+    alive.current = false;
+    search.current += 1;
+  }, []);
 
   async function runSearch() {
     const run = ++search.current;
@@ -99,15 +104,15 @@ export function MetadataLookupDialog({ bookId, draft, aiReady = false, conversat
     setError(null);
     try {
       const answer = await api('metadata/search', { id: bookId, metadata: draft });
-      if (run !== search.current) return;
+      if (!alive.current || run !== search.current) return;
       setResult(answer);
       setSelectedId(answer.candidates[0]?.id ?? null);
     } catch (failure) {
-      if (run !== search.current) return;
+      if (!alive.current || run !== search.current) return;
       setResult(null);
       setError(failure);
     } finally {
-      if (run === search.current) setSearching(false);
+      if (alive.current && run === search.current) setSearching(false);
     }
   }
 
@@ -128,6 +133,7 @@ export function MetadataLookupDialog({ bookId, draft, aiReady = false, conversat
       .catch(() => ({ candidate: { ...selected, detailsResolved: true } }))
       .then(({ candidate }) => {
         resolving.current.delete(id);
+        if (!alive.current) return;
         setResolvingCount((count) => count + 1);
         setResult((current) => current && {
           ...current,

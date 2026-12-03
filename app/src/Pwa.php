@@ -112,9 +112,10 @@ final class Pwa
     }
 
     /** The files the service worker keeps when it installs, each with the stamp the page asks for. @return list<string> */
-    public function precache(string $stamp): array
+    public function precache(string $stamp, ?Assets $assets = null): array
     {
-        $files = array_values(array_diff((new Assets($this->root))->files(), self::NOT_KEPT));
+        $assets ??= new Assets($this->root);
+        $files = array_values(array_diff($assets->files(), self::NOT_KEPT));
         foreach (self::IMAGES as $image) {
             if (is_file($this->root . '/' . $image)) {
                 $files[] = $image;
@@ -126,15 +127,16 @@ final class Pwa
 
     private function serviceWorker(): Response
     {
-        $stamp = (new Assets($this->root))->stamp();
+        $assets = new Assets($this->root);
+        $stamp = $assets->stamp();
         $template = file_get_contents($this->root . '/app/views/service-worker.js');
         if ($template === false) {
             throw new \RuntimeException('app/views/service-worker.js is missing.');
         }
-        $json = static fn (mixed $value): string => json_encode($value, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_THROW_ON_ERROR);
+        $json = static fn (mixed $value): string => json_encode($value, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_THROW_ON_ERROR);
         $script = strtr($template, [
             '__STAMP__' => $json($stamp),
-            '__PRECACHE__' => $json($this->precache($stamp)),
+            '__PRECACHE__' => $json($this->precache($stamp, $assets)),
         ]);
         $response = new Response(200, $script, 'text/javascript; charset=utf-8');
         // Browsers check the service worker on every visit; the host must not answer with an old copy.

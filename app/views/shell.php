@@ -43,11 +43,26 @@ $v = rawurlencode($stamp);
 <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png?v=<?= $v ?>">
 <link rel="manifest" href="index.php?pwa=manifest" crossorigin="use-credentials">
 <link rel="stylesheet" href="assets/css/app.css?v=<?= $v ?>">
+<link rel="preload" as="font" type="font/woff2" href="assets/fonts/cormorant-garamond-latin.woff2" crossorigin>
+<link rel="modulepreload" href="assets/js/main.js?v=<?= $v ?>">
+<link rel="modulepreload" href="assets/js/api.js?v=<?= $v ?>">
+<link rel="modulepreload" href="assets/js/lib.js?v=<?= $v ?>">
+<link rel="modulepreload" href="assets/js/i18n.js?v=<?= $v ?>">
+<link rel="modulepreload" href="assets/vendor/preact/preact.module.js?v=<?= $v ?>">
+<link rel="modulepreload" href="assets/vendor/preact/hooks.module.js?v=<?= $v ?>">
+<link rel="modulepreload" href="assets/vendor/htm/htm.module.js?v=<?= $v ?>">
+<?php if ($page === 'reader') : ?>
+<link rel="modulepreload" href="assets/js/views/reader.js?v=<?= $v ?>">
+<link rel="modulepreload" href="assets/js/offline.js?v=<?= $v ?>">
+<?php else : ?>
+<link rel="modulepreload" href="assets/js/books.js?v=<?= $v ?>">
+<link rel="modulepreload" href="assets/js/offline.js?v=<?= $v ?>">
+<?php endif ?>
 <script type="importmap" nonce="<?= Shell::e($nonce) ?>"><?= $importMap ?></script>
 <script type="module" src="assets/js/main.js?v=<?= $v ?>"></script>
 </head>
 <body>
-<div id="app" aria-live="polite">
+<div id="app">
   <div class="boot">
     <span class="wordmark">Foliore</span>
     <noscript><p>Foliore Web needs JavaScript. / O Foliore Web precisa de JavaScript.</p></noscript>

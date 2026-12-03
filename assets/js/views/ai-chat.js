@@ -65,12 +65,13 @@ export function AiChat({ empty, messages, sending, canSend, placeholder, error, 
   busy = false, onStop = null }) {
   const log = useRef(null);
   const box = useRef(null);
+  const pinned = useRef(true);
   // A box that was waiting comes in moving; one there from the start just is.
   const waited = useRef(!open);
   const count = messages.length;
-  // The newest message is in sight: at the end whenever something is added.
+  // The newest message is in sight unless the user scrolled up to read earlier ones.
   useLayoutEffect(() => {
-    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+    if (log.current && pinned.current) log.current.scrollTop = log.current.scrollHeight;
   }, [count, sending, error, progress, open]);
   useEffect(() => {
     if (focus) box.current?.focus({ preventScroll: true });
@@ -100,7 +101,14 @@ export function AiChat({ empty, messages, sending, canSend, placeholder, error, 
   const ready = (text || allowEmpty) && canSend && (!sending || onStop) && !pasted?.working;
   const stopping = Boolean(onStop) && busy && !text;
   const send = () => {
-    if (ready) onSend(text);
+    if (ready) {
+      pinned.current = true;
+      onSend(text);
+    }
+  };
+  const onLogScroll = (event) => {
+    const element = event.currentTarget;
+    pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 64;
   };
   return html`
     <aside class=${`ai-chat ${className}`} aria-label=${t('ai.chatTitle')}>
@@ -113,7 +121,7 @@ export function AiChat({ empty, messages, sending, canSend, placeholder, error, 
               <span class="icon icon-close" aria-hidden="true"></span>
             </button>`}
         </header>`}
-      <div class="ai-chat-log" ref=${log} aria-live="polite">
+      <div class="ai-chat-log" ref=${log} aria-live="polite" onScroll=${onLogScroll}>
         ${count === 0 && empty && html`<p class="ai-chat-empty">${empty}</p>`}
         ${messages.map((message) => (message.who === 'me'
           ? html`<div key=${message.key} class="chat-message me">${message.content}</div>`

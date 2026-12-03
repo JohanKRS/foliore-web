@@ -17,6 +17,8 @@ const PRECACHE = __PRECACHE__;
 
 const SHELL = `foliore-shell-${STAMP}`;
 const DATA = 'foliore-data';
+const MAX_DATA_ENTRIES = 600;
+const PRECACHE_BATCH = 6;
 const BASE = new URL('./', self.location).pathname;
 // API reads a copy is kept of, for when there is no connection.
 const DATA_ROUTES = new Set(['state', 'books', 'books/get', 'reading', 'trash', 'settings', 'kindle', 'ai']);
@@ -27,7 +29,17 @@ const pageKey = (reader) => new URL(`index.php?pwa=page-${reader ? 'reader' : 'a
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(SHELL);
-    await cache.addAll(PRECACHE.map((path) => new Request(path, { cache: 'reload' })));
+    // Fetch stamped assets in small batches using the HTTP cache so freshly loaded files are not fetched twice
+    // and shared hosts with tight concurrency limits do not reject the install.
+    for (let i = 0; i < PRECACHE.length; i += PRECACHE_BATCH) {
+      const batch = PRECACHE.slice(i, i + PRECACHE_BATCH);
+      await Promise.all(batch.map(async (path) => {
+        const request = new Request(path);
+        const response = await fetch(request);
+        if (!response.ok) throw new Error(`Failed to precache ${path}: ${response.status}`);
+        await cache.put(request, response);
+      }));
+    }
     // The two pages too, so the first visit without a connection already opens.
     await Promise.all([false, true].map(async (reader) => {
       try {
@@ -64,8 +76,8 @@ self.addEventListener('fetch', (event) => {
       event.respondWith(page(event, url.searchParams.has('read')));
     }
   } else if (path.startsWith('assets/')) {
-    event.respondWith(asset(event));
-  } else if (index && (api === 'books/cover' || api === 'profile/avatar')) {
+    event.respondWith(asset(event, path));
+  } else if (index && (api === 'books/cover' || api === 'covers/image' || api === 'profile/avatar')) {
     event.respondWith(cover(event));
   } else if (index && DATA_ROUTES.has(api)) {
     event.respondWith(data(event));
@@ -74,6 +86,16 @@ self.addEventListener('fetch', (event) => {
 
 function isPage(response) {
   return response.ok && (response.headers.get('Content-Type') || '').startsWith('text/html');
+}
+
+async function storeData(request, response) {
+  const cache = await caches.open(DATA);
+  await cache.put(request, response);
+  const keys = await cache.keys();
+  if (keys.length > MAX_DATA_ENTRIES) {
+    const excess = keys.length - MAX_DATA_ENTRIES;
+    await Promise.all(keys.slice(0, excess).map((key) => cache.delete(key)));
+  }
 }
 
 /** The page from the server, and the last one kept when it cannot be reached. */
@@ -94,9 +116,14 @@ async function page(event, reader) {
 }
 
 /** Assets carry their version in the address: the kept copy, else the server's (kept too). */
-async function asset(event) {
+async function asset(event, path) {
   const request = event.request;
-  const kept = await caches.match(request);
+  // Look in SHELL only so we do not scan foliore-data or foliore-books on every script/style.
+  let kept = await caches.match(request, { cacheName: SHELL });
+  // Fonts are referenced without ?v= in CSS, while precached with ?v=: match by path in SHELL.
+  if (!kept && path.startsWith('assets/fonts/')) {
+    kept = await caches.match(request, { cacheName: SHELL, ignoreSearch: true });
+  }
   if (kept) return kept;
   try {
     const response = await fetch(request);
@@ -107,7 +134,8 @@ async function asset(event) {
     return response;
   } catch (error) {
     // Without a connection, another version of the same file beats nothing.
-    const other = await caches.match(request, { ignoreSearch: true });
+    const other = await caches.match(request, { cacheName: SHELL, ignoreSearch: true })
+      || await caches.match(request, { ignoreSearch: true });
     if (other) return other;
     throw error;
   }
@@ -121,7 +149,7 @@ async function cover(event) {
   const response = await fetch(request);
   if (response.ok) {
     const copy = response.clone();
-    event.waitUntil(caches.open(DATA).then((cache) => cache.put(request, copy)));
+    event.waitUntil(storeData(request, copy));
   }
   return response;
 }
@@ -133,7 +161,7 @@ async function data(event) {
     const response = await fetch(request);
     if (response.ok) {
       const copy = response.clone();
-      event.waitUntil(caches.open(DATA).then((cache) => cache.put(request, copy)));
+      event.waitUntil(storeData(request, copy));
     }
     return response;
   } catch (error) {

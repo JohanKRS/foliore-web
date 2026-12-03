@@ -4,7 +4,7 @@
 // small bar over the bottom bar while the AI works or has something new, and
 // the sheet it opens. Each conversation opens again where it was had.
 
-import { html, useEffect, useRef, useState } from '../lib.js';
+import { html, useEffect, useMemo, useRef, useState } from '../lib.js';
 import { apiUrl } from '../api.js';
 import { language, t } from '../i18n.js';
 import { coverUrl, placeholderTone } from '../format.js';
@@ -216,7 +216,7 @@ export function AiActivity({ books, onLeave }) {
   const list = useConversations();
   const [open, setOpen] = useState(false);
   const root = useRef(null);
-  const byId = new Map((books || []).map((book) => [book.id, book]));
+  const byId = useMemo(() => new Map((books || []).map((book) => [book.id, book])), [books]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -275,7 +275,7 @@ export function AiActivity({ books, onLeave }) {
 export function AiMiniBar({ books, onLeave }) {
   const list = useConversations();
   const [sheet, setSheet] = useState(false);
-  const byId = new Map((books || []).map((book) => [book.id, book]));
+  const byId = useMemo(() => new Map((books || []).map((book) => [book.id, book])), [books]);
   const shown = (list || []).filter((one) => one.status === 'working' || isNew(one));
   // The screen leaves room under its end for the bar.
   const showing = shown.length > 0;
@@ -325,12 +325,13 @@ function WorkSheet({ conversations, byId, onOpen, onClose, onLeave }) {
   useEffect(() => {
     // An entry in the history of its own, so that Back closes the sheet and stays on the screen.
     history.pushState({ folioreMenu: true }, '');
+    let closeTimer = 0;
     const back = () => {
       ended.current = true;
       const then = leaving.current;
       leaving.current = null;
       setClosing(true);
-      setTimeout(() => {
+      closeTimer = setTimeout(() => {
         onClose();
         if (then) then();
       }, 180);
@@ -345,8 +346,13 @@ function WorkSheet({ conversations, byId, onOpen, onClose, onLeave }) {
     window.addEventListener('popstate', back);
     document.addEventListener('keydown', key, true);
     return () => {
+      clearTimeout(closeTimer);
       window.removeEventListener('popstate', back);
       document.removeEventListener('keydown', key, true);
+      if (!ended.current && history.state?.folioreMenu) {
+        ended.current = true;
+        history.back();
+      }
     };
   }, []);
 
@@ -369,5 +375,15 @@ function WorkSheet({ conversations, byId, onOpen, onClose, onLeave }) {
     </div>`;
 }
 
+const timeFormats = new Map();
+
 /** A time of day, as the interface's language writes it. */
-export const timeOf = (seconds) => new Intl.DateTimeFormat(language(), { timeStyle: 'short' }).format(new Date(seconds * 1000));
+export const timeOf = (seconds) => {
+  const locale = language();
+  let fmt = timeFormats.get(locale);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(locale, { timeStyle: 'short' });
+    timeFormats.set(locale, fmt);
+  }
+  return fmt.format(new Date(seconds * 1000));
+};

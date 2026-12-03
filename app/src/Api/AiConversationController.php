@@ -41,7 +41,8 @@ final class AiConversationController
         $key = Guard::libraryKey($this->app, $session);
         $kick = [];
         foreach (array_keys($this->conversations()->working()) as $id) {
-            $kick += $this->revive($request, (string) $id, $key);
+            [$part] = $this->revive($request, (string) $id, $key);
+            $kick += $part;
         }
         return Response::json(['conversations' => $this->conversations()->list($key), 'kick' => (object) $kick]);
     }
@@ -53,11 +54,15 @@ final class AiConversationController
         $key = Guard::libraryKey($this->app, $session);
         $data = $request->json();
         $id = self::id($data['id'] ?? null);
-        $kick = $this->revive($request, $id, $key);
+        [$kick, $found] = $this->revive($request, $id, $key);
         if (($data['seen'] ?? false) === true) {
-            $this->conversations()->seen($id, $this->app->now());
+            $now = $this->app->now();
+            $this->conversations()->seen($id, $now);
+            if ($found !== null) {
+                $found['seenAt'] = max($now, $found['updatedAt']);
+            }
         }
-        return Response::json(['conversation' => $this->shown($id, $key), 'kick' => (object) $kick]);
+        return Response::json(['conversation' => $this->shown($id, $key, $found), 'kick' => (object) $kick]);
     }
 
     /** The newest conversation of a kind about exactly these books, to go on with it; null when there is none. */
@@ -70,8 +75,8 @@ final class AiConversationController
         if ($id === null) {
             return Response::json(['conversation' => null, 'kick' => (object) []]);
         }
-        $kick = $this->revive($request, $id, $key);
-        return Response::json(['conversation' => $this->shown($id, $key), 'kick' => (object) $kick]);
+        [$kick, $found] = $this->revive($request, $id, $key);
+        return Response::json(['conversation' => $this->shown($id, $key, $found), 'kick' => (object) $kick]);
     }
 
     /**
@@ -90,9 +95,9 @@ final class AiConversationController
         if (($data['id'] ?? null) === null) {
             $kind = self::kind($data);
             $bookIds = self::bookIds($data);
-            $books = new Books($this->app->pdo());
+            $hashes = (new Books($this->app->pdo()))->contentHashes($bookIds);
             foreach ($bookIds as $bookId) {
-                if ($books->get($bookId) === null) {
+                if (!isset($hashes[$bookId])) {
                     throw new HttpError(404, 'book_not_found');
                 }
             }
@@ -100,13 +105,24 @@ final class AiConversationController
             $id = $conversations->create($kind, $bookIds, $work->settle($work->fresh(['bookIds' => $bookIds] + $data)), $key->publicKey, $now);
         } else {
             $id = self::id($data['id']);
+            $meta = $this->metaOf($id);
+            if ($meta === null) {
+                throw new HttpError(404, 'conversation_not_found');
+            }
+            $kind = $meta['kind'];
         }
-        $found = $conversations->get($id, $key) ?? throw new HttpError(404, 'conversation_not_found');
-        $work = Work::for($found['kind']);
-        $conversations->change($id, $key, static fn (array $state): array => $work->act($state, $action, $data), $now);
+        $work = Work::for($kind);
+        $changed = $conversations->change($id, $key, static fn (array $state): array => $work->act($state, $action, $data), $now);
+        if ($changed === null) {
+            throw new HttpError(404, 'conversation_not_found');
+        }
         $conversations->seen($id, $now);
-        $kick = $this->revive($request, $id, $key);
-        return Response::json(['conversation' => $this->shown($id, $key), 'kick' => (object) $kick]);
+        $changed['seenAt'] = max($now, $changed['updatedAt']);
+        $kick = [];
+        if ($changed['status'] === 'working' && $kind !== 'reader') {
+            [$kick, $changed] = $this->revive($request, $id, $key);
+        }
+        return Response::json(['conversation' => $this->shown($id, $key, $changed), 'kick' => (object) $kick]);
     }
 
     /** Conversations the person saw as they are now without opening them (the phone's bar, put away). */
@@ -117,9 +133,15 @@ final class AiConversationController
         if (!is_array($ids) || !array_is_list($ids) || count($ids) > Conversations::MAX) {
             throw new HttpError(400, 'invalid_field', 'ids must list the conversations seen.', ['field' => 'ids']);
         }
+        $clean = array_map([self::class, 'id'], $ids);
         $now = $this->app->now();
-        foreach ($ids as $id) {
-            $this->conversations()->seen(self::id($id), $now);
+        $conversations = $this->conversations();
+        if ($clean !== []) {
+            \Foliore\Storage\Database::transaction($this->app->pdo(), static function () use ($clean, $conversations, $now): void {
+                foreach ($clean as $id) {
+                    $conversations->seen($id, $now);
+                }
+            });
         }
         return Response::json(['ok' => true]);
     }
@@ -207,49 +229,50 @@ final class AiConversationController
      * processes start as the work can use: in processes of their own where
      * the server has them; the others are the page's to start (kick).
      *
-     * @return array<string, int> the conversation, and how many processes the page should start for it
+     * @return array{0: array<string, int>, 1: ?array} kick map and the decrypted conversation if loaded
      */
     private function revive(Request $request, string $id, LibraryKey $key): array
     {
+        $meta = $this->metaOf($id);
+        if ($meta === null || $meta['kind'] === 'reader' || $meta['status'] !== 'working') {
+            return [[], null];
+        }
         $conversations = $this->conversations();
-        $kind = $this->kindOf($id);
-        if ($kind === '') {
-            return [];
-        }
-        $work = Work::for($kind);
+        $work = Work::for($meta['kind']);
         $live = [];
-        $state = null;
-        $conversations->change($id, $key, function (array $current) use ($conversations, $id, $work, &$live, &$state): array {
+        $changed = $conversations->change($id, $key, function (array $current) use ($conversations, $id, $work, &$live): array {
             $live = $conversations->runners($id, $this->app->now());
-            return $state = $work->release($current, $live);
+            return $work->release($current, $live);
         }, $this->app->now());
-        if ($state === null) {
-            return [];
+        if ($changed === null) {
+            return [[], null];
         }
-        $wanted = $work->wanted($state) - count($live);
+        $wanted = $work->wanted($changed['state']) - count($live);
         $jobs = new Jobs($this->app);
         for ($started = 0; $started < $wanted; $started++) {
             if (!$jobs->launch($request, 'ai/conversation-run', ['id' => $id])) {
-                return [$id => $wanted - $started];
+                return [[$id => $wanted - $started], $started > 0 ? null : $changed];
             }
         }
-        return [];
+        return [[], $started > 0 ? null : $changed];
     }
 
     /** The conversation as the page shows it. */
-    private function shown(string $id, LibraryKey $key): array
+    private function shown(string $id, LibraryKey $key, ?array $loaded = null): array
     {
-        $found = $this->conversations()->get($id, $key) ?? throw new HttpError(404, 'conversation_not_found');
+        $found = $loaded ?? $this->conversations()->get($id, $key) ?? throw new HttpError(404, 'conversation_not_found');
         $state = $found['state'];
         unset($found['state']);
         return $found + ['view' => Work::for($found['kind'])->view($state)];
     }
 
-    private function kindOf(string $id): string
+    /** @return array{kind: string, status: string}|null */
+    private function metaOf(string $id): ?array
     {
-        $statement = $this->app->pdo()->prepare('SELECT kind FROM ai_conversation WHERE id = ?');
+        $statement = $this->app->pdo()->prepare('SELECT kind, status FROM ai_conversation WHERE id = ?');
         $statement->execute([$id]);
-        return (string) $statement->fetchColumn();
+        $row = $statement->fetch(\PDO::FETCH_ASSOC);
+        return $row === false ? null : ['kind' => (string) $row['kind'], 'status' => (string) $row['status']];
     }
 
     private function conversations(): Conversations

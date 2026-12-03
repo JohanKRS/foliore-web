@@ -29,12 +29,23 @@ const THREE_LETTER = {
 
 const key = (value) => value.normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase().trim();
 
+// Fast lookup for standard ISO 639-1/639-2/BCP-47 codes so rendering book languages never has to build aliasMap().
+const CODE_LOOKUP = new Map();
+for (const code of CODES) CODE_LOOKUP.set(code.toLowerCase(), code);
+for (const [three, code] of Object.entries(THREE_LETTER)) CODE_LOOKUP.set(three, code);
+CODE_LOOKUP.set('und', 'und');
+
+const namerCache = new Map();
 function namer(locale) {
+  if (namerCache.has(locale)) return namerCache.get(locale);
+  let instance = null;
   try {
-    return new Intl.DisplayNames([locale], { type: 'language', languageDisplay: 'standard', fallback: 'none' });
+    instance = new Intl.DisplayNames([locale], { type: 'language', languageDisplay: 'standard', fallback: 'none' });
   } catch {
-    return null;
+    instance = null;
   }
+  namerCache.set(locale, instance);
+  return instance;
 }
 
 let aliases = null;
@@ -70,9 +81,16 @@ export function languageCode(value) {
   const raw = (value ?? '').trim();
   if (!raw) return null;
   const clean = raw.slice(raw.lastIndexOf('/') + 1).replace(/_/g, '-');
+  const lower = clean.toLowerCase();
+  const direct = CODE_LOOKUP.get(lower);
+  if (direct) return direct;
+  const [first, ...rest] = clean.split('-');
+  if (rest.length && rest.every((part) => /^[A-Za-z0-9]{2,8}$/.test(part))) {
+    const directBase = CODE_LOOKUP.get(first.toLowerCase());
+    if (directBase) return canonical([directBase, ...rest].join('-'));
+  }
   const known = aliasMap().get(key(clean));
   if (known) return known;
-  const [first, ...rest] = clean.split('-');
   const base = aliasMap().get(key(first));
   if (base && rest.length && rest.every((part) => /^[A-Za-z0-9]{2,8}$/.test(part))) {
     return canonical([base, ...rest].join('-'));
@@ -84,9 +102,10 @@ export function languageCode(value) {
 export function languageName(value) {
   const code = languageCode(value);
   if (!code) return value ?? '';
-  const name = namer(language())?.of(code);
+  const lang = language();
+  const name = namer(lang)?.of(code);
   if (!name) return value;
-  return name.charAt(0).toLocaleUpperCase(language()) + name.slice(1);
+  return name.charAt(0).toLocaleUpperCase(lang) + name.slice(1);
 }
 
 /** What the editor saves for what was typed: the code, or the text itself when no language matches. */
@@ -95,10 +114,18 @@ export function languageFromName(typed, previous) {
   return languageCode(typed) ?? (typed.trim() || null);
 }
 
+const choicesCache = new Map();
+
 /** Every known language by name, for the editor's suggestions. */
 export function languageChoices() {
+  const lang = language();
+  const cached = choicesCache.get(lang);
+  if (cached) return cached;
   const seen = new Set();
-  return CODES.map((code) => languageName(code))
+  const collator = new Intl.Collator(lang);
+  const list = CODES.map((code) => languageName(code))
     .filter((name) => name && !seen.has(name) && seen.add(name))
-    .sort((a, b) => a.localeCompare(b, language()));
+    .sort((a, b) => collator.compare(a, b));
+  choicesCache.set(lang, list);
+  return list;
 }

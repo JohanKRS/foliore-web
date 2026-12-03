@@ -101,8 +101,11 @@ final class UploadController
             throw new \RuntimeException('Cannot store the uploaded part (is the disk full?)');
         }
         $received = $offset + strlen($bytes);
-        $this->app->pdo()->prepare('UPDATE upload SET received = ?, parts = ?, updated_at = ? WHERE id = ? AND received = ?')
-            ->execute([$received, $index + 1, $this->app->now(), $upload['id'], $offset]);
+        $updated = $this->app->pdo()->prepare('UPDATE upload SET received = ?, parts = ?, updated_at = ? WHERE id = ? AND received = ?');
+        $updated->execute([$received, $index + 1, $this->app->now(), $upload['id'], $offset]);
+        if ($updated->rowCount() === 0) {
+            throw new HttpError(409, 'upload_offset_mismatch', 'Another upload request already updated this offset.');
+        }
         return Response::json(['received' => $received]);
     }
 
@@ -118,22 +121,32 @@ final class UploadController
         if ((int) $upload['received'] !== (int) $upload['size']) {
             throw new HttpError(409, 'upload_incomplete', 'Some parts are missing.', ['received' => (int) $upload['received']]);
         }
+        // Claim the upload atomically so concurrent finish requests cannot import twice.
+        $claim = $this->app->pdo()->prepare('UPDATE upload SET state = ?, updated_at = ? WHERE id = ? AND state = ?');
+        $claim->execute(['finishing', $this->app->now(), $upload['id'], 'receiving']);
+        if ($claim->rowCount() === 0) {
+            throw new HttpError(409, 'upload_not_found', 'This upload is already being finished.');
+        }
         $temp = new TempFiles($this->app->libraryDir());
         $temp->purgeStale();
         $path = $temp->create('.epub');
         $source = $upload['converted_size'] === null ? null : $temp->create('.source');
+        $completed = false;
         try {
             $this->joinParts($upload, $key, $path, $source);
-            $this->deleteParts($upload['id']);
             $result = $this->importer()->import($path, (string) $upload['name'], $key->publicKey, false, $source);
             if ($result['status'] !== 'review') {
+                $this->deleteParts($upload['id']);
                 $this->deleteUpload($upload['id']);
+                $completed = true;
                 return Response::json(['result' => $result + ['name' => $upload['name']]]);
             }
             // Same book as one under review from this batch: nothing new to choose.
             foreach ($this->reviews() as $other) {
                 if (($other['review']['fingerprint'] ?? null) === $result['fingerprint']) {
+                    $this->deleteParts($upload['id']);
                     $this->deleteUpload($upload['id']);
+                    $completed = true;
                     return Response::json(['result' => ['status' => 'duplicate', 'bookId' => $result['existing']['id'], 'name' => $upload['name']]]);
                 }
             }
@@ -149,8 +162,18 @@ final class UploadController
             $sourceBlob = $source === null ? null : $blobs->putFile($source, $key->publicKey, $this->app->now())['id'];
             $this->app->pdo()->prepare('UPDATE upload SET state = ?, blob_id = ?, source_blob_id = ?, review_json = ?, updated_at = ? WHERE id = ?')
                 ->execute(['review', $blob['id'], $sourceBlob, Books::json($result), $this->app->now(), $upload['id']]);
+            $this->deleteParts($upload['id']);
+            $completed = true;
             return Response::json(['result' => ['status' => 'review', 'review' => $this->reviewView($upload['id'], (string) $upload['name'], $result, $key), 'name' => $upload['name']]]);
         } finally {
+            if (!$completed) {
+                // Release the claim so a transient failure (e.g. busy database) can still be retried with intact parts.
+                try {
+                    $this->app->pdo()->prepare('UPDATE upload SET state = ?, updated_at = ? WHERE id = ? AND state = ?')
+                        ->execute(['receiving', $this->app->now(), $upload['id'], 'finishing']);
+                } catch (\Throwable) {
+                }
+            }
             @unlink($path);
             if ($source !== null) {
                 @unlink($source);

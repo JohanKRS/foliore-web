@@ -40,8 +40,11 @@ final class UsersController
         foreach ($sessions->fetchAll() as $row) {
             $signedIn[(string) $row['user_id']] = (int) $row['count'];
         }
-        $users = array_map(fn (Account $account): array => $this->describe($account, $session['account'], $signedIn[$account->id] ?? 0),
-            (new Accounts($main))->all());
+        $avatars = (new Avatar($main))->versions();
+        $users = array_map(
+            fn (Account $account): array => $this->describe($account, $session['account'], $signedIn[$account->id] ?? 0, $avatars[$account->id] ?? null, true),
+            (new Accounts($main))->all(),
+        );
         return Response::json(['users' => $users]);
     }
 
@@ -155,8 +158,9 @@ final class UsersController
     }
 
     /** @return array<string, mixed> */
-    private function describe(Account $account, Account $viewer, int $sessions): array
+    private function describe(Account $account, Account $viewer, int $sessions, ?int $avatarVersion = null, bool $avatarLoaded = false): array
     {
+        $version = $avatarLoaded ? $avatarVersion : (new Avatar($this->app->instancePdo()))->version($account->id);
         return [
             'id' => $account->id,
             'username' => $account->username,
@@ -167,7 +171,7 @@ final class UsersController
             'sessions' => $sessions,
             'you' => $account->id === $viewer->id,
             'firstAccount' => $account->ownsMainLibrary(),
-            'avatar' => Avatar::url($account->id, (new Avatar($this->app->instancePdo()))->version($account->id)),
+            'avatar' => Avatar::url($account->id, $version),
         ];
     }
 

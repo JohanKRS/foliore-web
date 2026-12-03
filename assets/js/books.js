@@ -99,7 +99,13 @@ export function startEarly(readerBook) {
   earlyList = api('books');
   earlyList.catch(() => {});
   const path = location.hash.replace(/^#\/?/, '');
-  if (path.startsWith('book/')) prefetchDetails(decodeURIComponent(path.slice(5)));
+  if (path.startsWith('book/')) {
+    try {
+      prefetchDetails(decodeURIComponent(path.slice(5)));
+    } catch {
+      // Malformed percent-encoding in the URL hash.
+    }
+  }
 }
 
 /** What the reader needs to open a book (see books/read), from the request started with the page when there is one. */

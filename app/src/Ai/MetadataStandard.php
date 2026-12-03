@@ -92,9 +92,9 @@ final class MetadataStandard
     {
         $counts = [];
         $spelling = [];
-        foreach ($books->shelf(true) as $item) {
+        foreach ($books->libraryTagLists() as $tags) {
             $seen = [];
-            foreach ($item['metadata']['tags'] ?? [] as $tag) {
+            foreach ($tags as $tag) {
                 $tag = trim((string) $tag);
                 $key = self::tagKey($tag);
                 if ($tag === '' || isset($seen[$key])) {

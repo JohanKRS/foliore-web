@@ -3,7 +3,7 @@
 // and draw covers for a whole series in one look. As with one book, nothing
 // changes until the person applies the previews or uses the covers.
 
-import { html, useEffect, useRef, useState } from '../lib.js';
+import { html, useEffect, useMemo, useRef, useState } from '../lib.js';
 import { api } from '../api.js';
 import { t } from '../i18n.js';
 import { authorsLabel, coverUrl, seriesLabel } from '../format.js';
@@ -158,10 +158,12 @@ function BatchBookPreview({ book, result, started, waiting, included, open, touc
  * and saves the ones kept.
  */
 export function AiBatchFillDialog({ books, conversationId = null, onDone, onClose }) {
-  const sorted = useRef(inSets(books)).current;
+  const sorted = useMemo(() => inSets(books), []);
+  const sortedById = useMemo(() => new Map(sorted.map((book) => [book.id, book])), [sorted]);
   // The previews and the conversation are kept on the server, which fills and answers while the dialog is closed.
   const { view, act, loading } = useConversation('batch', sorted.map((book) => book.id), { id: conversationId });
-  const ordered = view ? view.bookIds.map((id) => sorted.find((book) => book.id === id)).filter(Boolean) : sorted;
+  const ordered = useMemo(() => (view ? view.bookIds.map((id) => sortedById.get(id)).filter(Boolean) : sorted), [view?.bookIds, sorted, sortedById]);
+  const orderedById = useMemo(() => new Map(ordered.map((book) => [book.id, book])), [ordered]);
   const [notes, setNotes] = useMetadataNotes();
   const named = ordered.find((book) => book.seriesName) || ordered[0];
   const styles = useLibraryPicks('books', ordered.map((book) => book.id), named?.seriesName, named?.authors || []);
@@ -181,10 +183,10 @@ export function AiBatchFillDialog({ books, conversationId = null, onDone, onClos
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
   const chat = view ? view.chat : null;
-  const results = new Map(view ? Object.entries(view.results).map(([id, result]) => {
-    const book = ordered.find((one) => one.id === id) || { id };
+  const results = useMemo(() => new Map(view ? Object.entries(view.results).map(([id, result]) => {
+    const book = orderedById.get(id) || { id };
     return [id, { id, book, current: result.current || book, preview: result.preview }];
-  }) : []);
+  }) : []), [view?.results, orderedById]);
   const running = view && view.busy && typeof view.busy === 'object' ? view.busy : null;
   const asking = Boolean(view && view.busy === 'chat');
   const included = { has: (id) => !excluded.has(id) };
@@ -280,13 +282,13 @@ export function AiBatchFillDialog({ books, conversationId = null, onDone, onClos
   }
 
   /** The books the person kept whose preview changes something. */
-  const toApply = () => ordered.filter((book) => {
+  const applicable = useMemo(() => ordered.filter((book) => {
     const result = results.get(book.id);
-    return included.has(book.id) && result?.preview && changedFields(result.current, result.preview).length > 0;
-  });
+    return !excluded.has(book.id) && result?.preview && changedFields(result.current, result.preview).length > 0;
+  }), [ordered, results, excluded]);
 
   async function apply() {
-    const chosen = toApply();
+    const chosen = applicable;
     setError(null);
     for (let index = 0; index < chosen.length; index += 1) {
       setApplying({ done: index, total: chosen.length });
@@ -315,16 +317,16 @@ export function AiBatchFillDialog({ books, conversationId = null, onDone, onClos
   const working = Boolean(running || applying || asking);
   const started = results.size > 0 || running;
   const missing = ordered.filter((book) => results.has(book.id) && !results.get(book.id).preview).map((book) => book.id);
-  const kept = toApply().length;
+  const kept = applicable.length;
   // Once filled in, the books show in the order of their new series and numbers.
-  const shown = running ? ordered : inSets(ordered.map((book) => {
+  const shown = useMemo(() => (running ? ordered : inSets(ordered.map((book) => {
     const preview = results.get(book.id)?.preview;
     return preview ? { ...preview, id: book.id, book } : { ...book, book };
-  })).map((item) => item.book);
+  })).map((item) => item.book)), [running, ordered, results]);
 
   const withChat = beside || chat !== null;
   const onChatTab = withChat && !beside && tab === 'chat';
-  const titleOf = (id) => results.get(id)?.preview?.title || ordered.find((book) => book.id === id)?.title || '';
+  const titleOf = (id) => results.get(id)?.preview?.title || orderedById.get(id)?.title || '';
   let rounds = 0;
   const messages = (chat ? chat.log : []).map((entry) => {
     if (entry.kind === 'user') return { who: 'me', key: entry.key, content: entry.text };
@@ -498,11 +500,12 @@ export function AiSeriesCoversDialog({ books, conversationId = null, onDone, onC
   const [choices, change] = useCoverChoices();
   const pasted = usePasted();
   const chatPasted = usePasted();
-  const sorted = useRef(inSets(books)).current;
+  const sorted = useMemo(() => inSets(books), []);
+  const sortedById = useMemo(() => new Map(sorted.map((book) => [book.id, book])), [sorted]);
   // The sets and the conversation are kept on the server, which plans, draws and answers while the dialog is closed.
   const { view, act, loading } = useConversation('series-covers', sorted.map((book) => book.id), { id: conversationId });
   // The books in the order the conversation began with: its first book is every set's model.
-  const ordered = view ? view.bookIds.map((id) => sorted.find((book) => book.id === id)).filter(Boolean) : sorted;
+  const ordered = useMemo(() => (view ? view.bookIds.map((id) => sortedById.get(id)).filter(Boolean) : sorted), [view?.bookIds, sorted, sortedById]);
   const first = ordered[0];
   const others = ordered.slice(1);
   const references = useSeriesReferences(sorted.map((book) => book.id), sorted.find((book) => book.seriesName)?.seriesName);

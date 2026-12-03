@@ -5,17 +5,33 @@
 
 import { useCallback, useEffect, useRef, useState } from './lib.js';
 import { ApiError, api, apiBinary } from './api.js';
-import { ConversionError, convertToEpub, ebookFormat } from './convert.js';
 
 const RETRIES = 5;
 
+/** Lightweight format check so uploading/dropping EPUBs does not eagerly load convert.js. */
+export function ebookFormat(name) {
+  const lower = String(name || '').toLowerCase();
+  if (lower.endsWith('.epub')) return 'epub';
+  if (lower.endsWith('.mobi') || lower.endsWith('.prc')) return 'mobi';
+  if (lower.endsWith('.azw3') || lower.endsWith('.kf8') || lower.endsWith('.azw')) return 'azw3';
+  return null;
+}
+
 function pause(ms, signal) {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(resolve, ms);
-    signal?.addEventListener('abort', () => {
+    if (signal?.aborted) {
+      reject(new DOMException('Cancelled', 'AbortError'));
+      return;
+    }
+    const onAbort = () => {
       clearTimeout(timer);
       reject(new DOMException('Cancelled', 'AbortError'));
-    }, { once: true });
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
   });
 }
 
@@ -33,8 +49,9 @@ export async function uploadBook(file, { onProgress, onConverting, signal } = {}
   let converted;
   if (format !== 'epub') {
     onConverting?.();
+    const { ConversionError, convertToEpub } = await import('./convert.js');
     try {
-      const epub = await convertToEpub(file);
+      const epub = await convertToEpub(file, signal);
       // The EPUB, then the Kindle file it came from: the server keeps both.
       body = new Blob([epub, file]);
       converted = epub.size;
@@ -102,15 +119,18 @@ export function useUploads(onChanged) {
   const running = useRef(false);
   const queue = useRef([]);
   const controller = useRef(null);
+  const alive = useRef(true);
   const changed = useRef(onChanged);
   changed.current = onChanged;
 
-  const update = (itemKey, changes) => setItems((list) => list.map((item) => (item.key === itemKey ? { ...item, ...changes } : item)));
+  const update = (itemKey, changes) => {
+    if (alive.current) setItems((list) => list.map((item) => (item.key === itemKey ? { ...item, ...changes } : item)));
+  };
 
   async function run() {
     if (running.current) return;
     running.current = true;
-    while (queue.current.length) {
+    while (queue.current.length && alive.current) {
       const item = queue.current.shift();
       controller.current = new AbortController();
       update(item.key, { state: 'uploading', progress: 0 });
@@ -121,10 +141,10 @@ export function useUploads(onChanged) {
           onProgress: (progress) => update(item.key, { progress, converting: false }),
         });
         update(item.key, { state: result.status, reason: result.reason, bookId: result.bookId, progress: 1 });
-        if (result.status === 'review' && result.review) {
+        if (alive.current && result.status === 'review' && result.review) {
           setReviews((list) => [...list.filter((review) => review.id !== result.review.id), result.review]);
         }
-        if (result.status === 'imported') changed.current?.();
+        if (alive.current && result.status === 'imported') changed.current?.();
       } catch (error) {
         if (error.name === 'AbortError') {
           update(item.key, { state: 'cancelled' });
@@ -143,8 +163,9 @@ export function useUploads(onChanged) {
   const add = useCallback((files) => {
     const added = [...files].map((file) => ({ key: nextKey++, file, name: file.name, size: file.size, state: 'waiting', progress: 0 }));
     if (!added.length) return;
-    // A new batch replaces the summary of the last one.
-    setItems((list) => [...(queue.current.length || running.current ? list : []), ...added]);
+    // Capture queue/running state before mutating so a new batch replaces the previous batch's summary.
+    const keepExisting = queue.current.length > 0 || running.current;
+    setItems((list) => [...(keepExisting ? list : []), ...added]);
     queue.current.push(...added);
     runner.current();
   }, []);
@@ -160,7 +181,8 @@ export function useUploads(onChanged) {
 
   async function loadReviews() {
     try {
-      setReviews((await api('uploads')).reviews);
+      const result = await api('uploads');
+      if (alive.current) setReviews(result.reviews);
     } catch {
       // Shown again on the next import.
     }
@@ -174,16 +196,22 @@ export function useUploads(onChanged) {
       } catch (error) {
         results.push({ status: 'failed', error });
       }
-      setReviews((list) => list.filter((review) => review.id !== id));
+      if (alive.current) setReviews((list) => list.filter((review) => review.id !== id));
     }
-    changed.current?.();
+    if (alive.current) changed.current?.();
     return results;
   }
 
   const busy = items.some((item) => item.state === 'waiting' || item.state === 'uploading');
 
   useEffect(() => {
+    alive.current = true;
     loadReviews();
+    return () => {
+      alive.current = false;
+      queue.current = [];
+      controller.current?.abort();
+    };
   }, []);
 
   useEffect(() => {

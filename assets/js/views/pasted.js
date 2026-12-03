@@ -105,12 +105,16 @@ export function pasteHandlers(pasted, disabled) {
       if (!disabled) pasted.add(files);
     },
     onDragOver: (event) => {
-      if ([...(event.dataTransfer?.types || [])].includes('Files')) event.preventDefault();
+      if ([...(event.dataTransfer?.types || [])].includes('Files')) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
     },
     onDrop: (event) => {
       const files = imageFiles(event.dataTransfer);
       if (!files.length) return;
       event.preventDefault();
+      event.stopPropagation();
       if (!disabled) pasted.add(files);
     },
   };

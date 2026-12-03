@@ -1,11 +1,34 @@
 // Preact and htm, vendored so the app needs no build step and loads nothing
 // from other sites.
-import { h, render, Fragment, createContext } from '../vendor/preact/preact.module.js';
+import { h, render, Fragment, Component, createContext } from '../vendor/preact/preact.module.js';
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useId, useContext } from '../vendor/preact/hooks.module.js';
 import htm from '../vendor/htm/htm.module.js';
 
 export const html = htm.bind(h);
 export { h, render, Fragment, createContext, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useId, useContext };
+
+/** Shallow prop memoization that also invalidates automatically on interface language change. */
+export function memo(fn, comparer) {
+  return class Memo extends Component {
+    shouldComponentUpdate(next) {
+      const lang = document.documentElement.lang;
+      if (this._lang !== lang) {
+        this._lang = lang;
+        return true;
+      }
+      if (comparer) return !comparer(this.props, next);
+      const prev = this.props;
+      for (const k in prev) if (!(k in next)) return true;
+      for (const k in next) if (prev[k] !== next[k]) return true;
+      return false;
+    }
+
+    render(props) {
+      this._lang = document.documentElement.lang;
+      return h(fn, props);
+    }
+  };
+}
 
 // The app's paper and its dark backgrounds, as in app.css and app/src/Pwa.php.
 const PAPER = '#F8F3EA';
@@ -24,6 +47,7 @@ export function applyTheme(theme, darkBackground) {
 // The installed app's status bar on Android, where the browser paints it (app/src/Pwa.php).
 const STATUS_BAR = '#000000';
 const installed = window.matchMedia('(display-mode: standalone)');
+const isAndroid = /Android/i.test(navigator.userAgent);
 let asked = null;
 let shown = '';
 
@@ -47,7 +71,7 @@ function safeAreaTop() {
  * the clock, so it stays the page's.
  */
 function paintedStatusBar() {
-  return /Android/i.test(navigator.userAgent) && installed.matches && safeAreaTop() === 0;
+  return isAndroid && installed.matches && safeAreaTop() === 0;
 }
 
 /**
@@ -77,9 +101,15 @@ export function setThemeColor(light, dark = light) {
 }
 
 // Installing the app, turning the screen or a browser that starts drawing under the status bar changes who paints it.
+let resizeTimer = 0;
 const repaint = () => { if (asked) setThemeColor(...asked); };
 installed.addEventListener?.('change', repaint);
-window.addEventListener('resize', repaint);
+if (isAndroid) {
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(repaint, 120);
+  }, { passive: true });
+}
 
 /**
  * The address of a file under assets/ with the page's asset stamp, which

@@ -55,6 +55,7 @@ export function navigate(direction, update) {
     update();
     return;
   }
+  if (waiting) waiting();
   const root = document.documentElement;
   const mine = ++token;
   root.dataset.navigation = direction;

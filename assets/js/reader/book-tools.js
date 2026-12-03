@@ -8,37 +8,73 @@ const SEARCH_SHOWN = 20;
 const AROUND = 110;
 // What the reader can see past the top of the page: roughly a page of text.
 const PAGE_CHARS = 1500;
+// Under BookChat::MAX_OUTPUT (20,000 UTF-8 bytes), so non-Latin books never fail validation.
+const MAX_OUTPUT_BYTES = 18_000;
 
-const ASCII = /^[\x00-\x7f]$/;
+const UTF8 = new TextEncoder();
+const utf8Bytes = (text) => UTF8.encode(text).length;
 const collapse = (text) => text.replace(/[ \t \r]+/g, ' ').replace(/ ?\n[\s]*/g, '\n').trim();
 const oneLine = (text) => text.replace(/\s+/g, ' ').trim();
+const COMBINING = /\p{M}/u;
+
+/** Advance a match end offset past any trailing low surrogate or combining marks so quotes stay intact. */
+function completeEnd(text, end) {
+  let cursor = end;
+  if (cursor > 0 && cursor < text.length) {
+    const prev = text.charCodeAt(cursor - 1);
+    const next = text.charCodeAt(cursor);
+    if (prev >= 0xd800 && prev <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) cursor += 1;
+  }
+  while (cursor < text.length && COMBINING.test(text[cursor])) cursor += 1;
+  return cursor;
+}
 
 /**
  * The text folded for searching (lower case, without accents, each run of
  * spaces one space) and, for each of its characters, where it is in the text.
  */
 export function fold(text) {
-  let folded = '';
-  const at = [];
+  const length = text.length;
+  const chars = [];
+  let at = new Uint32Array(Math.max(16, length));
+  let count = 0;
   let space = false;
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index];
-    if (/\s/.test(char)) {
-      if (!space) {
-        folded += ' ';
-        at.push(index);
+  const push = (piece, pos) => {
+    if (count >= at.length) {
+      const bigger = new Uint32Array(at.length * 2);
+      bigger.set(at);
+      at = bigger;
+    }
+    chars.push(piece);
+    at[count] = pos;
+    count += 1;
+  };
+  for (let index = 0; index < length; index += 1) {
+    const code = text.charCodeAt(index);
+    if (code < 128) {
+      if (code === 32 || (code >= 9 && code <= 13)) {
+        if (!space) push(' ', index);
+        space = true;
+        continue;
       }
+      space = false;
+      push(code >= 65 && code <= 90 ? String.fromCharCode(code + 32) : text[index], index);
+      continue;
+    }
+    const isSurrogate = code >= 0xd800 && code <= 0xdbff && index + 1 < length;
+    const char = isSurrogate ? text.slice(index, index + 2) : text[index];
+    if (code === 0xa0 || /\s/.test(char)) {
+      if (!space) push(' ', index);
       space = true;
+      if (isSurrogate) index += 1;
       continue;
     }
     space = false;
-    const plain = ASCII.test(char) ? char.toLowerCase() : char.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-    for (const piece of plain) {
-      folded += piece;
-      at.push(index);
-    }
+    const plain = char.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+    for (let j = 0; j < plain.length; j += 1) push(plain[j], index);
+    if (isSurrogate) index += 1;
   }
-  return { folded, at };
+  return { folded: chars.join(''), at: at.subarray(0, count) };
 }
 
 /** A query folded the same way, without spaces at its ends. */
@@ -89,10 +125,11 @@ export class BookTools {
     const { folded, at } = await this.folded(index);
     const found = folded.indexOf(needle);
     if (found < 0) return null;
+    const text = await this.text(index);
     const start = at[found];
-    const end = at[found + needle.length - 1] + 1;
+    const end = completeEnd(text, at[found + needle.length - 1] + 1);
     if (end > await this.visible(index, limit)) return null;
-    return { section: index, offset: start, quote: (await this.text(index)).slice(start, end) };
+    return { section: index, offset: start, quote: text.slice(start, end) };
   }
 
   /**
@@ -110,7 +147,9 @@ export class BookTools {
       if (only !== null && !(only >= 0 && only < this.count)) return { output: JSON.stringify({ error: `There is no section ${args.section}.` }), step };
       const matches = [];
       let total = 0;
-      for (let index = only ?? 0; index <= (only ?? this.count - 1); index += 1) {
+      const lastIndex = only ?? this.count - 1;
+      for (let index = only ?? 0; index <= lastIndex; index += 1) {
+        if (only === null && (index & 7) === 7) await new Promise((resolve) => setTimeout(resolve, 0));
         const visible = await this.visible(index, limit);
         if (!visible) {
           if (limit && index > limit.section) break;
@@ -120,7 +159,7 @@ export class BookTools {
         const text = await this.text(index);
         for (let found = folded.indexOf(needle); found >= 0; found = folded.indexOf(needle, found + needle.length)) {
           const start = at[found];
-          const end = at[found + needle.length - 1] + 1;
+          const end = completeEnd(text, at[found + needle.length - 1] + 1);
           if (end > visible) break;
           total += 1;
           if (matches.length < SEARCH_SHOWN) {
@@ -132,10 +171,13 @@ export class BookTools {
         }
       }
       step.count = total;
-      return {
-        output: JSON.stringify({ query, matches: total, shown: matches, ...(limit && { limit: `Only up to where the reader is, in section ${limit.section + 1}.` }) }),
-        step,
-      };
+      const limitNote = limit ? { limit: `Only up to where the reader is, in section ${limit.section + 1}.` } : {};
+      let output = JSON.stringify({ query, matches: total, shown: matches, ...limitNote });
+      while (matches.length > 1 && utf8Bytes(output) > MAX_OUTPUT_BYTES) {
+        matches.pop();
+        output = JSON.stringify({ query, matches: total, shown: matches, ...limitNote });
+      }
+      return { output, step };
     }
     if (name === 'read_section') {
       const index = Number(args.section) - 1;
@@ -149,28 +191,37 @@ export class BookTools {
       }
       const text = await this.text(index);
       const start = Math.max(0, Math.min(visible, Math.floor(Number(args.start) || 0)));
-      const end = Math.min(visible, start + READ_CHARS);
-      return {
-        output: JSON.stringify({
-          section: index + 1,
-          chapter: this.title(index),
-          start,
-          end,
-          length: visible,
-          text: collapse(text.slice(start, end)),
-          ...(end < visible ? { more: `Read on with start ${end}.` } : {}),
-          ...(visible < text.length ? { limit: 'The reader is here: the rest of the section is past the reading limit.' } : {}),
-        }),
-        step,
-      };
+      let end = Math.min(visible, start + READ_CHARS);
+      const build = (to) => JSON.stringify({
+        section: index + 1,
+        chapter: this.title(index),
+        start,
+        end: to,
+        length: visible,
+        text: collapse(text.slice(start, to)),
+        ...(to < visible ? { more: `Read on with start ${to}.` } : {}),
+        ...(visible < text.length ? { limit: 'The reader is here: the rest of the section is past the reading limit.' } : {}),
+      });
+      let output = build(end);
+      while (end > start + 256 && utf8Bytes(output) > MAX_OUTPUT_BYTES) {
+        end = start + Math.max(256, Math.floor((end - start) * 0.7));
+        output = build(end);
+      }
+      return { output, step };
     }
     if (name === 'table_of_contents') {
       const last = limit ? limit.section : this.count - 1;
       const sections = this.publication.sections.slice(0, last + 1).map((section, index) => ({ section: index + 1, title: this.title(index) }));
-      return {
-        output: JSON.stringify({ sections, total: this.count, ...(limit && { limit: `The reader is in section ${limit.section + 1}; later sections are past the reading limit.` }) }),
-        step: { kind: 'contents', scope },
-      };
+      const limitNote = limit ? { limit: `The reader is in section ${limit.section + 1}; later sections are past the reading limit.` } : {};
+      let output = JSON.stringify({ sections, total: this.count, ...limitNote });
+      if (utf8Bytes(output) > MAX_OUTPUT_BYTES) {
+        let count = sections.length;
+        while (count > 1 && utf8Bytes(output) > MAX_OUTPUT_BYTES) {
+          count = Math.max(1, Math.floor(count * 0.7));
+          output = JSON.stringify({ sections: sections.slice(0, count), total: this.count, truncated: true, ...limitNote });
+        }
+      }
+      return { output, step: { kind: 'contents', scope } };
     }
     return { output: JSON.stringify({ error: `No tool called ${name}.` }), step: null };
   }

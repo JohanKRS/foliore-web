@@ -1,19 +1,38 @@
-import { html, render, useState, applyTheme } from './lib.js';
+import { html, render, useState, useEffect, applyTheme } from './lib.js';
 import { api, setCsrf } from './api.js';
 import { loadLanguage, t } from './i18n.js';
 import { rememberUsername } from './views/common.js';
 import { followAccount, keptFor, sendPending } from './offline.js';
 import { forgetBooks, startEarly } from './books.js';
 import { registerServiceWorker } from './pwa.js';
-import { InstallView } from './views/install.js';
-import { LoginView } from './views/login.js';
-import { SignedInView } from './views/signed-in.js';
 
 // The account signed in here; places it read offline go to the server when the connection is back.
 let account = null;
 window.addEventListener('online', () => { sendPending(account); });
 
-async function loadState() {
+// index.php?read=<book>: the reader, a page of its own (see Shell.php).
+const readerBook = document.documentElement.dataset.page === 'reader' ? new URLSearchParams(location.search).get('read') : null;
+const views = { install: null, login: null, signedIn: null, reader: null };
+
+function loadView(name) {
+  if (views[name]) return Promise.resolve(views[name]);
+  const loaders = {
+    install: () => import('./views/install.js').then((m) => { views.install = m.InstallView; return views.install; }),
+    login: () => import('./views/login.js').then((m) => { views.login = m.LoginView; return views.login; }),
+    signedIn: () => import('./views/signed-in.js').then((m) => { views.signedIn = m.SignedInView; return views.signedIn; }),
+    reader: () => import('./views/reader.js').then((m) => { views.reader = m.ReaderView; return views.reader; }),
+  };
+  return loaders[name]();
+}
+
+function viewNameFor(state) {
+  if (!state.installed) return 'install';
+  if (!state.authenticated) return 'login';
+  if (readerBook) return 'reader';
+  return 'signedIn';
+}
+
+async function loadState(earlyLang = null) {
   const state = await api('state');
   setCsrf(state.csrf);
   applyTheme(state.theme, state.darkBackground);
@@ -24,14 +43,12 @@ async function loadState() {
   account = state.authenticated && state.account ? state.account.id : null;
   // What started loading with the page belonged to whoever was signed in before.
   if (!account) forgetBooks();
-  sendPending(account);
-  await loadLanguage(state.language);
+  sendPending(account, state);
+  const needView = loadView(viewNameFor(state));
+  const needLang = earlyLang && earlyLang.code === state.language ? earlyLang.promise : loadLanguage(state.language);
+  await Promise.all([needView, needLang]);
   return state;
 }
-
-// index.php?read=<book>: the reader, a page of its own (see Shell.php).
-const readerBook = document.documentElement.dataset.page === 'reader' ? new URLSearchParams(location.search).get('read') : null;
-let ReaderView = null;
 
 function App({ initial }) {
   const [state, setState] = useState(initial);
@@ -47,16 +64,25 @@ function App({ initial }) {
     setLanguageVersion((value) => value + 1);
   }
 
-  if (!state.installed) {
-    return html`<${InstallView} state=${state} onInstalled=${refresh} onLanguage=${changeLanguage} />`;
+  const name = viewNameFor(state);
+  const View = views[name];
+  useEffect(() => {
+    if (!View) loadView(name).then(() => setLanguageVersion((v) => v + 1));
+  }, [name, View]);
+
+  if (!View) {
+    return html`<div class="boot"><span class="wordmark">Foliore</span></div>`;
   }
-  if (!state.authenticated) {
-    return html`<${LoginView} state=${state} onSignedIn=${refresh} />`;
+  if (name === 'install') {
+    return html`<${View} state=${state} onInstalled=${refresh} onLanguage=${changeLanguage} />`;
   }
-  if (readerBook && ReaderView) {
-    return html`<${ReaderView} id=${readerBook} account=${state.account} />`;
+  if (name === 'login') {
+    return html`<${View} state=${state} onSignedIn=${refresh} />`;
   }
-  return html`<${SignedInView} state=${state} onSignedOut=${refresh} onLanguage=${changeLanguage} />`;
+  if (name === 'reader') {
+    return html`<${View} id=${readerBook} account=${state.account} />`;
+  }
+  return html`<${View} state=${state} onSignedOut=${refresh} onLanguage=${changeLanguage} />`;
 }
 
 function BootError({ error }) {
@@ -72,7 +98,7 @@ function BootError({ error }) {
 }
 
 async function boot() {
-  registerServiceWorker();
+  registerServiceWorker(() => Boolean(account));
   const root = document.getElementById('app');
   const show = (vnode) => {
     // Preact would keep the placeholder from the HTML next to the app.
@@ -80,12 +106,16 @@ async function boot() {
     render(vnode, root);
   };
   try {
-    // Someone was signed in here: what the first screen shows starts loading now, not after the state.
-    if (keptFor()) startEarly(readerBook);
-    const [state] = await Promise.all([
-      loadState(),
-      readerBook && import('./views/reader.js').then((module) => { ReaderView = module.ReaderView; }),
-    ]);
+    // Start loading the server-resolved language and the likely view in parallel with api('state').
+    const initialLang = document.documentElement.lang || 'en';
+    const earlyLang = { code: initialLang, promise: loadLanguage(initialLang).catch(() => {}) };
+    if (keptFor()) {
+      startEarly(readerBook);
+      loadView(readerBook ? 'reader' : 'signedIn').catch(() => {});
+    } else if (readerBook) {
+      loadView('reader').catch(() => {});
+    }
+    const state = await loadState(earlyLang);
     show(html`<${App} initial=${state} />`);
   } catch (error) {
     await loadLanguage(navigator.language).catch(() => {});

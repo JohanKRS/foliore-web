@@ -83,6 +83,26 @@ final class CoverHistory
         return array_map([self::class, 'fromRow'], $statement->fetchAll());
     }
 
+    /**
+     * Entries joined with their blob byte sizes in a single query.
+     *
+     * @return list<array{id: string, bookId: string, source: string, cover: string, thumb: string, width: int, height: int, createdAt: string, details: array, bytes: int}>
+     */
+    public function entriesWithSizes(?string $bookId = null): array
+    {
+        $sql = 'SELECT h.*, COALESCE(c.size, 0) + COALESCE(t.size, 0) AS total_bytes
+            FROM cover_history h
+            LEFT JOIN blob c ON c.id = h.cover_blob
+            LEFT JOIN blob t ON t.id = h.thumb_blob';
+        if ($bookId !== null) {
+            $statement = $this->pdo->prepare($sql . ' WHERE h.book_id = ? ORDER BY h.created_at DESC, h.rowid DESC');
+            $statement->execute([$bookId]);
+        } else {
+            $statement = $this->pdo->query($sql . ' JOIN book b ON b.id = h.book_id WHERE b.trashed_at IS NULL ORDER BY h.created_at DESC, h.rowid DESC');
+        }
+        return array_map(static fn (array $row): array => self::fromRow($row) + ['bytes' => (int) $row['total_bytes']], $statement->fetchAll());
+    }
+
     /** The entry that holds these blobs, if any: the book's cover in its history. */
     public function holding(string $bookId, ?string $cover): ?string
     {

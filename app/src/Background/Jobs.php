@@ -122,12 +122,14 @@ final class Jobs
         }
         $session = Guard::session($this->app, $from);
         $pdo = $this->app->instancePdo();
+        $now = $this->app->now();
+        $pdo->prepare('DELETE FROM background_job WHERE created_at < ? OR finished_at < ?')->execute([$now - self::KEEP, $now - self::KEEP_ANSWER]);
         $id = bin2hex(random_bytes(16));
         $server = array_intersect_key($from->server, array_flip(self::SERVER));
         $saved = self::box($id, $session['token'])->seal(json_encode(['server' => $server, 'body' => json_encode($body, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)],
             JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
         $pdo->prepare('INSERT INTO background_job (id, session_hash, route, request, state, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-            ->execute([$id, $session['idHash'], $route, $saved, 'waiting', $this->app->now()]);
+            ->execute([$id, $session['idHash'], $route, $saved, 'waiting', $now]);
         if ($this->separately($id, $session['token'])) {
             return true;
         }
@@ -199,7 +201,7 @@ final class Jobs
     {
         if ($this->app->jobProcess !== null) {
             // Tests run the "process" here, or say there is none.
-            return ($this->app->jobProcess)($id, $token) && ($this->row($id)['state'] ?? 'waiting') !== 'waiting';
+            return ($this->app->jobProcess)($id, $token) && ($this->status($id)['state'] ?? 'waiting') !== 'waiting';
         }
         $dataDir = $this->app->config()->dataDir();
         // 'separate_process' => false in config.php keeps every job in the web server.
@@ -213,7 +215,7 @@ final class Jobs
         $end = microtime(true) + self::CLAIM_SECONDS;
         do {
             usleep(100_000);
-            $row = $this->row($id);
+            $row = $this->status($id);
             if ($row === null) {
                 return true;
             }
@@ -265,8 +267,17 @@ final class Jobs
     /** @param array{status: int, body: string} $answer */
     private function finish(string $id, string $token, array $answer): void
     {
-        $this->app->instancePdo()->prepare('UPDATE background_job SET state = ?, answer = ?, finished_at = ? WHERE id = ?')
+        $this->app->instancePdo()->prepare("UPDATE background_job SET state = ?, answer = ?, finished_at = ? WHERE id = ? AND state != 'done'")
             ->execute(['done', self::box($id, $token)->seal(json_encode($answer, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)), $this->app->now(), $id]);
+    }
+
+    /** @return array{state: string, note: ?string}|null */
+    private function status(string $id): ?array
+    {
+        $statement = $this->app->instancePdo()->prepare('SELECT state, note FROM background_job WHERE id = ?');
+        $statement->execute([$id]);
+        $row = $statement->fetch(\PDO::FETCH_ASSOC);
+        return $row === false ? null : ['state' => (string) $row['state'], 'note' => $row['note'] === null ? null : (string) $row['note']];
     }
 
     /** Whether the job will never end: its process is gone, it stopped beating, or nothing took it. */

@@ -36,6 +36,8 @@ export class VoiceCall {
     this.working = false;
     this.wanted = null;
     this.calls = 0;
+    this.turnId = 0;
+    this.queuedNotes = [];
     this.heardText = new Map();
     this.saidText = new Map();
     // Made while the click that starts the call is still running, so that the sound may play.
@@ -75,6 +77,7 @@ export class VoiceCall {
     this.channel = channel;
     channel.onopen = () => {
       this.open = true;
+      for (const pending of this.queuedNotes.splice(0)) this.send(pending);
       this.update();
     };
     channel.onclose = () => this.fail(voiceError('voice_dropped'));
@@ -108,6 +111,7 @@ export class VoiceCall {
 
   /** A message written during the call: the AI stops, and answers it aloud. */
   say(text) {
+    this.turnId += 1;
     if (this.playing) this.send({ type: 'output_audio_buffer.clear' });
     if (this.responding) this.send({ type: 'response.cancel' });
     this.calls = 0;
@@ -117,12 +121,19 @@ export class VoiceCall {
 
   /** A note the AI reads without answering it: where the reader is now, or how far it may look. */
   note(text) {
-    this.send({ type: 'conversation.item.create', item: { type: 'message', role: 'system', content: [{ type: 'input_text', text }] } });
+    const event = { type: 'conversation.item.create', item: { type: 'message', role: 'system', content: [{ type: 'input_text', text }] } };
+    if (this.channel?.readyState === 'open') {
+      this.send(event);
+    } else if (!this.closed) {
+      if (this.queuedNotes.length >= 8) this.queuedNotes.shift();
+      this.queuedNotes.push(event);
+    }
   }
 
   hangUp() {
     if (this.closed) return;
     this.closed = true;
+    this.queuedNotes.length = 0;
     try {
       this.channel?.close();
       this.peer?.close();
@@ -174,6 +185,7 @@ export class VoiceCall {
         this.on.started();
         break;
       case 'input_audio_buffer.committed':
+        this.turnId += 1;
         this.calls = 0;
         this.on.heard(event.item_id, '', false);
         break;
@@ -232,6 +244,7 @@ export class VoiceCall {
       if (this.wanted) this.respond(this.wanted);
       return;
     }
+    const turn = this.turnId;
     this.working = true;
     this.update();
     try {
@@ -243,17 +256,26 @@ export class VoiceCall {
         } catch {
           // Arguments that do not read as JSON: the tool says what is missing.
         }
-        const output = this.calls > MAX_CALLS
-          ? JSON.stringify({ error: 'That is enough looking for this question: answer with what you found.' })
-          : await this.runTool(call.name, args);
+        let output;
+        if (this.calls > MAX_CALLS) {
+          output = JSON.stringify({ error: 'That is enough looking for this question: answer with what you found.' });
+        } else {
+          try {
+            output = await this.runTool(call.name, args);
+          } catch {
+            output = JSON.stringify({ error: 'Could not read that part of the book.' });
+          }
+        }
         if (this.closed) return;
         this.send({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: call.call_id, output } });
       }
+      if (!this.closed && this.turnId === turn) {
+        this.respond(this.calls >= MAX_CALLS ? { tool_choice: 'none' } : null);
+      }
     } finally {
       this.working = false;
+      this.update();
     }
-    this.respond(this.calls >= MAX_CALLS ? { tool_choice: 'none' } : null);
-    this.update();
   }
 
   update() {
@@ -269,6 +291,7 @@ export class VoiceCall {
 }
 
 // The samples heard while the page is open, by voice and language: playing one again costs nothing.
+const MAX_SAMPLES = 16;
 const samples = new Map();
 
 /**
@@ -308,8 +331,10 @@ export function playSample(voice, language) {
   const chunks = [];
   let recorder = null;
   let heard = false;
+  let stopTimer = 0;
   const close = () => {
     clearTimeout(timer);
+    clearTimeout(stopTimer);
     if (recorder?.state === 'recording') recorder.stop();
     try {
       channel.close();
@@ -332,7 +357,13 @@ export function playSample(voice, language) {
       recorder = new MediaRecorder(event.streams[0]);
       recorder.ondataavailable = (data) => { if (data.data.size) chunks.push(data.data); };
       recorder.onstop = () => {
-        if (heard && chunks.length) samples.set(key, URL.createObjectURL(new Blob(chunks, { type: recorder.mimeType || 'audio/webm' })));
+        if (!heard || !chunks.length) return;
+        if (samples.size >= MAX_SAMPLES) {
+          const oldest = samples.keys().next().value;
+          URL.revokeObjectURL(samples.get(oldest));
+          samples.delete(oldest);
+        }
+        samples.set(key, URL.createObjectURL(new Blob(chunks, { type: recorder.mimeType || 'audio/webm' })));
       };
       recorder.start();
     } catch {
@@ -343,6 +374,9 @@ export function playSample(voice, language) {
     if (peer.connectionState === 'failed') end(voiceError('voice_dropped'));
   };
   channel.onopen = () => channel.send(JSON.stringify({ type: 'response.create' }));
+  channel.onclose = () => {
+    if (!heard && !over) end(voiceError('voice_dropped'));
+  };
   channel.onmessage = (message) => {
     let event;
     try {
@@ -353,7 +387,7 @@ export function playSample(voice, language) {
     if (event.type === 'output_audio_buffer.stopped') {
       heard = true;
       // What is still on its way to the speaker plays out first.
-      setTimeout(() => end(), 600);
+      stopTimer = setTimeout(() => end(), 600);
     } else if (event.type === 'response.done' && event.response?.status === 'failed') {
       end({ code: 'ai_request_failed', details: { detail: String(event.response?.status_details?.error?.message || '') } });
     } else if (event.type === 'error' && !HARMLESS.has(event.error?.code)) {

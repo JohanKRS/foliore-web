@@ -22,6 +22,7 @@ export class ReaderFrame {
     this.navigation = null;
     this.settings = null;
     this.highlightQuery = '';
+    this.appliedHighlight = '';
     // The chapter the frame loaded, and every chapter its document holds now.
     this.document = null;
     this.chapters = new Set();
@@ -30,6 +31,8 @@ export class ReaderFrame {
     this.loaded = false;
     this.disposed = false;
     this.lastWheel = 0;
+    this.wheelDoc = null;
+    this.onWheel = (event) => this.wheel(event);
     this.frame = document.createElement('iframe');
     this.frame.className = 'reader-frame';
     this.frame.title = title;
@@ -62,7 +65,7 @@ export class ReaderFrame {
 
   async load(value) {
     // The chapter of the place itself: a place followed through the scroll can be in another section than the last navigation.
-    const index = this.publication.sections.findIndex((item) => item.href === value.locator.href);
+    const index = this.publication.sectionIndex(value.locator.href);
     const navigation = index >= 0 ? { ...value, section: index } : value;
     this.navigation = navigation;
     this.loaded = false;
@@ -88,6 +91,20 @@ export class ReaderFrame {
     if (this.loaded) this.configure();
   }
 
+  syncWheel() {
+    const doc = this.loaded && !this.disposed ? this.frame.contentDocument : null;
+    const section = this.navigation && this.publication.sections[this.navigation.section];
+    const want = Boolean(doc && this.settings?.mode === 'pages' && !section?.fixed);
+    if (this.wheelDoc && (!want || this.wheelDoc !== doc)) {
+      this.wheelDoc.removeEventListener('wheel', this.onWheel, { passive: false });
+      this.wheelDoc = null;
+    }
+    if (want && this.wheelDoc !== doc) {
+      doc.addEventListener('wheel', this.onWheel, { passive: false });
+      this.wheelDoc = doc;
+    }
+  }
+
   loadedFrame() {
     if (this.disposed || !this.navigation) return;
     const win = this.frame.contentWindow;
@@ -102,13 +119,13 @@ export class ReaderFrame {
     doc.addEventListener('keydown', (event) => {
       if (!event.defaultPrevented) this.events.onKey(event);
     });
-    doc.addEventListener('wheel', (event) => this.wheel(event), { passive: false });
     // A passage selected, once the selection settles: a touch shows its handles as it goes.
     doc.addEventListener('selectionchange', () => {
       clearTimeout(this.selecting);
       this.selecting = setTimeout(() => this.selected(), 220);
     });
     this.loaded = true;
+    this.appliedHighlight = '';
     this.fit();
     this.configure();
     if (document.activeElement === document.body || document.activeElement === this.frame) win.focus();
@@ -139,11 +156,15 @@ export class ReaderFrame {
     const win = this.window;
     const navigation = this.navigation;
     if (!win || !navigation) return;
+    this.syncWheel();
     // The darker dark background chosen in Settings, for the page as well as the frame around it.
     const darker = document.documentElement.dataset.dark === 'darker';
     const settings = { ...this.settings, rtl: this.publication.rtl, imageOpenLabel: this.imageOpenLabel, darker };
     win.FolioreReader.configure(settings, navigation.locator, navigation.fragment || '', Boolean(navigation.user));
-    win.FolioreReader.highlight(this.highlightQuery);
+    if (this.highlightQuery || this.appliedHighlight) {
+      win.FolioreReader.highlight(this.highlightQuery);
+      this.appliedHighlight = this.highlightQuery;
+    }
     this.target = navigation;
     this.navigation = { ...navigation, fragment: null, user: false };
   }
@@ -157,8 +178,7 @@ export class ReaderFrame {
       return;
     }
     const number = (input, fallback = 0) => (Number.isFinite(Number(input)) ? Number(input) : fallback);
-    const sections = this.publication.sections;
-    const section = (href) => (typeof href === 'string' && href && sections.some((item) => item.href === href) ? href : null);
+    const section = (href) => (typeof href === 'string' && href && this.publication.sectionIndex(href) >= 0 ? href : null);
     switch (data.event) {
       case 'position': {
         const href = section(data.href) || this.document || this.navigation.locator.href;
@@ -200,7 +220,7 @@ export class ReaderFrame {
 
   /** The chapter before or after from, for FolioreReader.attach; null ends the scroll there. */
   async need(direction, from) {
-    const index = this.publication.sections.findIndex((item) => item.href === from);
+    const index = this.publication.sectionIndex(from);
     if (index < 0 || !direction) return;
     const requested = this.document;
     const next = this.publication.sections[index + direction];
@@ -216,11 +236,13 @@ export class ReaderFrame {
     if (!this.settings || this.settings.mode !== 'pages' || event.ctrlKey) return;
     const section = this.publication.sections[this.navigation?.section];
     if (section?.fixed) return;
-    const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+    const horizontal = Math.abs(event.deltaX) > Math.abs(event.deltaY);
+    const delta = horizontal ? event.deltaX : event.deltaY;
     event.preventDefault();
     if (Math.abs(delta) < 4 || Date.now() - this.lastWheel < WHEEL_PAUSE_MS) return;
     this.lastWheel = Date.now();
-    this.step(delta > 0 ? 1 : -1);
+    const flip = horizontal && this.publication.rtl ? -1 : 1;
+    this.step((delta > 0 ? 1 : -1) * flip);
   }
 
   step(direction) {
@@ -235,7 +257,7 @@ export class ReaderFrame {
   selected() {
     if (this.disposed || !this.events.onSelection) return;
     const found = this.window?.FolioreReader.selection?.();
-    if (!found || !this.publication.sections.some((item) => item.href === found.href)) {
+    if (!found || this.publication.sectionIndex(found.href) < 0) {
       this.events.onSelection(null);
       return;
     }
@@ -267,6 +289,7 @@ export class ReaderFrame {
 
   highlight(query) {
     this.highlightQuery = query;
+    this.appliedHighlight = query;
     this.window?.FolioreReader.highlight(query);
   }
 
@@ -277,6 +300,10 @@ export class ReaderFrame {
   dispose() {
     this.disposed = true;
     clearTimeout(this.selecting);
+    if (this.wheelDoc) {
+      this.wheelDoc.removeEventListener('wheel', this.onWheel, { passive: false });
+      this.wheelDoc = null;
+    }
     this.resize.disconnect();
     this.frame.remove();
   }

@@ -106,7 +106,10 @@ final class Conversations
                 ->execute([$meta['status'], $meta['progress'], self::seal($state, $key->publicKey), self::seal($meta['summary'], $key->publicKey), $now, $id]);
             $this->pdo->exec('COMMIT');
         } catch (\Throwable $error) {
-            $this->pdo->exec('ROLLBACK');
+            try {
+                $this->pdo->exec('ROLLBACK');
+            } catch (\Throwable) {
+            }
             throw $error;
         }
         $row['status'] = $meta['status'];
@@ -123,9 +126,10 @@ final class Conversations
      */
     public function list(LibraryKey $key, ?string $status = null): array
     {
+        $columns = 'id, kind, book_ids, status, progress, summary, created_at, updated_at, seen_at';
         $statement = $status === null
-            ? $this->pdo->query('SELECT * FROM ai_conversation ORDER BY updated_at DESC, created_at DESC')
-            : $this->pdo->prepare('SELECT * FROM ai_conversation WHERE status = ? ORDER BY updated_at DESC, created_at DESC');
+            ? $this->pdo->query("SELECT $columns FROM ai_conversation ORDER BY updated_at DESC, created_at DESC")
+            : $this->pdo->prepare("SELECT $columns FROM ai_conversation WHERE status = ? ORDER BY updated_at DESC, created_at DESC");
         if ($status !== null) {
             $statement->execute([$status]);
         }

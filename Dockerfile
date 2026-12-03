@@ -17,7 +17,7 @@ RUN set -eux; \
     apt-get update; \
     apt-get install -y --no-install-recommends libicu-dev libjpeg62-turbo-dev libpng-dev libwebp-dev libzip-dev; \
     docker-php-ext-configure gd --with-jpeg --with-webp; \
-    docker-php-ext-install -j"$(nproc)" gd intl zip; \
+    docker-php-ext-install -j"$(nproc)" gd intl zip opcache; \
     apt-mark auto '.*' > /dev/null; \
     apt-mark manual $savedAptMark; \
     extDir="$(php -r 'echo ini_get("extension_dir");')"; \
@@ -29,7 +29,7 @@ RUN set -eux; \
     for extension in gd intl zip pdo_sqlite sodium curl; do php -m | grep -qx "$extension"; done
 
 RUN set -eux; \
-    a2enmod headers remoteip; \
+    a2enmod headers remoteip deflate; \
     mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
 COPY docker/php.ini $PHP_INI_DIR/conf.d/foliore.ini
 COPY docker/apache.conf /etc/apache2/conf-enabled/foliore.conf

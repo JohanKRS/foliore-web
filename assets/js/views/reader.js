@@ -201,7 +201,7 @@ export function ReaderView({ id, account: who }) {
             const response = await fetch(open.file, { credentials: 'same-origin', cache: 'no-store' });
             if (!response.ok) throw new ApiError(response.status, 'file_missing');
             bytes = await response.arrayBuffer();
-            keepBook(account, details, open.version, bytes.slice(0));
+            keepBook(account, details, open.version, bytes);
           }
         } catch (error) {
           // Without a connection, the copy kept in this browser.
@@ -228,7 +228,7 @@ export function ReaderView({ id, account: who }) {
         const stored = placeToOpen(placeHere(account, id), server);
         known.current = { clock: server?.clock || 0, sent: stored, asked: Date.now() };
         setMoved(null);
-        const section = Math.max(0, opening.sections.findIndex((item) => item.href === stored?.href));
+        const section = Math.max(0, opening.sectionIndex(stored?.href));
         const start = stored && stored.href === opening.sections[section].href ? stored : startOf(opening.sections[section].href);
         furthest.current = null;
         setPublication(opening);
@@ -274,7 +274,11 @@ export function ReaderView({ id, account: who }) {
   // The bars' heights, so the conversation's header and box line up with them.
   useEffect(() => {
     if (typeof ResizeObserver === 'undefined') return undefined;
-    const measure = () => setBars({ top: topBar.current?.offsetHeight || 0, bottom: bottomBar.current?.offsetHeight || 0 });
+    const measure = () => {
+      const top = topBar.current?.offsetHeight || 0;
+      const bottom = bottomBar.current?.offsetHeight || 0;
+      setBars((prev) => (prev.top === top && prev.bottom === bottom ? prev : { top, bottom }));
+    };
     const watch = new ResizeObserver(measure);
     if (topBar.current) watch.observe(topBar.current);
     if (bottomBar.current) watch.observe(bottomBar.current);
@@ -282,8 +286,21 @@ export function ReaderView({ id, account: who }) {
     return () => watch.disconnect();
   }, [Boolean(publication && nav)]);
 
+  const appliedPrefs = useRef(prefs);
   useEffect(() => {
-    frame.current?.updateSettings(prefs, latest.current.nav?.locator);
+    const prev = appliedPrefs.current;
+    appliedPrefs.current = prefs;
+    const sliderOnly = prev.theme === prefs.theme && prev.font === prefs.font && prev.mode === prefs.mode
+      && prev.publisherStyles === prefs.publisherStyles && prev.justify === prefs.justify
+      && prev.adaptIllustrations === prefs.adaptIllustrations;
+    if (!sliderOnly) {
+      frame.current?.updateSettings(prefs, latest.current.nav?.locator);
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      frame.current?.updateSettings(prefs, latest.current.nav?.locator);
+    }, 60);
+    return () => clearTimeout(timer);
   }, [prefs]);
 
   // Leaving: the last position is saved, even as the page closes.
@@ -342,7 +359,7 @@ export function ReaderView({ id, account: who }) {
     known.current.clock = server.clock;
     // This reader's own place (sent as the tab was hidden), or a move made while the answer came: stay.
     if (samePlace(server.locator, known.current.sent) || pending.current.locator || latest.current.nav !== current) return;
-    const section = opened.sections.findIndex((item) => item.href === server.locator.href);
+    const section = opened.sectionIndex(server.locator.href);
     if (section < 0) return;
     known.current.sent = server.locator;
     setMoved({ section: current.section, locator: here || current.locator });
@@ -430,10 +447,11 @@ export function ReaderView({ id, account: who }) {
   /** A place the frame measured; token is the navigation it was showing, so a report from before the latest one is dropped. */
   function position(value, page, pages, user, token) {
     const current = latest.current.nav;
-    const sections = latest.current.publication?.sections;
+    const opened = latest.current.publication;
+    const sections = opened?.sections;
     if (!current || !sections || (token !== undefined && token !== current.token)) return;
     // Scrolling joins the chapters into one document: the one being read becomes the current section.
-    const section = value.href === current.locator.href ? current.section : sections.findIndex((item) => item.href === value.href);
+    const section = value.href === current.locator.href ? current.section : opened.sectionIndex(value.href);
     if (section < 0) return;
     setLocator(value);
     setPageInfo({ page, pages });
@@ -520,8 +538,9 @@ export function ReaderView({ id, account: who }) {
 
   /** "Ask the AI" on a passage selected: it goes above the box, and the conversation opens. */
   function askAbout(passage) {
-    const sections = latest.current.publication?.sections || [];
-    const index = sections.findIndex((item) => item.href === passage.href);
+    const opened = latest.current.publication;
+    const sections = opened?.sections || [];
+    const index = opened ? opened.sectionIndex(passage.href) : -1;
     if (index < 0) return;
     setAsked({ text: passage.text.slice(0, 1000), section: index, offset: passage.offset, title: sections[index].title || '' });
     setSelection(null);
@@ -544,7 +563,7 @@ export function ReaderView({ id, account: who }) {
     const inside = parseBookLink(href);
     if (inside) {
       const [path, fragment] = inside;
-      const section = opened.sections.findIndex((item) => item.href === path);
+      const section = opened.sectionIndex(path);
       if (section >= 0) {
         go(section, null, fragment);
       } else {
@@ -650,7 +669,7 @@ export function ReaderView({ id, account: who }) {
             ${publication.toc.map((entry) => html`
               <li style=${{ '--depth': entry.depth }}>
                 <button type="button" class=${entry.href === locator?.href ? 'current' : ''}
-                  onClick=${() => { go(sections.findIndex((item) => item.href === entry.href), null, entry.fragment); setDialog(null); }}>
+                  onClick=${() => { go(publication.sectionIndex(entry.href), null, entry.fragment); setDialog(null); }}>
                   ${entry.title || '—'}
                 </button>
               </li>`)}
@@ -661,7 +680,7 @@ export function ReaderView({ id, account: who }) {
         <${BookmarksDialog} id=${id} bookmarks=${bookmarks} locator=${locator} title=${sections[section]?.title || ''}
           onChange=${setBookmarks} onClose=${() => setDialog(null)}
           onOpen=${(bookmark) => {
-            go(sections.findIndex((item) => item.href === bookmark.locator.href), bookmark.locator);
+            go(publication.sectionIndex(bookmark.locator.href), bookmark.locator);
             setDialog(null);
           }} />`}
 
@@ -796,7 +815,10 @@ function SearchDialog({ publication, onOpen, onClear, onClose }) {
         if (run.current === token) setState({ results: [], searching: false, failed: true });
       }
     }, 300);
-    return () => clearTimeout(timer);
+    return () => {
+      run.current += 1;
+      clearTimeout(timer);
+    };
   }, [query]);
 
   return html`

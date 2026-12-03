@@ -37,7 +37,7 @@ final class LibraryController
         Guard::session($this->app, $request);
         $this->deleteExpiredTrash();
         $shelf = new Books($this->app->pdo());
-        $books = $shelf->shelf(true);
+        $books = $shelf->shelfSummaries(true);
         $activity = $this->readingActivity($books);
         return Response::json([
             'books' => array_map(
@@ -53,7 +53,7 @@ final class LibraryController
     {
         Guard::session($this->app, $request);
         $this->deleteExpiredTrash();
-        $books = (new Books($this->app->pdo()))->shelf(false);
+        $books = (new Books($this->app->pdo()))->shelfSummaries(false);
         usort($books, static fn (array $a, array $b): int => Trash::compare((string) $b['book']['trashedAt'], (string) $a['book']['trashedAt']));
         return Response::json([
             'books' => array_map(static fn (array $item): array => self::summary($item) + [
@@ -160,16 +160,27 @@ final class LibraryController
     public function cover(Request $request): Response
     {
         $session = Guard::session($this->app, $request);
-        $book = (new Books($this->app->pdo()))->get($this->bookId($request->query['id'] ?? null));
         $full = ($request->query['size'] ?? '') === 'full';
-        $blob = $book === null ? null : ($full ? $book['book']['coverImagePath'] : $book['book']['coverThumbPath']);
+        $blob = (new Books($this->app->pdo()))->coverBlob($this->bookId($request->query['id'] ?? null), $full);
         if ($blob === null) {
             throw new HttpError(404, 'not_found');
         }
+        $etag = '"' . $blob . '"';
+        $cacheControl = ($request->query['v'] ?? null) === $blob
+            ? 'private, max-age=31536000, immutable'
+            : 'private, no-cache';
+        $ifNoneMatch = trim((string) $request->header('If-None-Match'));
+        if ($ifNoneMatch === $etag || $ifNoneMatch === 'W/' . $etag) {
+            $response = new Response(304, '', 'image/jpeg');
+            $response->headers['ETag'] = $etag;
+            $response->headers['Cache-Control'] = $cacheControl;
+            return $response;
+        }
         $image = $this->blobs()->readString($blob, Guard::libraryKey($this->app, $session), EpubArchive::ENTRY_BYTES);
         $response = new Response(200, $image, 'image/jpeg');
-        // The address carries the cover's version, so a changed cover gets a new one.
-        $response->headers['Cache-Control'] = 'private, max-age=31536000, immutable';
+        $response->headers['ETag'] = $etag;
+        // Immutable only when the address carries the served cover's version.
+        $response->headers['Cache-Control'] = $cacheControl;
         return $response;
     }
 

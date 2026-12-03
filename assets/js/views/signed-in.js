@@ -1,31 +1,56 @@
 import { html, useCallback, useEffect, useMemo, useRef, useState } from '../lib.js';
 import { DATA_PROBE_TEXT, api, isPubliclyReadable, onSignedOut as whenSignedOut } from '../api.js';
-import { t } from '../i18n.js';
-import { useUploads } from '../uploads.js';
-import { ebookFormat } from '../convert.js';
+import { language, t } from '../i18n.js';
+import { ebookFormat, useUploads } from '../uploads.js';
 import { navigate, routeDirection } from '../transition.js';
 import { shortcut } from '../keys.js';
 import { coverUrl } from '../format.js';
 import { forgetBooks, forgetDetails, loadList, rememberSummaries } from '../books.js';
+import { resetConversations } from '../conversations.js';
 import { resetAiStatus } from './ai.js';
+import { resetCoverChoices } from './ai-covers.js';
 import { Notice, PhpMissingNotice, Snackbar } from './common.js';
 import { ChromeContext, openSettingsAt } from './chrome.js';
 import { BookView } from './book.js';
 import { LibraryView, booksBeingRead, forgetLibraryPlace, libraryNeighbours, returningFrom } from './library.js';
-import { SettingsView } from './settings.js';
-import { TrashView } from './trash.js';
-import { CoversView } from './covers.js';
-import { ConversationsView } from './conversations.js';
 import { DuplicatesDialog, UploadPanel } from './import.js';
 import { useShortcutsList } from './shortcuts.js';
 
 const PAGES = ['library', 'settings', 'trash', 'covers', 'conversations'];
 
+// Secondary pages are loaded on demand so opening the library does not parse Settings, Updates, Covers or Trash.
+const lazyViews = { settings: null, trash: null, covers: null, conversations: null };
+let resetSettings = null;
+const lazyLoaders = {
+  settings: () => import('./settings.js').then((m) => {
+    lazyViews.settings = m.SettingsView;
+    resetSettings = m.resetSettingsSection;
+    return m.SettingsView;
+  }),
+  trash: () => import('./trash.js').then((m) => { lazyViews.trash = m.TrashView; return m.TrashView; }),
+  covers: () => import('./covers.js').then((m) => { lazyViews.covers = m.CoversView; return m.CoversView; }),
+  conversations: () => import('./conversations.js').then((m) => { lazyViews.conversations = m.ConversationsView; return m.ConversationsView; }),
+};
+
+function safeDecode(value) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return null;
+  }
+}
+
 /** #/library, #/settings, #/trash, #/covers, #/covers/<id>, #/conversations and #/book/<id>. */
 function routeFromHash() {
   const path = location.hash.replace(/^#\/?/, '');
-  if (path.startsWith('book/')) return { page: 'book', id: decodeURIComponent(path.slice(5)) };
-  if (path.startsWith('covers/')) return { page: 'covers', id: decodeURIComponent(path.slice(7)) };
+  if (path.startsWith('book/')) {
+    const id = safeDecode(path.slice(5));
+    return id ? { page: 'book', id } : { page: 'library' };
+  }
+  if (path.startsWith('covers/')) {
+    const id = safeDecode(path.slice(7));
+    return id ? { page: 'covers', id } : { page: 'covers' };
+  }
   return { page: PAGES.includes(path) ? path : 'library' };
 }
 
@@ -62,6 +87,7 @@ async function droppedFiles(dataTransfer) {
 
 export function SignedInView({ state, onSignedOut, onLanguage }) {
   const [route, setRoute] = useState(routeFromHash());
+  const [, setLazyReady] = useState(0);
   // The account as the page shows it: a photo chosen in Settings appears at once.
   const [account, setAccount] = useState(state.account);
   const [dataExposed, setDataExposed] = useState(false);
@@ -79,6 +105,14 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
   const reloadTimer = useRef(null);
   const reloading = useRef(null);
   const loadedAt = useRef(0);
+
+  useEffect(() => {
+    const loader = lazyLoaders[route.page];
+    if (!loader || lazyViews[route.page]) return undefined;
+    let alive = true;
+    loader().then(() => { if (alive) setLazyReady((v) => v + 1); }, () => {});
+    return () => { alive = false; };
+  }, [route.page]);
 
   const loadBooks = useCallback(async (first = false) => {
     try {
@@ -137,11 +171,16 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
     whenSignedOut(onSignedOut);
     loadBooks(true);
     return () => {
+      clearTimeout(reloadTimer.current);
+      reloadTimer.current = null;
       whenSignedOut(null);
       // Whoever signs in next starts from nothing.
       forgetBooks();
       forgetLibraryPlace();
       resetAiStatus();
+      resetCoverChoices();
+      resetConversations();
+      resetSettings?.();
     };
   }, []);
 
@@ -200,9 +239,10 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
     if (state.updateCheckDue) api('updates/daily', {}).then((answer) => setUpdate(answer.update || null), () => {});
   }, [state.updateCheckDue]);
 
+  const lang = language();
   useEffect(() => {
     if (route.page !== 'book') document.title = `${t(`nav.${route.page}`)} · Foliore`;
-  }, [route.page]);
+  }, [route.page, lang]);
 
   useEffect(() => {
     let depth = 0;
@@ -244,7 +284,7 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
   // Shown under each screen's title: problems with this server that need a look.
   const phpMissing = state.phpMissing || [];
   const phpTurnedOff = state.phpTurnedOff || [];
-  const banner = (dataExposed || (!state.https && !state.localNetwork) || phpMissing.length > 0 || phpTurnedOff.length > 0) && html`
+  const banner = useMemo(() => (dataExposed || (!state.https && !state.localNetwork) || phpMissing.length > 0 || phpTurnedOff.length > 0) && html`
     <div class="banners">
       ${phpMissing.length > 0 && html`<${PhpMissingNotice} missing=${phpMissing} />`}
       ${phpTurnedOff.length > 0 && html`
@@ -258,17 +298,24 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
         <${Notice} tone="danger" title=${t('security.dataExposedTitle')}>${t('security.dataExposed')}<//>`}
       ${!state.https && !state.localNetwork && html`
         <${Notice} tone="warning" title=${t('security.httpTitle')}>${t('security.httpPublic')}<//>`}
-    </div>`;
+    </div>`, [dataExposed, state.https, state.localNetwork, phpMissing, phpTurnedOff, lang]);
 
   // The books before and after the one shown, in the library's order, for its arrow keys.
   const neighbours = useMemo(() => (route.page === 'book' ? libraryNeighbours(books, route.id) : null), [books, route.page, route.id]);
+  const reading = useMemo(() => bookBeingRead(books), [books]);
+  const updateAccount = useCallback((changes) => setAccount((current) => ({ ...current, ...changes })), []);
 
   // For the header and the bottom bar or strip: the account's menu, the Trash's count, the version, the book being read
   // and the books, for the AI's work.
-  const chrome = {
-    account, trashCount, version: state.version, update, onUpdate: setUpdate, onSignedOut, reading: bookBeingRead(books), books,
-    onAccount: (changes) => setAccount((current) => ({ ...current, ...changes })),
-  };
+  const chrome = useMemo(() => ({
+    account, trashCount, version: state.version, update, onUpdate: setUpdate, onSignedOut, reading, books,
+    onAccount: updateAccount,
+  }), [account, trashCount, state.version, update, onSignedOut, reading, books, updateAccount]);
+
+  const TrashView = lazyViews.trash;
+  const CoversView = lazyViews.covers;
+  const ConversationsView = lazyViews.conversations;
+  const SettingsView = lazyViews.settings;
 
   return html`
     <${ChromeContext.Provider} value=${chrome}>
@@ -278,11 +325,11 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
           trashCount=${trashCount} onTrash=${moveToTrash} />`}
       ${route.page === 'book' && html`
         <${BookView} key=${route.id} id=${route.id} neighbours=${neighbours} onChanged=${changed} onTrash=${moveToTrash} banner=${banner} />`}
-      ${route.page === 'trash' && html`<${TrashView} books=${books} onChanged=${changed} banner=${banner} />`}
-      ${route.page === 'covers' && html`
+      ${route.page === 'trash' && TrashView && html`<${TrashView} books=${books} onChanged=${changed} banner=${banner} />`}
+      ${route.page === 'covers' && CoversView && html`
         <${CoversView} key=${route.id || ''} bookId=${route.id || null} books=${books} onChanged=${changed} banner=${banner} />`}
-      ${route.page === 'conversations' && html`<${ConversationsView} books=${books} banner=${banner} />`}
-      ${route.page === 'settings' && html`
+      ${route.page === 'conversations' && ConversationsView && html`<${ConversationsView} books=${books} banner=${banner} />`}
+      ${route.page === 'settings' && SettingsView && html`
         <${SettingsView} banner=${banner} bookCount=${books ? books.length : 0} trashCount=${trashCount}
           onSignedOut=${onSignedOut} onLanguage=${onLanguage} />`}
       ${trashed && html`

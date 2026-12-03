@@ -1,4 +1,4 @@
-import { html, useId, useState } from '../lib.js';
+import { html, memo, useId, useState } from '../lib.js';
 import { api } from '../api.js';
 import { errorText, t } from '../i18n.js';
 import { languageChoices, languageFromName, languageName } from '../languages.js';
@@ -6,9 +6,9 @@ import { splitList } from '../format.js';
 import { Dialog, Notice } from './common.js';
 
 /** The suggestions under every language field, in the interface language. */
-export function LanguageList({ id }) {
+export const LanguageList = memo(function LanguageList({ id }) {
   return html`<datalist id=${id}>${languageChoices().map((name) => html`<option value=${name} />`)}</datalist>`;
-}
+});
 
 function Field({ id, label, hint, error, children }) {
   return html`
