@@ -2,11 +2,13 @@
 
 All notable changes to Foliore Web are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.17.0] - 2026-12-03
 
 ### Added
 
 - **The library filters by reading:** All, Unread, Reading or Read, next to the series filter.
+- **Visual unity for a series' AI covers:** **Same collection**, where the covers share their type, technique and finish while each book has its own palette, composition and idea, or **Same layout**, where every cover keeps one grid and the same places for its words, with the motif and an accent colour changing from book to book. Same collection comes chosen.
+- **What each style tag for AI covers does**, under the mouse on a computer, and under the tags on a phone or tablet for the last one chosen.
 
 ### Changed
 
@@ -17,6 +19,8 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 - The ✦ of the AI's work is as far from the header's other icons as they are from each other, and has no round background under the mouse.
 - **On a computer, a book's Read (or Save, with changes not saved yet) stands in the middle of the header,** a pill in the accent where the library's search is; on the right come Library, Read or not, Kindle, Share, Export, the AI's work and the account.
 - **The titles under the covers in the library are a little larger** (16 px instead of 15).
+- **AI covers are designed around one sharp idea from the book,** with the type composed with the image, and no longer fall back on the title at the top, one object in the middle and the author at the bottom. For a series, the plan gives every book its own palette and composition, so the covers are no longer one cover with a small detail swapped.
+- **More style tags for AI covers: 48 now,** adding contemporary editorial, clothbound, letterpress, Baroque, illuminated manuscript, Impressionist, Expressionist, gouache, charcoal, screenprint, folk art and stained glass.
 
 ## [0.16.1] - 2026-12-03
 
