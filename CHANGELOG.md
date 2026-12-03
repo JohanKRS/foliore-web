@@ -2,6 +2,17 @@
 
 All notable changes to Foliore Web are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **The library filters by reading:** All, Unread, Reading or Read, next to the series filter.
+
+### Changed
+
+- **The library's filters and look open in a small window under their button,** like the AI's list, instead of a dialog over the page. Choices apply as they are made; a click outside, Esc or Back closes it.
+- **Marking books read or unread while choosing books keeps them chosen,** so they can be marked back at once. Books marked while a reading filter is on stay in view until the choosing ends.
+
 ## [0.16.1] - 2026-12-03
 
 ### Changed
