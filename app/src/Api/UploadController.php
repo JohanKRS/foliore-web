@@ -398,7 +398,7 @@ final class UploadController
     private function purgeStale(): void
     {
         $now = $this->app->now();
-        $statement = $this->app->pdo()->prepare("SELECT id, blob_id, source_blob_id FROM upload WHERE (state = 'receiving' AND updated_at < ?) OR (state = 'review' AND updated_at < ?)");
+        $statement = $this->app->pdo()->prepare("SELECT id, blob_id, source_blob_id FROM upload WHERE (state IN ('receiving', 'finishing') AND updated_at < ?) OR (state = 'review' AND updated_at < ?)");
         $statement->execute([$now - self::RECEIVING_EXPIRES, $now - self::REVIEW_EXPIRES]);
         $blobs = [];
         foreach ($statement->fetchAll() as $row) {

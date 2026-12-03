@@ -337,9 +337,9 @@
     block.querySelectorAll('script').forEach(script => script.remove());
     addStyles(fragment.styles);
     prepareBlock(block, fragment.href);
-    if (direction > 0) { content.append(block); if (owed && viewport.scrollTop === owedAt) scrollOwed(owedAt + owed); }
-    else keepPlace(edge, () => content.prepend(block));
-    activateBlock(block);
+    // Laid out in the document before its floats are measured; a chapter above is measured inside keepPlace, so the page stays put.
+    if (direction > 0) { content.append(block); activateBlock(block); if (owed && viewport.scrollTop === owedAt) scrollOwed(owedAt + owed); }
+    else keepPlace(edge, () => { content.prepend(block); activateBlock(block); });
     if (query) mark(block, 0);
     trim();
     // The host learns which chapters the document holds now.
