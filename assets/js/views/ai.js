@@ -522,15 +522,16 @@ export function useLibraryPicks(kind, ids, seriesName, authors = [], { kept = tr
 }
 
 /** The books to tick as the style to keep, in one row of covers that scrolls sideways. */
-export function LibraryPicks({ picks, max, title, hint = null, chosenText, disabled }) {
+export function LibraryPicks({ picks, max, title, hint = null, chosenText, disabled, compact = false }) {
   const { books, chosen, choose } = picks;
   if (!books || !books.length) return null;
   const toggle = (id) => choose(chosen.includes(id) ? chosen.filter((other) => other !== id) : [...chosen, id]);
   const full = chosen.length >= max;
+  // Compact: one line, the title then small covers without their names (Edit's Data, above the notes).
   return html`
-    <section class="series-references">
+    <section class=${`series-references ${compact ? 'compact' : ''}`}>
       <h3 class="series-references-title">${title}</h3>
-      ${hint ? html`<p class="hint">${hint}</p>` : chosen.length > 0 && html`<p class="hint">${chosenText}</p>`}
+      ${!compact && (hint ? html`<p class="hint">${hint}</p>` : chosen.length > 0 && html`<p class="hint">${chosenText}</p>`)}
       <div class="series-references-row" role="group" aria-label=${title}>
         ${books.map((book) => {
           const on = chosen.includes(book.id);
@@ -556,9 +557,10 @@ export function LibraryPicks({ picks, max, title, hint = null, chosenText, disab
 /** Books of the library whose details are the style to keep, for the text and details of one book or a batch. */
 export const MAX_STYLE_REFERENCES = 6;
 
-export function StylePicks({ picks, disabled }) {
+export function StylePicks({ picks, disabled, compact = false }) {
   return html`
-    <${LibraryPicks} picks=${picks} max=${MAX_STYLE_REFERENCES} disabled=${disabled} title=${t('ai.keepStyleHeading')}
+    <${LibraryPicks} picks=${picks} max=${MAX_STYLE_REFERENCES} disabled=${disabled} compact=${compact}
+      title=${t(compact ? 'ai.keepStyleShort' : 'ai.keepStyleHeading')}
       hint=${t('ai.keepStyleHint')} chosenText=${t('ai.keepStyleChosen', { count: picks.chosen.length })} />`;
 }
 

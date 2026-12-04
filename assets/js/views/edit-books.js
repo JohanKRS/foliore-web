@@ -139,47 +139,37 @@ const textWidth = (text, style) => {
 /**
  * The person's notes for the AI on one line with its buttons (children),
  * the field as high as them: it grows with what is written, up to a few
- * lines. The example shows where it fits on the line; where not (a phone),
- * only the field's name, and what is longer than the line takes the line
- * of its own, the buttons under it.
+ * lines. On a phone the field and each button take a line of their own
+ * (CSS). The example shows where it fits on the field's line; where not,
+ * only the field's name.
  */
 function FillLine({ id, value, onChange, disabled, children }) {
   const box = useRef(null);
   const example = t('ai.metadataNotesPlaceholder');
   const [short, setShort] = useState(false);
-  const [spill, setSpill] = useState(false);
   const fit = () => {
     const area = box.current;
     if (!area) return;
-    // The room the field has beside the buttons, whether or not it is on a line of its own now.
-    const line = area.parentElement;
-    const buttons = [...line.children].filter((child) => child !== area);
-    const gap = parseFloat(getComputedStyle(line).columnGap) || 0;
     const style = getComputedStyle(area);
-    const room = line.clientWidth - buttons.reduce((width, button) => width + button.offsetWidth + gap, 0)
-      - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - (area.offsetWidth - area.clientWidth);
-    const narrow = textWidth(example, style) > room;
-    setShort(narrow);
-    const written = area.value;
-    setSpill(narrow && (written.includes('\n') || textWidth(written, style) > room));
+    setShort(textWidth(example, style) > area.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight));
     area.style.height = 'auto';
     // The borders on top of what is written, as the box's height counts them.
     area.style.height = `${Math.min(area.scrollHeight + area.offsetHeight - area.clientHeight, 160)}px`;
   };
-  useLayoutEffect(fit, [value, short, spill]);
+  useLayoutEffect(fit, [value, short]);
   useEffect(() => {
     if (!box.current || typeof ResizeObserver === 'undefined') return undefined;
-    let width = box.current.parentElement.clientWidth;
+    let width = box.current.clientWidth;
     const watch = new ResizeObserver(() => {
-      if (!box.current || box.current.parentElement.clientWidth === width) return;
-      width = box.current.parentElement.clientWidth;
+      if (!box.current || box.current.clientWidth === width) return;
+      width = box.current.clientWidth;
       fit();
     });
-    watch.observe(box.current.parentElement);
+    watch.observe(box.current);
     return () => watch.disconnect();
   }, []);
   return html`
-    <div class=${`fill-line ${spill ? 'spill' : ''}`}>
+    <div class="fill-line">
       <textarea id=${id} ref=${box} class="fill-notes" rows="1" maxlength="1000" aria-label=${t('ai.notesLabel')}
         placeholder=${short ? t('ai.notesLabel') : example} value=${value} disabled=${disabled}
         onInput=${(event) => onChange(event.currentTarget.value)}></textarea>
@@ -633,9 +623,11 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
   // The books whose fields have what the AI brought.
   const filled = results ? Object.entries(results).filter(([, result]) => result.preview).length : 0;
   const missing = results ? ordered.filter((book) => results[book.id] && !results[book.id].preview).map((book) => book.id) : [];
-  // The notes and the button on one line, without a card around them: the button says what it does.
+  // The library's books to keep the style of, small, then the notes and the button on one line, without a card
+  // around them: the button says what it does.
   const fill = aiReady && html`
     <section class="fill-ai">
+      <${StylePicks} picks=${styles} disabled=${ai.working || working} compact />
       <${FillLine} id="edit-ai-notes" value=${notes} onChange=${setNotes} disabled=${ai.working || working}>
         ${!ai.working && missing.length > 0 && html`
           <button type="button" class="button" disabled=${working} onClick=${() => ai.generate(missing)}>${t('aiBatch.retryMissing')}</button>`}
@@ -645,7 +637,6 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
       <//>
       ${ai.running && html`<${AiWorking} label=${t('aiBatch.progress', { done: ai.running.done, total: ai.running.total })} />`}
       ${ai.error && html`<${AiError} error=${ai.error} />`}
-      <${StylePicks} picks=${styles} disabled=${ai.working || working} />
     </section>`;
   const forAll = !one && html`
     <${Card} icon="select-all" className="all-card" title=${t('edit.forAll')} open=${cards.all}

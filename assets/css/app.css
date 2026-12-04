@@ -8798,28 +8798,69 @@ a.tile.away .tile-text {
   white-space: nowrap;
 }
 
-/* On a phone, notes longer than the line take a line of their own, the buttons under them. */
-.fill-line.spill {
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-
-.fill-line.spill .fill-notes {
-  flex-basis: 100%;
-}
-
-.fill-ai .ai-working,
-.fill-ai .series-references {
+.fill-ai .ai-working {
   margin: 0.75rem 0 0;
 }
 
+/* The library's books to keep the style of, above the notes: one line, the title then small covers. */
+.series-references.compact {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0 0 0.6rem;
+  padding: 0;
+  border: 0;
+}
+
+.series-references.compact .series-references-title {
+  flex: none;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.series-references.compact .series-references-row {
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 6px;
+  padding: 3px 3px 3px 0;
+}
+
+.series-references.compact .series-reference {
+  width: 30px;
+}
+
+.series-references.compact .series-reference-frame {
+  border-radius: 3px;
+}
+
+.series-references.compact .series-reference-label,
+.series-references.compact .series-reference-blank .placeholder-title {
+  display: none;
+}
+
+.series-references.compact .series-reference-check {
+  top: 2px;
+  right: 2px;
+  width: 14px;
+  height: 14px;
+}
+
+.series-references.compact .series-reference-check .icon {
+  width: 10px;
+  height: 10px;
+}
+
+/* On a phone, the notes and each button on a line of their own, the whole width. */
 @media (max-width: 560px) {
   .fill-line {
-    gap: 0.4rem;
+    flex-direction: column;
+    align-items: stretch;
   }
 
-  .fill-line .button {
-    padding-inline: 0.8rem;
+  .fill-line .fill-notes {
+    flex: none;
   }
 }
 

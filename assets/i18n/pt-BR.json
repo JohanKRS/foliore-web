@@ -165,6 +165,7 @@
   "ai.newestModelUnknown": "O mais novo",
   "ai.keepStyleHeading": "Livros da série ou do autor na biblioteca",
   "ai.keepStyleHint": "Os que você escolher servem de referência: a IA segue as tags, o tom do Sobre e o nome da série deles.",
+  "ai.keepStyleShort": "Seguir o estilo de",
   "ai.keepStyleChosen.one": "{count} livro escolhido",
   "ai.keepStyleChosen.other": "{count} livros escolhidos",
   "ai.notesLabel": "Observações",

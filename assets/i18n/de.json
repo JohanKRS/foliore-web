@@ -165,6 +165,7 @@
   "ai.newestModelUnknown": "Das neueste",
   "ai.keepStyleHeading": "Bücher der Reihe oder des Autors in deiner Bibliothek",
   "ai.keepStyleHint": "Die gewählten dienen als Vorbild: Die KI folgt ihren Tags, dem Ton ihres „Über das Buch“ und ihrem Reihennamen.",
+  "ai.keepStyleShort": "Stil übernehmen von",
   "ai.keepStyleChosen.one": "{count} Buch ausgewählt",
   "ai.keepStyleChosen.other": "{count} Bücher ausgewählt",
   "ai.notesLabel": "Anmerkungen",
