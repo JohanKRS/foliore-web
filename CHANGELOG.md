@@ -8,13 +8,13 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 - **Mark a book read or unread from the library, under the mouse.** On a computer, a hollow ✓ shows after the title of a book not read while the mouse is on the book, and a click on it marks the book read; a click on a read book's green ✓ marks it unread (its progress and place go, as on its page). The book stays in view until the reading filter changes.
 
-### Fixed
-
-- **A read book's ✓ comes right after the "…" of a title cut at two lines,** instead of at the far end of the line.
-
 ### Changed
 
 - **Choosing books ends when the last one is unchosen.** The selection's bars (its header on a computer, the bottom bar on a phone) are there only while at least one book is chosen; unchoosing the last one, or clearing the selection with its button, goes back to the library as Esc does.
+
+### Fixed
+
+- **A read book's ✓ comes right after the "…" of a title cut at two lines,** instead of at the far end of the line.
 
 ## [0.22.0] - 2026-12-04
 
