@@ -35,6 +35,11 @@ abstract class Work
     public const MAX_TEXT = 4000;
     /** A pasted image as the page shows it in the conversation: a small JPEG. */
     private const MAX_SHOWN = 60_000;
+    /**
+     * The version of what summary() gives, past the first kept as v: a
+     * conversation listed with an older one has its summary made again.
+     */
+    protected const SUMMARY = 1;
 
     public static function for(string $kind): self
     {
@@ -232,8 +237,16 @@ abstract class Work
         if (!$working) {
             $state['work'] = [];
         }
-        $state['meta'] = ['status' => $working ? 'working' : 'idle', 'progress' => $working ? $this->progress($state) : [], 'summary' => $this->summary($state)];
+        $summary = $this->summary($state);
+        $state['meta'] = ['status' => $working ? 'working' : 'idle', 'progress' => $working ? $this->progress($state) : [],
+            'summary' => static::SUMMARY > 1 ? $summary + ['v' => static::SUMMARY] : $summary];
         return $state;
+    }
+
+    /** Whether a summary, as the list has it, was made before what summary() gives now. */
+    public function outdated(array $summary): bool
+    {
+        return ($summary['v'] ?? 1) < static::SUMMARY;
     }
 
     /** Every waiting item of the run is not done. */
