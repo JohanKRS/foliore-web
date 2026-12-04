@@ -16,10 +16,10 @@ import { LibraryView, booksBeingRead, forgetLibraryPlace, forgetSeriesHome, libr
 import { DuplicatesDialog, UploadPanel } from './import.js';
 import { useShortcutsList } from './shortcuts.js';
 
-const PAGES = ['library', 'settings', 'trash', 'covers', 'conversations'];
+const PAGES = ['library', 'stats', 'settings', 'trash', 'covers', 'conversations'];
 
 // Secondary pages are loaded on demand so opening the library does not parse Settings, Updates, Covers or Trash.
-const lazyViews = { settings: null, trash: null, covers: null, conversations: null };
+const lazyViews = { stats: null, settings: null, trash: null, covers: null, conversations: null };
 let resetSettings = null;
 const lazyLoaders = {
   settings: () => import('./settings.js').then((m) => {
@@ -27,6 +27,7 @@ const lazyLoaders = {
     resetSettings = m.resetSettingsSection;
     return m.SettingsView;
   }),
+  stats: () => import('./stats.js').then((m) => { lazyViews.stats = m.StatsView; return m.StatsView; }),
   trash: () => import('./trash.js').then((m) => { lazyViews.trash = m.TrashView; return m.TrashView; }),
   covers: () => import('./covers.js').then((m) => { lazyViews.covers = m.CoversView; return m.CoversView; }),
   conversations: () => import('./conversations.js').then((m) => { lazyViews.conversations = m.ConversationsView; return m.ConversationsView; }),
@@ -40,7 +41,7 @@ function safeDecode(value) {
   }
 }
 
-/** #/library, #/series/<name>, #/settings, #/trash, #/covers, #/covers/<id>, #/conversations and #/book/<id>. */
+/** #/library, #/series/<name>, #/stats, #/settings, #/trash, #/covers, #/covers/<id>, #/conversations and #/book/<id>. */
 function routeFromHash() {
   const path = location.hash.replace(/^#\/?/, '');
   if (path.startsWith('series/')) {
@@ -319,6 +320,7 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
     onAccount: updateAccount,
   }), [account, trashCount, state.version, update, onSignedOut, reading, books, updateAccount]);
 
+  const StatsView = lazyViews.stats;
   const TrashView = lazyViews.trash;
   const CoversView = lazyViews.covers;
   const ConversationsView = lazyViews.conversations;
@@ -333,6 +335,7 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
           trashCount=${trashCount} onTrash=${moveToTrash} />`}
       ${route.page === 'book' && html`
         <${BookView} key=${route.id} id=${route.id} neighbours=${neighbours} onChanged=${changed} onTrash=${moveToTrash} banner=${banner} />`}
+      ${route.page === 'stats' && StatsView && html`<${StatsView} books=${books} banner=${banner} />`}
       ${route.page === 'trash' && TrashView && html`<${TrashView} books=${books} onChanged=${changed} banner=${banner} />`}
       ${route.page === 'covers' && CoversView && html`
         <${CoversView} key=${route.id || ''} bookId=${route.id || null} books=${books} onChanged=${changed} banner=${banner} />`}
