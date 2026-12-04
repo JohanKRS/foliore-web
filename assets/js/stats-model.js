@@ -245,3 +245,20 @@ export function libraryStats(books, time = [], now = Date.now(), locale = 'en') 
     byId,
   };
 }
+
+/**
+ * The years of publication down a phone's screen: rows of a year or a few each (as few as keep the chart
+ * under 36 rows), each with its books, oldest first, and their place in the list (index); the rows at round
+ * years, some rows apart, carry their year (label).
+ */
+export function yearRows(entries) {
+  const first = entries[0].year;
+  const last = entries[entries.length - 1].year;
+  const step = [1, 2, 5, 10, 20, 25, 50, 100].find((size) => Math.floor(last / size) - Math.floor(first / size) < 36) || 200;
+  const label = [5, 10, 20, 50, 100, 200, 500, 1000].find((size) => size >= step * 3 && size % step === 0) || step * 5;
+  const from = Math.floor(first / step) * step;
+  const rows = [];
+  for (let start = from; start <= last; start += step) rows.push({ start, label: start % label === 0, entries: [] });
+  entries.forEach((entry, index) => rows[Math.floor((entry.year - from) / step)].entries.push({ ...entry, index }));
+  return rows;
+}

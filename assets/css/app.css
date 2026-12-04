@@ -1063,90 +1063,191 @@ button.ghost:hover {
   scroll-margin-top: calc(80px + var(--safe-top));
 }
 
-/*
- * Settings on a computer: the groups listed on the left, one shown at a time.
- * On a phone the list is hidden and the groups follow one another, as in the app.
- */
-.settings-nav {
+/* Settings shows one section at a time: beside the list on a computer, as a page of its own on a phone. */
+.settings-group:not(.current) {
   display: none;
 }
 
-@media (min-width: 960px) {
-  .page-body.settings.with-nav {
-    max-width: 66rem;
-  }
+/*
+ * Settings on a phone: the account on top, then a row for each section with
+ * its icon, its name and an arrow. A section's page has its name in the header,
+ * so its first title, under the same name, is not shown again.
+ */
+.settings-list ul {
+  list-style: none;
+  margin: 0 -12px;
+  padding: 0;
+}
 
-  .settings-layout {
-    display: grid;
-    grid-template-columns: 14rem minmax(0, 44rem);
-    gap: 56px;
-    align-items: start;
-  }
+.settings-list-account,
+.settings-list-item {
+  display: flex;
+  align-items: center;
+  color: var(--ink);
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
 
+.settings-list-account {
+  gap: 16px;
+  margin: 0 -12px;
+  padding: 4px 12px;
+  border-radius: 14px;
+}
+
+.settings-list-account .account-who strong {
+  font-size: 18px;
+  line-height: 24px;
+}
+
+.settings-list-account .account-who span {
+  font-size: 14px;
+}
+
+.settings-list-account > .icon-chevron-right {
+  margin-inline-start: auto;
+}
+
+.settings-list-item {
+  gap: 16px;
+  min-height: 54px;
+  padding: 0 12px;
+  border-radius: 12px;
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.settings-list-item > .icon:first-child {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  color: var(--primary);
+}
+
+.settings-list-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-list-item .nav-dot {
+  flex: none;
+}
+
+.settings-list-count {
+  color: var(--muted);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-list .icon-chevron-right {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-inline-end: -4px;
+  color: var(--muted);
+}
+
+.settings-list-account:active,
+.settings-list-item:active,
+.settings-list-account:focus-visible,
+.settings-list-item:focus-visible {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  outline: none;
+}
+
+@media (hover: hover) {
+  .settings-list-account:hover,
+  .settings-list-item:hover {
+    background: color-mix(in srgb, var(--ink) 5%, transparent);
+  }
+}
+
+.account-avatar.list {
+  width: 56px;
+  height: 56px;
+  font-size: 24px;
+}
+
+.settings-layout.paged .settings-group.repeats > :first-child > .section-title:first-child {
+  display: none;
+}
+
+/* Settings on a computer: the sections listed on the left, one shown at a time. */
+.page-body.settings.with-nav {
+  max-width: 66rem;
+}
+
+.settings-layout.split {
+  display: grid;
+  grid-template-columns: 14rem minmax(0, 44rem);
+  gap: 56px;
+  align-items: start;
+}
+
+.settings-nav {
+  position: sticky;
+  top: calc(84px + var(--safe-top));
+}
+
+/* A short window: the list scrolls with the page, so its foot is never out of reach. */
+@media (max-height: 760px) {
   .settings-nav {
-    display: block;
-    position: sticky;
-    top: calc(84px + var(--safe-top));
+    position: static;
   }
+}
 
-  .settings-nav ul {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    gap: 2px;
-  }
+.settings-nav ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
 
-  .settings-nav-item {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    width: 100%;
-    min-height: 44px;
-    padding: 0 16px;
-    border: 0;
-    border-radius: 22px;
-    background: none;
-    color: var(--nav-muted);
-    font: inherit;
-    font-size: 15px;
-    line-height: 20px;
-    font-weight: 500;
-    text-align: start;
-    cursor: pointer;
-  }
+.settings-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 22px;
+  background: none;
+  color: var(--nav-muted);
+  font: inherit;
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 500;
+  text-align: start;
+  cursor: pointer;
+}
 
-  .settings-nav-item .icon {
-    flex: none;
-    width: 20px;
-    height: 20px;
-  }
+.settings-nav-item .icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
 
-  .settings-nav-item:hover {
-    color: var(--ink);
-    background: color-mix(in srgb, var(--ink) 6%, transparent);
-  }
+.settings-nav-item:hover {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
 
-  .settings-nav-item[aria-current='true'] {
-    color: var(--accent);
-    background: color-mix(in srgb, var(--primary) 13%, transparent);
-    font-weight: 700;
-  }
+.settings-nav-item[aria-current='true'] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--primary) 13%, transparent);
+  font-weight: 700;
+}
 
-  .settings-nav-account {
-    margin: 20px 16px 0;
-    padding-top: 16px;
-    border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
-    color: var(--muted);
-    font-size: 13px;
-    line-height: 18px;
-    overflow-wrap: anywhere;
-  }
-
-  .settings-groups > .between-groups,
-  .settings-group:not(.current) {
-    display: none;
-  }
+.settings-nav-account {
+  margin: 20px 16px 0;
+  padding-top: 16px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
 }
 
 /*
@@ -2043,12 +2144,55 @@ button.ghost:hover {
   animation: sheet-pop 160ms ease-out both;
 }
 
+/*
+ * The handle: the whole strip at the top of the sheet takes the finger (or
+ * the mouse) and pulls the sheet down (views/sheet.js); the bar is drawn in it.
+ */
 .sheet-handle {
+  position: relative;
+  height: 22px;
+  margin-top: -6px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.sheet-handle::after {
+  content: '';
+  position: absolute;
+  top: 10px;
+  left: 50%;
   width: 36px;
   height: 4px;
-  margin: 4px auto 8px;
+  margin-left: -18px;
   border-radius: 2px;
   background: color-mix(in srgb, var(--ink) 22%, transparent);
+}
+
+[data-sheet-grab] {
+  touch-action: none;
+}
+
+.account-sheet[data-dragging] .sheet-handle {
+  cursor: grabbing;
+}
+
+/*
+ * While a sheet is up, the page behind it stays still: a swipe on the sheet
+ * or on the shade moves nothing under them, and a sheet taller than the
+ * screen scrolls inside itself.
+ */
+html:has(.sheet-layer) {
+  overflow: hidden;
+}
+
+.sheet-scrim {
+  touch-action: none;
+}
+
+.sheet-layer.phone .account-sheet {
+  max-height: calc(100dvh - var(--safe-top, 0px) - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .sheet-layer.phone .account-head {
@@ -2092,6 +2236,11 @@ button.ghost:hover {
 
 .sheet-layer.phone.closing .account-sheet {
   animation: sheet-sink 180ms ease-in both;
+}
+
+/* Pulled down by the finger: it goes on down from there by itself. */
+.sheet-layer.phone.closing .account-sheet[data-dragged] {
+  animation: none;
 }
 
 .sheet-layer.tablet.closing .account-sheet {
@@ -11953,6 +12102,165 @@ a.stats-person:hover strong {
   text-align: right;
 }
 
+/* On a phone or a tablet held upright: the years down the screen; a touch shows the nearest book in a card, a finger held runs through them. */
+.stats-years-down {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: pan-y;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.stats-years-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: start;
+  min-height: 15px;
+}
+
+.stats-years-label {
+  padding-right: 10px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 15px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-years-row.chosen .stats-years-label {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.stats-years-dots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 3px;
+  min-height: 15px;
+  padding: 2px 0 2px 10px;
+  border-left: 1px solid var(--line);
+}
+
+.stats-years-down .stats-dot {
+  --dot: 11px;
+  --dot-gap: 2px;
+}
+
+@media (min-width: 600px) {
+  .stats-years-row,
+  .stats-years-dots,
+  .stats-years-label {
+    min-height: 19px;
+    line-height: 19px;
+  }
+
+  .stats-years-down .stats-dot {
+    --dot: 14px;
+  }
+}
+
+.stats-dot.chosen {
+  transform: scale(1.7);
+  box-shadow: 0 0 0 1.5px var(--bg), 0 0 0 2.5px var(--ink);
+  position: relative;
+  z-index: 1;
+}
+
+.stats-flip {
+  position: absolute;
+  z-index: 40;
+  left: 50%;
+  width: min(100% - 24px, 400px);
+  padding: 14px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  transform: translateX(-50%);
+  animation: stats-flip-in 160ms var(--fast-out-slow-in);
+}
+
+@keyframes stats-flip-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(6px) scale(0.97);
+  }
+}
+
+.stats-flip-track {
+  display: flex;
+  gap: 0;
+  height: 132px;
+  align-items: center;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  padding: 0 calc(50% - 33px);
+}
+
+.stats-flip-track::-webkit-scrollbar {
+  display: none;
+}
+
+.stats-flip.holding .stats-flip-track {
+  scroll-snap-type: none;
+}
+
+.stats-flip-item {
+  position: relative;
+  flex: 0 0 66px;
+  display: flex;
+  justify-content: center;
+  scroll-snap-align: center;
+  transform-origin: 50% 50%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.stats-flip-item .cover {
+  width: 64px;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  border-radius: 3px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18), 0 4px 10px rgba(0, 0, 0, 0.12);
+}
+
+.stats-flip-item .cover.placeholder {
+  padding: 8% 8% 8% 12%;
+  font-size: 7px;
+}
+
+.stats-flip-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 10px 18px 0;
+  color: inherit;
+  text-align: center;
+  text-decoration: none;
+}
+
+.stats-flip-text strong {
+  overflow: hidden;
+  font-family: var(--serif);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stats-flip-text .muted {
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* The tip over what the pointer is on. */
 .stats-tip {
   position: absolute;
@@ -12204,30 +12512,16 @@ a.stats-person:hover strong {
   animation: sheet-sink 180ms ease-in both;
 }
 
-.library-chat.sheet.dragging {
+/* Pulled down by its handle (views/sheet.js): it goes on down from there by itself. */
+.library-chat.sheet[data-dragging],
+.library-chat-layer.closing .library-chat.sheet[data-dragged] {
   animation: none;
-  transition: none;
 }
 
-.library-chat.sheet.settling {
-  transition: transform 200ms var(--fast-out-slow-in);
-}
-
-/* The handle and the head are where the sheet is dragged down. */
-.library-chat-grip {
+.library-chat.sheet > .sheet-handle {
   flex: none;
-  display: grid;
-  place-items: center;
   height: 20px;
-  touch-action: none;
-  cursor: grab;
-}
-
-.library-chat-grip span {
-  width: 36px;
-  height: 4px;
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--ink) 24%, transparent);
+  margin-top: 0;
 }
 
 .library-chat .ai-chat {

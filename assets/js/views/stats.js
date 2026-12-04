@@ -10,14 +10,26 @@ import { api } from '../api.js';
 import { errorText, language, t } from '../i18n.js';
 import { authorsLabel, coverUrl, placeholderTone } from '../format.js';
 import { languageName } from '../languages.js';
-import { DAY_MS, dayKey, libraryStats, shiftDay } from '../stats-model.js';
+import { DAY_MS, dayKey, libraryStats, shiftDay, yearRows } from '../stats-model.js';
 import { Notice } from './common.js';
 import { BottomBar, Ornament, TopChrome, useWide } from './chrome.js';
-import { Cover, seriesHref } from './library.js';
+import { Cover, backToStats, seriesHref } from './library.js';
 
 // The placeholder covers' colours (app.css, .cover.placeholder.tone-N), for books with no cover of their own.
 const TONES = ['#a87335', '#4f6b58', '#9a5b43', '#4d5f78', '#6f5470'];
 const TONES_KEY = 'foliore.stats.tones';
+
+// The page as it was left for a book or a series opened from it, to find it the same on the way back:
+// where it was scrolled to, the year on the shelf, all the series or a few.
+let place = null;
+// The time read, as GET stats last gave it: on the way back the page is whole at once, in its place.
+let knownTime = null;
+
+/** Whoever signs in next sees their own numbers, from the top. */
+export function forgetStats() {
+  place = null;
+  knownTime = null;
+}
 
 // ---- Numbers, dates and durations in the interface language ----
 
@@ -295,11 +307,15 @@ function wobble(text, range) {
   return (hash % 1000) / 1000 * range;
 }
 
-function YearShelf({ stats, tone, tip, now }) {
+function YearShelf({ stats, tone, tip, now, kept }) {
   const years = [...stats.years.keys()].sort((a, b) => a - b);
   const thisYear = new Date(now).getFullYear();
   if (!years.includes(thisYear) && years.length) years.push(thisYear);
-  const [year, setYear] = useState(years[years.length - 1]);
+  const [year, setShownYear] = useState(years.includes(kept.year) ? kept.year : years[years.length - 1]);
+  const setYear = (value) => {
+    kept.year = value;
+    setShownYear(value);
+  };
   const months = stats.years.get(year) || Array.from({ length: 12 }, () => []);
   const count = months.reduce((sum, month) => sum + month.length, 0);
   const max = Math.max(3, ...months.map((month) => month.length));
@@ -530,8 +546,12 @@ function Ratings({ stats }) {
     <//>`;
 }
 
-function People({ stats }) {
-  const [allSeries, setAllSeries] = useState(false);
+function People({ stats, kept }) {
+  const [allSeries, setShownSeries] = useState(kept.allSeries);
+  const setAllSeries = (value) => {
+    kept.allSeries = value;
+    setShownSeries(value);
+  };
   const authors = stats.authors.slice(0, 6);
   const series = allSeries ? stats.series : stats.series.slice(0, 6);
   return html`
@@ -579,7 +599,7 @@ function People({ stats }) {
     </div>`;
 }
 
-function Collection({ stats, tone, tip }) {
+function Collection({ stats, tone, tip, wide, kept }) {
   const languages = stats.languages.map((row) => ({ ...row, label: languageName(row.label) }));
   const shownLanguages = languages.length > 6
     ? [...languages.slice(0, 5), { key: 'other', label: t('stats.other'), count: languages.slice(5).reduce((sum, row) => sum + row.count, 0) }]
@@ -597,7 +617,9 @@ function Collection({ stats, tone, tip }) {
           <${Bars} rows=${tags} tip=${tip} />
         <//>`}
     </div>
-    ${published.length > 1 && html`<${Timeline} entries=${published} tone=${tone} tip=${tip} />`}`;
+    ${published.length > 1 && (wide
+      ? html`<${Timeline} entries=${published} tone=${tone} tip=${tip} />`
+      : html`<${TouchTimeline} entries=${published} tone=${tone} kept=${kept} />`)}`;
 }
 
 /** When the books came out: one dot per book, piled by year, the axis marked by decade or more. */
@@ -640,18 +662,307 @@ function Timeline({ entries, tone, tip }) {
     <//>`;
 }
 
+// ---- The years of publication on a phone or a tablet held upright ----
+// The chart runs down the screen, a row for a year or a few, with dots a finger can see. A touch on it
+// shows the nearest book in a card of covers; a finger held on it (or moved sideways) runs through the
+// books, and once it lets go the card's covers slide through all of them, in the order they came out.
+
+// How long a finger rests on the chart before it runs through the books; moved further first, it scrolls the page.
+const HOLD_MS = 280;
+const HOLD_SLOP = 8;
+// The card's covers: each one's room in the row, and the one in the middle a little larger.
+const FLIP_PITCH = 66;
+
+function TouchTimeline({ entries, tone, kept }) {
+  const at = (id) => entries.findIndex((entry) => entry.book.id === id);
+  const [chosen, setChosen] = useState(() => (kept.published ? at(kept.published.id) : -1));
+  const [card, setCard] = useState(() => (kept.published && at(kept.published.id) >= 0 ? kept.published.top : null));
+  const [holding, setHolding] = useState(false);
+  const chart = useRef(null);
+  const cardRef = useRef(null);
+  const latest = useRef({});
+  latest.current = { chosen, card, entries };
+
+  const choose = (index, top = latest.current.card) => {
+    setChosen(index);
+    setCard(top);
+    kept.published = index >= 0 ? { id: latest.current.entries[index].book.id, top } : null;
+  };
+
+  // Where the card goes: above the finger, or under it when there is no room above (the hand is below it).
+  const cardTop = (clientY) => {
+    const page = chart.current?.closest('.page-body');
+    if (!page) return 0;
+    const height = cardRef.current?.offsetHeight || 236;
+    const header = document.querySelector('.top-chrome')?.getBoundingClientRect().bottom ?? 0;
+    const box = page.getBoundingClientRect();
+    const above = clientY - height - 28;
+    return (above > header + 8 ? above : clientY + 36) - box.top;
+  };
+
+  useEffect(() => {
+    const element = chart.current;
+    if (!element) return undefined;
+    let timer = 0;
+    let start = null;
+    let running = false;
+    let dots = [];
+    // The dots' places, measured once a touch starts (the page does not move while a finger runs through them).
+    const measure = () => {
+      dots = [...element.querySelectorAll('.stats-dot')].map((dot) => {
+        const box = dot.getBoundingClientRect();
+        return { index: Number(dot.dataset.index), x: box.left + box.width / 2, y: box.top + box.height / 2 };
+      });
+    };
+    const nearest = (x, y) => {
+      let best = -1;
+      let distance = Infinity;
+      for (const dot of dots) {
+        // The rows count more than the side: the finger stays on its row as it moves along it.
+        const d = Math.hypot(dot.x - x, (dot.y - y) * 1.6);
+        if (d < distance) {
+          distance = d;
+          best = dot.index;
+        }
+      }
+      return best;
+    };
+    const pick = (x, y) => {
+      const index = nearest(x, y);
+      if (index < 0) return;
+      if (index !== latest.current.chosen && running) navigator.vibrate?.(4);
+      // The card follows the finger up and down.
+      choose(index, cardTop(y));
+    };
+    const run = (x, y) => {
+      running = true;
+      setHolding(true);
+      navigator.vibrate?.(10);
+      pick(x, y);
+    };
+    const touchStart = (event) => {
+      if (event.touches.length !== 1) return;
+      const touch = event.touches[0];
+      start = { x: touch.clientX, y: touch.clientY };
+      measure();
+      clearTimeout(timer);
+      timer = setTimeout(() => { if (start) run(start.x, start.y); }, HOLD_MS);
+    };
+    const touchMove = (event) => {
+      const touch = event.touches[0];
+      if (running) {
+        event.preventDefault();
+        pick(touch.clientX, touch.clientY);
+        return;
+      }
+      if (!start) return;
+      const dx = Math.abs(touch.clientX - start.x);
+      const dy = Math.abs(touch.clientY - start.y);
+      if (dx > HOLD_SLOP && dx > dy * 1.5) {
+        // Sideways: nothing to scroll there, the finger runs through the books at once.
+        clearTimeout(timer);
+        event.preventDefault();
+        run(touch.clientX, touch.clientY);
+      } else if (dx > HOLD_SLOP || dy > HOLD_SLOP) {
+        // A scroll of the page.
+        clearTimeout(timer);
+        start = null;
+      }
+    };
+    const touchEnd = (event) => {
+      clearTimeout(timer);
+      if (running) {
+        running = false;
+        setHolding(false);
+        // No click after the run.
+        if (event.cancelable) event.preventDefault();
+      }
+      start = null;
+    };
+    // A tap (or a click, on a narrow window): the nearest book, or the one a screen reader named.
+    const click = (event) => {
+      event.preventDefault();
+      const named = event.target.closest?.('.stats-dot');
+      if (named && !event.detail) {
+        const box = named.getBoundingClientRect();
+        choose(Number(named.dataset.index), cardTop(box.top));
+        return;
+      }
+      measure();
+      pick(event.clientX, event.clientY);
+    };
+    const menu = (event) => event.preventDefault();
+    element.addEventListener('touchstart', touchStart, { passive: true });
+    element.addEventListener('touchmove', touchMove, { passive: false });
+    element.addEventListener('touchend', touchEnd);
+    element.addEventListener('touchcancel', touchEnd);
+    element.addEventListener('click', click);
+    element.addEventListener('contextmenu', menu);
+    return () => {
+      clearTimeout(timer);
+      element.removeEventListener('touchstart', touchStart);
+      element.removeEventListener('touchmove', touchMove);
+      element.removeEventListener('touchend', touchEnd);
+      element.removeEventListener('touchcancel', touchEnd);
+      element.removeEventListener('click', click);
+      element.removeEventListener('contextmenu', menu);
+    };
+  }, []);
+
+  // Back closes the card, as it closes the menus: an entry in the history of its own, or the one it had when
+  // it opens again on the way back from a book. A tap away from the card and the chart, or Esc, closes it too.
+  const open = card !== null && chosen >= 0;
+  useEffect(() => {
+    if (!open) return undefined;
+    if (!history.state?.folioreCard) history.pushState({ folioreCard: true }, '');
+    const back = () => {
+      // Not when a book opened from the card is what took the entry's place.
+      if (location.hash === '#/stats' && !history.state?.folioreCard) choose(-1, null);
+    };
+    const close = () => {
+      if (history.state?.folioreCard) history.back();
+      else choose(-1, null);
+    };
+    const away = (event) => {
+      if (cardRef.current?.contains(event.target) || chart.current?.contains(event.target) || event.target.closest?.('a')) return;
+      close();
+    };
+    const key = (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    };
+    window.addEventListener('popstate', back);
+    document.addEventListener('click', away, true);
+    document.addEventListener('keydown', key, true);
+    return () => {
+      window.removeEventListener('popstate', back);
+      document.removeEventListener('click', away, true);
+      document.removeEventListener('keydown', key, true);
+    };
+  }, [open]);
+
+  const dot = ({ book, year, index }) => html`
+    <a key=${book.id} class=${`stats-dot ${index === chosen ? 'chosen' : ''}`} data-index=${index}
+      href=${`#/book/${encodeURIComponent(book.id)}`} draggable="false" aria-label=${`${book.title}, ${year}`}
+      style=${{ '--tone': tone(book) }}></a>`;
+
+  const rows = yearRows(entries);
+  const chosenRow = chosen >= 0 ? rows.findIndex((row) => row.entries.some((entry) => entry.index === chosen)) : -1;
+  return html`
+    <${Section} title=${t('stats.published')} className="stats-timeline">
+      <ol class="stats-years-down" ref=${chart}>
+        ${rows.map((row, i) => html`
+          <li key=${row.start} class=${`stats-years-row ${i === chosenRow ? 'chosen' : ''}`}>
+            <span class="stats-years-label">${i === chosenRow ? entries[chosen].year : row.label ? row.start : ''}</span>
+            <span class="stats-years-dots">${row.entries.map(dot)}</span>
+          </li>`)}
+      </ol>
+      ${card !== null && chosen >= 0 && html`
+        <${FlipCard} entries=${entries} chosen=${chosen} top=${card} holding=${holding} cardRef=${cardRef}
+          onChoose=${(index) => choose(index, latest.current.card)} />`}
+    <//>`;
+}
+
+/**
+ * The card over the chart: the books' covers in a row, in the order they came out, the chosen one in the
+ * middle, with its title, author and year. The finger on the chart moves the row; once it lets go, the row
+ * slides under the finger, through all of them. The middle cover opens the book.
+ */
+function FlipCard({ entries, chosen, top, holding, cardRef, onChoose }) {
+  const track = useRef(null);
+  const fromTrack = useRef(false);
+  const shown = useRef(-1);
+  const frame = useRef(0);
+
+  // Each cover larger and clearer the nearer it is to the middle.
+  const shape = () => {
+    const element = track.current;
+    if (!element) return;
+    const middle = element.scrollLeft / FLIP_PITCH;
+    const from = Math.max(0, Math.floor(middle) - 4);
+    const to = Math.min(entries.length - 1, Math.ceil(middle) + 4);
+    for (let i = from; i <= to; i++) {
+      const item = element.children[i];
+      if (!item) continue;
+      const distance = Math.min(Math.abs(i - middle), 3);
+      item.style.transform = `scale(${(1.3 - Math.min(distance, 1) * 0.42 - Math.max(0, distance - 1) * 0.08).toFixed(3)})`;
+      item.style.opacity = (1 - Math.min(distance, 2.5) * 0.26).toFixed(3);
+      item.style.zIndex = String(10 - Math.round(distance * 2));
+    }
+  };
+
+  useLayoutEffect(() => {
+    const element = track.current;
+    if (!element) return;
+    if (fromTrack.current) {
+      fromTrack.current = false;
+      return;
+    }
+    const left = chosen * FLIP_PITCH;
+    // At once when the card appears; sliding when the finger moves on the chart.
+    if (shown.current < 0 || !holding) element.scrollLeft = left;
+    else element.scrollTo({ left, behavior: 'smooth' });
+    shown.current = chosen;
+    shape();
+  }, [chosen]);
+
+  const scrolled = () => {
+    cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(() => {
+      shape();
+      if (holding) return;
+      const index = Math.max(0, Math.min(entries.length - 1, Math.round(track.current.scrollLeft / FLIP_PITCH)));
+      if (index !== chosen) {
+        fromTrack.current = true;
+        shown.current = index;
+        onChoose(index);
+      }
+    });
+  };
+
+  const { book, year } = entries[chosen];
+  return html`
+    <div class=${`stats-flip ${holding ? 'holding' : ''}`} ref=${cardRef} style=${{ top: `${top}px` }}>
+      <div class="stats-flip-track" ref=${track} onScroll=${scrolled}>
+        ${entries.map((entry, i) => html`
+          <a key=${entry.book.id} class="stats-flip-item" href=${`#/book/${encodeURIComponent(entry.book.id)}`}
+            aria-label=${`${entry.book.title}, ${entry.year}`} tabindex=${i === chosen ? 0 : -1}
+            onClick=${(event) => {
+              if (i === chosen) return;
+              event.preventDefault();
+              track.current.scrollTo({ left: i * FLIP_PITCH, behavior: 'smooth' });
+            }}>
+            <${Cover} title=${entry.book.title} authors=${entry.book.authors} src=${coverUrl(entry.book.id, entry.book.cover)} toneKey=${entry.book.id} />
+          </a>`)}
+      </div>
+      <a class="stats-flip-text" href=${`#/book/${encodeURIComponent(book.id)}`}>
+        <strong>${book.title}</strong>
+        <span class="muted">${[authorsLabel(book.authors), year].filter(Boolean).join(' · ')}</span>
+      </a>
+    </div>`;
+}
+
 // ---- The page ----
 
 export function StatsView({ books, banner }) {
   const wide = useWide();
-  const [time, setTime] = useState(null);
+  const [time, setTime] = useState(knownTime);
   const [error, setError] = useState(null);
   const tip = useTip();
   const [now] = useState(() => Date.now());
+  // Back from a book or a series opened here: the page as it was left. Opened otherwise: from its top.
+  const [back] = useState(() => (backToStats() ? place : null));
+  const kept = useRef({ year: back?.year ?? null, allSeries: back?.allSeries ?? false, published: back?.published ?? null });
 
   useEffect(() => {
     let alive = true;
-    api('stats').then((result) => { if (alive) setTime(result.time || []); }, (failure) => { if (alive) setError(failure); });
+    api('stats').then((result) => {
+      if (!alive) return;
+      knownTime = result.time || [];
+      setTime(knownTime);
+    }, (failure) => { if (alive) setError(failure); });
     return () => { alive = false; };
   }, [books]);
 
@@ -659,6 +970,26 @@ export function StatsView({ books, banner }) {
   const tone = useTones(list);
   const stats = useMemo(() => libraryStats(list, time || [], now, language()), [books, time, now]);
   const ready = books !== null && (time !== null || error);
+
+  // The way back finds the page where it was, once it is all there (at once when its numbers are known).
+  const placed = useRef(false);
+  useLayoutEffect(() => {
+    if (!ready || placed.current) return;
+    placed.current = true;
+    if (back && back.scroll > 0) window.scrollTo(0, back.scroll);
+  }, [ready]);
+
+  useLayoutEffect(() => {
+    // As in the library: the browser's own restoring, on the way back, would scroll the book's page (still on
+    // screen) to this page's place before this page is there. It is restored above instead.
+    const restoring = history.scrollRestoration;
+    if (restoring) history.scrollRestoration = 'manual';
+    return () => {
+      // By now the address is the next screen's: its entry gets the browser's restoring back.
+      if (restoring) history.scrollRestoration = restoring;
+      place = placed.current ? { scroll: window.scrollY, ...kept.current } : null;
+    };
+  }, []);
 
   return html`
     <${TopChrome} title=${t('nav.stats')} page="stats" />
@@ -675,11 +1006,11 @@ export function StatsView({ books, banner }) {
       ${ready && list.length > 0 && html`
         <${Figures} stats=${stats} />
         ${stats.reading.length > 0 && html`<${ReadingNow} books=${stats.reading} />`}
-        ${(stats.years.size > 0 || stats.finished > 0) && html`<${YearShelf} stats=${stats} tone=${tone} tip=${tip} now=${now} />`}
+        ${(stats.years.size > 0 || stats.finished > 0) && html`<${YearShelf} stats=${stats} tone=${tone} tip=${tip} now=${now} kept=${kept.current} />`}
         ${stats.time.readDays.size > 0 && html`<${Rhythm} stats=${stats} books=${list} tip=${tip} now=${now} wide=${wide} />`}
         ${stats.ratings.count > 0 && html`<${Ratings} stats=${stats} />`}
-        <${People} stats=${stats} />
-        <${Collection} stats=${stats} tone=${tone} tip=${tip} />`}
+        <${People} stats=${stats} kept=${kept.current} />
+        <${Collection} stats=${stats} tone=${tone} tip=${tip} wide=${wide} kept=${kept.current} />`}
       <${Tip} tip=${tip.tip} area=${tip.area} />
     </section>
     <${BottomBar} active="stats" />`;

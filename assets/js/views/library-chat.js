@@ -16,14 +16,13 @@ import { booksChanged } from '../books.js';
 import { asError, useConversation, useOpening } from '../conversations.js';
 import { AiChat, NewChatButton } from './ai-chat.js';
 import { AiDataNotice, useAiStatus } from './ai.js';
+import { useSheetDrag } from './sheet.js';
 
 // A computer, or a tablet turned sideways: the column. Kept the same as chrome.js's WIDE.
 const WIDE = '(min-width: 840px) and (hover: hover), (min-width: 840px) and (orientation: landscape)';
 /** Books of a list of changes shown before "Show all". */
 const FIRST_BOOKS = 6;
 /** How far the sheet is dragged down, or how fast, to close. */
-const CLOSE_DRAG = 120;
-const CLOSE_SPEED = 0.6;
 
 /** What the person can ask to start: each fills the box and goes. */
 const STARTERS = [
@@ -255,41 +254,6 @@ function Answer({ entry, byId, onApply, onUndo, onOpen }) {
         onApply=${(indices) => onApply(entry, indices)} onUndo=${() => onUndo(entry)} />`}`;
 }
 
-/** Drags the sheet down by its handle and its head; far or fast enough, it closes. */
-function useDragToClose(sheet, onClose) {
-  const drag = useRef(null);
-  const start = (event) => {
-    if (event.button !== undefined && event.button !== 0) return;
-    if (!event.target.closest('.library-chat-grip, .ai-chat-head') || event.target.closest('button, a, input, textarea')) return;
-    drag.current = { y: event.clientY, at: performance.now(), dy: 0 };
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-    sheet.current?.classList.add('dragging');
-  };
-  const move = (event) => {
-    if (!drag.current || !sheet.current) return;
-    drag.current.dy = Math.max(0, event.clientY - drag.current.y);
-    sheet.current.style.transform = `translateY(${drag.current.dy}px)`;
-  };
-  const end = () => {
-    const now = drag.current;
-    drag.current = null;
-    const element = sheet.current;
-    if (!now || !element) return;
-    element.classList.remove('dragging');
-    const speed = now.dy / Math.max(1, performance.now() - now.at);
-    if (now.dy > CLOSE_DRAG || (now.dy > 24 && speed > CLOSE_SPEED)) {
-      element.classList.add('settling');
-      element.style.transform = 'translateY(100%)';
-      setTimeout(onClose, 190);
-      return;
-    }
-    element.classList.add('settling');
-    element.style.transform = '';
-    setTimeout(() => element.classList.remove('settling'), 220);
-  };
-  return { onPointerDown: start, onPointerMove: move, onPointerUp: end, onPointerCancel: end };
-}
-
 function LibraryChat({ id, books, onChanged, onClose }) {
   const wide = useWideQuery();
   const { conversation, view, act, restart, loading } = useConversation('library', [], { id });
@@ -313,6 +277,11 @@ function LibraryChat({ id, books, onChanged, onClose }) {
   }
   const closeRef = useRef(close);
   closeRef.current = close;
+  // On a phone, pulled down by its handle (or from its top with a finger), it goes as Back does.
+  useSheetDrag(sheet, () => {
+    if (history.state?.folioreMenu) history.back();
+    else onClose();
+  }, !wide);
 
   // The column starts under the header, whatever its height.
   useEffect(() => {
@@ -421,10 +390,6 @@ function LibraryChat({ id, books, onChanged, onClose }) {
   });
   const failure = error || asError(view?.chatError) || null;
   const empty = !loading && log.length === 0 && !busy;
-  const drag = useDragToClose(sheet, () => {
-    if (history.state?.folioreMenu) history.back();
-    else onClose();
-  });
 
   const head = html`
     <${AiDataNotice} compact />
@@ -447,8 +412,8 @@ function LibraryChat({ id, books, onChanged, onClose }) {
     <div class=${`library-chat-layer ${closing ? 'closing' : ''}`} lang=${language()}>
       ${!wide && html`<div class="sheet-scrim" onClick=${() => history.back()}></div>`}
       <section ref=${sheet} class=${`library-chat ${wide ? 'beside' : 'sheet'}`} style=${wide ? { '--library-chat-top': `${top}px` } : null}
-        role="dialog" aria-modal=${wide ? undefined : 'true'} aria-label=${t('libraryChat.title')} ...${wide ? {} : drag}>
-        ${!wide && html`<div class="library-chat-grip" aria-hidden="true"><span></span></div>`}
+        role="dialog" aria-modal=${wide ? undefined : 'true'} aria-label=${t('libraryChat.title')}>
+        ${!wide && html`<div class="sheet-handle" aria-hidden="true"></div>`}
         ${chat}
       </section>
     </div>`;

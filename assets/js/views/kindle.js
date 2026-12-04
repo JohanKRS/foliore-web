@@ -183,7 +183,7 @@ export function KindleResult({ report, onClose }) {
       <p>${text}</p>
       ${failure && failure.detail && html`<p class="small server-reply">${t('kindle.serverSaid', { detail: failure.detail })}</p>`}
       ${failure && failure.error && failure.error.code === 'kindle_not_configured' && html`
-        <button type="button" class="button small" onClick=${() => { onClose(); openSettingsAt('kindle-settings'); }}>${t('nav.settings')}</button>`}
+        <button type="button" class="button small" onClick=${() => { onClose(); openSettingsAt('kindle'); }}>${t('nav.settings')}</button>`}
     <//>`;
 }
 
