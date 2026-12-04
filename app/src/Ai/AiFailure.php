@@ -6,8 +6,10 @@ namespace Foliore\Ai;
 
 /**
  * Why an AI request did not give an answer (AiErrorCodes in the app):
- * rate_limited, key_rejected, quota, request_failed. The detail is OpenAI's
- * own message, shown under the explanation when there is no better one.
+ * rate_limited, key_rejected, quota, request_failed; anthropic_key_rejected
+ * and anthropic_quota for Anthropic's key; openai_needed when a cover is to
+ * be drawn with no OpenAI key. The detail is the provider's own message,
+ * shown under the explanation when there is no better one.
  */
 final class AiFailure extends \RuntimeException
 {
@@ -31,5 +33,24 @@ final class AiFailure extends \RuntimeException
             default => 'request_failed',
         };
         return new self($reason, $message === null ? null : mb_substr(trim($message), 0, 500));
+    }
+
+    /**
+     * An error answer from Anthropic: {"type": "error", "error": {"type", "message"}}.
+     * A spent balance comes back as a request error that says so.
+     */
+    public static function fromAnthropic(int $status, string $body): self
+    {
+        $root = json_decode($body, true);
+        $error = is_array($root) && is_array($root['error'] ?? null) ? $root['error'] : [];
+        $type = is_string($error['type'] ?? null) ? $error['type'] : null;
+        $message = is_string($error['message'] ?? null) ? $error['message'] : null;
+        $reason = match (true) {
+            $type === 'authentication_error' || $status === 401 => 'anthropic_key_rejected',
+            $type === 'billing_error' || $status === 402 || $message !== null && stripos($message, 'credit balance') !== false => 'anthropic_quota',
+            in_array($type, ['rate_limit_error', 'overloaded_error'], true) || in_array($status, [429, 529], true) => 'rate_limited',
+            default => 'request_failed',
+        };
+        return new self($reason, $message === null ? ($status >= 500 ? 'Anthropic answered HTTP ' . $status : null) : mb_substr(trim($message), 0, 500));
     }
 }

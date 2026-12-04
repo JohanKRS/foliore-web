@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Foliore\Ai;
 
 use Foliore\Background\Heartbeat;
-use Foliore\Metadata\Fetcher;
 
 /**
  * OpenAI's Responses and Images APIs with the person's own API key, as the
@@ -26,9 +25,6 @@ final class OpenAi
     public const MAX_BODY_BYTES = 4 * 1024 * 1024;
     /** A 1024 x 1536 PNG can take over 8 MiB once base64-encoded in JSON. */
     public const MAX_IMAGE_RESPONSE_BYTES = 16 * 1024 * 1024;
-    private const TIMEOUT = 240;
-    /** In the background no web server or CDN cuts the wait, so OpenAI gets longer (a long answer with web searches). */
-    private const BACKGROUND_TIMEOUT = 600;
 
     /**
      * The last image request sent: its prompt word for word and how many
@@ -272,57 +268,6 @@ final class OpenAi
     /** @return array{status: int, body: string} */
     private static function curl(string $url, string $apiKey, string|array|null $payload, int $maxBytes, string $accept = 'application/json'): array
     {
-        if (!extension_loaded('curl')) {
-            throw new AiFailure('request_failed', 'PHP\'s curl extension is not available.');
-        }
-        $timeout = Heartbeat::active() ? self::BACKGROUND_TIMEOUT : self::TIMEOUT;
-        // Waiting for the network does not count towards PHP's time limit on Linux; elsewhere, ask for more.
-        if (function_exists('set_time_limit')) {
-            @set_time_limit($timeout + 30);
-        }
-        $body = '';
-        $tooLarge = false;
-        $handle = curl_init($url);
-        if ($payload !== null) {
-            // An array is sent as multipart/form-data, with its own boundary in the type.
-            curl_setopt_array($handle, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $payload]);
-        }
-        curl_setopt_array($handle, [
-            CURLOPT_HTTPHEADER => array_merge(
-                ['Authorization: Bearer ' . $apiKey, 'Accept: ' . $accept],
-                is_string($payload) ? ['Content-Type: application/json'] : [],
-            ),
-            CURLOPT_USERAGENT => Fetcher::userAgent(),
-            CURLOPT_ENCODING => '',
-            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
-            CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_CONNECTTIMEOUT => 20,
-            CURLOPT_TIMEOUT => $timeout,
-            // Called about once a second while the request waits: a background job shows it is alive.
-            CURLOPT_NOPROGRESS => false,
-            CURLOPT_XFERINFOFUNCTION => static function (): int {
-                Heartbeat::tick();
-                return 0;
-            },
-            CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$body, &$tooLarge, $maxBytes): int {
-                if (strlen($body) + strlen($chunk) > $maxBytes) {
-                    $tooLarge = true;
-                    return 0;
-                }
-                $body .= $chunk;
-                return strlen($chunk);
-            },
-        ]);
-        $ok = curl_exec($handle);
-        $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
-        $error = curl_error($handle);
-        curl_close($handle);
-        if ($tooLarge) {
-            throw new AiFailure('request_failed', 'The answer from OpenAI was too large.');
-        }
-        if ($ok === false) {
-            throw new AiFailure('request_failed', $error !== '' ? $error : 'OpenAI could not be reached.');
-        }
-        return ['status' => $status, 'body' => $body];
+        return AiHttp::request($url, ['Authorization: Bearer ' . $apiKey], $payload, $maxBytes, 'OpenAI', $accept);
     }
 }

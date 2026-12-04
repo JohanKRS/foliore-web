@@ -10,6 +10,8 @@ use Foliore\Ai\AiService;
 use Foliore\Ai\AiSettings;
 use Foliore\Ai\BookChat;
 use Foliore\Ai\Candidates;
+use Foliore\Ai\Claude;
+use Foliore\Ai\ClaudeModels;
 use Foliore\Ai\CoverBriefs;
 use Foliore\Ai\CoverDesign;
 use Foliore\Ai\CoverDownload;
@@ -76,11 +78,13 @@ final class AiController
         return Response::json(['ai' => $this->settings()->status()]);
     }
 
+    /** An API key of OpenAI (the default) or of Anthropic ("provider": "anthropic"). */
     public function saveKey(Request $request): Response
     {
         $session = Guard::session($this->app, $request);
         $key = Guard::libraryKey($this->app, $session);
-        if (!$this->settings()->saveApiKey(Guard::string($request->json(), 'apiKey', 1024), $key->publicKey)) {
+        $data = $request->json();
+        if (!$this->settings()->saveApiKey(Guard::string($data, 'apiKey', 1024), $key->publicKey, self::provider($data))) {
             throw new HttpError(400, 'invalid_api_key');
         }
         return $this->saved();
@@ -89,8 +93,18 @@ final class AiController
     public function clearKey(Request $request): Response
     {
         Guard::session($this->app, $request);
-        $this->settings()->clearApiKey();
+        $this->settings()->clearApiKey(self::provider($request->json()));
         return $this->saved();
+    }
+
+    /** The provider a key route is about: "openai" when none is given, as before Anthropic's key could be added. */
+    private static function provider(array $data): string
+    {
+        $provider = Guard::string($data, 'provider', 16);
+        if ($provider !== '' && !in_array($provider, AiSettings::PROVIDERS, true)) {
+            throw new HttpError(400, 'invalid_field', 'provider must be openai or anthropic.', ['field' => 'provider']);
+        }
+        return $provider === '' ? 'openai' : $provider;
     }
 
     /** Which language tags and the About text are written in: each book's own, or Foliore's. */
@@ -104,17 +118,54 @@ final class AiController
     }
 
     /**
-     * The models the API key lists, for Settings to choose from, and the
-     * newest of each kind, which "Newest" means today.
+     * The models the API keys list, for Settings to choose from, and the
+     * newest of each kind, which "Newest" means today: OpenAI's text, image
+     * and voice models, and Claude's. A key whose list can't be had is in
+     * "failed", while the other's list still comes.
      */
     public function models(Request $request): Response
     {
         $session = Guard::session($this->app, $request);
-        $apiKey = $this->apiKey(Guard::libraryKey($this->app, $session));
-        $choices = $this->call(fn (): array => $this->modelList($apiKey, true));
+        $key = Guard::libraryKey($this->app, $session);
+        $settings = $this->settings();
+        $openAi = $settings->apiKey($key, 'openai');
+        $anthropic = $settings->apiKey($key, 'anthropic');
+        if ($openAi === null && $anthropic === null) {
+            throw new HttpError(409, 'ai_not_configured');
+        }
+        $this->requireCurl();
+        $choices = ['text' => [], 'image' => [], 'voice' => [], 'transcribe' => []];
+        $claude = [];
+        $failed = [];
+        $failure = null;
+        if ($openAi !== null) {
+            try {
+                $choices = $this->modelList($openAi, true);
+            } catch (AiFailure $error) {
+                error_log('[Foliore] OpenAI models could not be listed: ' . $error->reason);
+                [$failed[], $failure] = ['openai', $error];
+                $choices = $settings->modelList(PHP_INT_MAX, 0) ?? $choices;
+            }
+        }
+        if ($anthropic !== null) {
+            try {
+                $claude = $this->claudeModels($anthropic, true);
+            } catch (AiFailure $error) {
+                error_log('[Foliore] Claude models could not be listed: ' . $error->reason);
+                [$failed[], $failure] = ['anthropic', $error];
+                $claude = $settings->claudeModelList(PHP_INT_MAX, 0) ?? [];
+            }
+        }
+        if ($failure !== null && count($failed) === ($openAi !== null ? 1 : 0) + ($anthropic !== null ? 1 : 0)) {
+            // No list came at all: the page says why, as before.
+            $this->call(static fn () => throw $failure);
+        }
         return Response::json(['models' => $choices + [
-            'newest' => ['text' => AiModels::newest($choices['text']), 'image' => AiModels::newest($choices['image']), 'voice' => $choices['voice'][0]['id'] ?? null],
-        ], 'ai' => $this->settings()->status()]);
+            'claude' => $claude,
+            'failed' => $failed,
+            'newest' => ['text' => AiModels::newest($choices['text']), 'image' => AiModels::newest($choices['image']), 'voice' => $choices['voice'][0]['id'] ?? null,
+                'claude' => ClaudeModels::newest($claude)],
+        ], 'ai' => $settings->status()]);
     }
 
     /**
@@ -1386,34 +1437,91 @@ final class AiController
         return Response::json(['ai' => $this->settings()->status()]);
     }
 
-    /** The AI with the models chosen in Settings, or the newest the key lists. */
-    /** The AI with the models of one use (AiSettings::USES): its text model and effort, and the covers' image model. */
+    /**
+     * The AI with the models of one use (AiSettings::USES), as chosen in
+     * Settings or the newest the keys list: its provider's text model and
+     * effort (Claude's when chosen for it), and OpenAI's image model, which
+     * draws the covers. Without an OpenAI key, only Claude's text works.
+     */
     private function service(LibraryKey $key, string $use = 'covers'): AiService
     {
-        $apiKey = $this->apiKey($key);
         $settings = $this->settings();
-        $chosen = $settings->models();
         $usage = $settings->forUse($use);
-        $text = $usage['model'];
-        $image = $chosen['imageModel'];
-        if ($text === null || $image === null) {
-            $list = $this->modelList($apiKey, false);
-            $text ??= AiModels::newest($list['text'] ?? []) ?? AiModels::FALLBACK_TEXT;
-            $image ??= AiModels::newest($list['image'] ?? []) ?? AiModels::FALLBACK_IMAGE;
+        $openAiKey = $settings->apiKey($key, 'openai');
+        $anthropicKey = $usage['provider'] === 'anthropic' ? $settings->apiKey($key, 'anthropic') : null;
+        if ($openAiKey === null && $anthropicKey === null) {
+            // Only Anthropic's key, for what only OpenAI does (the conversation in the reader).
+            throw new HttpError(409, $settings->hasKey('anthropic') ? 'ai_openai_needed' : 'ai_not_configured');
         }
-        return new AiService(new OpenAi($apiKey, $this->app->openAiPost, $text, $usage['effort'], $image, $chosen['imageQuality']));
+        $this->requireCurl();
+        $claude = null;
+        if ($anthropicKey !== null) {
+            $list = $usage['model'] === null ? $this->claudeModels($anthropicKey, false) : ($settings->claudeModelList(PHP_INT_MAX, 0) ?? []);
+            $model = $usage['model'] ?? ClaudeModels::newest($list) ?? Claude::FALLBACK_MODEL;
+            $listed = array_values(array_filter($list, static fn (array $choice): bool => $choice['id'] === $model))[0] ?? null;
+            $claude = new Claude($anthropicKey, $this->app->openAiPost, $model, ($listed['reasoning'] ?? true) ? $usage['effort'] : null, $listed['adaptive'] ?? true);
+        }
+        $openAi = null;
+        if ($openAiKey !== null) {
+            $chosen = $settings->models();
+            $text = $usage['provider'] === 'openai' ? $usage['model'] : AiModels::FALLBACK_TEXT;
+            $image = $chosen['imageModel'];
+            if ($text === null || $image === null) {
+                $list = $this->modelList($openAiKey, false);
+                $text ??= AiModels::newest($list['text'] ?? []) ?? AiModels::FALLBACK_TEXT;
+                $image ??= AiModels::newest($list['image'] ?? []) ?? AiModels::FALLBACK_IMAGE;
+            }
+            $openAi = new OpenAi($openAiKey, $this->app->openAiPost, $text, $usage['effort'], $image, $chosen['imageQuality']);
+        }
+        return new AiService($openAi, $claude);
     }
 
+    /** The OpenAI key, for what only OpenAI does: the conversation in the reader, the voice. */
     private function apiKey(LibraryKey $key): string
     {
         $apiKey = $this->settings()->apiKey($key);
         if ($apiKey === null) {
-            throw new HttpError(409, 'ai_not_configured');
+            throw new HttpError(409, $this->settings()->hasKey('anthropic') ? 'ai_openai_needed' : 'ai_not_configured');
         }
+        $this->requireCurl();
+        return $apiKey;
+    }
+
+    private function requireCurl(): void
+    {
         if ($this->app->openAiPost === null && !extension_loaded('curl')) {
             throw new HttpError(503, 'ai_needs_curl', 'The AI features need PHP\'s curl extension.');
         }
-        return $apiKey;
+    }
+
+    /**
+     * The Anthropic key's models: listed again when $fresh or older than a
+     * day. When the list can't be had, the last one, or an empty one, and
+     * Claude falls back to the model Foliore knows.
+     *
+     * @return list<array{id: string, reasoning: bool, adaptive: bool}>
+     * @throws AiFailure when $fresh
+     */
+    private function claudeModels(string $apiKey, bool $fresh): array
+    {
+        $settings = $this->settings();
+        $now = $this->app->nowMillis();
+        if (!$fresh && ($cached = $settings->claudeModelList(self::MODEL_LIST_AGE, $now)) !== null) {
+            return $cached;
+        }
+        try {
+            $choices = ClaudeModels::choices((new Claude($apiKey, $this->app->openAiPost))->models());
+        } catch (AiFailure $failure) {
+            if ($fresh) {
+                throw $failure;
+            }
+            error_log('[Foliore] Claude models could not be listed: ' . $failure->reason);
+            return $settings->claudeModelList(PHP_INT_MAX, $now) ?? [];
+        }
+        if ($choices !== []) {
+            $settings->saveClaudeModelList($choices, $now);
+        }
+        return $choices;
     }
 
     /**
@@ -1493,6 +1601,9 @@ final class AiController
                 'rate_limited' => [429, 'ai_rate_limited'],
                 'key_rejected' => [400, 'ai_key_rejected'],
                 'quota' => [402, 'ai_quota'],
+                'anthropic_key_rejected' => [400, 'ai_anthropic_key_rejected'],
+                'anthropic_quota' => [402, 'ai_anthropic_quota'],
+                'openai_needed' => [409, 'ai_openai_needed'],
                 default => [502, 'ai_request_failed'],
             };
             throw new HttpError($status, $code, $failure->detail ?? $code, $failure->detail === null ? [] : ['detail' => $failure->detail]);

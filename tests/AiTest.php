@@ -10,6 +10,7 @@ use Foliore\Ai\Work\Work;
 use Foliore\Api\Guard;
 use Foliore\Http\Request;
 use Foliore\Ai\AiModels;
+use Foliore\Ai\Claude;
 use Foliore\Ai\CoverDownload;
 use Foliore\Ai\CoverDesign;
 use Foliore\Ai\CoverPrompts;
@@ -40,6 +41,8 @@ final class AiTest extends TestCase
     /** What the Models API lists for the key, or an error status. */
     private array|int $listed = [];
     private int $listings = 0;
+    /** What Anthropic's Models API lists for the key, or an error status. */
+    private array|int $claudeListed = [];
 
     public function testKeyIsSealedAndRequired(): void
     {
@@ -844,6 +847,84 @@ final class AiTest extends TestCase
     }
 
     /** A Responses API answer whose message is the JSON payload (in a code fence when asked). */
+    public function testClaudeWritesTheTextAndOpenAiDrawsTheCovers(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
+        $capable = ['structured_outputs' => ['supported' => true], 'effort' => ['supported' => true],
+            'thinking' => ['supported' => true, 'types' => ['adaptive' => ['supported' => true]]]];
+        $this->claudeListed = [
+            ['type' => 'model', 'id' => 'claude-sonnet-5-5', 'created_at' => '2026-10-10T00:00:00Z', 'capabilities' => $capable],
+            ['type' => 'model', 'id' => 'claude-opus-5-5', 'created_at' => '2026-10-01T00:00:00Z', 'capabilities' => $capable],
+        ];
+        $flags = static fn (array $ai): array => array_intersect_key($ai, ['hasApiKey' => 1, 'hasOpenAiKey' => 1, 'hasAnthropicKey' => 1]);
+
+        // A second key, Anthropic's, sealed like OpenAI's.
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/key', ['apiKey' => 'sk-ant-test-0123456789', 'provider' => 'google'])));
+        $saved = self::body($call('POST', 'ai/key', ['apiKey' => 'sk-ant-test-0123456789', 'provider' => 'anthropic']))['ai'];
+        $this->assertSame(['hasApiKey' => true, 'hasOpenAiKey' => true, 'hasAnthropicKey' => true], $flags($saved));
+        $stored = (string) (new Settings(Database::open($app->config()->databasePath())))->get('ai.anthropic.apiKey');
+        $this->assertTrue($stored !== '' && !str_contains($stored, 'sk-ant'), 'the key is sealed');
+        // OpenAI writes the text until Claude is chosen for it.
+        $this->assertSame(['openai', 'openai'], [$saved['inUse']['textProvider'], $saved['inUse']['metadataProvider']]);
+
+        // Settings list Claude's models too; "the newest" is the newest Opus.
+        $listed = self::body($call('GET', 'ai/models'))['models'];
+        $this->assertSame(['claude-sonnet-5-5', 'claude-opus-5-5'], array_column($listed['claude'], 'id'));
+        $this->assertSame('claude-opus-5-5', $listed['newest']['claude']);
+        $this->assertSame('gpt-6', $listed['newest']['text']);
+
+        $chosen = self::body($call('POST', 'ai/models', ['metadataProvider' => 'anthropic', 'coversProvider' => 'anthropic']))['ai'];
+        $this->assertSame(['anthropic', 'claude-opus-5-5', 'anthropic', 'claude-opus-5-5'],
+            [$chosen['inUse']['metadataProvider'], $chosen['inUse']['metadata'], $chosen['inUse']['textProvider'], $chosen['inUse']['text']]);
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/models', ['metadataProvider' => 'google'])));
+
+        // The book's details come from Claude, with the same prompt, the effort chosen and Anthropic's key.
+        $claudeAnswer = static fn (array $payload): array => ['status' => 200, 'body' => (string) json_encode(['type' => 'message', 'model' => 'claude-opus-5-5',
+            'content' => [['type' => 'text', 'text' => json_encode($payload)]], 'stop_reason' => 'end_turn'])];
+        $this->answers[] = $claudeAnswer(['title' => 'Dom Casmurro', 'authors' => ['Machado de Assis']] + self::emptyMetadata());
+        $preview = self::body($call('POST', 'ai/metadata', ['id' => $bookId, 'metadata' => ['title' => 'Book'], 'prompt' => 'Fill.']))['preview'];
+        $this->assertSame(['Dom Casmurro', ['Machado de Assis']], [$preview['title'], $preview['authors']]);
+        ['url' => $url, 'apiKey' => $apiKey, 'body' => $body] = $this->sent[0];
+        $this->assertSame([Claude::MESSAGES, 'sk-ant-test-0123456789', 'claude-opus-5-5', 'medium'], [$url, $apiKey, $body['model'], $body['output_config']['effort']]);
+        $this->assertTrue(str_contains($body['system'][0]['text'], 'Rewrite every field to this standard'));
+        $this->assertSame('json_schema', $body['output_config']['format']['type']);
+        $this->assertSame(['web_search', 'web_fetch'], array_column($body['tools'], 'name'));
+
+        // The research for the covers is Claude's; the cover itself is drawn by OpenAI, with OpenAI's key.
+        $this->sent = [];
+        $this->answers[] = $claudeAnswer(['brief' => 'Gothic novel.', 'summary' => null]);
+        $this->assertSame('Gothic novel.', self::body($call('POST', 'ai/cover-brief', ['id' => $bookId, 'metadata' => ['title' => 'Dom Casmurro']]))['brief']);
+        $this->assertSame(Claude::MESSAGES, $this->sent[0]['url']);
+        $this->sent = [];
+        $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(512, 768, [90, 30, 30]))]]])];
+        $this->assertSame(200, $call('POST', 'ai/generate-cover', ['id' => $bookId, 'metadata' => ['title' => 'Dom Casmurro'], 'brief' => 'Gothic novel.'])->status);
+        $this->assertSame(['https://api.openai.com/v1/images/generations', 'sk-test-0123456789'], [$this->sent[0]['url'], $this->sent[0]['apiKey']]);
+
+        // Without OpenAI's key, Claude still writes; drawing and the reader's conversation need OpenAI.
+        $alone = self::body($call('POST', 'ai/key-clear', []))['ai'];
+        $this->assertSame(['hasApiKey' => true, 'hasOpenAiKey' => false, 'hasAnthropicKey' => true], $flags($alone));
+        $this->assertSame('anthropic', $alone['inUse']['metadataProvider']);
+        $this->sent = [];
+        $this->answers[] = $claudeAnswer(self::emptyMetadata());
+        $this->assertSame(200, $call('POST', 'ai/metadata', ['id' => $bookId, 'metadata' => ['title' => 'Book'], 'prompt' => 'Fill.'])->status);
+        $this->assertSame(Claude::MESSAGES, $this->sent[0]['url']);
+        $this->assertSame('ai_openai_needed', self::errorCode($call('POST', 'ai/generate-cover', ['id' => $bookId, 'metadata' => ['title' => 'Dom Casmurro'], 'brief' => 'Gothic.'])));
+        $this->assertSame('ai_openai_needed', self::errorCode($call('POST', 'ai/book-chat', ['id' => $bookId, 'sections' => 5, 'items' => [],
+            'message' => ['text' => 'Oi?', 'quote' => 'Olhos de ressaca.', 'quoteSection' => 3, 'at' => ['section' => 3, 'title' => 'XXXII', 'percent' => 21],
+                'wholeBook' => false]])));
+
+        // Anthropic's own failures are named as Anthropic's.
+        $this->answers[] = ['status' => 401, 'body' => '{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}'];
+        $this->assertSame('ai_anthropic_key_rejected', self::errorCode($call('POST', 'ai/metadata', ['id' => $bookId, 'metadata' => ['title' => 'Book'], 'prompt' => 'Fill.'])));
+        $this->answers[] = ['status' => 400, 'body' => '{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}'];
+        $this->assertSame('ai_anthropic_quota', self::errorCode($call('POST', 'ai/metadata', ['id' => $bookId, 'metadata' => ['title' => 'Book'], 'prompt' => 'Fill.'])));
+
+        $this->assertSame(['hasApiKey' => false, 'hasOpenAiKey' => false, 'hasAnthropicKey' => false],
+            $flags(self::body($call('POST', 'ai/key-clear', ['provider' => 'anthropic']))['ai']));
+        $this->assertSame('ai_not_configured', self::errorCode($call('POST', 'ai/metadata', ['id' => $bookId, 'metadata' => ['title' => 'Book'], 'prompt' => 'Fill.'])));
+    }
+
     private static function answer(array $payload, bool $fenced = false): string
     {
         $text = json_encode($payload, JSON_UNESCAPED_UNICODE);
@@ -1425,9 +1506,11 @@ final class AiTest extends TestCase
         $this->assertSame([true, true, true, false], array_column($listed['models']['text'], 'reasoning'));
         $this->assertSame(['gpt-image-2.6', 'gpt-image-1.5'], array_column($listed['models']['image'], 'id'));
         $this->assertSame(['gpt-realtime'], array_column($listed['models']['voice'], 'id'), 'the voice conversation\'s models');
-        $this->assertSame(['text' => 'gpt-6', 'image' => 'gpt-image-2.6', 'voice' => 'gpt-realtime'], $listed['models']['newest']);
-        $this->assertSame(['text' => 'gpt-6', 'image' => 'gpt-image-2.6', 'reasoning' => true, 'metadata' => 'gpt-6', 'metadataReasoning' => true,
-            'chat' => 'gpt-6', 'chatReasoning' => true, 'voice' => 'gpt-realtime'], $listed['ai']['inUse']);
+        $this->assertSame(['text' => 'gpt-6', 'image' => 'gpt-image-2.6', 'voice' => 'gpt-realtime', 'claude' => null], $listed['models']['newest']);
+        $this->assertSame([], $listed['models']['claude'], 'no Anthropic key, no Claude models');
+        $this->assertSame([], $listed['models']['failed']);
+        $this->assertSame(['text' => 'gpt-6', 'textProvider' => 'openai', 'image' => 'gpt-image-2.6', 'reasoning' => true, 'metadata' => 'gpt-6',
+            'metadataProvider' => 'openai', 'metadataReasoning' => true, 'chat' => 'gpt-6', 'chatReasoning' => true, 'voice' => 'gpt-realtime'], $listed['ai']['inUse']);
         $this->assertSame(['medium', 'medium', 'low', '', 'marin'],
             [$listed['ai']['textEffort'], $listed['ai']['metadataEffort'], $listed['ai']['chatEffort'], $listed['ai']['voiceLanguage'], $listed['ai']['voice']]);
 
@@ -1993,6 +2076,12 @@ final class AiTest extends TestCase
         $this->listed = [['id' => 'gpt-5.5', 'created' => 1], ['id' => 'gpt-6', 'created' => 3], ['id' => 'gpt-6-mini', 'created' => 4],
             ['id' => 'gpt-image-1.5', 'created' => 1], ['id' => 'gpt-image-2.6', 'created' => 2], ['id' => 'tts-1', 'created' => 5]];
         $app->openAiPost = function (string $url, string $apiKey, string|array|null $body, int $maxBytes): array {
+            if ($body === null && str_starts_with($url, Claude::MODELS)) {
+                // Anthropic's Models API, for the Claude models.
+                return is_int($this->claudeListed)
+                    ? ['status' => $this->claudeListed, 'body' => '{"type":"error","error":{"type":"permission_error","message":"Not allowed."}}']
+                    : ['status' => 200, 'body' => json_encode(['data' => $this->claudeListed, 'has_more' => false])];
+            }
             if ($body === null) {
                 // The Models API, asked apart from the requests a test prepares answers for.
                 $this->listings++;

@@ -239,6 +239,8 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
   const [editing, setEditing] = useState(false);
   const ai = useAiStatus();
   const aiReady = Boolean(ai && ai.hasApiKey);
+  // The covers are drawn by OpenAI, whoever writes their prompts.
+  const coversReady = Boolean(ai && ai.hasOpenAiKey);
   useOpening((conversation) => (conversation.kind === 'covers' || conversation.kind === 'metadata') && conversation.bookIds[0] === id, setReopen);
   useEffect(() => {
     if (!reopen || !book || book.partial || book.trashedAt) return;
@@ -650,7 +652,7 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
             <button type="button" class="button" disabled=${working} onClick=${() => coverInput.current?.click()}>
               <span class="icon icon-image" aria-hidden="true"></span>${busy === 'cover' ? t('status.saving') : t('book.replaceCover')}
             </button>
-            ${aiReady && html`
+            ${coversReady && html`
               <button type="button" class="button" disabled=${working || draft.title.trim() === ''} onClick=${() => setDialog('covers')}>
                 <span class="icon icon-auto-awesome" aria-hidden="true"></span>${t('ai.coverButton')}
               </button>`}

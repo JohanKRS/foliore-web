@@ -8,13 +8,26 @@ use Foliore\Security\LibraryKey;
 use Foliore\Storage\Settings;
 
 /**
- * The optional OpenAI API key (AiPreferenceRepository in the app), sealed
- * with the library's public key like the SMTP password, so it only opens
- * while someone is signed in.
+ * The optional OpenAI and Anthropic API keys (AiPreferenceRepository in the
+ * app), sealed with the library's public key like the SMTP password, so
+ * they only open while someone is signed in, and the models of each use.
+ * The covers' text (their research, plan, prompts and review) and the
+ * book's details are written by OpenAI or by Claude, as chosen; the covers
+ * are drawn, and the reader's conversations held, by OpenAI.
  */
 final class AiSettings
 {
     private const API_KEY = 'ai.openai.apiKey';
+    private const ANTHROPIC_KEY = 'ai.anthropic.apiKey';
+    public const PROVIDERS = ['openai', 'anthropic'];
+    /** Which provider writes the covers' text and the book's details; none saved means OpenAI's when its key is there. */
+    private const COVERS_PROVIDER = 'ai.coversProvider';
+    private const METADATA_PROVIDER = 'ai.metadataProvider';
+    /** The Claude model of each, kept apart from OpenAI's so switching back keeps both; none saved means the newest. */
+    private const CLAUDE_COVERS_MODEL = 'ai.claude.coversModel';
+    private const CLAUDE_METADATA_MODEL = 'ai.claude.metadataModel';
+    /** The Anthropic key's models as last listed: {"at": ms, "models": [...]}. */
+    private const CLAUDE_MODEL_LIST = 'ai.claude.modelList';
     private const TEXT_LANGUAGE = 'ai.textLanguage';
     /** Tags and the About text in each book's own language, or in the language Foliore is shown in. */
     public const TEXT_LANGUAGES = ['book', 'app'];
@@ -46,8 +59,9 @@ final class AiSettings
     }
 
     /**
-     * What the page shows and sends: the models chosen (null for the
-     * newest) and the ones in use as last listed, for each use.
+     * What the page shows and sends: which keys are saved, the provider and
+     * models chosen (null for the newest) and the ones in use as last
+     * listed, for each use.
      *
      * @return array{hasApiKey: bool, textLanguage: string, textModel: ?string, textEffort: string, imageModel: ?string, imageQuality: string,
      *   metadataModel: ?string, metadataEffort: string, chatModel: ?string, chatEffort: string, voiceModel: ?string, voiceLanguage: string, voice: string,
@@ -58,19 +72,25 @@ final class AiSettings
         $models = $this->models();
         $list = $this->modelList(PHP_INT_MAX, 0);
         $newest = static fn (string $kind): ?string => $list === null ? null : AiModels::newest($list[$kind] ?? []);
-        $text = $models['textModel'] ?? $newest('text');
-        $metadata = $models['metadataModel'] ?? $newest('text');
+        $covers = $this->inUse('covers');
+        $metadata = $this->inUse('metadata');
         $chat = $models['chatModel'] ?? $newest('text');
+        $openAi = $this->hasKey('openai');
+        $anthropic = $this->hasKey('anthropic');
         return [
-            'hasApiKey' => $this->settings->get(self::API_KEY) !== null,
+            'hasApiKey' => $openAi || $anthropic,
+            'hasOpenAiKey' => $openAi,
+            'hasAnthropicKey' => $anthropic,
             'textLanguage' => $this->textLanguage(),
         ] + $models + [
             'inUse' => [
-                'text' => $text,
+                'text' => $covers['model'],
+                'textProvider' => $covers['provider'],
                 'image' => $models['imageModel'] ?? $newest('image'),
-                'reasoning' => $text === null || AiModels::reasons($text),
-                'metadata' => $metadata,
-                'metadataReasoning' => $metadata === null || AiModels::reasons($metadata),
+                'reasoning' => $covers['reasoning'],
+                'metadata' => $metadata['model'],
+                'metadataProvider' => $metadata['provider'],
+                'metadataReasoning' => $metadata['reasoning'],
                 'chat' => $chat,
                 'chatReasoning' => $chat === null || AiModels::reasons($chat),
                 'voice' => $models['voiceModel'] ?? $newest('voice'),
@@ -79,8 +99,30 @@ final class AiSettings
     }
 
     /**
+     * The provider and text model one use ('covers' or 'metadata') writes
+     * with, as last listed (null when no list says which is the newest),
+     * and whether it takes an effort.
+     *
+     * @return array{provider: string, model: ?string, reasoning: bool}
+     */
+    public function inUse(string $use): array
+    {
+        $usage = $this->forUse($use);
+        if ($usage['provider'] === 'anthropic') {
+            $list = $this->claudeModelList(PHP_INT_MAX, 0) ?? [];
+            $model = $usage['model'] ?? ClaudeModels::newest($list);
+            $listed = array_values(array_filter($list, static fn (array $choice): bool => $choice['id'] === $model))[0] ?? null;
+            return ['provider' => 'anthropic', 'model' => $model, 'reasoning' => $listed === null || ($listed['reasoning'] ?? true)];
+        }
+        $list = $this->modelList(PHP_INT_MAX, 0);
+        $model = $usage['model'] ?? ($list === null ? null : AiModels::newest($list['text'] ?? []));
+        return ['provider' => 'openai', 'model' => $model, 'reasoning' => $model === null || AiModels::reasons($model)];
+    }
+
+    /**
      * @return array{textModel: ?string, textEffort: string, imageModel: ?string, imageQuality: string, metadataModel: ?string, metadataEffort: string,
-     *   chatModel: ?string, chatEffort: string, voiceModel: ?string, voiceLanguage: string, voice: string}
+     *   chatModel: ?string, chatEffort: string, voiceModel: ?string, voiceLanguage: string, voice: string, coversProvider: string, metadataProvider: string,
+     *   claudeCoversModel: ?string, claudeMetadataModel: ?string}
      */
     public function models(): array
     {
@@ -109,22 +151,46 @@ final class AiSettings
             'voiceModel' => $model(self::VOICE_MODEL),
             'voiceLanguage' => self::validVoiceLanguage($language) ? $language : '',
             'voice' => in_array($voice, self::VOICES, true) ? $voice : self::VOICES[0],
+            'coversProvider' => $this->provider('covers'),
+            'metadataProvider' => $this->provider('metadata'),
+            'claudeCoversModel' => $model(self::CLAUDE_COVERS_MODEL),
+            'claudeMetadataModel' => $model(self::CLAUDE_METADATA_MODEL),
         ];
     }
 
     /**
-     * The text model (null for the newest) and effort of one use: 'covers',
-     * 'metadata' or 'chat'.
+     * Who writes one use's text: the provider chosen while its key is
+     * there, or else the one whose key is; OpenAI when none is chosen and
+     * both are there, as before Anthropic's key could be added. The
+     * conversation in the reader is OpenAI's only.
+     */
+    public function provider(string $use): string
+    {
+        if ($use !== 'covers' && $use !== 'metadata') {
+            return 'openai';
+        }
+        $chosen = $this->settings->get($use === 'covers' ? self::COVERS_PROVIDER : self::METADATA_PROVIDER);
+        if (in_array($chosen, self::PROVIDERS, true) && $this->hasKey($chosen)) {
+            return $chosen;
+        }
+        return !$this->hasKey('openai') && $this->hasKey('anthropic') ? 'anthropic' : 'openai';
+    }
+
+    /**
+     * The provider, its text model (null for the newest) and the effort of
+     * one use: 'covers', 'metadata' or 'chat'.
      *
-     * @return array{model: ?string, effort: string}
+     * @return array{provider: string, model: ?string, effort: string}
      */
     public function forUse(string $use): array
     {
         $models = $this->models();
-        return match ($use) {
-            'metadata' => ['model' => $models['metadataModel'], 'effort' => $models['metadataEffort']],
+        $provider = $this->provider($use);
+        $claude = $provider === 'anthropic';
+        return ['provider' => $provider] + match ($use) {
+            'metadata' => ['model' => $claude ? $models['claudeMetadataModel'] : $models['metadataModel'], 'effort' => $models['metadataEffort']],
             'chat' => ['model' => $models['chatModel'], 'effort' => $models['chatEffort']],
-            default => ['model' => $models['textModel'], 'effort' => $models['textEffort']],
+            default => ['model' => $claude ? $models['claudeCoversModel'] : $models['textModel'], 'effort' => $models['textEffort']],
         };
     }
 
@@ -142,7 +208,8 @@ final class AiSettings
     {
         $changes = [];
         $models = ['textModel' => self::TEXT_MODEL, 'imageModel' => self::IMAGE_MODEL, 'metadataModel' => self::METADATA_MODEL,
-            'chatModel' => self::CHAT_MODEL, 'voiceModel' => self::VOICE_MODEL];
+            'chatModel' => self::CHAT_MODEL, 'voiceModel' => self::VOICE_MODEL, 'claudeCoversModel' => self::CLAUDE_COVERS_MODEL,
+            'claudeMetadataModel' => self::CLAUDE_METADATA_MODEL];
         foreach ($models as $field => $setting) {
             if (!array_key_exists($field, $data)) {
                 continue;
@@ -155,7 +222,8 @@ final class AiSettings
             $changes[$setting] = $value === '' || $value === null ? ($setting === self::METADATA_MODEL ? '' : null) : $value;
         }
         $choices = ['textEffort' => [self::TEXT_EFFORT, AiModels::EFFORTS], 'imageQuality' => [self::IMAGE_QUALITY, AiModels::QUALITIES],
-            'metadataEffort' => [self::METADATA_EFFORT, AiModels::EFFORTS], 'chatEffort' => [self::CHAT_EFFORT, AiModels::EFFORTS], 'voice' => [self::VOICE, self::VOICES]];
+            'metadataEffort' => [self::METADATA_EFFORT, AiModels::EFFORTS], 'chatEffort' => [self::CHAT_EFFORT, AiModels::EFFORTS], 'voice' => [self::VOICE, self::VOICES],
+            'coversProvider' => [self::COVERS_PROVIDER, self::PROVIDERS], 'metadataProvider' => [self::METADATA_PROVIDER, self::PROVIDERS]];
         foreach ($choices as $field => [$setting, $allowed]) {
             if (array_key_exists($field, $data)) {
                 if (!in_array($data[$field], $allowed, true)) {
@@ -203,6 +271,27 @@ final class AiSettings
             'transcribe' => $choices['transcribe'] ?? []], JSON_THROW_ON_ERROR));
     }
 
+    /**
+     * The Anthropic key's models as last listed (ClaudeModels::choices), when
+     * listed less than $maxAge ms ago.
+     *
+     * @return list<array{id: string, reasoning: bool, adaptive: bool}>|null
+     */
+    public function claudeModelList(int $maxAge, int $now): ?array
+    {
+        $saved = json_decode((string) $this->settings->get(self::CLAUDE_MODEL_LIST), true);
+        if (!is_array($saved) || !is_int($saved['at'] ?? null) || !is_array($saved['models'] ?? null)) {
+            return null;
+        }
+        return $now - $saved['at'] <= $maxAge ? $saved['models'] : null;
+    }
+
+    /** @param list<array{id: string, reasoning: bool, adaptive: bool}> $choices */
+    public function saveClaudeModelList(array $choices, int $now): void
+    {
+        $this->settings->set(self::CLAUDE_MODEL_LIST, json_encode(['at' => $now, 'models' => $choices], JSON_THROW_ON_ERROR));
+    }
+
     /** 'book' (the default) or 'app'. */
     public function textLanguage(): string
     {
@@ -219,34 +308,42 @@ final class AiSettings
         return true;
     }
 
-    /** Printable ASCII without spaces, as OpenAI's keys are. */
+    /** Printable ASCII without spaces, as OpenAI's and Anthropic's keys are. */
     public static function validKey(string $key): bool
     {
         return strlen($key) >= 8 && strlen($key) <= 512 && preg_match('/^[\x21-\x7E]+$/', $key) === 1;
     }
 
-    public function saveApiKey(string $apiKey, string $publicKey): bool
+    /** Whether a key of the provider ('openai' or 'anthropic') is saved. */
+    public function hasKey(string $provider): bool
+    {
+        return $this->settings->get($provider === 'anthropic' ? self::ANTHROPIC_KEY : self::API_KEY) !== null;
+    }
+
+    public function saveApiKey(string $apiKey, string $publicKey, string $provider = 'openai'): bool
     {
         $clean = trim($apiKey);
         if (!self::validKey($clean)) {
             return false;
         }
-        $this->settings->set(self::API_KEY, base64_encode(sodium_crypto_box_seal($clean, $publicKey)));
-        $this->settings->delete(self::MODEL_LIST);
+        $anthropic = $provider === 'anthropic';
+        $this->settings->set($anthropic ? self::ANTHROPIC_KEY : self::API_KEY, base64_encode(sodium_crypto_box_seal($clean, $publicKey)));
+        $this->settings->delete($anthropic ? self::CLAUDE_MODEL_LIST : self::MODEL_LIST);
         return true;
     }
 
-    public function clearApiKey(): void
+    public function clearApiKey(string $provider = 'openai'): void
     {
-        $this->settings->delete(self::API_KEY);
+        $anthropic = $provider === 'anthropic';
+        $this->settings->delete($anthropic ? self::ANTHROPIC_KEY : self::API_KEY);
         // Another key may list other models.
-        $this->settings->delete(self::MODEL_LIST);
+        $this->settings->delete($anthropic ? self::CLAUDE_MODEL_LIST : self::MODEL_LIST);
     }
 
-    /** The key, or null when there is none or it does not open. */
-    public function apiKey(LibraryKey $key): ?string
+    /** The provider's key ('openai' or 'anthropic'), or null when there is none or it does not open. */
+    public function apiKey(LibraryKey $key, string $provider = 'openai'): ?string
     {
-        $sealed = $this->settings->get(self::API_KEY);
+        $sealed = $this->settings->get($provider === 'anthropic' ? self::ANTHROPIC_KEY : self::API_KEY);
         $raw = $sealed === null ? false : base64_decode($sealed, true);
         $apiKey = $raw === false ? false : sodium_crypto_box_seal_open($raw, $key->keypair());
         return is_string($apiKey) ? $apiKey : null;

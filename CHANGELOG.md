@@ -6,6 +6,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ### Added
 
+- **Claude can write for the AI,** with an Anthropic API key beside the OpenAI one in **Settings › AI**. With both keys, **Provider** (OpenAI or Claude) is chosen for the covers and for the details, each with its own model; Claude's newest is the newest Opus the key lists. Claude fills in the details, researches the book on the web and writes each cover's prompt; the covers themselves are always drawn by OpenAI, and the conversation in the reader and the voice stay on OpenAI. With only Anthropic's key, the details work and the AI cover buttons are not shown.
 - **Series in stacks,** a choice in **Organize**, under Series, off by default. The books of a series that the library shows become one stack, with the series' name (and its ✓ once every book is read), the author and how many books. A series with a single book shown stays a book, and a search shows the books themselves. A stack opens the series' own screen, its books in their order, where a book's **Back** returns to; choosing a stack chooses all its books.
 - **Start a conversation about covers over.** The new-conversation button beside the conversation's close button (beside the dialog's own on a phone), in a book's AI covers and in a series' covers from Edit, goes back to empty options: the next covers start from a new research of the book, or of every book of the series, new themes and new sets. The conversation before stays on the Conversations page, with its covers and sets.
 

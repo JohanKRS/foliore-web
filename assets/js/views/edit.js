@@ -73,7 +73,7 @@ export function fieldOf(error) {
  * OpenAI API key, two buttons on top fill in every field of every book with
  * the AI, or draw covers for them in one look (see ai-batch.js).
  */
-export function BatchEditDialog({ ids, aiReady = false, onAi, onDone, onClose }) {
+export function BatchEditDialog({ ids, aiReady = false, coversReady = aiReady, onAi, onDone, onClose }) {
   const [draft, setDraft] = useState({ authors: '', sortAuthor: '', language: '', publisher: '', tags: '', seriesName: '', seriesIndexStart: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -120,9 +120,10 @@ export function BatchEditDialog({ ids, aiReady = false, onAi, onDone, onClose })
             <button type="button" class="button" disabled=${busy} onClick=${() => onAi('fill')}>
               <span class="icon icon-auto-awesome" aria-hidden="true"></span>${t('batch.aiFill')}
             </button>
-            <button type="button" class="button" disabled=${busy} onClick=${() => onAi('covers')}>
-              <span class="icon icon-auto-awesome" aria-hidden="true"></span>${t('batch.aiCovers')}
-            </button>
+            ${coversReady && html`
+              <button type="button" class="button" disabled=${busy} onClick=${() => onAi('covers')}>
+                <span class="icon icon-auto-awesome" aria-hidden="true"></span>${t('batch.aiCovers')}
+              </button>`}
           </div>
           <p class="hint">${t('batch.aiHint')}</p>`}
         <p class="muted">${t('batch.dialogBody')}</p>

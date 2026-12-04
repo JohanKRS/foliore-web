@@ -1,5 +1,5 @@
-// The AI features with the person's own OpenAI API key (the app's
-// OpenAiApiService): the key in Settings, and the pieces the metadata dialog
+// The AI features with the person's own OpenAI or Anthropic API key (the
+// app's OpenAiApiService): the keys in Settings, and the pieces the metadata dialog
 // (ai-metadata.js) and the cover dialog share. Nothing changes in a book
 // until the person applies a preview (and saves) or uses a cover.
 
@@ -24,7 +24,8 @@ export function resetAiStatus() {
 }
 
 /**
- * Whether this account has an API key ({ hasApiKey }), or null until the
+ * Whether this account has an API key ({ hasApiKey }: OpenAI's or
+ * Anthropic's; hasOpenAiKey and hasAnthropicKey say which), or null until the
  * server answered. Asked once per visit: Settings › AI updates it when the
  * key changes here.
  */
@@ -44,11 +45,12 @@ export function useAiStatus() {
   return status;
 }
 
-/** The AI part of Settings: the OpenAI API key, kept sealed on this server. */
+/** Where each provider's keys are made, linked under its field. */
+const KEY_PAGES = { openai: 'https://platform.openai.com/api-keys', anthropic: 'https://platform.claude.com/settings/keys' };
+
+/** The AI part of Settings: the OpenAI and Anthropic API keys, kept sealed on this server, and the models of each use. */
 export function AiSection() {
   const [status, setStatus] = useState(null);
-  const [key, setKey] = useState('');
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
 
@@ -61,26 +63,6 @@ export function AiSection() {
     api('ai').then((result) => remember(result.ai), setError);
   }, []);
 
-  async function run(route, body, message) {
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      remember((await api(route, body)).ai);
-      setKey('');
-      setNotice(message);
-    } catch (failure) {
-      setError(failure);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const save = (event) => {
-    event.preventDefault();
-    run('ai/key', { apiKey: key }, t('ai.keySaved'));
-  };
-
   async function chooseTextLanguage(value) {
     setError(null);
     setNotice(null);
@@ -92,31 +74,66 @@ export function AiSection() {
     }
   }
 
+  const keyForm = (provider) => html`<${AiKeyForm} provider=${provider} status=${status} onStatus=${remember}
+    onResult=${(message, failure) => { setNotice(message); setError(failure); }} />`;
   return html`
     <section class="settings-section ai-settings" id="ai-settings">
       <h2 class="section-title">${t('ai.title')}</h2>
       <p>${t('ai.intro')}</p>
       ${status
         ? html`
-          <form class="kindle-group" onSubmit=${save}>
-            <h3 class="group-title">${t('ai.keyHeading')}</h3>
-            <p class=${`kindle-state ${status.hasApiKey ? 'ready' : ''}`}>${status.hasApiKey ? t('ai.keyConfigured') : t('ai.keyMissing')}</p>
-            <${PasswordField} id="openai-key" label=${status.hasApiKey ? t('ai.keyReplaceLabel') : t('ai.keyLabel')} value=${key} onInput=${setKey}
-              autocomplete="off" required=${false} maxLength=${1024} hint=${t('ai.keyHint')} />
-            <p class="hint ai-key-link">
-              <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">${t('ai.keyLink')}</a>
-            </p>
-            <div class="actions">
-              <button type="submit" class="button primary" disabled=${busy || key.trim() === ''}>${t('ai.keySave')}</button>
-              <button type="button" class="button quiet" disabled=${busy || !status.hasApiKey}
-                onClick=${() => run('ai/key-clear', {}, t('ai.keyCleared'))}>${t('ai.keyClear')}</button>
-            </div>
-          </form>
-          ${status.hasApiKey && html`<${AiModelSettings} status=${status} onStatus=${remember} onTextLanguage=${chooseTextLanguage} />`}`
+          ${keyForm('openai')}
+          ${keyForm('anthropic')}
+          ${status.hasApiKey && html`<${AiModelSettings} key=${`${status.hasOpenAiKey}${status.hasAnthropicKey}`} status=${status} onStatus=${remember}
+            onTextLanguage=${chooseTextLanguage} />`}`
         : !error && html`<p class="muted">${t('status.loading')}</p>`}
       ${error && html`<${Notice} tone="danger">${errorText(error)}<//>`}
       ${notice && html`<${Notice} tone="success">${notice}<//>`}
     </section>`;
+}
+
+/** One provider's API key: whether one is saved, a field for a new one, and where to make one. */
+function AiKeyForm({ provider, status, onStatus, onResult }) {
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const saved = provider === 'anthropic' ? status.hasAnthropicKey : status.hasOpenAiKey;
+  const words = provider === 'anthropic'
+    ? { heading: 'ai.anthropicKeyHeading', label: 'ai.anthropicKeyLabel', replace: 'ai.anthropicKeyReplaceLabel', link: 'ai.anthropicKeyLink' }
+    : { heading: 'ai.keyHeading', label: 'ai.keyLabel', replace: 'ai.keyReplaceLabel', link: 'ai.keyLink' };
+
+  async function run(route, body, message) {
+    setBusy(true);
+    onResult(null, null);
+    try {
+      onStatus((await api(route, body)).ai);
+      setKey('');
+      onResult(message, null);
+    } catch (failure) {
+      onResult(null, failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const save = (event) => {
+    event.preventDefault();
+    run('ai/key', { apiKey: key, provider }, t('ai.keySaved'));
+  };
+  return html`
+    <form class="kindle-group" onSubmit=${save}>
+      <h3 class="group-title">${t(words.heading)}</h3>
+      <p class=${`kindle-state ${saved ? 'ready' : ''}`}>${saved ? t('ai.keyConfigured') : t('ai.keyMissing')}</p>
+      <${PasswordField} id=${`${provider}-key`} label=${saved ? t(words.replace) : t(words.label)} value=${key} onInput=${setKey}
+        autocomplete="off" required=${false} maxLength=${1024} hint=${t('ai.keyHint')} />
+      <p class="hint ai-key-link">
+        <a href=${KEY_PAGES[provider]} target="_blank" rel="noopener noreferrer">${t(words.link)}</a>
+      </p>
+      <div class="actions">
+        <button type="submit" class="button primary" disabled=${busy || key.trim() === ''}>${t('ai.keySave')}</button>
+        <button type="button" class="button quiet" disabled=${busy || !saved}
+          onClick=${() => run('ai/key-clear', { provider }, t('ai.keyCleared'))}>${t('ai.keyClear')}</button>
+      </div>
+    </form>`;
 }
 
 const EFFORTS = [['low', 'ai.effortLow'], ['medium', 'ai.effortMedium'], ['high', 'ai.effortHigh']];
@@ -144,24 +161,49 @@ const VOICES = ['marin', 'cedar', 'alloy', 'ash', 'ballad', 'coral', 'echo', 'sa
 const voiceName = (voice) => voice.charAt(0).toUpperCase() + voice.slice(1);
 
 /** A text model and its effort, for one use; no effort for a model without one. */
-function TextModel({ id, label, model, effort, list, newest, inUse, disabled, onModel, onEffort }) {
+function TextModel({ id, label, model, effort, models, newest, inUse, disabled, onModel, onEffort }) {
   const shown = model || newest || inUse;
-  const listed = list?.text.find((item) => item.id === shown);
+  const listed = models?.find((item) => item.id === shown);
   const reasoning = listed ? listed.reasoning : true;
   return html`
-    <${ModelSelect} id=${`${id}-model`} label=${label} value=${model} models=${list?.text || []} newest=${newest || inUse}
-      disabled=${disabled || !list} onChange=${onModel} />
+    <${ModelSelect} id=${`${id}-model`} label=${label} value=${model} models=${models || []} newest=${newest || inUse}
+      disabled=${disabled || !models} onChange=${onModel} />
     <${ChoiceGroup} name=${`${id}-effort`} label=${t('ai.effortLabel')} value=${effort} disabled=${disabled || !reasoning}
       onChange=${onEffort} options=${EFFORTS.map(([value, key]) => ({ value, label: t(key) }))} />
     ${!reasoning && html`<p class="hint">${t('ai.effortNone')}</p>`}`;
 }
 
+const PROVIDERS = [['openai', 'ai.providerOpenAi'], ['anthropic', 'ai.providerAnthropic']];
+
 /**
- * The models of each use, from the list the API key gives: the newest
- * unless one is chosen. The covers' text model and effort, image model
- * and quality; the book's details', with the language of their tags and
- * About; the conversation in the reader's; and the voice conversation's
- * model, language and voice.
+ * The text of one use (the covers' research and prompts, or the book's
+ * details): which provider writes it, when both keys are saved, and that
+ * provider's model and effort. Each provider keeps its own model.
+ */
+function UseModel({ id, label, use, status, list, disabled, choose }) {
+  const provider = status[`${use}Provider`] || (status.hasOpenAiKey ? 'openai' : 'anthropic');
+  const claude = provider === 'anthropic';
+  const openAiField = use === 'covers' ? 'textModel' : 'metadataModel';
+  const claudeField = use === 'covers' ? 'claudeCoversModel' : 'claudeMetadataModel';
+  const effortField = use === 'covers' ? 'textEffort' : 'metadataEffort';
+  const inUse = status.inUse?.[use === 'covers' ? 'text' : 'metadata'];
+  return html`
+    ${status.hasOpenAiKey && status.hasAnthropicKey && html`
+      <${ChoiceGroup} name=${`${id}-provider`} label=${t('ai.providerLabel')} value=${provider} disabled=${disabled}
+        onChange=${(value) => choose({ [`${use}Provider`]: value })} options=${PROVIDERS.map(([value, key]) => ({ value, label: t(key) }))} />`}
+    <${TextModel} id=${id} label=${label} model=${status[claude ? claudeField : openAiField]} effort=${status[effortField] || 'medium'}
+      models=${list ? (claude ? list.claude || [] : list.text) : null} newest=${list?.newest?.[claude ? 'claude' : 'text']} inUse=${inUse}
+      disabled=${disabled} onModel=${(value) => choose({ [claude ? claudeField : openAiField]: value })}
+      onEffort=${(value) => choose({ [effortField]: value })} />`;
+}
+
+/**
+ * The models of each use, from the lists the API keys give: the newest
+ * unless one is chosen. The covers' text (OpenAI or Claude) and effort,
+ * image model and quality; the book's details', with the language of their
+ * tags and About; the conversation in the reader's; and the voice
+ * conversation's model, language and voice. Images, the conversation in the
+ * reader and the voice are OpenAI's only.
  */
 function AiModelSettings({ status, onStatus, onTextLanguage }) {
   const [list, setList] = useState(null);
@@ -191,57 +233,60 @@ function AiModelSettings({ status, onStatus, onTextLanguage }) {
     }
   }
 
-  const newest = list?.newest?.text;
+  const openAi = status.hasOpenAiKey;
   const page = languageName(language()) || language();
   const languages = VOICE_LANGUAGES.map((code) => [code, languageName(code) || code]).sort((a, b) => a[1].localeCompare(b[1], language()));
   const voiceLanguage = status.voiceLanguage || '';
   if (voiceLanguage && voiceLanguage !== 'book' && !VOICE_LANGUAGES.includes(voiceLanguage)) languages.unshift([voiceLanguage, languageName(voiceLanguage) || voiceLanguage]);
+  const failed = (list?.failed || []).map((provider) => html`
+    <${Notice} tone="danger">${t(provider === 'anthropic' ? 'ai.modelsFailedAnthropic' : 'ai.modelsFailedOpenAi')}<//>`);
   return html`
     <div class="ai-models">
       ${!list && !error && html`<p class="hint">${t('ai.modelsLoading')}</p>`}
       ${error && html`<${Notice} tone="danger">${t('ai.modelsFailed')} ${errorText(error)}<//>`}
+      ${failed}
       <div class="kindle-group">
         <h3 class="group-title">${t('ai.groupCovers')}</h3>
-        <${TextModel} id="ai-text" label=${t('ai.textModel')} model=${status.textModel} effort=${status.textEffort || 'medium'} list=${list}
-          newest=${newest} inUse=${status.inUse?.text} disabled=${saving}
-          onModel=${(value) => choose({ textModel: value })} onEffort=${(value) => choose({ textEffort: value })} />
-        <${ModelSelect} id="ai-image-model" label=${t('ai.imageModel')} value=${status.imageModel} models=${list?.image || []}
-          newest=${list?.newest?.image || status.inUse?.image} disabled=${saving || !list} onChange=${(value) => choose({ imageModel: value })} />
-        <${ChoiceGroup} name="ai-image-quality" label=${t('ai.imageQuality')} value=${status.imageQuality || 'auto'} disabled=${saving}
-          onChange=${(value) => choose({ imageQuality: value })} options=${QUALITIES.map(([value, key]) => ({ value, label: t(key) }))} />
+        <${UseModel} id="ai-text" label=${t('ai.textModel')} use="covers" status=${status} list=${list} disabled=${saving} choose=${choose} />
+        ${openAi
+          ? html`
+            <${ModelSelect} id="ai-image-model" label=${t('ai.imageModel')} value=${status.imageModel} models=${list?.image || []}
+              newest=${list?.newest?.image || status.inUse?.image} disabled=${saving || !list} onChange=${(value) => choose({ imageModel: value })} />
+            <${ChoiceGroup} name="ai-image-quality" label=${t('ai.imageQuality')} value=${status.imageQuality || 'auto'} disabled=${saving}
+              onChange=${(value) => choose({ imageQuality: value })} options=${QUALITIES.map(([value, key]) => ({ value, label: t(key) }))} />`
+          : html`<p class="kindle-state">${t('ai.imagesNeedOpenAi')}</p>`}
       </div>
       <div class="kindle-group">
         <h3 class="group-title">${t('ai.groupMetadata')}</h3>
-        <${TextModel} id="ai-metadata" label=${t('ai.modelLabel')} model=${status.metadataModel} effort=${status.metadataEffort || 'medium'} list=${list}
-          newest=${newest} inUse=${status.inUse?.metadata} disabled=${saving}
-          onModel=${(value) => choose({ metadataModel: value })} onEffort=${(value) => choose({ metadataEffort: value })} />
+        <${UseModel} id="ai-metadata" label=${t('ai.modelLabel')} use="metadata" status=${status} list=${list} disabled=${saving} choose=${choose} />
         <${ChoiceGroup} name="ai-text-language" label=${t('ai.textLanguage')} value=${status.textLanguage || 'book'}
           onChange=${onTextLanguage} disabled=${saving} options=${[
             { value: 'book', label: t('ai.textLanguageBook') },
             { value: 'app', label: t('ai.textLanguageApp') },
           ]} />
       </div>
-      <div class="kindle-group">
-        <h3 class="group-title">${t('ai.groupChat')}</h3>
-        <${TextModel} id="ai-chat" label=${t('ai.modelLabel')} model=${status.chatModel} effort=${status.chatEffort || 'low'} list=${list}
-          newest=${newest} inUse=${status.inUse?.chat} disabled=${saving}
-          onModel=${(value) => choose({ chatModel: value })} onEffort=${(value) => choose({ chatEffort: value })} />
-      </div>
-      <div class="kindle-group">
-        <h3 class="group-title">${t('ai.groupVoice')}</h3>
-        <${ModelSelect} id="ai-voice-model" label=${t('ai.modelLabel')} value=${status.voiceModel} models=${list?.voice || []}
-          newest=${list?.newest?.voice || status.inUse?.voice} disabled=${saving || !list} onChange=${(value) => choose({ voiceModel: value })} />
-        ${list && !list.voice?.length && html`<p class="hint">${t('ai.voiceNone')}</p>`}
-        <div class="field">
-          <label for="ai-voice-language">${t('ai.voiceLanguage')}</label>
-          <select id="ai-voice-language" value=${voiceLanguage} disabled=${saving} onChange=${(event) => choose({ voiceLanguage: event.currentTarget.value })}>
-            <option value="">${t('ai.voiceLanguagePage', { language: page })}</option>
-            <option value="book">${t('ai.voiceLanguageBook')}</option>
-            ${languages.map(([code, name]) => html`<option value=${code}>${name}</option>`)}
-          </select>
+      ${openAi && html`
+        <div class="kindle-group">
+          <h3 class="group-title">${t('ai.groupChat')}</h3>
+          <${TextModel} id="ai-chat" label=${t('ai.modelLabel')} model=${status.chatModel} effort=${status.chatEffort || 'low'} models=${list?.text}
+            newest=${list?.newest?.text} inUse=${status.inUse?.chat} disabled=${saving}
+            onModel=${(value) => choose({ chatModel: value })} onEffort=${(value) => choose({ chatEffort: value })} />
         </div>
-        <${VoicePicker} value=${status.voice || 'marin'} language=${voiceLanguage} disabled=${saving} onChange=${(value) => choose({ voice: value })} />
-      </div>
+        <div class="kindle-group">
+          <h3 class="group-title">${t('ai.groupVoice')}</h3>
+          <${ModelSelect} id="ai-voice-model" label=${t('ai.modelLabel')} value=${status.voiceModel} models=${list?.voice || []}
+            newest=${list?.newest?.voice || status.inUse?.voice} disabled=${saving || !list} onChange=${(value) => choose({ voiceModel: value })} />
+          ${list && !list.voice?.length && html`<p class="hint">${t('ai.voiceNone')}</p>`}
+          <div class="field">
+            <label for="ai-voice-language">${t('ai.voiceLanguage')}</label>
+            <select id="ai-voice-language" value=${voiceLanguage} disabled=${saving} onChange=${(event) => choose({ voiceLanguage: event.currentTarget.value })}>
+              <option value="">${t('ai.voiceLanguagePage', { language: page })}</option>
+              <option value="book">${t('ai.voiceLanguageBook')}</option>
+              ${languages.map(([code, name]) => html`<option value=${code}>${name}</option>`)}
+            </select>
+          </div>
+          <${VoicePicker} value=${status.voice || 'marin'} language=${voiceLanguage} disabled=${saving} onChange=${(value) => choose({ voice: value })} />
+        </div>`}
     </div>`;
 }
 
@@ -339,8 +384,10 @@ export function AiDataNotice({ kind = 'text' }) {
   const status = useAiStatus();
   // The book's details ('text') have their own text model; finding covers ('find') and drawing them use the covers'.
   const details = kind === 'text';
-  const textModel = details ? status?.metadataModel || status?.inUse?.metadata : status?.textModel || status?.inUse?.text;
+  const textModel = details ? status?.inUse?.metadata : status?.inUse?.text;
   const imageModel = status?.imageModel || status?.inUse?.image;
+  // Claude writes the text when chosen (or when only Anthropic's key is saved); the images are always OpenAI's.
+  const claude = (details ? status?.inUse?.metadataProvider : status?.inUse?.textProvider) === 'anthropic';
   const model = kind === 'image' ? imageModel : textModel;
   const effort = kind !== 'image' && (details ? status?.inUse?.metadataReasoning !== false && status?.metadataEffort
     : status?.inUse?.reasoning !== false && status?.textEffort);
@@ -353,17 +400,18 @@ export function AiDataNotice({ kind = 'text' }) {
     <div class="ai-data">
       <button type="button" class="ai-data-toggle" aria-expanded=${open} onClick=${() => setOpen(!open)}>
         <span class="icon icon-info" aria-hidden="true"></span>
-        <span>${t('ai.usingApiKey')}</span>
+        <span>${t(claude ? (kind === 'cover' ? 'ai.usingApiKeys' : 'ai.usingAnthropicKey') : 'ai.usingApiKey')}</span>
         <span class=${`icon ${open ? 'icon-expand-less' : 'icon-expand-more'}`} aria-hidden="true"></span>
       </button>
       ${open && html`
         ${lines.filter(Boolean).map((line) => html`<p class="small">${line}</p>`)}
-        <p class="small muted">${t('ai.disclosure')}</p>`}
+        <p class="small muted">${t(claude ? (kind === 'cover' ? 'ai.disclosureClaudeCovers' : 'ai.disclosureClaude') : 'ai.disclosure')}</p>`}
     </div>`;
 }
 
 /** Failures that the next request would meet as well, so a run of requests stops at them. */
-export const FINAL_FAILURES = new Set(['ai_not_configured', 'ai_key_rejected', 'ai_quota', 'ai_needs_curl', 'not_signed_in']);
+export const FINAL_FAILURES = new Set(['ai_not_configured', 'ai_openai_needed', 'ai_key_rejected', 'ai_quota',
+  'ai_anthropic_key_rejected', 'ai_anthropic_quota', 'ai_needs_curl', 'not_signed_in']);
 
 /** The equal buttons the app uses to switch a dialog between sources or modes. */
 export function SourceSwitch({ options, value, onChange, disabled = false }) {

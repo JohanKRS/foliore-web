@@ -1395,6 +1395,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
             titles=${new Map((books || []).map((book) => [book.id, book.title]))} />`)}
       ${dialog && dialog.kind === 'edit' && html`
         <${BatchEditDialog} ids=${dialog.ids} onClose=${() => setDialog(null)} aiReady=${Boolean(ai && ai.hasApiKey)}
+          coversReady=${Boolean(ai && ai.hasOpenAiKey)}
           onAi=${(kind) => setDialog({ kind: `ai-${kind}`, ids: dialog.ids })}
           onDone=${async (count) => { setDialog(null); await onReload(); setNotice(t('batch.done', { count })); }} />`}
       ${dialog && (dialog.kind === 'ai-fill' || dialog.kind === 'ai-covers') && (() => {
