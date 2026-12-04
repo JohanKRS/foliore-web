@@ -8,6 +8,7 @@ import { apiUrl } from '../api.js';
 import { language, t } from '../i18n.js';
 import { coverUrl, placeholderTone } from '../format.js';
 import { conversationHref, isNew, openConversation, stopConversation, useConversations } from '../conversations.js';
+import { useSheetDrag } from './sheet.js';
 
 export const KIND_LABELS = {
   covers: 'conversations.kindCovers',
@@ -294,7 +295,9 @@ export function AiSheet({ books, onLeave }) {
 function WorkSheet({ conversations, byId, onOpen, onClose, onLeave }) {
   const ended = useRef(false);
   const leaving = useRef(null);
+  const sheet = useRef(null);
   const [closing, setClosing] = useState(false);
+  useSheetDrag(sheet, () => close());
 
   useEffect(() => {
     // An entry in the history of its own, so that Back closes the sheet and stays on the screen.
@@ -341,7 +344,7 @@ function WorkSheet({ conversations, byId, onOpen, onClose, onLeave }) {
   return html`
     <div class=${`sheet-layer phone ai-sheet-layer ${closing ? 'closing' : ''}`}>
       <div class="sheet-scrim" onClick=${() => close()}></div>
-      <div class="account-sheet ai-sheet" role="dialog" aria-label=${t('conversations.activity')}>
+      <div class="account-sheet ai-sheet" role="dialog" aria-label=${t('conversations.activity')} ref=${sheet}>
         <div class="sheet-handle" aria-hidden="true"></div>
         <${WorkList} conversations=${conversations} byId=${byId} onOpen=${(conversation) => close(() => onOpen(conversation))} />
         <${AllLink} onGo=${() => close(() => { if (!(onLeave && onLeave('#/conversations'))) goToAll(); })} />

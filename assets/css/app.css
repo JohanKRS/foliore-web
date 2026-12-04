@@ -2043,12 +2043,55 @@ button.ghost:hover {
   animation: sheet-pop 160ms ease-out both;
 }
 
+/*
+ * The handle: the whole strip at the top of the sheet takes the finger (or
+ * the mouse) and pulls the sheet down (views/sheet.js); the bar is drawn in it.
+ */
 .sheet-handle {
+  position: relative;
+  height: 22px;
+  margin-top: -6px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.sheet-handle::after {
+  content: '';
+  position: absolute;
+  top: 10px;
+  left: 50%;
   width: 36px;
   height: 4px;
-  margin: 4px auto 8px;
+  margin-left: -18px;
   border-radius: 2px;
   background: color-mix(in srgb, var(--ink) 22%, transparent);
+}
+
+[data-sheet-grab] {
+  touch-action: none;
+}
+
+.account-sheet[data-dragging] .sheet-handle {
+  cursor: grabbing;
+}
+
+/*
+ * While a sheet is up, the page behind it stays still: a swipe on the sheet
+ * or on the shade moves nothing under them, and a sheet taller than the
+ * screen scrolls inside itself.
+ */
+html:has(.sheet-layer) {
+  overflow: hidden;
+}
+
+.sheet-scrim {
+  touch-action: none;
+}
+
+.sheet-layer.phone .account-sheet {
+  max-height: calc(100dvh - var(--safe-top, 0px) - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .sheet-layer.phone .account-head {
@@ -2092,6 +2135,11 @@ button.ghost:hover {
 
 .sheet-layer.phone.closing .account-sheet {
   animation: sheet-sink 180ms ease-in both;
+}
+
+/* Pulled down by the finger: it goes on down from there by itself. */
+.sheet-layer.phone.closing .account-sheet[data-dragged] {
+  animation: none;
 }
 
 .sheet-layer.tablet.closing .account-sheet {

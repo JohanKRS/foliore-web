@@ -27,6 +27,7 @@ import { useInstall } from '../pwa.js';
 import { roleLabel } from './accounts.js';
 import { Avatar } from './avatar.js';
 import { AiActivity, AiSheet } from './ai-activity.js';
+import { useSheetDrag } from './sheet.js';
 
 /**
  * What the signed-in screens share with their frame: the account, the Trash's
@@ -525,6 +526,7 @@ function AccountSheet({ chrome, active, from, onClose, onLeave }) {
   const ai = useAiStatus();
   const [closing, setClosing] = useState(false);
   const [phone] = useState(() => window.innerWidth < 840);
+  useSheetDrag(root, () => close(), phone);
 
   useEffect(() => {
     // An entry in the history of its own, so that Back closes the menu and stays on the screen.
