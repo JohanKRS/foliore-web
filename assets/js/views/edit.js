@@ -10,9 +10,9 @@ export const LanguageList = memo(function LanguageList({ id }) {
   return html`<datalist id=${id}>${languageChoices().map((name) => html`<option value=${name} />`)}</datalist>`;
 });
 
-function Field({ id, label, hint, error, children }) {
+function Field({ id, label, hint, error, wide = false, children }) {
   return html`
-    <div class=${`field ${error ? 'invalid' : ''}`}>
+    <div class=${`field ${wide ? 'wide' : ''} ${error ? 'invalid' : ''}`}>
       <label for=${id}>${label}</label>
       ${children}
       ${(error || hint) && html`<p class=${error ? 'hint error-text' : 'hint'}>${error || hint}</p>`}
@@ -68,14 +68,26 @@ export function fieldOf(error) {
   return error.details?.field || null;
 }
 
+/** The batch's fields, empty: nothing changes until one is filled in. */
+export const EMPTY_BATCH = { authors: '', sortAuthor: '', language: '', publisher: '', tags: '', seriesName: '', seriesIndexStart: '' };
+
 /**
- * Sets the same values on many books. Empty fields change nothing. With an
- * OpenAI API key, two buttons on top fill in every field of every book with
- * the AI, or draw covers for them in one look (see ai-batch.js).
+ * Sets the same values on many books. Empty fields change nothing. In the
+ * library's Edit (batch.js) switcher(disabled) draws the switch to the AI's
+ * ways on top, the fields typed are kept there (draft, onDraft) and hidden
+ * keeps them while another way is in sight; aside shows the books beside the
+ * fields on a computer.
  */
-export function BatchEditDialog({ ids, aiReady = false, onAi, onDone, onClose }) {
-  const [draft, setDraft] = useState({ authors: '', sortAuthor: '', language: '', publisher: '', tags: '', seriesName: '', seriesIndexStart: '' });
-  const [busy, setBusy] = useState(false);
+export function BatchEditDialog({ ids, draft: shared = null, onDraft = null, switcher = null, hidden = false, aside = null, className = '',
+  onBusy = null, onDone, onClose }) {
+  const [own, setOwn] = useState(EMPTY_BATCH);
+  const draft = shared || own;
+  const setDraft = onDraft || setOwn;
+  const [busy, setBusyState] = useState(false);
+  const setBusy = (value) => {
+    setBusyState(value);
+    if (onBusy) onBusy(value);
+  };
   const [error, setError] = useState(null);
   const prefix = useId();
   const id = (name) => `${prefix}-${name}`;
@@ -112,22 +124,15 @@ export function BatchEditDialog({ ids, aiReady = false, onAi, onDone, onClose })
   const errorField = fieldOf(error);
   const fieldError = (name) => (errorField === name ? errorText(error) : null);
 
+  if (hidden) return null;
   return html`
-    <${Dialog} title=${t('batch.dialogTitle', { count: ids.length })} onClose=${busy ? () => {} : onClose} dismissable=${false}>
+    <${Dialog} title=${t('batch.dialogTitle', { count: ids.length })} onClose=${busy ? () => {} : onClose} dismissable=${false}
+      className=${`batch-edit ${className}`} aside=${aside}>
+      ${switcher && switcher(busy)}
       <form onSubmit=${apply} novalidate>
-        ${aiReady && html`
-          <div class="batch-ai">
-            <button type="button" class="button" disabled=${busy} onClick=${() => onAi('fill')}>
-              <span class="icon icon-auto-awesome" aria-hidden="true"></span>${t('batch.aiFill')}
-            </button>
-            <button type="button" class="button" disabled=${busy} onClick=${() => onAi('covers')}>
-              <span class="icon icon-auto-awesome" aria-hidden="true"></span>${t('batch.aiCovers')}
-            </button>
-          </div>
-          <p class="hint">${t('batch.aiHint')}</p>`}
         <p class="muted">${t('batch.dialogBody')}</p>
         <${Field} id=${id('authors')} label=${t('edit.field.authors')} hint=${t('edit.authorsHint')} error=${fieldError('authors')}>
-          <input ...${bind('authors')} autofocus=${!aiReady} />
+          <input ...${bind('authors')} autofocus=${!switcher} />
         <//>
         <${Field} id=${id('sortAuthor')} label=${t('edit.field.sortAuthor')} error=${fieldError('sortAuthor')}>
           <input ...${bind('sortAuthor')} maxlength="1000" />
@@ -139,7 +144,7 @@ export function BatchEditDialog({ ids, aiReady = false, onAi, onDone, onClose })
         <${Field} id=${id('publisher')} label=${t('edit.field.publisher')} error=${fieldError('publisher')}>
           <input ...${bind('publisher')} maxlength="1000" />
         <//>
-        <${Field} id=${id('tags')} label=${t('edit.field.tags')} hint=${t('batch.tagsHint')} error=${fieldError('tags')}>
+        <${Field} id=${id('tags')} label=${t('edit.field.tags')} hint=${t('batch.tagsHint')} error=${fieldError('tags')} wide>
           <input ...${bind('tags')} />
         <//>
         <div class="field-row series">

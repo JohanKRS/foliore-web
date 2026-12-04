@@ -14,7 +14,7 @@ import { Cover } from './library.js';
 import { sendToKindle } from '../kindle.js';
 import { KindleProgress, KindleResult, kindleFailure } from './kindle.js';
 import { ShareFlow } from './share.js';
-import { isFinished, isReread, knownBook, loadDetails, markFinished, prefetchDetails, rememberDetails } from '../books.js';
+import { isFinished, isReread, knownBook, loadDetails, markFinished, opensEditing, prefetchDetails, rememberDetails } from '../books.js';
 import { dialogOpen, nothingFocused, shortcut, typing, usingKeyboard } from '../keys.js';
 
 // Covers go up as JPEG no larger than the server keeps (2560 × 3840,
@@ -235,8 +235,9 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
   const [kindle, setKindle] = useState(null);
   // The book as it goes to share.js, from the tap on Share until its menu or dialog closes.
   const [sharing, setSharing] = useState(null);
-  // The metadata shows as text; Edit opens the boxes, and saving closes them again.
-  const [editing, setEditing] = useState(false);
+  // The metadata shows as text; Edit opens the boxes, and saving closes them again. Edit in the library on this book alone opens them.
+  const [editing, setEditing] = useState(() => opensEditing(id));
+  const editingFirst = useRef(editing);
   const ai = useAiStatus();
   const aiReady = Boolean(ai && ai.hasApiKey);
   useOpening((conversation) => (conversation.kind === 'covers' || conversation.kind === 'metadata') && conversation.bookIds[0] === id, setReopen);
@@ -289,6 +290,25 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
   useLayoutEffect(() => {
     if (book || error) pageReady();
   }, [Boolean(book || error)]);
+
+  // Opened to edit on a phone or tablet, the boxes under the cover come in sight once the cover has its size.
+  useEffect(() => {
+    if (!book || book.partial || !editingFirst.current) return undefined;
+    editingFirst.current = false;
+    if (wide) return undefined;
+    const show = () => document.getElementById(formId)?.scrollIntoView({ block: 'start' });
+    const image = document.querySelector('.book-cover img');
+    if (!image || image.complete) {
+      show();
+      return undefined;
+    }
+    image.addEventListener('load', show, { once: true });
+    image.addEventListener('error', show, { once: true });
+    return () => {
+      image.removeEventListener('load', show);
+      image.removeEventListener('error', show);
+    };
+  }, [book]);
 
   useEffect(() => {
     if (book) document.title = `${book.title} · Foliore`;

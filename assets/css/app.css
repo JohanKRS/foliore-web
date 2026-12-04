@@ -5583,6 +5583,11 @@ a.tile.away .tile-text {
   gap: 0.5rem 1rem;
 }
 
+/* Opened to edit from the library: in sight below the bar on top. */
+.book-section.metadata {
+  scroll-margin-top: calc(72px + var(--safe-top));
+}
+
 .book-section.metadata .section-head {
   min-height: 60px;
 }
@@ -8015,22 +8020,46 @@ a.tile.away .tile-text {
   }
 }
 
+/* Edit on many books (batch.js): the switch between the fields and the AI's two ways, on top. */
+
+.batch-ways .source-switch {
+  margin-bottom: 1.25rem;
+}
+
+.batch-ways .button .icon {
+  width: 18px;
+  height: 18px;
+}
+
+/* On a computer, with the AI there: the fields in two columns, the books chosen where the conversation is in the other ways. */
+@media (min-width: 1024px) {
+  .dialog.batch-fields form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    column-gap: 1.25rem;
+  }
+
+  .dialog.batch-fields form > :not(.field) {
+    grid-column: 1 / -1;
+  }
+
+  .dialog.batch-fields form > .field.wide {
+    grid-column: 1 / -1;
+  }
+}
+
+.batch-aside-books {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 10px 18px 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
 /* Editar em lote with the AI (ai-batch.js) */
-
-.batch-ai {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin: 0 0 0.25rem;
-}
-
-.batch-ai .button {
-  flex: 1 1 12rem;
-}
-
-.batch-ai + .hint {
-  margin: 0.4rem 0 1rem;
-}
 
 .batch-books {
   display: grid;

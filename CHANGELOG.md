@@ -12,6 +12,8 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 - **Edit, Kindle and Share end the selection.** Once one of them is used on the books chosen in the library, the books are no longer selected. **Read** and **Not read** still keep them chosen, so they can be marked back. Books Kindle could not send are listed in its report instead of staying selected.
 - **AI covers open with the style tags, the notes and the library's covers unchosen** each time, and again after starting over; the number of versions or sets, the visual unity and the volume numbering stay as chosen.
+- **Edit on several books is one dialog.** A switch at its top goes between **Manual** (the fields typed by hand), **Fill in** and **Covers** with the AI, without the screen in between; what is typed or chosen in one stays while another is in sight, and the next Edit opens where the last one was left. On a computer the fields have the books chosen beside them, with the series and number each one gets.
+- **Edit on one book opens its page, editing.** With one book chosen the library says **Edit** instead of **Edit together**, and it opens the book's own editing, with **Find**, **Generate** and **Improve** for its covers.
 
 ## [0.18.0] - 2026-12-04
 

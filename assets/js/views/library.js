@@ -3,7 +3,7 @@ import { api } from '../api.js';
 import { errorText, language, t } from '../i18n.js';
 import { authorsLabel, coverUrl, placeholderTone, seriesLabel } from '../format.js';
 import { Notice } from './common.js';
-import { BatchEditDialog } from './edit.js';
+import { BatchDialog } from './batch.js';
 import { AiBatchFillDialog, AiSeriesCoversDialog } from './ai-batch.js';
 import { useOpening } from '../conversations.js';
 import { useAiStatus } from './ai.js';
@@ -15,7 +15,7 @@ import { KindleBatchDialog, KindleProgress, KindleResult, kindleFailure } from '
 import { PublicDomainLinks } from './public-domain.js';
 import { SHARE_MAX_BOOKS, ShareFlow } from './share.js';
 import { pageReady } from '../transition.js';
-import { FINISHED, isFinished, isReread, markFinished, prefetchDetails } from '../books.js';
+import { FINISHED, editOnOpen, isFinished, isReread, markFinished, prefetchDetails } from '../books.js';
 import { dialogOpen, shortcut, typing, usingKeyboard } from '../keys.js';
 
 // The library's display options are kept in this browser, like the app keeps them on the phone.
@@ -1065,8 +1065,16 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
     endBatch();
   }
 
-  /** Edit on the books chosen; the choosing ends behind it. */
+  /** Edit on the books chosen; the choosing ends behind it. One book opens its page, editing. */
   function editSelected() {
+    if (selectedIds.length === 1) {
+      const id = selectedIds[0];
+      endBatch();
+      prefetchDetails(id);
+      editOnOpen(id);
+      location.hash = `#/book/${encodeURIComponent(id)}`;
+      return;
+    }
     setDialog({ kind: 'edit', ids: selectedIds });
     endBatch();
   }
@@ -1130,7 +1138,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
       pressed: allShownSelected, disabled: !visible.length, onClick: selectVisible,
     },
     actions: [
-      { icon: 'edit', label: t('batch.edit'), short: t('action.edit'), disabled: none || working, onClick: editSelected },
+      { icon: 'edit', label: t(selected.size === 1 ? 'action.edit' : 'batch.edit'), short: t('action.edit'), disabled: none || working, onClick: editSelected },
       { icon: 'mail', label: t('kindle.button'), disabled: none || working, onClick: sendSelected },
       { icon: 'share', label: t('share.button'), disabled: none || working, onClick: shareSelected },
       {
@@ -1189,16 +1197,11 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
         ? html`<${KindleResult} report=${kindle.report} onClose=${() => setKindle(null)} />`
         : html`<${KindleBatchDialog} report=${kindle.report} onClose=${() => setKindle(null)}
             titles=${new Map((books || []).map((book) => [book.id, book.title]))} />`)}
-      ${dialog && dialog.kind === 'edit' && html`
-        <${BatchEditDialog} ids=${dialog.ids} onClose=${() => setDialog(null)} aiReady=${Boolean(ai && ai.hasApiKey)}
-          onAi=${(kind) => setDialog({ kind: `ai-${kind}`, ids: dialog.ids })}
-          onDone=${async (count) => { setDialog(null); await onReload(); setNotice(t('batch.done', { count })); }} />`}
-      ${dialog && (dialog.kind === 'ai-fill' || dialog.kind === 'ai-covers') && (() => {
+      ${dialog && dialog.kind === 'edit' && (() => {
         const chosen = dialog.ids.map((id) => byId.get(id)).filter(Boolean);
+        if (!chosen.length) return null;
         const done = (message) => async (count) => { setDialog(null); await onReload(); setNotice(t(message, { count })); };
-        return dialog.kind === 'ai-fill'
-          ? html`<${AiBatchFillDialog} books=${chosen} onClose=${() => setDialog(null)} onDone=${done('batch.done')} />`
-          : html`<${AiSeriesCoversDialog} books=${chosen} onClose=${() => setDialog(null)} onDone=${done('aiBatch.coversDone')} />`;
+        return html`<${BatchDialog} books=${chosen} aiReady=${Boolean(ai && ai.hasApiKey)} onClose=${() => setDialog(null)} onDone=${done} />`;
       })()}
       ${reopened && books && (() => {
         const byId = new Map(books.map((book) => [book.id, book]));

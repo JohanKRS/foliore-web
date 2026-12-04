@@ -98,7 +98,8 @@ function changedFields(current, preview) {
   return PREVIEW_ROWS.filter(([, value]) => (value(current) || '') !== (value(preview) || '')).map(([field]) => field);
 }
 
-function BookThumb({ book }) {
+/** A book's cover, small, in a list of the batch's books. */
+export function BookThumb({ book }) {
   return html`
     <span class="batch-book-cover">
       <${Cover} title=${book.title} authors=${book.authors} src=${coverUrl(book.id, book.cover)} toneKey=${book.id} />
@@ -162,7 +163,7 @@ function BatchBookPreview({ book, result, started, waiting, included, applied, o
  * carrying the style of the books before it; then shows each book's preview
  * and saves the ones kept.
  */
-export function AiBatchFillDialog({ books, conversationId = null, onDone, onClose }) {
+export function AiBatchFillDialog({ books, conversationId = null, title = null, switcher = null, hidden = false, onDone, onClose }) {
   const sorted = useMemo(() => inSets(books), []);
   const sortedById = useMemo(() => new Map(sorted.map((book) => [book.id, book])), [sorted]);
   // The previews and the conversation are kept on the server, which fills and answers while the dialog is closed.
@@ -372,10 +373,12 @@ export function AiBatchFillDialog({ books, conversationId = null, onDone, onClos
       draft=${message} onDraft=${setMessage} onSend=${ask} onClose=${applying ? null : close} open=${chat !== null}
       busy=${Boolean(running || asking)} onStop=${stop} />`;
 
+  if (hidden) return null;
   return html`
-    <${Dialog} title=${t('aiBatch.fillTitle', { count: books.length })} onClose=${applying ? () => {} : close} dismissable=${false}
+    <${Dialog} title=${title || t('aiBatch.fillTitle', { count: books.length })} onClose=${applying ? () => {} : close} dismissable=${false}
       className=${`wide ai-batch-dialog ${withChat && beside ? 'with-chat' : ''} ${onChatTab ? 'chat-open' : ''}`}
       aside=${withChat && beside ? conversation : null}>
+      ${switcher && switcher(Boolean(applying))}
       ${withChat && !beside && html`<${ChatTabs} value=${tab} onChange=${showTab} firstLabel=${t('aiBatch.chatTabBooks')} unread=${unread} />`}
       ${onChatTab ? conversation : html`
       <p class="muted">${t('aiBatch.fillIntro')}</p>
@@ -633,7 +636,7 @@ function SetPrompt({ entry, books, conversationId }) {
  * drawn as a new set, a change to some of its covers draws those again in
  * their set. The person keeps one set, with the covers they leave ticked.
  */
-export function AiSeriesCoversDialog({ books, conversationId = null, onDone, onClose }) {
+export function AiSeriesCoversDialog({ books, conversationId = null, title = null, switcher = null, hidden = false, onDone, onClose }) {
   const [choices, change] = useCoverChoices();
   const pasted = usePasted();
   const chatPasted = usePasted();
@@ -877,11 +880,13 @@ export function AiSeriesCoversDialog({ books, conversationId = null, onDone, onC
       draft=${message} onDraft=${setMessage} onSend=${ask} onClose=${saving ? null : close} pasted=${chatPasted} open=${chat !== null}
       busy=${stoppable} onStop=${stop} />`;
 
+  if (hidden) return null;
   return html`
-    <${Dialog} title=${t('aiBatch.coversTitle', { count: books.length })} onClose=${saving ? () => {} : close} dismissable=${false}
+    <${Dialog} title=${title || t('aiBatch.coversTitle', { count: books.length })} onClose=${saving ? () => {} : close} dismissable=${false}
       actions=${beside ? null : fresh}
       className=${`wide ai-cover-dialog ai-batch-dialog ${withChat && beside ? 'with-chat' : ''} ${onChatTab ? 'chat-open' : ''}`}
       aside=${withChat && beside ? conversation : null}>
+      ${switcher && switcher(Boolean(saving))}
       ${withChat && !beside && html`<${ChatTabs} value=${tab} onChange=${showTab} firstLabel=${t('ai.chatTabCovers')} unread=${unread} />`}
       ${onChatTab ? conversation : html`
       ${busy?.research !== undefined && html`
