@@ -4,6 +4,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Added
+
+- **Series in stacks,** a choice in **Organize**, under Series, off by default. The books of a series that the library shows become one stack, with the series' name (and its ✓ once every book is read), the author and how many books. A series with a single book shown stays a book, and a search shows the books themselves. A stack opens the series' own screen, its books in their order, where a book's **Back** returns to; choosing a stack chooses all its books.
+
 ### Changed
 
 - **Edit, Kindle and Share end the selection.** Once one of them is used on the books chosen in the library, the books are no longer selected. **Read** and **Not read** still keep them chosen, so they can be marked back. Books Kindle could not send are listed in its report instead of staying selected.

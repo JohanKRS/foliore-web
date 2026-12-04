@@ -913,6 +913,16 @@ button.ghost:hover {
   flex: 0 0 96px;
 }
 
+/* A series' screen on a phone: Back as an arrow, its icon on the covers' edge, then the series' name. */
+.chrome-up {
+  margin-left: -11px;
+}
+
+.chrome-title.compact.after-up {
+  margin-left: 2px;
+  text-align: start;
+}
+
 .top-chrome.back .top-chrome-row {
   padding-left: 18px;
 }
@@ -5006,6 +5016,73 @@ a.tile.away .tile-text {
 
 .tile-series {
   color: var(--primary);
+}
+
+/*
+ * A series in a stack (Organize, off by default): its first book in front, a
+ * little narrower than a cover, and the next two fanned out behind it, as the
+ * AI's list shows a series' covers.
+ */
+.stack-cover {
+  isolation: isolate;
+}
+
+/* The fan keeps within the column: 82% wide, tilted 4 degrees each way. */
+.stack-front {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 82%;
+  margin-inline: auto;
+}
+
+.stack-back {
+  position: absolute;
+  bottom: 2%;
+  left: 9%;
+  width: 82%;
+  transform-origin: 50% 85%;
+}
+
+.stack-back.back-1 {
+  transform: translateX(-2%) rotate(-4deg);
+}
+
+.stack-back.back-2 {
+  transform: translateX(2%) rotate(4deg);
+}
+
+.stack-cover .cover {
+  box-shadow: 0 1px 4px rgb(0 0 0 / 24%);
+}
+
+.tile.selected .stack-back .cover {
+  outline: none;
+}
+
+/* Mockup B: the covers behind stand straight, a step up and to the right each. */
+html[data-stack='deck'] .stack-front {
+  width: 88%;
+  margin-inline: 0 auto;
+}
+
+html[data-stack='deck'] .stack-back {
+  bottom: 0;
+  left: 0;
+  width: 88%;
+}
+
+html[data-stack='deck'] .stack-back.back-1 {
+  transform: translate(6%, -3.5%);
+}
+
+html[data-stack='deck'] .stack-back.back-2 {
+  transform: translate(12%, -7%);
+}
+
+/* The toggle under the series' filter, a row of its own. */
+.option-toggle {
+  margin-top: 8px;
 }
 
 .no-results {
