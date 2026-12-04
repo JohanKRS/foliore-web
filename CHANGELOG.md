@@ -8,6 +8,11 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 - **The day a book was read, on its page.** Under the stars of a book read, **Read on …** says when its reading ended, or **Read, no date**; a tap gives the day, or **No date** takes it away. Statistics count the book on that day.
 
+### Changed
+
+- **The AI shows only with an API key.** Without an OpenAI or Anthropic key in Settings › AI, the ✦ in the header and the account menu's Conversations are gone too (Edit, the reader and a book's page already hid the AI), and the page no longer asks the server for conversations. A key saved or removed there shows or hides them at once.
+- **Without an AI key, Edit on one book opens with Search metadata at the top of Data,** where Fill in with AI would be, instead of in the buttons' line.
+
 ### Fixed
 
 - **Books marked read are no longer counted in Statistics as read the day they were marked.** A book read to its end in the reader is read that day, and so is one being read here in the last 30 days and then marked read; any other book marked read (read elsewhere or long ago) counts among the books read, at no known date, outside the year's piles, the calendar and the streaks. The books already marked read are sorted the same way by the update.

@@ -20,6 +20,7 @@
 
 import { assetUrl, createContext, html, useContext, useEffect, useRef, useState } from '../lib.js';
 import { api } from '../api.js';
+import { useAiStatus } from './ai.js';
 import { t } from '../i18n.js';
 import { forgetAccount, useOnline } from '../offline.js';
 import { useInstall } from '../pwa.js';
@@ -232,6 +233,8 @@ function AccountMenu({ chrome, page, onLeave }) {
   const account = chrome.account || {};
   const name = account.username || '';
   const install = useInstall();
+  // The Conversations are the AI's: without an API key there are none to show.
+  const ai = useAiStatus();
 
   useEffect(() => {
     if (!open) return undefined;
@@ -307,10 +310,11 @@ function AccountMenu({ chrome, page, onLeave }) {
             onClick=${(event) => { event.preventDefault(); go('#/covers'); }}>
             <span class="icon icon-image" aria-hidden="true"></span>${t('nav.covers')}
           </a>
-          <a role="menuitem" class=${`menu-item ${page === 'conversations' ? 'current' : ''}`} href="#/conversations"
-            onClick=${(event) => { event.preventDefault(); go('#/conversations'); }}>
-            <span class="icon icon-forum" aria-hidden="true"></span>${t('nav.conversations')}
-          </a>
+          ${ai?.hasApiKey && html`
+            <a role="menuitem" class=${`menu-item ${page === 'conversations' ? 'current' : ''}`} href="#/conversations"
+              onClick=${(event) => { event.preventDefault(); go('#/conversations'); }}>
+              <span class="icon icon-forum" aria-hidden="true"></span>${t('nav.conversations')}
+            </a>`}
           <a role="menuitem" class=${`menu-item ${page === 'settings' ? 'current' : ''}`} href="#/settings"
             onClick=${(event) => { event.preventDefault(); go('#/settings'); }}>
             <span class="icon icon-settings" aria-hidden="true"></span>${t('nav.settings')}
@@ -489,6 +493,7 @@ function AccountSheet({ chrome, active, from, onClose, onLeave }) {
   const name = account.username || '';
   const count = chrome.trashCount || 0;
   const install = useInstall();
+  const ai = useAiStatus();
   const [closing, setClosing] = useState(false);
   const [phone] = useState(() => window.innerWidth < 840);
 
@@ -574,7 +579,7 @@ function AccountSheet({ chrome, active, from, onClose, onLeave }) {
         </div>
         ${link('stats', 'insights', t('nav.stats'))}
         ${link('covers', 'image', t('nav.covers'))}
-        ${link('conversations', 'forum', t('nav.conversations'))}
+        ${ai?.hasApiKey && link('conversations', 'forum', t('nav.conversations'))}
         ${link('settings', 'settings', t('nav.settings'))}
         ${chrome.update && html`
           <a role="menuitem" class="menu-item menu-update" href="#/settings"

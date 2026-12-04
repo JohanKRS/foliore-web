@@ -600,8 +600,20 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
         <${LanguageList} id="edit-all-languages" />
       </div>
     <//>`;
+  // One book's details from the open catalogues (Open Library, Google Books): without an AI key, first in Data, where
+  // Fill in with AI would be; with one, in the buttons' line.
+  const canLookup = !working && ready && Boolean(drafts.get(ids[0])?.title.trim());
+  const lookupFirst = one && !aiReady && html`
+    <section class="cover-style edit-card lookup-first">
+      <button type="button" class="cover-style-toggle" disabled=${!canLookup} onClick=${() => setLookup(true)}>
+        <span class="icon icon-search" aria-hidden="true"></span>
+        <span class="cover-style-title">${t('lookup.button')}</span>
+        <span class="icon icon-chevron-right" aria-hidden="true"></span>
+      </button>
+    </section>`;
   const dataScreen = html`
     ${loadError && html`<${Notice} tone="danger">${errorText(loadError)}<//>`}
+    ${lookupFirst}
     ${fill}
     ${forAll}
     ${!ready && !loadError && html`<${AiWorking} label=${t('status.loading')} />`}
@@ -623,9 +635,8 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
     ${saving && html`<${AiWorking} label=${t('aiBatch.applying', { done: saving.done, total: saving.total })} />`}
     ${saveError && html`<${Notice} tone="danger">${errorText(saveError)}<//>`}
     <div class="actions end">
-      ${one && html`
-        <button type="button" class="button quiet lookup-start" disabled=${working || !ready || !drafts.get(ids[0])?.title.trim()}
-          onClick=${() => setLookup(true)}>
+      ${one && aiReady && html`
+        <button type="button" class="button quiet lookup-start" disabled=${!canLookup} onClick=${() => setLookup(true)}>
           <span class="icon icon-search" aria-hidden="true"></span>${t('lookup.button')}
         </button>`}
       ${aiReady && html`<${AiDataNotice} compact />`}
