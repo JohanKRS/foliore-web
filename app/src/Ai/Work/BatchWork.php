@@ -43,6 +43,10 @@ final class BatchWork extends Work
             $state['prompt'] = mb_substr(trim($data['prompt']), 0, self::MAX_PROMPT);
         }
         $state['language'] = $data['uiLanguage'] ?? $state['language'];
+        // The books as the page has them now, edited and not saved yet: what the AI starts from.
+        if (is_array($data['drafts'] ?? null)) {
+            $state['drafts'] = self::drafts($data['drafts'], $state['bookIds']) + ($state['drafts'] ?? []);
+        }
         return match ($action) {
             'generate' => $this->settle($this->generate($state, $data)),
             'ask' => $this->settle($this->ask($state, $data)),
@@ -76,7 +80,7 @@ final class BatchWork extends Work
         $lead = null;
         foreach ($order as $id) {
             $item = ['type' => 'fill', 'book' => $id, 'round' => $round, 'set' => is_string($sets[$id] ?? null) ? $sets[$id] : $id,
-                'notes' => $notes, 'references' => self::ids($references[$id] ?? null, 12)];
+                'notes' => $notes, 'references' => self::ids($references[$id] ?? null, 12), 'draft' => $state['drafts'][$id] ?? null];
             $added = $this->add($state, $item, $lead === null ? [] : [$lead]);
             $lead ??= $added;
         }
@@ -121,6 +125,7 @@ final class BatchWork extends Work
                 $answer = $ask('ai/metadata-batch', self::compact([
                     'ids' => [$item['book']], 'prompt' => $state['prompt'], 'notes' => $item['notes'], 'uiLanguage' => $state['language'],
                     'examples' => array_slice([...$mine, ...$others], 0, self::EXAMPLES), 'references' => $item['references'] === [] ? null : $item['references'],
+                    'drafts' => ($item['draft'] ?? null) === null ? null : [$item['book'] => $item['draft']],
                 ]));
             } catch (HttpError $error) {
                 // A book that could not be filled in shows as missing, to try again; only a failure every request would meet stops the rest.
@@ -151,6 +156,7 @@ final class BatchWork extends Work
         return $ask('ai/metadata-batch-chat', self::compact([
             'ids' => $state['bookIds'], 'prompt' => $state['prompt'], 'notes' => $context['notes'], 'uiLanguage' => $state['language'],
             'references' => $context['references'] === [] ? null : $context['references'], 'log' => self::lastEntries($log),
+            'drafts' => ($state['drafts'] ?? []) === [] ? null : $state['drafts'],
         ]));
     }
 
@@ -270,6 +276,26 @@ final class BatchWork extends Work
             'chatError' => $state['chatError'],
             'returned' => $state['returned'],
         ];
+    }
+
+    /**
+     * The books' details as the page sent them, for books of the batch.
+     *
+     * @param list<string> $bookIds
+     * @return array<string, array>
+     */
+    private static function drafts(array $sent, array $bookIds): array
+    {
+        $drafts = [];
+        foreach ($bookIds as $id) {
+            if (is_array($sent[$id] ?? null)) {
+                $clean = \Foliore\Metadata\Fields::sanitize($sent[$id]);
+                if ($clean['title'] !== '') {
+                    $drafts[$id] = $clean;
+                }
+            }
+        }
+        return $drafts;
     }
 
     protected function busy(array $state): mixed

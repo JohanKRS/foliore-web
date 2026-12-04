@@ -104,10 +104,8 @@ final class CoverDesign
     /** And at most this many in a whole conversation, the newest. */
     public const MAX_CHAT_PASTED = 8;
 
-    /** Instructions for the research that comes before the drawing. */
-    public const BRIEF_INSTRUCTIONS = <<<'TEXT'
-        You research a book on the web for the designer who will draw its cover. Search for this book: the publisher's and author's pages, reviews, library and bookseller records, interviews.
-        Return only JSON matching the schema. brief is written in English, 6 to 10 short lines:
+    /** What the research on a book tells the designer who will draw its cover, spoiler-free. */
+    public const BRIEF_POINTS = <<<'TEXT'
         - genre and subgenre, and the readership;
         - setting: place, period, world;
         - tone and mood;
@@ -116,8 +114,12 @@ final class CoverDesign
         - how covers of this book and its genre usually look, so the designer can avoid the commonplace;
         - a typographic direction that fits the book.
         Never mention the ending, twists, deaths, secret identities or late events. If the web has nothing on this book, work from its metadata and say less rather than invent.
-        summary is for the reader, in the language asked for: one or two short sentences on what kind of book it is and what its covers will build on, or avoid because it is commonplace. Plain words, spoiler-free.
         TEXT;
+
+    /** Instructions for the research that comes before the drawing. */
+    public const BRIEF_INSTRUCTIONS = "You research a book on the web for the designer who will draw its cover. Search for this book: the publisher's and author's pages, reviews, library and bookseller records, interviews.\n"
+        . "Return only JSON matching the schema. brief is written in English, 6 to 10 short lines:\n" . self::BRIEF_POINTS . "\n"
+        . 'summary is for the reader, in the language asked for: one or two short sentences on what kind of book it is and what its covers will build on, or avoid because it is commonplace. Plain words, spoiler-free.';
 
     /**
      * The tags' descriptions for the image prompt, for the known keys given.

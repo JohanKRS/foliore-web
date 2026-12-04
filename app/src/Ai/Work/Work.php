@@ -50,6 +50,7 @@ abstract class Work
             'metadata' => new MetadataWork(),
             'batch' => new BatchWork(),
             'reader' => new ReaderWork(),
+            'edit' => new EditWork(),
             default => throw new HttpError(400, 'invalid_field', 'Unknown kind of conversation.', ['field' => 'kind']),
         };
     }

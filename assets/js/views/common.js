@@ -1,4 +1,4 @@
-import { assetUrl, html, useEffect, useId, useRef, useState } from '../lib.js';
+import { assetUrl, html, useEffect, useId, useLayoutEffect, useRef, useState } from '../lib.js';
 import { LANGUAGES, errorText, t } from '../i18n.js';
 
 /** The name with the app's own icon (the "Day" launcher icon, as Settings shows it in the app). */
@@ -148,7 +148,8 @@ export function InsecureNotice({ state }) {
 export function Dialog({ title, onClose, children, className = '', dismissable = true, aside = null, actions = null }) {
   const ref = useRef(null);
   const titleId = useId();
-  useEffect(() => {
+  // Opened before the page is drawn: one dialog put in another's place (Edit's ways) shows no gap between them.
+  useLayoutEffect(() => {
     const dialog = ref.current;
     const opener = document.activeElement;
     dialog.showModal();

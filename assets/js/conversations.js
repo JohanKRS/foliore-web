@@ -146,11 +146,12 @@ export async function markSeen(ids) {
 let opening = null;
 const openers = new Set();
 
-/** Where a conversation is had: a book's page, the library, or the reader (a page of its own). */
+/** Where a conversation is had: a book's page (Edit on that book alone among them), the library, or the reader (a page of its own). */
 export function conversationHref(conversation) {
   const book = encodeURIComponent(conversation.bookIds[0]);
   if (conversation.kind === 'reader') return `index.php?read=${book}&chat=1`;
-  return conversation.kind === 'covers' || conversation.kind === 'metadata' ? `#/book/${book}` : '#/library';
+  const own = conversation.kind === 'covers' || conversation.kind === 'metadata' || (conversation.kind === 'edit' && conversation.bookIds.length === 1);
+  return own ? `#/book/${book}` : '#/library';
 }
 
 /**
@@ -202,9 +203,10 @@ export function useOpening(claims, open) {
  * The conversation of a dialog: the newest of its kind about these books,
  * or the one asked for by id, followed while the AI works on it; act sends
  * what the person did. Undefined while it is looked for, null when there
- * is none yet (the first act makes it).
+ * is none yet (the first act makes it). With off, nothing is looked for: the
+ * dialog is part of another, whose conversation it takes.
  */
-export function useConversation(kind, bookIds, { id = null } = {}) {
+export function useConversation(kind, bookIds, { id = null, off = false } = {}) {
   const [conversation, setConversation] = useState(undefined);
   const alive = useRef(true);
   const generation = useRef(0);
@@ -221,6 +223,7 @@ export function useConversation(kind, bookIds, { id = null } = {}) {
   };
 
   useEffect(() => {
+    if (off) return;
     const gen = generation.current;
     const ask = id ? api('ai/conversations/get', { id, seen: true }) : api('ai/conversations/find', { kind, bookIds });
     ask.then((result) => take(result, { refresh: false, gen }), () => {
@@ -274,5 +277,20 @@ export function useConversation(kind, bookIds, { id = null } = {}) {
     setConversation(null);
   };
 
-  return { conversation, view: conversation ? conversation.view : null, act, restart, loading: conversation === undefined };
+  return { conversation, view: conversation ? conversation.view : null, act, restart, loading: !off && conversation === undefined };
+}
+
+/**
+ * One part of a conversation that has several (a book's details and its
+ * covers, kind edit): what that part's dialog sees and does, as if it were a
+ * conversation of its own.
+ */
+export function conversationPart(shared, part) {
+  return {
+    conversation: shared.conversation,
+    view: shared.view ? shared.view[part] : null,
+    act: (action, data = {}) => shared.act(action, { part, ...data }),
+    restart: shared.restart,
+    loading: shared.loading,
+  };
 }

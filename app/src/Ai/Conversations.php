@@ -21,7 +21,7 @@ use PDO;
  */
 final class Conversations
 {
-    public const KINDS = ['covers', 'series-covers', 'metadata', 'batch', 'reader'];
+    public const KINDS = ['covers', 'series-covers', 'metadata', 'batch', 'reader', 'edit'];
     /** How many conversations an account keeps: past that, the oldest that are not working go. */
     public const MAX = 200;
     /** A process that has not beaten for this long was stopped by the server. */
