@@ -59,7 +59,7 @@ final class Guard
      * The signed-in session, with its account's library bound to the app for
      * the rest of the request.
      *
-     * @return array{idHash: string, userId: string, csrf: string, token: string, vault: ?string, account: Account}
+     * @return array{idHash: string, userId: string, csrf: string, token: string, vault: ?string, kind: string, account: Account}
      */
     public static function session(App $app, Request $request): array
     {
@@ -91,14 +91,16 @@ final class Guard
     /**
      * The browser's session and its account, bound to the app, or null when it
      * is not signed in. An account that is gone, or whose password an
-     * administrator replaced, has no session.
+     * administrator replaced, has no session. An assistant's access (MCP) is
+     * a session only for the server's own requests: its token never signs in
+     * a browser.
      *
-     * @return array{idHash: string, userId: string, csrf: string, token: string, vault: ?string, account: Account}|null
+     * @return array{idHash: string, userId: string, csrf: string, token: string, vault: ?string, kind: string, account: Account}|null
      */
     public static function currentSession(App $app, Request $request): ?array
     {
         $session = (new Sessions($app->instancePdo()))->find($request->cookies[Sessions::COOKIE] ?? null, $app->now());
-        if ($session === null) {
+        if ($session === null || ($session['kind'] === Sessions::MCP && !$request->internal)) {
             return null;
         }
         $account = (new Accounts($app->instancePdo()))->find($session['userId']);

@@ -964,6 +964,58 @@ button.ghost:hover {
   color: var(--primary);
 }
 
+.section-title.with-info {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* An "i" beside a title, which shows a line about the section only when asked. */
+.title-info {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin: -7px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.title-info:hover,
+.title-info[aria-expanded="true"] {
+  background: var(--surface-variant);
+  color: var(--ink);
+}
+
+.title-info .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.mcp-made {
+  margin: 4px 0 0;
+}
+
+/* No short last line on a phone. */
+.mcp-status,
+.mcp-made .notice,
+#mcp-settings .small {
+  text-wrap: balance;
+}
+
+.mcp-made .field {
+  margin-bottom: 0.9rem;
+}
+
+.mcp-made .share-link input {
+  font-family: var(--mono);
+  font-size: 0.85rem;
+}
+
 .section-ornament {
   margin: 28px 0;
 }
@@ -8434,6 +8486,10 @@ a.tile.away .tile-text {
 
 .icon-delete {
   --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z'/%3E%3C/svg%3E");
+}
+
+.icon-power {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M16.01 7 16 3h-2v4h-4V3H8v4h-.01C7 6.99 6 7.99 6 8.99v5.49L9.5 18v3h5v-3l3.5-3.51v-5.5c0-1-1-2-1.99-1.99z'/%3E%3C/svg%3E");
 }
 
 .icon-palette {
