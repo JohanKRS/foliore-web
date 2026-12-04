@@ -12,6 +12,7 @@ use Foliore\Http\Request;
 use Foliore\Http\Response;
 use Foliore\Library\Books;
 use Foliore\Library\Editor;
+use Foliore\Library\Ratings;
 use Foliore\Library\Reading;
 use Foliore\Library\Trash;
 use Foliore\Metadata\Enricher;
@@ -149,6 +150,30 @@ final class LibraryController
             throw new HttpError(400, 'invalid_field', 'patch must be an object.', ['field' => 'patch']);
         }
         return Response::json(['updated' => $this->editor()->updateBatch($this->bookIds($data['ids'] ?? null), $patch)]);
+    }
+
+    /**
+     * POST books/rating { ids, rating }: gives the books 1 to 5 stars, or takes
+     * their rating away (null). Answers with each book's rating.
+     */
+    public function rate(Request $request): Response
+    {
+        Guard::session($this->app, $request);
+        $data = $request->json();
+        $ids = $this->bookIds($data['ids'] ?? null);
+        $rating = $data['rating'] ?? null;
+        if ($rating !== null && (!is_int($rating) || $rating < Ratings::LOWEST || $rating > Ratings::HIGHEST)) {
+            throw new HttpError(400, 'invalid_field', 'rating must be 1 to 5, or null.', ['field' => 'rating']);
+        }
+        $known = (new Books($this->app->pdo()))->contentHashes($ids);
+        foreach ($ids as $id) {
+            if (!isset($known[$id])) {
+                throw new HttpError(404, 'book_not_found');
+            }
+        }
+        $ratings = new Ratings($this->app->pdo(), fn (): int => $this->app->nowMillis());
+        $ratings->set($ids, $rating);
+        return Response::json(['ratings' => (object) $ratings->of($ids)]);
     }
 
     public function delete(Request $request): Response
@@ -356,6 +381,8 @@ final class LibraryController
             // The large cover's version too, so a book's page can show it before its details arrive.
             'coverFull' => $book['coverImagePath'],
             'trashedAt' => $book['trashedAt'],
+            // The person's 1 to 5 stars, or null.
+            'rating' => $book['rating'] ?? null,
         ];
     }
 

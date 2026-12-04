@@ -127,7 +127,7 @@ final class Tools
                     'offset' => ['type' => 'integer', 'minimum' => 0],
                 ]]],
             ['name' => 'get_book', 'title' => 'Get book', 'annotations' => $read,
-                'description' => 'Every detail of one book and a preview of its cover. With include_text_sample, also a passage from the middle of the book, to hear the author\'s voice (for the About text).',
+                'description' => 'Every detail of one book (with the person\'s rating, 1 to 5 stars, or null) and a preview of its cover. With include_text_sample, also a passage from the middle of the book, to hear the author\'s voice (for the About text).',
                 'inputSchema' => ['type' => 'object', 'properties' => [
                     'book_id' => $bookId,
                     'include_cover' => ['type' => 'boolean', 'description' => 'Default true.'],
@@ -802,6 +802,8 @@ final class Tools
             'file_size_bytes' => $book['fileSizeBytes'],
             'imported_at' => $book['importedAt'],
             'updated_at' => $book['updatedAt'],
+            // The person's 1 to 5 stars, or null.
+            'rating' => $book['rating'] ?? null,
         ];
     }
 

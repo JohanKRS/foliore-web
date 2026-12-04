@@ -13,7 +13,7 @@ use PDO;
  * enum strings. The sync columns (syncStatus, lastSyncedAt) stay from the
  * versions that synced with Google Drive; nothing reads them now.
  *
- * @phpstan-type Book array{id: string, originalFilePath: string, preparedFilePath: ?string, coverImagePath: ?string, coverThumbPath: ?string, originalHashSha256: string, fileSizeBytes: int, importedAt: string, updatedAt: string, lastPreparedAt: ?string, lastExportedAt: ?string, lastSyncedAt: ?string, status: string, syncStatus: string, revision: int, updatedByDeviceId: string, technicalStatus: ?string, contentFingerprint: ?string, trashedAt: ?string}
+ * @phpstan-type Book array{id: string, originalFilePath: string, preparedFilePath: ?string, coverImagePath: ?string, coverThumbPath: ?string, originalHashSha256: string, fileSizeBytes: int, importedAt: string, updatedAt: string, lastPreparedAt: ?string, lastExportedAt: ?string, lastSyncedAt: ?string, status: string, syncStatus: string, revision: int, updatedByDeviceId: string, technicalStatus: ?string, contentFingerprint: ?string, trashedAt: ?string, rating: ?int}
  * @phpstan-type Metadata array{title: string, subtitle: ?string, authors: list<string>, sortAuthor: ?string, language: ?string, publisher: ?string, publishedDate: ?string, description: ?string, tags: list<string>, isbn: ?string, identifiers: array<string, string>, seriesName: ?string, seriesIndex: ?float, source: string}
  */
 final class Books
@@ -24,15 +24,16 @@ final class Books
     private const SELECT = 'SELECT b.*, m.title, m.subtitle, m.authors_json, m.sort_author, m.language, m.publisher, m.published_date,
         m.description, m.tags_json, m.isbn, m.identifiers_json, m.series_name, m.series_index, m.source,
         t.epub_version, t.opf_path, t.nav_path, t.ncx_path, t.cover_href, t.package_identifier, t.has_nav, t.has_ncx,
-        t.manifest_item_count, t.spine_item_count, t.warnings_json, t.errors_json
-        FROM book b JOIN book_metadata m ON m.book_id = b.id LEFT JOIN epub_technical_info t ON t.book_id = b.id';
+        t.manifest_item_count, t.spine_item_count, t.warnings_json, t.errors_json, r.rating
+        FROM book b JOIN book_metadata m ON m.book_id = b.id LEFT JOIN epub_technical_info t ON t.book_id = b.id
+        LEFT JOIN book_rating r ON r.book_id = b.id';
 
     /** Lightweight columns needed by LibraryController::summary() and readingActivity(), skipping technical info and large JSON/description columns. */
     private const SUMMARY_SELECT = 'SELECT b.id, b.original_hash_sha256, b.cover_image_path, b.cover_thumb_path,
         b.imported_at, b.updated_at, b.status, b.revision, b.trashed_at,
         m.title, m.subtitle, m.authors_json, m.sort_author, m.language, m.publisher, m.published_date,
-        m.tags_json, m.isbn, m.series_name, m.series_index
-        FROM book b JOIN book_metadata m ON m.book_id = b.id';
+        m.tags_json, m.isbn, m.series_name, m.series_index, r.rating
+        FROM book b JOIN book_metadata m ON m.book_id = b.id LEFT JOIN book_rating r ON r.book_id = b.id';
 
     public function __construct(private readonly PDO $pdo)
     {
@@ -257,9 +258,10 @@ final class Books
         $this->pdo->prepare('DELETE FROM book_metadata WHERE book_id = ?')->execute([$id]);
         $this->pdo->prepare('DELETE FROM ai_brief WHERE book_id = ?')->execute([$id]);
         $this->pdo->prepare('DELETE FROM book WHERE id = ?')->execute([$id]);
-        // Its positions and bookmarks go too.
+        // Its positions, bookmarks and rating go too.
         $this->pdo->prepare('DELETE FROM reading_record WHERE book_id = ?')->execute([$id]);
         $this->pdo->prepare('DELETE FROM reading_progress WHERE book_id = ?')->execute([$id]);
+        $this->pdo->prepare('DELETE FROM book_rating WHERE book_id = ?')->execute([$id]);
         return $blobs;
     }
 
@@ -335,6 +337,7 @@ final class Books
                 'technicalStatus' => self::nullable($row['technical_status']),
                 'contentFingerprint' => self::nullable($row['content_fingerprint'] ?? null),
                 'trashedAt' => self::nullable($row['trashed_at'] ?? null),
+                'rating' => self::rating($row['rating'] ?? null),
             ],
             'metadata' => [
                 'title' => (string) $row['title'],
@@ -383,6 +386,7 @@ final class Books
                 'status' => in_array($row['status'], self::STATUSES, true) ? (string) $row['status'] : 'ERROR',
                 'revision' => (int) $row['revision'],
                 'trashedAt' => self::nullable($row['trashed_at'] ?? null),
+                'rating' => self::rating($row['rating'] ?? null),
             ],
             'metadata' => [
                 'title' => (string) $row['title'],
@@ -398,6 +402,12 @@ final class Books
                 'seriesIndex' => $row['series_index'] === null ? null : (float) $row['series_index'],
             ],
         ];
+    }
+
+    /** The person's 1 to 5 stars, or null without a rating. */
+    private static function rating(mixed $value): ?int
+    {
+        return $value === null ? null : max(Ratings::LOWEST, min(Ratings::HIGHEST, (int) $value));
     }
 
     private static function nullable(mixed $value): ?string
