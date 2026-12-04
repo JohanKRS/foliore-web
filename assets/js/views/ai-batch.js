@@ -5,7 +5,7 @@
 
 import { html, useEffect, useMemo, useRef, useState } from '../lib.js';
 import { api } from '../api.js';
-import { t } from '../i18n.js';
+import { errorText, t } from '../i18n.js';
 import { authorsLabel, coverUrl, seriesLabel } from '../format.js';
 import { loadDetails, rememberDetails } from '../books.js';
 import { ChoiceGroup, Dialog } from './common.js';
@@ -504,6 +504,124 @@ function ChatSets({ sets, books, onZoom }) {
     </div>`;
 }
 
+// What drew each cover, once asked for: kept while the page is open, by the cover drawn.
+const promptsSent = new Map();
+
+/** Copies a text, and says so for a moment. */
+function CopyButton({ text }) {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // Copying needs a secure page; the text can still be selected.
+    }
+  };
+  const label = copied ? t('aiBatch.promptCopied') : t('action.copy');
+  return html`
+    <button type="button" class="set-prompt-copy" aria-label=${label} title=${label} onClick=${copy}>
+      <span class=${`icon ${copied ? 'icon-check' : 'icon-copy'}`} aria-hidden="true"></span>
+    </button>`;
+}
+
+/** The prompt the image model got for one cover, word for word, and the images that went with it. */
+function SentPrompt({ conversationId, setKey, book, candidateId }) {
+  const cacheKey = `${conversationId}:${setKey}:${book.id}:${candidateId}`;
+  const [sent, setSent] = useState(() => promptsSent.get(cacheKey) || null);
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    if (sent) return undefined;
+    let alive = true;
+    api('ai/conversations/prompt', { id: conversationId, set: setKey, book: book.id }).then((result) => {
+      promptsSent.set(cacheKey, result.sent);
+      if (alive) setSent(result.sent);
+    }, (failure) => {
+      if (alive) setError(failure);
+    });
+    return () => { alive = false; };
+  }, [cacheKey]);
+  if (error) return html`<p class="set-prompt-error">${errorText(error)}</p>`;
+  if (!sent) return html`<div class="set-prompt-text loading" aria-busy="true"></div>`;
+  const images = [
+    sent.model && t('aiBatch.sentModel'),
+    sent.references && t('aiBatch.sentReferences', { count: sent.references }),
+    sent.pasted && t('aiBatch.sentPasted', { count: sent.pasted }),
+  ].filter(Boolean);
+  return html`
+    <div class="set-prompt-text">
+      <${CopyButton} text=${sent.text} />
+      ${images.length > 0 && html`
+        <div class="set-prompt-images">
+          ${images.map((label) => html`<span key=${label}><span class="icon icon-image" aria-hidden="true"></span>${label}</span>`)}
+        </div>`}
+      <pre>${sent.text}</pre>
+    </div>`;
+}
+
+/**
+ * A set's prompt, closed until opened: the style tags, the visual unity and
+ * the person's own words it was drawn with, then each cover, which opens
+ * the prompt the image model got for it.
+ */
+function SetPrompt({ entry, books, conversationId }) {
+  const [open, setOpen] = useState(false);
+  const [shown, setShown] = useState(null);
+  const style = entry.style || {};
+  const tags = (style.tags || []).map((key) => t(`ai.tag.${key}`));
+  const unity = t(entry.cohesion === 'uniform' ? 'aiBatch.cohesionUniform' : 'aiBatch.cohesionCollection');
+  const asked = entry.changes?.change || '';
+  const images = style.images ? style.images.length : 0;
+  const summary = [...tags, unity, style.notes || asked ? t('ai.withNotes') : null,
+    images ? t('ai.withImages', { count: images }) : null].filter(Boolean).join(', ');
+  const id = `set-prompt-${entry.key}`;
+  return html`
+    <div class="set-prompt">
+      <button type="button" class="set-prompt-toggle" aria-expanded=${open} aria-controls=${id} onClick=${() => setOpen(!open)}>
+        <span class="icon icon-short-text" aria-hidden="true"></span>
+        <span class="set-prompt-title">${t('aiBatch.setPrompt')}</span>
+        ${!open && html`<span class="set-prompt-summary">${summary}</span>`}
+        <span class=${`icon ${open ? 'icon-expand-less' : 'icon-expand-more'}`} aria-hidden="true"></span>
+      </button>
+      ${open && html`
+        <div id=${id} class="set-prompt-body">
+          <div class="set-prompt-tags">
+            ${tags.map((tag) => html`<span key=${tag} class="set-prompt-tag">${tag}</span>`)}
+            <span class="set-prompt-tag">${unity}</span>
+            ${images > 0 && html`<span class="set-prompt-tag"><span class="icon icon-image" aria-hidden="true"></span>${t('ai.withImages', { count: images })}</span>`}
+          </div>
+          ${style.notes && html`<blockquote class="set-prompt-notes">${style.notes}</blockquote>`}
+          ${asked && asked !== style.notes && html`<blockquote class="set-prompt-notes">${asked}</blockquote>`}
+          <ul class="set-prompt-covers">
+            ${books.map((book) => {
+              const tile = entry.tiles[book.id];
+              const candidate = tile?.state === 'done' ? tile.candidate : null;
+              const ready = Boolean(candidate && tile.sent && conversationId);
+              const isShown = ready && shown === book.id;
+              return html`
+                <li key=${book.id}>
+                  <button type="button" class="set-prompt-cover" disabled=${!ready} aria-expanded=${ready ? isShown : undefined}
+                    onClick=${() => setShown(isShown ? null : book.id)}>
+                    ${candidate
+                      ? html`<img src=${candidateUrl(book.id, candidate)} alt="" />`
+                      : html`<span class="set-prompt-wait"></span>`}
+                    <span class="set-prompt-cover-title">${book.title}</span>
+                    ${ready
+                      ? html`<span class=${`icon ${isShown ? 'icon-expand-less' : 'icon-expand-more'}`} aria-hidden="true"></span>`
+                      : !candidate && html`<span class="set-prompt-state">${tileStatus(tile)}</span>`}
+                  </button>
+                  ${isShown && html`<${SentPrompt} conversationId=${conversationId} setKey=${entry.key} book=${book} candidateId=${candidate.id} />`}
+                </li>`;
+            })}
+          </ul>
+        </div>`}
+    </div>`;
+}
+
 /**
  * Covers for a series, in one to four sets: each set has its own theme.
  * First the AI researches every book, then the text model plans each set
@@ -522,7 +640,7 @@ export function AiSeriesCoversDialog({ books, conversationId = null, onDone, onC
   const sorted = useMemo(() => inSets(books), []);
   const sortedById = useMemo(() => new Map(sorted.map((book) => [book.id, book])), [sorted]);
   // The sets and the conversation are kept on the server, which plans, draws and answers while the dialog is closed.
-  const { view, act, loading } = useConversation('series-covers', sorted.map((book) => book.id), { id: conversationId });
+  const { conversation: kept, view, act, loading } = useConversation('series-covers', sorted.map((book) => book.id), { id: conversationId });
   // The books in the order the conversation began with: its first book is every set's model.
   const ordered = useMemo(() => (view ? view.bookIds.map((id) => sortedById.get(id)).filter(Boolean) : sorted), [view?.bookIds, sorted, sortedById]);
   const first = ordered[0];
@@ -798,6 +916,7 @@ export function AiSeriesCoversDialog({ books, conversationId = null, onDone, onC
                       <span class="icon icon-auto-awesome" aria-hidden="true"></span>${t('aiBatch.redoFromModel')}
                     </button>
                   </div>`}
+                <${SetPrompt} entry=${entry} books=${ordered} conversationId=${kept?.id} />
               </section>`;
           })}
         </div>`}

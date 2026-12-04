@@ -2,6 +2,16 @@
 
 All notable changes to Foliore Web are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **What drew each cover of a series' set.** Under each set, **Prompt** opens the style tags, the visual unity and your notes it was drawn with, then each cover, which opens the prompt the image model got for it, word for word, with the images sent along (the set's first cover, covers from your library, your reference images) and a button to copy it. It is kept with the conversation and loaded only when opened.
+
+### Fixed
+
+- **Every cover of a series' set is the same size again.** A cover with a short title, or one whose picture was still loading, could show smaller than the others in its set.
+
 ## [0.17.1] - 2026-12-03
 
 ### Changed

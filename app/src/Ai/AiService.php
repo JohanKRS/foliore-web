@@ -635,12 +635,53 @@ final class AiService
      * @param list<array{title: string, seriesIndex: ?float, bytes: string}> $references
      * @param ?string $corrections what the review found wrong in an earlier attempt, for this one to get right
      * @param ?array{from: int, keep: string, change: string, label: string} $changes a change the reader asked for in the conversation (CoverDesign::changes)
-     * @return array{bytes: string, prompt: string, fromModel: bool}
+     * The answer also says what was sent to the image model for it (sent):
+     * the prompt word for word, and the images that went with it, in the
+     * order they were attached (the set's first cover, or the covers chosen
+     * from the library, then the reader's own images).
+     *
+     * @return array{bytes: string, prompt: string, fromModel: bool, sent: ?array{text: string, model?: int, references?: int, pasted?: int}}
      * @throws AiFailure
      */
     public function generateCover(array $draft, string $prompt, string $style, ?array $reference, ?string $model = null, array $set = [],
         ?string $brief = null, array $tags = [], ?string $notes = null, array $planLines = [], array $references = [], ?string $corrections = null,
         ?array $changes = null, array $pasted = [], string $cohesion = CoverDesign::COHESION_UNIFORM, bool $volumeNumbers = true): array
+    {
+        $this->openAi->lastImage = null;
+        $cover = $this->drawCover($draft, $prompt, $style, $reference, $model, $set, $brief, $tags, $notes, $planLines, $references, $corrections,
+            $changes, $pasted, $cohesion);
+        return $cover + ['sent' => self::sent($this->openAi->lastImage, $references !== [] ? 'references' : ($model !== null ? 'model' : null), count($references))];
+    }
+
+    /**
+     * What drew a cover, from the last image request: its prompt, and its
+     * images by kind. A drawing from words alone (after an edit failed)
+     * sent none.
+     *
+     * @param array{prompt: string, images: int}|null $request
+     * @param ?string $first what the images start with: the set's first cover (model), the covers chosen from the library (references), or the reader's own images (null)
+     * @return array{text: string, model?: int, references?: int, pasted?: int}|null
+     */
+    private static function sent(?array $request, ?string $first, int $references): ?array
+    {
+        if ($request === null) {
+            return null;
+        }
+        $count = $request['images'];
+        $leading = match ($first) {
+            'model' => min(1, $count),
+            'references' => min($references, $count),
+            default => 0,
+        };
+        return array_filter(['text' => $request['prompt'], 'model' => $first === 'model' ? $leading : 0,
+            'references' => $first === 'references' ? $leading : 0, 'pasted' => $count - $leading],
+            static fn (mixed $value): bool => $value !== 0);
+    }
+
+    /** @return array{bytes: string, prompt: string, fromModel: bool} */
+    private function drawCover(array $draft, string $prompt, string $style, ?array $reference, ?string $model, array $set,
+        ?string $brief, array $tags, ?string $notes, array $planLines, array $references, ?string $corrections,
+        ?array $changes, array $pasted, string $cohesion): array
     {
         $series = trim((string) ($draft['seriesName'] ?? ''));
         $collection = $cohesion === CoverDesign::COHESION_COLLECTION;

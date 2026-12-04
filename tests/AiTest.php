@@ -1783,6 +1783,14 @@ final class AiTest extends TestCase
         $this->assertTrue(str_contains($this->sent[7]['body']['input'][0]['content'][2]['text'], 'No volume numbers, Roman numerals'), 'review checks against unrequested volume numbers');
         $this->assertSame([['kind' => 'sets', 'key' => 'r1', 'keys' => ['s1'], 'first' => true]], $conversation['view']['chat']['log']);
 
+        // What drew each cover is kept with it, word for word, and given only when asked for.
+        $this->assertSame([true, true], [$set['tiles'][$first]['sent'], $set['tiles'][$second]['sent']], 'the page only learns it is there');
+        $prompt = static fn (string $book, string $key = 's1'): array => self::body($call('POST', 'ai/conversations/prompt', ['id' => $conversation['id'], 'set' => $key, 'book' => $book]));
+        $this->assertSame(['text' => $this->sent[4]['body']['prompt']], $prompt($first)['sent'], 'the first cover, from words alone');
+        $this->assertSame(['text' => $this->sent[6]['body']['prompt'], 'model' => 1], $prompt($second)['sent'], 'the second, with the set\'s first cover');
+        $this->assertTrue(str_starts_with($prompt($second)['sent']['text'], CoverDesign::INSTRUCTIONS));
+        $this->assertSame('not_found', self::errorCode($call('POST', 'ai/conversations/prompt', ['id' => $conversation['id'], 'set' => 's9', 'book' => $first])));
+
         // The covers used are kept as applied, book by book; a cover not of the conversation is not.
         $this->assertSame([], (array) $conversation['view']['applied']);
         $firstCover = $set['tiles'][$first]['candidate']['id'];
@@ -1800,6 +1808,7 @@ final class AiTest extends TestCase
         $this->assertSame(['done', 'numeral maior'], [$view['sets'][0]['tiles'][$second]['state'], $view['sets'][0]['tiles'][$second]['label']]);
         $this->assertSame('https://api.openai.com/v1/images/edits', $this->sent[9]['url']);
         $this->assertTrue(str_contains($this->sent[9]['body']['prompt'], 'Change, which comes first: Bigger numeral.'));
+        $this->assertSame($this->sent[9]['body']['prompt'], $prompt($second)['sent']['text'], 'a cover drawn again keeps what drew it');
 
         // The first cover drawn again alone: the other covers are marked, and drawn again from it when asked.
         array_push($this->answers, $image([30, 30, 30]), $ok);
