@@ -320,6 +320,7 @@ Looking for something to read? An empty library and the end of Settings link to 
 php -S 127.0.0.1:8000 tools/dev-router.php   # then open http://127.0.0.1:8000
 php tests/run.php                            # PHP tests, including a real HTTP server
 node tools/check-assets.mjs                  # scripts parse, translations match en.json
+node --test tests/reader/*.test.mjs          # the reader's picture tones
 tools/build-release.sh                       # dist/foliore-web-<version>.zip and foliore-web-docker-<version>.zip
 tools/docker-smoke.sh                        # builds the Docker image and tries it
 ```

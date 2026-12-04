@@ -17,6 +17,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ### Fixed
 
+- **Pictures in a book take on the reading theme again,** in pages mode too, where the page turns showed them as white boxes on the paper page and black boxes on the dark one. On **Paper**, every picture but the cover is printed on the page, so a white background disappears, colours and photographs included. On **Dark**, drawings in one ink (line art, engravings, ornaments, decorated initials, in black or in one colour) turn light on the dark page and keep their hue, while photographs and coloured pictures keep their colours. Scans on cream or grey paper and dense decorated initials are now recognised too, and on **Light** their paper becomes white. **Adapt illustrations to theme** in the reading options still turns it all off.
 - **A series shows as a pile of its books' covers in Conversations,** from its newest set, the first book on top. With one set, the list showed a single cover; with several, the first book's versions. Conversations listed before are updated once, keeping their place.
 
 ## [0.18.0] - 2026-12-04
