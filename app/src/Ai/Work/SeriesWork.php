@@ -17,6 +17,9 @@ use Foliore\Http\HttpError;
  */
 final class SeriesWork extends Work
 {
+    /** The longest prompt kept with a cover; one is a few thousand characters. */
+    private const MAX_SENT = 40000;
+
     public function fresh(array $data): array
     {
         return self::base() + [
@@ -334,8 +337,10 @@ final class SeriesWork extends Work
             return $state;
         }
         $label = $item['changes'] !== null && $item['changes'] !== $set['changes'] ? ($item['changes']['label'] ?? null) : null;
-        $state = $this->changeSet($state, $item['set'], static function (array $set) use ($item, $candidate, $label, $first): array {
-            $set['tiles'][$item['book']] = self::compact(['state' => 'done', 'candidate' => $candidate, 'references' => $set['picked'] !== [], 'label' => $label]);
+        $sent = self::sentOf($result['sent'] ?? null);
+        $state = $this->changeSet($state, $item['set'], static function (array $set) use ($item, $candidate, $label, $first, $sent): array {
+            $set['tiles'][$item['book']] = self::compact(['state' => 'done', 'candidate' => $candidate, 'references' => $set['picked'] !== [], 'label' => $label,
+                'sent' => $sent]);
             // The covers drawn from the earlier first cover are marked, to draw again from the new one.
             if (($item['alone'] ?? false) === true && $set['picked'] === []) {
                 foreach ($set['tiles'] as $book => $tile) {
@@ -494,7 +499,11 @@ final class SeriesWork extends Work
     {
         return [
             'bookIds' => array_column($state['books'], 'id'),
-            'sets' => array_map(static fn (array $set): array => ['tiles' => (object) $set['tiles']] + $set, $state['sets']),
+            // What drew each cover stays here, and is asked for when the person opens it (sent): the page only learns it is there.
+            'sets' => array_map(static fn (array $set): array => ['tiles' => (object) array_map(
+                static fn (array $tile): array => isset($tile['sent']) ? ['sent' => true] + $tile : $tile,
+                $set['tiles'],
+            )] + $set, $state['sets']),
             'applied' => (object) ($state['applied'] ?? []),
             'chat' => $state['chat'],
             'busy' => $this->busy($state),
@@ -563,6 +572,33 @@ final class SeriesWork extends Work
             default => [],
         };
         return $said + ['covers' => $covers, 'failed' => $state['error'] !== null || $state['chatError'] !== null];
+    }
+
+    /**
+     * What drew a cover, as the image model got it: the prompt word for
+     * word, and how many images of each kind went with it.
+     *
+     * @return array{text: string, model?: int, references?: int, pasted?: int}|null
+     */
+    private static function sentOf(mixed $sent): ?array
+    {
+        if (!is_array($sent) || !is_string($sent['text'] ?? null) || $sent['text'] === '') {
+            return null;
+        }
+        $kept = ['text' => mb_substr($sent['text'], 0, self::MAX_SENT)];
+        foreach (['model', 'references', 'pasted'] as $kind) {
+            if (is_int($sent[$kind] ?? null) && $sent[$kind] > 0) {
+                $kept[$kind] = min($sent[$kind], 16);
+            }
+        }
+        return $kept;
+    }
+
+    /** What drew one cover of a set, for the person to read: null when it was drawn before it was kept, or is being drawn again. */
+    public function promptOf(array $state, string $set, string $book): ?array
+    {
+        $tile = self::set($state, $set)['tiles'][$book] ?? null;
+        return ($tile['state'] ?? null) === 'done' && is_array($tile['sent'] ?? null) ? $tile['sent'] : null;
     }
 
     /** A new set, every cover still to draw. */

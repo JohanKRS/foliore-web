@@ -31,6 +31,14 @@ final class OpenAi
     private const BACKGROUND_TIMEOUT = 600;
 
     /**
+     * The last image request sent: its prompt word for word and how many
+     * images went with it, kept so a cover can show what drew it.
+     *
+     * @var array{prompt: string, images: int}|null
+     */
+    public ?array $lastImage = null;
+
+    /**
      * @param (\Closure(string $url, string $apiKey, string|array|null $body, int $maxBytes): array{status: int, body: string})|null $post
      *   tests answer here instead of OpenAI; $body is the JSON, the
      *   multipart form's fields for an image edit, or null for a GET
@@ -126,6 +134,7 @@ final class OpenAi
      */
     public function image(string $prompt): string
     {
+        $this->lastImage = ['prompt' => $prompt, 'images' => 0];
         return self::imageBytes($this->post(self::IMAGES, [
             'model' => $this->imageModel,
             'prompt' => $prompt,
@@ -152,6 +161,7 @@ final class OpenAi
             'image/webp' => 'webp',
             default => 'png',
         };
+        $this->lastImage = ['prompt' => $prompt, 'images' => 1];
         return self::imageBytes($this->post(self::IMAGE_EDITS, $options + [
             'model' => $this->imageModel,
             'prompt' => $prompt,
@@ -172,6 +182,7 @@ final class OpenAi
      */
     public function editImages(string $prompt, array $images, array $options = []): string
     {
+        $this->lastImage = ['prompt' => $prompt, 'images' => count($images)];
         return self::imageBytes($this->post(self::IMAGE_EDITS, $options + [
             'model' => $this->imageModel,
             'prompt' => $prompt,

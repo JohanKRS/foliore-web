@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Foliore\Api;
 
 use Foliore\Ai\Conversations;
+use Foliore\Ai\Work\SeriesWork;
 use Foliore\Ai\Work\Work;
 use Foliore\App;
 use Foliore\Background\Heartbeat;
@@ -129,6 +130,30 @@ final class AiConversationController
             [$kick, $changed] = $this->revive($request, $id, $key);
         }
         return Response::json(['conversation' => $this->shown($id, $key, $changed), 'kick' => (object) $kick]);
+    }
+
+    /**
+     * What drew one cover of a series' set, as the image model got it: the
+     * prompt word for word and the images that went with it. Kept with the
+     * conversation, and asked for only when the person opens it.
+     */
+    public function prompt(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        $key = Guard::libraryKey($this->app, $session);
+        $data = $request->json();
+        $found = $this->conversations()->get(self::id($data['id'] ?? null), $key);
+        if ($found === null) {
+            throw new HttpError(404, 'conversation_not_found');
+        }
+        $set = $data['set'] ?? null;
+        $book = $data['book'] ?? null;
+        $sent = $found['kind'] === 'series-covers' && is_string($set) && is_string($book)
+            ? (new SeriesWork())->promptOf($found['state'], $set, $book) : null;
+        if ($sent === null) {
+            throw new HttpError(404, 'not_found');
+        }
+        return Response::json(['sent' => $sent]);
     }
 
     /** Conversations the person saw as they are now without opening them (the phone's bar, put away). */
