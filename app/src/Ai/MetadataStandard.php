@@ -37,6 +37,7 @@ final class MetadataStandard
             'authors are full names as the books credit them, one person per item, the same spelling in every book by them. sortAuthor is the first author as "Surname, Given names".',
             'seriesName is the series as its publisher names it, written identically for every book of the series; seriesIndex is the book\'s number in it.',
             'publisher is the imprint\'s usual name, without "Ltda", "Inc." or similar suffixes.',
+            'publishedDate is the year the work was first published, in its original language: never the year of this edition, a reprint, a translation or the ebook, even when the other fields describe this edition. A classic or a translated book has the year it first came out (Dom Casmurro is 1899). Only the four-digit year, or null when it cannot be verified.',
             'language must be a BCP 47 tag as EPUB dc:language stores it, such as "en", "pt-BR" or "fr". Keep the current language when it is right for the book. When it is missing, or written as a name such as "English" or "Português", return the tag instead.',
         ];
         if ($textLanguage === null) {

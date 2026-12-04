@@ -34,7 +34,6 @@ final class AiService
         Only when neither the passage nor reliable sources give enough to write a genuinely good description/about, keep the current one or return null rather than vague catalog copy.
         When the current EPUB metadata is incomplete, ambiguous, missing ISBN, or lacks enough context for the about field, use web search to verify public bibliographic facts from reliable sources before filling fields.
         Prefer publisher, author, library, ISBN registry, Open Library, WorldCat, or other reputable book pages.
-        publishedDate must be only a four-digit year when known.
         Inspect isbn and every identifier. If any identifier is an ISBN-10 or ISBN-13, return it in isbn.
         TEXT;
 
