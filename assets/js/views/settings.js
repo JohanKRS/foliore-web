@@ -110,7 +110,6 @@ export function SettingsView({ banner, bookCount = 0, trashCount = 0, onSignedOu
     { id: 'mcp', icon: 'power', label: t('mcp.title'), render: () => [html`<${McpSection} />`] },
     { id: 'app', icon: 'install', label: t('pwa.title'),
       render: () => [html`<${InstallSection} />`, html`<${OfflineSection} account=${settings.account} />`] },
-    { id: 'trash', icon: 'delete', label: t('nav.trash'), render: () => [html`<${TrashSection} count=${trashCount} />`] },
     { id: 'security', icon: 'lock', label: t('settings.security'),
       render: () => [
         html`<${ChangePassword} onChanged=${reload} />`,
@@ -121,6 +120,7 @@ export function SettingsView({ banner, bookCount = 0, trashCount = 0, onSignedOu
       render: () => [html`<${AccountsSection} onSignedOut=${onSignedOut} />`] },
     settings.account.role === 'admin' && { id: 'updates', icon: 'update', label: t('updates.title'), dot: Boolean(chrome.update),
       render: () => [html`<${UpdatesSection} />`] },
+    { id: 'trash', icon: 'delete', label: t('nav.trash'), render: () => [html`<${TrashSection} count=${trashCount} />`] },
     { id: 'about', icon: 'info', label: t('settings.about'),
       render: () => [html`<${AboutSection} settings=${settings} />`, bookCount > 0 && html`<${PublicDomainLinks} />`].filter(Boolean) },
   ].filter(Boolean);
