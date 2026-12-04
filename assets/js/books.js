@@ -37,6 +37,24 @@ export function forgetDetails(id) {
   details.delete(id);
 }
 
+const changes = new Set();
+
+/**
+ * Books changed away from their page (the conversation about the library
+ * applied changes): what is known of them is forgotten, and a page showing
+ * one of them asks for it again (onBooksChanged).
+ */
+export function booksChanged(ids) {
+  ids.forEach((id) => details.delete(id));
+  changes.forEach((listener) => listener(ids));
+}
+
+/** Calls listener with the ids of books changed away from their page; returns what stops it. */
+export function onBooksChanged(listener) {
+  changes.add(listener);
+  return () => changes.delete(listener);
+}
+
 /** Forgets everything: another account may sign in on this page. */
 export function forgetBooks() {
   summaries = new Map();

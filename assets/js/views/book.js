@@ -15,7 +15,7 @@ import { Cover, libraryHome } from './library.js';
 import { sendToKindle } from '../kindle.js';
 import { KindleProgress, KindleResult, kindleFailure } from './kindle.js';
 import { ShareFlow } from './share.js';
-import { isFinished, isReread, knownBook, loadDetails, markFinished, prefetchDetails, rateBooks, rememberDetails, setReadOn } from '../books.js';
+import { isFinished, isReread, knownBook, loadDetails, markFinished, onBooksChanged, prefetchDetails, rateBooks, rememberDetails, setReadOn } from '../books.js';
 import { RatingInput } from './rating.js';
 import { ReadMark } from './read-on.js';
 import { dialogOpen, nothingFocused, shortcut, typing, usingKeyboard } from '../keys.js';
@@ -170,6 +170,11 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     });
     return () => { alive = false; };
   }, [id]);
+
+  // Changed away from this page (the conversation about the library): shown as it is now.
+  useEffect(() => onBooksChanged((changed) => {
+    if (changed.includes(id)) loadDetails(id).then(setBook, () => {});
+  }), [id]);
 
   // Every version of the book from the server is remembered, for the next visit.
   useEffect(() => {
