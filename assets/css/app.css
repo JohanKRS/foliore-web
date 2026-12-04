@@ -4492,10 +4492,16 @@ html:has(.dialog[open]) {
 .dialog .actions {
   position: sticky;
   z-index: 2;
-  bottom: -1.5rem;
+  /* At the foot of the dialog, which scrolls without a padding of its own: the room below the buttons stays in sight. */
+  bottom: 0;
   margin-bottom: -1.5rem;
   padding: 0.75rem 0 1.5rem;
   background: var(--bg);
+}
+
+/* With a conversation beside it, the body scrolls inside its own padding: the foot goes down over that padding. */
+.dialog.with-chat .actions {
+  bottom: -1.5rem;
 }
 
 /* Progress */
@@ -8441,8 +8447,12 @@ a.tile.away .tile-text {
   margin-top: 0.25rem;
 }
 
-.edit-card-body .actions {
-  margin-top: 0.75rem;
+/* A card's own buttons stay in it: not the dialog's foot, which stands over the card's lower border. */
+.dialog .edit-card-body .actions {
+  position: static;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  background: none;
 }
 
 /* On every book: three fields a row, two on a phone. */
@@ -8595,6 +8605,23 @@ a.tile.away .tile-text {
 
 .edit-dialog.with-chat > .dialog-body > .actions {
   margin-top: auto;
+}
+
+/*
+ * Edit's foot: a line above it from one side of the dialog to the other, and as much room above its buttons as
+ * below them, the dialog's own padding.
+ */
+.edit-dialog > .dialog-body > .actions {
+  margin-inline: -1.5rem;
+  padding: 1.5rem 1.5rem;
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 640px) {
+  .edit-dialog > .dialog-body > .actions {
+    margin-inline: -1.1rem;
+    padding: 1.25rem 1.1rem;
+  }
 }
 
 @media (max-width: 640px) {
@@ -9892,7 +9919,6 @@ a.tile.away .tile-text {
   }
 
   .dialog .actions {
-    bottom: -1.25rem;
     margin-bottom: -1.25rem;
     padding-bottom: 1.25rem;
   }
