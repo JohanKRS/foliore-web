@@ -2,6 +2,12 @@
 
 All notable changes to Foliore Web are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- **A series' stack, closed, stays inside the gap between books.** Its covers behind showed more the larger the covers, so stacks side by side ran into each other; they now show the same few pixels at any size, and open out under the mouse as before.
+
 ## [0.21.0] - 2026-12-04
 
 ### Added
