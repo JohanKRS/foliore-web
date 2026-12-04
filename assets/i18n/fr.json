@@ -1484,5 +1484,14 @@
   "edit.chatFilled.one": "J’ai fait des recherches sur le livre et rempli ses données. Modifiez les champs comme vous voulez.",
   "edit.chatFilled.other": "J’ai fait des recherches sur les {count} livres et rempli leurs données. Modifiez les champs comme vous voulez.",
   "edit.unsavedBody": "Enregistrer les modifications des données avant de partir ?",
-  "conversations.kindEdit": "Données et couvertures"
+  "conversations.kindEdit": "Données et couvertures",
+  "rating.label": "Note",
+  "rating.stars.one": "{count} étoile",
+  "rating.stars.other": "{count} étoiles",
+  "rating.value": "{count} étoiles sur 5",
+  "rating.clear": "Retirer la note",
+  "organize.showRating": "Note",
+  "sort.ratingDesc": "Mieux notés",
+  "sort.ratingAsc": "Moins bien notés",
+  "shortcuts.rate": "Noter"
 }

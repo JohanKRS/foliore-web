@@ -23,6 +23,8 @@ function groups() {
     [t('shortcuts.book'), [
       [['←', '→'], t('shortcuts.otherBook')],
       [['Enter'], t('reader.read')],
+      [['1', '5'], t('shortcuts.rate'), 'range'],
+      [['0'], t('rating.clear')],
       [[ctrl, 'S'], t('action.save'), true],
       [['Esc'], t('shortcuts.backToLibrary')],
     ]],
@@ -47,7 +49,7 @@ export function ShortcutsDialog({ onClose }) {
               ${rows.map(([keys, label, together]) => html`
                 <div class="shortcut-row">
                   <dt>${keys.map((key, index) => html`
-                    ${index > 0 && together && html`<span class="shortcut-plus" aria-hidden="true">+</span>`}<kbd>${key}</kbd>`)}</dt>
+                    ${index > 0 && together && html`<span class="shortcut-plus" aria-hidden="true">${together === 'range' ? '–' : '+'}</span>`}<kbd>${key}</kbd>`)}</dt>
                   <dd>${label}</dd>
                 </div>`)}
             </dl>

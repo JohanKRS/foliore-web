@@ -1484,5 +1484,14 @@
   "edit.chatFilled.one": "我查找了这本书并填写了资料。可随意修改各字段。",
   "edit.chatFilled.other": "我查找了这 {count} 本书并填写了资料。可随意修改各字段。",
   "edit.unsavedBody": "离开前保存对资料的修改吗？",
-  "conversations.kindEdit": "资料和封面"
+  "conversations.kindEdit": "资料和封面",
+  "rating.label": "评分",
+  "rating.stars.one": "{count} 星",
+  "rating.stars.other": "{count} 星",
+  "rating.value": "{count} 星（满分 5 星）",
+  "rating.clear": "取消评分",
+  "organize.showRating": "评分",
+  "sort.ratingDesc": "评分最高",
+  "sort.ratingAsc": "评分最低",
+  "shortcuts.rate": "评分"
 }

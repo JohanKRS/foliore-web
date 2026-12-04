@@ -5124,6 +5124,87 @@ a.tile.away .tile-text {
   color: var(--primary);
 }
 
+/* A book's rating in the library (Organize › Show › Rating): a star and the number at the end of the author's line. */
+.tile-author-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tile-author-row > .tile-author {
+  flex: 1;
+  min-width: 0;
+}
+
+.tile-rating {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--brass-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.tile-rating .icon {
+  width: 12px;
+  height: 12px;
+  color: var(--brass);
+}
+
+/*
+ * Under a mouse, five stars on the cover's foot give the rating from the
+ * library. They sit beside the book's link, over its cover, in the same cell.
+ */
+.tile-item > .tile {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+}
+
+.tile-item > .tile-rate {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tile-item > .tile-rate {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: end;
+    z-index: 1;
+    display: flex;
+    justify-content: center;
+    padding: 18px 4px 6px;
+    border-radius: 0 0 6px 6px;
+    background: linear-gradient(to top, rgba(17, 20, 17, 0.62), rgba(17, 20, 17, 0));
+    opacity: 0;
+    transition: opacity 140ms var(--fast-out-slow-in);
+  }
+
+  .tile-item:hover > .tile-rate,
+  .tile-rate:focus-within {
+    opacity: 1;
+  }
+
+  .tile-rate .rating-star {
+    width: 24px;
+    height: 24px;
+    color: rgba(255, 251, 244, 0.5);
+  }
+
+  .tile-rate .rating-star.on {
+    color: #f3c46b;
+  }
+
+  .tile-rate .rating-star .icon {
+    width: 18px;
+    height: 18px;
+    filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35));
+  }
+}
+
 /*
  * A series in a stack (Organize, off by default): its first book in front, as
  * big as any cover, and the next two behind it fanned from its bottom corners,
@@ -5729,6 +5810,56 @@ a.tile.away .tile-text {
   opacity: 0.82;
 }
 
+/* The rating on a book's page: five stars under its title, a tap gives it, the same star takes it away. */
+.rating-input {
+  display: flex;
+  align-items: center;
+}
+
+.rating-star {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--field-line);
+  cursor: pointer;
+  transition: color 120ms var(--fast-out-slow-in);
+}
+
+.rating-star .icon {
+  width: 24px;
+  height: 24px;
+  transition: transform 120ms var(--fast-out-slow-in);
+}
+
+.rating-star.on {
+  color: var(--brass);
+}
+
+.rating-star:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.rating-star:disabled {
+  cursor: default;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .rating-star:hover .icon {
+    transform: scale(1.14);
+  }
+}
+
+/* The first star's drawn edge on the title's line. */
+.headline-rating {
+  margin: 4px 0 0 -6px;
+}
+
 .book-main > .notice:first-child,
 .book-main > .banners:first-child {
   margin-top: 16px;
@@ -6095,6 +6226,11 @@ a.tile.away .tile-text {
     justify-content: center;
   }
 
+  .book-side .headline-rating {
+    justify-content: center;
+    margin-left: 0;
+  }
+
   .book-section.about > .ornament {
     display: none;
   }
@@ -6265,6 +6401,10 @@ a.tile.away .tile-text {
 
 .icon-done-outline {
   --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2m0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8m4.59-12.42L10 14.17l-2.59-2.58L6 13l4 4 8-8z'/%3E%3C/svg%3E");
+}
+
+.icon-star {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z'/%3E%3C/svg%3E");
 }
 
 .icon-remove-done {

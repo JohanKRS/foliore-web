@@ -1484,5 +1484,14 @@
   "edit.chatFilled.one": "Pesquisei o livro e preenchi os dados. Mude o que quiser nos campos.",
   "edit.chatFilled.other": "Pesquisei os {count} livros e preenchi os dados. Mude o que quiser nos campos.",
   "edit.unsavedBody": "Salvar as alterações nos dados antes de sair?",
-  "conversations.kindEdit": "Dados e capas"
+  "conversations.kindEdit": "Dados e capas",
+  "rating.label": "Nota",
+  "rating.stars.one": "{count} estrela",
+  "rating.stars.other": "{count} estrelas",
+  "rating.value": "{count} de 5 estrelas",
+  "rating.clear": "Tirar a nota",
+  "organize.showRating": "Nota",
+  "sort.ratingDesc": "Maior nota",
+  "sort.ratingAsc": "Menor nota",
+  "shortcuts.rate": "Dar a nota"
 }
