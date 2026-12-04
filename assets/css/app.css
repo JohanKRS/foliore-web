@@ -12102,6 +12102,165 @@ a.stats-person:hover strong {
   text-align: right;
 }
 
+/* On a phone or a tablet held upright: the years down the screen; a touch shows the nearest book in a card, a finger held runs through them. */
+.stats-years-down {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: pan-y;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.stats-years-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: start;
+  min-height: 15px;
+}
+
+.stats-years-label {
+  padding-right: 10px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 15px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-years-row.chosen .stats-years-label {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.stats-years-dots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 3px;
+  min-height: 15px;
+  padding: 2px 0 2px 10px;
+  border-left: 1px solid var(--line);
+}
+
+.stats-years-down .stats-dot {
+  --dot: 11px;
+  --dot-gap: 2px;
+}
+
+@media (min-width: 600px) {
+  .stats-years-row,
+  .stats-years-dots,
+  .stats-years-label {
+    min-height: 19px;
+    line-height: 19px;
+  }
+
+  .stats-years-down .stats-dot {
+    --dot: 14px;
+  }
+}
+
+.stats-dot.chosen {
+  transform: scale(1.7);
+  box-shadow: 0 0 0 1.5px var(--bg), 0 0 0 2.5px var(--ink);
+  position: relative;
+  z-index: 1;
+}
+
+.stats-flip {
+  position: absolute;
+  z-index: 40;
+  left: 50%;
+  width: min(100% - 24px, 400px);
+  padding: 14px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  transform: translateX(-50%);
+  animation: stats-flip-in 160ms var(--fast-out-slow-in);
+}
+
+@keyframes stats-flip-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(6px) scale(0.97);
+  }
+}
+
+.stats-flip-track {
+  display: flex;
+  gap: 0;
+  height: 132px;
+  align-items: center;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  padding: 0 calc(50% - 33px);
+}
+
+.stats-flip-track::-webkit-scrollbar {
+  display: none;
+}
+
+.stats-flip.holding .stats-flip-track {
+  scroll-snap-type: none;
+}
+
+.stats-flip-item {
+  position: relative;
+  flex: 0 0 66px;
+  display: flex;
+  justify-content: center;
+  scroll-snap-align: center;
+  transform-origin: 50% 50%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.stats-flip-item .cover {
+  width: 64px;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  border-radius: 3px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18), 0 4px 10px rgba(0, 0, 0, 0.12);
+}
+
+.stats-flip-item .cover.placeholder {
+  padding: 8% 8% 8% 12%;
+  font-size: 7px;
+}
+
+.stats-flip-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 10px 18px 0;
+  color: inherit;
+  text-align: center;
+  text-decoration: none;
+}
+
+.stats-flip-text strong {
+  overflow: hidden;
+  font-family: var(--serif);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stats-flip-text .muted {
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* The tip over what the pointer is on. */
 .stats-tip {
   position: absolute;

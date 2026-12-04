@@ -12,7 +12,9 @@ import { resetCoverChoices } from './ai-covers.js';
 import { Notice, PhpMissingNotice, Snackbar } from './common.js';
 import { ChromeContext, openSettingsAt } from './chrome.js';
 import { BookView } from './book.js';
-import { LibraryView, booksBeingRead, forgetLibraryPlace, forgetSeriesHome, libraryNeighbours, returningFrom } from './library.js';
+import {
+  LibraryView, booksBeingRead, cameFromStats, forgetLibraryPlace, forgetSeriesHome, libraryNeighbours, returningFrom,
+} from './library.js';
 import { DuplicatesDialog, UploadPanel } from './import.js';
 import { useShortcutsList } from './shortcuts.js';
 
@@ -21,13 +23,18 @@ const PAGES = ['library', 'stats', 'settings', 'trash', 'covers', 'conversations
 // Secondary pages are loaded on demand so opening the library does not parse Settings, Updates, Covers or Trash.
 const lazyViews = { stats: null, settings: null, trash: null, covers: null, conversations: null };
 let resetSettings = null;
+let resetStats = null;
 const lazyLoaders = {
   settings: () => import('./settings.js').then((m) => {
     lazyViews.settings = m.SettingsView;
     resetSettings = m.resetSettingsSection;
     return m.SettingsView;
   }),
-  stats: () => import('./stats.js').then((m) => { lazyViews.stats = m.StatsView; return m.StatsView; }),
+  stats: () => import('./stats.js').then((m) => {
+    lazyViews.stats = m.StatsView;
+    resetStats = m.forgetStats;
+    return m.StatsView;
+  }),
   trash: () => import('./trash.js').then((m) => { lazyViews.trash = m.TrashView; return m.TrashView; }),
   covers: () => import('./covers.js').then((m) => { lazyViews.covers = m.CoversView; return m.CoversView; }),
   conversations: () => import('./conversations.js').then((m) => { lazyViews.conversations = m.ConversationsView; return m.ConversationsView; }),
@@ -193,6 +200,7 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
       resetCoverChoices();
       resetConversations();
       resetSettings?.();
+      resetStats?.();
     };
   }, []);
 
@@ -222,6 +230,10 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
       if (shown.current.page === 'book' && (next.page === 'library' || next.page === 'series')) returningFrom(shown.current.id);
       // A book opened from another screen goes back to the library, not to a series seen before.
       if (next.page !== 'book' && next.page !== 'library' && next.page !== 'series') forgetSeriesHome();
+      // A book or a series opened from the statistics goes back there (and to the place there it was opened from)
+      // while the way goes through books, series and covers; the library or another screen ends that.
+      if (shown.current.page === 'stats' && (next.page === 'book' || next.page === 'series')) cameFromStats(true);
+      else if (!['book', 'series', 'covers', 'stats'].includes(next.page)) cameFromStats(false);
       navigate(routeDirection(shown.current, next), () => setRoute(next));
     };
     window.addEventListener('hashchange', update);

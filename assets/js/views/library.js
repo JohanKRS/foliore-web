@@ -110,6 +110,7 @@ export function forgetLibraryPlace() {
   rememberedScroll = 0;
   seriesPlace = { series: null, scroll: 0 };
   homeSeries = null;
+  fromStats = false;
   placeEpoch += 1;
   savePlace(0);
 }
@@ -348,16 +349,37 @@ function libraryEntries(books, options, words, held = null, series = null) {
 const booksOf = (entries) => entries.flatMap((entry) => (entry.book ? [entry.book] : entry.series.books));
 const idsOf = (entry) => (entry.book ? [entry.book.id] : entry.series.books.map((book) => book.id));
 
-// Where a book's page goes back to: the library, or the series whose screen it was opened from.
+// Where a book's page goes back to: the library, the series whose screen it was opened from, or the
+// statistics, when the book or its series was opened there.
 let homeSeries = null;
+let fromStats = false;
 
 export function libraryHome() {
-  return homeSeries === null ? '#/library' : seriesHref(homeSeries);
+  if (homeSeries !== null) return seriesHref(homeSeries);
+  return fromStats ? '#/stats' : '#/library';
+}
+
+/** Where a series' screen goes back to: the statistics when it was opened there, else the library. */
+function seriesBack() {
+  return fromStats ? '#/stats' : '#/library';
 }
 
 /** Leaving the library for another screen: a book opened from there goes back to the library. */
 export function forgetSeriesHome() {
   homeSeries = null;
+}
+
+/**
+ * A book or a series opened from the statistics (true) goes back there, with the page where it was
+ * left (see stats.js), until a screen other than the books, their covers and the statistics is opened (false).
+ */
+export function cameFromStats(value) {
+  fromStats = value;
+}
+
+/** Whether the statistics are being opened again from a book or a series opened there. */
+export function backToStats() {
+  return fromStats;
 }
 
 /**
@@ -1012,7 +1034,8 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
         requestAnimationFrame(() => searchInput.current?.select());
         return;
       }
-      // Esc stops choosing books, then closes the search; on a series' screen, goes back to the library.
+      // Esc stops choosing books, then closes the search; on a series' screen, goes back to the library
+      // (or to the statistics, where the series was opened).
       if (event.key === 'Escape') {
         if (latest.current.batch) {
           event.preventDefault();
@@ -1023,7 +1046,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
           setQuery('');
         } else if (!shelf) {
           event.preventDefault();
-          location.hash = '#/library';
+          location.hash = seriesBack();
         }
         return;
       }
@@ -1375,7 +1398,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
   return html`
     <${TopChrome} title=${shelf ? 'Foliore' : seriesName} page=${shelf ? 'library' : 'series'} actions=${shelf ? headerActions : null}
       lead=${wide && shelf ? searchField : null} selection=${selection || null} search=${(shelf && search) || null}
-      backHref=${shelf ? null : '#/library'} />
+      backHref=${shelf ? null : seriesBack()} />
     <section class="page-body library">
       <input ref=${fileInput} type="file" multiple accept=".epub,.mobi,.azw3,application/epub+zip,application/x-mobipocket-ebook,application/vnd.amazon.ebook" class="visually-hidden"
         tabindex="-1" aria-hidden="true" onChange=${filesChosen} />

@@ -8,7 +8,7 @@ import { test } from 'node:test';
 
 process.env.TZ = 'America/Sao_Paulo';
 const source = readFileSync(new URL('../../assets/js/stats-model.js', import.meta.url), 'utf8');
-const { libraryStats, publishedYear, dayKey, shiftDay, finishedOn } = await import(`data:text/javascript,${encodeURIComponent(source)}`);
+const { libraryStats, publishedYear, dayKey, shiftDay, finishedOn, yearRows } = await import(`data:text/javascript,${encodeURIComponent(source)}`);
 
 const at = (year, month, day, hour = 12, minute = 0) => new Date(year, month - 1, day, hour, minute).getTime();
 const hour = (ms) => Math.floor(ms / 3_600_000);
@@ -124,4 +124,30 @@ test('the year published, and the calendar days whatever the clock changes', () 
   } finally {
     process.env.TZ = 'America/Sao_Paulo';
   }
+});
+
+test('the years of publication down a phone: rows of a year or a few, round years named', () => {
+  const entries = (years) => years.map((year, i) => ({ year, book: { id: String(i) } }));
+
+  // Thirty years: a row each, named every five.
+  const recent = yearRows(entries([1995, 2001, 2001, 2024]));
+  assert.equal(recent.length, 30);
+  assert.equal(recent[0].start, 1995);
+  assert.deepEqual(recent.filter((row) => row.label).map((row) => row.start), [1995, 2000, 2005, 2010, 2015, 2020]);
+  assert.deepEqual(recent[6].entries.map((entry) => entry.index), [1, 2]);
+  assert.equal(recent[29].entries[0].index, 3);
+
+  // Two centuries: a row for each decade, named every fifty years, each book in its decade.
+  const old = yearRows(entries([1813, 1818, 1925, 2024]));
+  assert.equal(old.length, 22);
+  assert.equal(old[0].start, 1810);
+  assert.deepEqual(old[0].entries.map((entry) => entry.index), [0, 1]);
+  assert.deepEqual(old.filter((row) => row.label).map((row) => row.start), [1850, 1900, 1950, 2000]);
+  assert.equal(old.find((row) => row.start === 1920).entries[0].year, 1925);
+
+  // From antiquity: still a short chart.
+  const ancient = yearRows(entries([-750, 1605, 2020]));
+  assert.ok(ancient.length <= 36);
+  assert.equal(ancient.reduce((sum, row) => sum + row.entries.length, 0), 3);
+  assert.ok(ancient[0].start <= -750);
 });
