@@ -1070,6 +1070,12 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
     setSelected((current) => new Set([...current].filter((id) => ids.has(id))));
   }, [books]);
 
+  // The choosing ends with its last book, however it goes (its marker, Shift, the select-all button,
+  // books removed elsewhere): the bars of the choosing are there only while a book is chosen.
+  useLayoutEffect(() => {
+    if (batch && selected.size === 0) endBatch();
+  }, [batch, selected]);
+
   function changeOptions(next) {
     if (next.reading !== options.reading || next.series !== options.series) setHeld(null);
     setOptions(next);
