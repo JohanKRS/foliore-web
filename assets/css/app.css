@@ -5187,41 +5187,60 @@ a.tile.away .tile-text {
 }
 
 /*
- * Under a mouse, five stars on the cover's foot give the rating from the
- * library. They sit beside the book's link, over its cover, in the same cell.
+ * Under a mouse, the cover's foot gives the rating from the library (five
+ * stars, with Show › Rating) and marks the book read or not read (the ✓ at its
+ * end). It sits beside the book's link, over its cover, in the same cell.
  */
 .tile-item > .tile {
   grid-column: 1;
   grid-row: 1 / span 2;
 }
 
-.tile-item > .tile-rate {
+.tile-item > .tile-hover {
   display: none;
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .tile-item > .tile-rate {
+  .tile-item > .tile-hover {
     grid-column: 1;
     grid-row: 1;
     align-self: end;
     z-index: 1;
     display: flex;
-    justify-content: center;
-    padding: 18px 4px 6px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2px;
+    min-width: 0;
+    padding: 18px 4px 4px;
     border-radius: 0 0 6px 6px;
     background: linear-gradient(to top, rgba(17, 20, 17, 0.62), rgba(17, 20, 17, 0));
     opacity: 0;
     transition: opacity 140ms var(--fast-out-slow-in);
   }
 
-  .tile-item:hover > .tile-rate,
-  .tile-rate:focus-within {
+  /* Without the stars, only the ✓ in the corner, on a round shade of its own. */
+  .tile-item > .tile-hover.read-only {
+    justify-content: flex-end;
+    padding: 0 6px 6px;
+    background: none;
+    pointer-events: none;
+  }
+
+  .tile-item:hover > .tile-hover,
+  .tile-hover:focus-within {
     opacity: 1;
   }
 
+  .tile-rate {
+    display: flex;
+    min-width: 0;
+  }
+
   .tile-rate .rating-star {
+    flex: 0 1 24px;
+    min-width: 0;
     width: 24px;
-    height: 24px;
+    height: 28px;
     color: rgba(255, 251, 244, 0.5);
   }
 
@@ -5233,6 +5252,45 @@ a.tile.away .tile-text {
     width: 18px;
     height: 18px;
     filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35));
+  }
+
+  .tile-read {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    color: rgba(255, 251, 244, 0.6);
+    cursor: pointer;
+    pointer-events: auto;
+    transition: color 120ms var(--fast-out-slow-in), background-color 120ms var(--fast-out-slow-in);
+  }
+
+  .tile-hover.read-only .tile-read {
+    background: rgba(17, 20, 17, 0.45);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  }
+
+  .tile-read .icon {
+    width: 21px;
+    height: 21px;
+    filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35));
+  }
+
+  .tile-read:hover {
+    color: #fffbf4;
+  }
+
+  .tile-read.on {
+    color: #9fd3a8;
+  }
+
+  .tile-read.on:hover {
+    color: #c4e6ca;
   }
 }
 

@@ -568,11 +568,12 @@ function TileTitle({ text, done }) {
  * marker on its cover that appears under the mouse; clicking the marker, or the
  * book with Ctrl, Cmd or Shift, starts selecting. While selecting, the book is a
  * toggle button and the marker shows whether it is chosen. With Show › Rating,
- * its rating is at the end of the author's line and, under a mouse, five stars
- * on the cover's foot give it from here (beside the link, not inside it).
+ * its rating is at the end of the author's line. Under a mouse, the cover's
+ * foot gives the rating from here (with Show › Rating) and marks the book read
+ * or not read, beside the link, not inside it. done: read, as the tile shows it.
  */
 const BookTile = memo(function BookTile({
-  book, showTitle, showAuthor, showSeries, showRating, rating, inSeries = false, batch, selected, away, onPick, onRate,
+  book, showTitle, showAuthor, showSeries, showRating, rating, done, inSeries = false, batch, selected, away, onPick, onRate, onFinish,
 }) {
   const badge = gridBadge(book);
   const percent = readPercent(book);
@@ -593,7 +594,7 @@ const BookTile = memo(function BookTile({
       <span class="tile-check" aria-hidden="true" title=${batch ? undefined : t('library.selectBook')}></span>
     </span>
     <span class=${`tile-text ${showText ? '' : 'bare'}`}>
-      ${showTitle && html`<${TileTitle} text=${book.title} done=${isFinished(book)} />`}
+      ${showTitle && html`<${TileTitle} text=${book.title} done=${done} />`}
       ${stars
         ? html`<span class="tile-author-row">
             <span class="tile-author">${showAuthor ? authorsLabel(book.authors) : ''}</span>${stars}
@@ -611,8 +612,16 @@ const BookTile = memo(function BookTile({
         : html`<a class=${`tile ${away ? 'away' : ''}`} href=${`#/book/${encodeURIComponent(book.id)}`} onClick=${link} onKeyDown=${key}
             onPointerDown=${(event) => { if (event.button === 0) prefetchDetails(book.id); }}
             title=${away ? t('offline.notKept') : undefined}>${inner}</a>`}
-      ${showRating && !batch && html`
-        <${RatingInput} className="tile-rate" value=${rating || null} focusable=${false} onChange=${(value) => onRate(book.id, value)} />`}
+      ${!batch && html`
+        <div class=${`tile-hover ${showRating ? '' : 'read-only'}`}>
+          ${showRating && html`
+            <${RatingInput} className="tile-rate" value=${rating || null} focusable=${false} onChange=${(value) => onRate(book.id, value)} />`}
+          <button type="button" class=${`tile-read ${done ? 'on' : ''}`} tabIndex="-1" aria-pressed=${done}
+            aria-label=${t(done ? 'book.markUnread' : 'book.markRead')} title=${t(done ? 'book.markUnread' : 'book.markRead')}
+            onClick=${(event) => { event.preventDefault(); event.stopPropagation(); onFinish(book.id, !done); }}>
+            <span class=${`icon ${done ? 'icon-done' : 'icon-done-outline'}`} aria-hidden="true"></span>
+          </button>
+        </div>`}
     </li>`;
 });
 
@@ -882,6 +891,8 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
   const [sharing, setSharing] = useState(null);
   // Ratings just given from the library, shown until the list brings them back.
   const [rated, setRated] = useState(() => new Map());
+  // Books just marked read (true) or not read (false) from the library, shown so until the list brings them back.
+  const [marked, setMarked] = useState(() => new Map());
   const ai = useAiStatus();
   const wide = useWide();
   const reload = useRef(onReload);
@@ -895,6 +906,27 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
       setNotice({ tone: 'danger', text: errorText(failure) });
     } finally {
       setRated((current) => {
+        const next = new Map(current);
+        next.delete(id);
+        return next;
+      });
+    }
+  }, []);
+  /**
+   * Marks one book read, or not read (its progress and place go), from its
+   * cover's foot. It stays in the grid, as books marked while choosing do,
+   * even if the reading filter would now leave it out.
+   */
+  const finish = useCallback(async (id, finished) => {
+    setHeld((current) => new Set([...(current || []), id]));
+    setMarked((current) => new Map(current).set(id, finished));
+    try {
+      await markFinished([id], finished);
+      await reload.current();
+    } catch (failure) {
+      setNotice({ tone: 'danger', text: errorText(failure) });
+    } finally {
+      setMarked((current) => {
         const next = new Map(current);
         next.delete(id);
         return next;
@@ -1419,8 +1451,9 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
                   <${BookTile} key=${entry.key} book=${entry.book} showTitle=${options.showTitle} showAuthor=${options.showAuthor}
                     showSeries=${options.showSeries} showRating=${options.showRating}
                     rating=${rated.has(entry.book.id) ? rated.get(entry.book.id) : entry.book.rating ?? null}
+                    done=${marked.has(entry.book.id) ? marked.get(entry.book.id) : isFinished(entry.book)}
                     inSeries=${!shelf} batch=${batch} selected=${selected.has(entry.book.id)}
-                    away=${kept !== null && !kept.has(entry.book.id)} onPick=${pick} onRate=${rate} />`
+                    away=${kept !== null && !kept.has(entry.book.id)} onPick=${pick} onRate=${rate} onFinish=${finish} />`
                 : html`
                   <${StackTile} key=${entry.key} entry=${entry} showTitle=${options.showTitle} showAuthor=${options.showAuthor}
                     showSeries=${options.showSeries} batch=${batch} selected=${entry.series.books.every((book) => selected.has(book.id))}
