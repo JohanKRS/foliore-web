@@ -4,12 +4,16 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-04
+
 ### Added
 
 - **Search metadata on several books at once.** Edit on several books has **Search metadata** too (first in Data without an AI key, in the buttons' line with one): each book is searched in the open catalogues, two at a time, with its best result ready, another result to choose and the fields it changes on request. The fields ticked at the top, the same for every book, go into the fields of the books ticked; a ticked cover replaces the book's cover right away, as with one book.
 
 ### Changed
 
+- **Library and Foliore bring the library home.** On the library, **Library** (in the header on a computer, the bottom bar on a phone) and the **Foliore** logo clear the search and go back to the top of the whole library; on a phone and an upright tablet, a tap on the title **Foliore** goes to the top too. From another screen they go back to the library as it was left, search included, and a second tap clears it.
+- **The AI's ✦ is in the header on a phone and an upright tablet,** before the screen's actions (on a book's page, where the title's balance was), with its progress ring and the dot for something new; it opens Conversations in a sheet that Back, Esc or a tap outside closes. The small bar over the bottom bar is gone.
 - **The AI's year is the year a book was first published,** in its original language, never this edition's, a reprint's or a translation's (Dom Casmurro is 1899): on one book, on several, in their conversation and in the MCP connector's metadata standard.
 
 ### Fixed
