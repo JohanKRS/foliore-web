@@ -2383,6 +2383,10 @@ button.ghost:hover {
     background: var(--chrome);
     backdrop-filter: blur(24px) saturate(1.1);
     -webkit-backdrop-filter: blur(24px) saturate(1.1);
+  }
+
+  /* Named only while the screen changes, as the phone's bar is: the glass around the book (::before) would see nothing behind it otherwise. */
+  :root[data-navigation] .footer-strip {
     view-transition-name: fl-footer;
   }
 }
@@ -2701,6 +2705,150 @@ button.ghost:hover {
 
 .footer-version {
   white-space: nowrap;
+}
+
+/*
+ * Continue reading, in the strip on a computer: the book being read at the
+ * strip's left edge, in line with the grid. Its cover, 30 by 44, stands with
+ * its head 15 px over the hairline, and the strip rises around it as the
+ * phone's bar does around its book (see .nav-medal): a rim of the strip's
+ * glass 5 px around the cover, round at the top and curving into the strip
+ * at its foot, with the hairline going up and over it. Then a quiet Continue
+ * reading and, along much of the strip, how far the book was read.
+ */
+.footer-continue {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  max-width: var(--footer-continue, 820px);
+  height: 100%;
+  padding-left: 42px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.footer-medal {
+  position: absolute;
+  left: 0;
+  bottom: 5px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 44px;
+  overflow: hidden;
+  border-radius: 2.5px;
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 16%);
+}
+
+.footer-medal.has-cover {
+  background: var(--surface-variant);
+}
+
+.footer-medal img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.footer-medal .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.footer-continue-label {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 10px 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--accent);
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 120ms var(--fast-out-slow-in), border-color 120ms var(--fast-out-slow-in);
+}
+
+.footer-continue-label .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.footer-continue:hover .footer-continue-label,
+.footer-continue:focus-visible .footer-continue-label {
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.footer-progress {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.footer-progress-track {
+  flex: 1;
+  min-width: 40px;
+  height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--brass) calc(var(--read, 0) * 100%), color-mix(in srgb, var(--line) 85%, transparent) 0);
+}
+
+.footer-percent {
+  min-width: 3ch;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.footer-strip.has-medal {
+  background: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.footer-strip.has-medal::before {
+  content: '';
+  position: absolute;
+  inset: -20px 0 0;
+  z-index: -1;
+  background: var(--chrome);
+  backdrop-filter: blur(24px) saturate(1.1);
+  -webkit-backdrop-filter: blur(24px) saturate(1.1);
+  -webkit-mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 52 21'%3E%3Cpath d='M0 20h.5A5.5 5.5 0 0 0 6 14.5V7a7 7 0 0 1 7-7h26a7 7 0 0 1 7 7v7.5a5.5 5.5 0 0 0 5.5 5.5h.5v1H0z'/%3E%3C/svg%3E") left 17px top / 52px 21px no-repeat,
+    linear-gradient(#000, #000) left bottom / 100% calc(100% - 20px) no-repeat;
+  mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 52 21'%3E%3Cpath d='M0 20h.5A5.5 5.5 0 0 0 6 14.5V7a7 7 0 0 1 7-7h26a7 7 0 0 1 7 7v7.5a5.5 5.5 0 0 0 5.5 5.5h.5v1H0z'/%3E%3C/svg%3E") left 17px top / 52px 21px no-repeat,
+    linear-gradient(#000, #000) left bottom / 100% calc(100% - 20px) no-repeat;
+  pointer-events: none;
+}
+
+.footer-strip.has-medal .bar-line {
+  --hairline: color-mix(in srgb, var(--line) 58%, transparent);
+  position: relative;
+  background: linear-gradient(to right, var(--hairline) 17px, transparent 0, transparent 69px, var(--hairline) 0);
+}
+
+.footer-strip.has-medal .bar-line::before {
+  content: '';
+  position: absolute;
+  left: 17px;
+  bottom: 0;
+  width: 52px;
+  height: 21px;
+  background: var(--hairline);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 52 21'%3E%3Cpath d='M0 20.5h.5a6 6 0 0 0 6-6V7A6.5 6.5 0 0 1 13 .5h26A6.5 6.5 0 0 1 45.5 7v7.5a6 6 0 0 0 6 6h.5' fill='none' stroke='%23000'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 52 21'%3E%3Cpath d='M0 20.5h.5a6 6 0 0 0 6-6V7A6.5 6.5 0 0 1 13 .5h26A6.5 6.5 0 0 1 45.5 7v7.5a6 6 0 0 0 6 6h.5' fill='none' stroke='%23000'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
 }
 
 /*
@@ -4793,136 +4941,6 @@ a.tile.away .tile-text {
 
 .badge.danger {
   --tint: var(--danger);
-}
-
-/*
- * Continue reading, on a computer: the books being read, the last one or the
- * last two side by side, above the grid and as wide as it. The phone has the
- * book being read in its bottom bar instead.
- */
-.continue-shelf {
-  display: grid;
-  grid-template-columns: repeat(var(--shelf, 1), minmax(0, 1fr));
-  gap: 28px;
-  margin: 0 0 28px;
-}
-
-.continue-card {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  min-width: 0;
-  padding: 14px 18px 14px 14px;
-  border: 1px solid color-mix(in srgb, var(--line) 50%, transparent);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--surface-variant) 55%, transparent);
-  color: inherit;
-  text-decoration: none;
-  transition: background-color 120ms var(--fast-out-slow-in);
-}
-
-.continue-card:hover {
-  background: color-mix(in srgb, var(--surface-variant) 85%, transparent);
-}
-
-.continue-cover {
-  position: relative;
-  display: block;
-  flex: none;
-  width: 54px;
-  height: 80px;
-  overflow: hidden;
-  border-radius: 3px;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 20%);
-}
-
-.continue-cover .cover {
-  display: flex;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.continue-cover .cover.placeholder {
-  padding: 8px;
-}
-
-.continue-cover .placeholder-title {
-  font-size: 9px;
-  line-height: 1.15;
-}
-
-.continue-cover .placeholder-author {
-  display: none;
-}
-
-.continue-text {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-
-.continue-title {
-  overflow: hidden;
-  color: var(--ink);
-  font-family: var(--serif);
-  font-size: 22px;
-  font-weight: 500;
-  line-height: 1.15;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.continue-author {
-  overflow: hidden;
-  color: var(--muted);
-  font-size: 14px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.continue-progress {
-  width: min(220px, 100%);
-  height: 4px;
-  margin-top: 8px;
-  border-radius: 2px;
-  background: linear-gradient(to right, var(--brass) calc(var(--read, 0) * 100%), color-mix(in srgb, var(--line) 70%, transparent) 0);
-}
-
-.continue-go {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 0 18px;
-  border-radius: 999px;
-  background: var(--accent);
-  color: var(--on-accent);
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.continue-go .icon {
-  width: 20px;
-  height: 20px;
-}
-
-/* Two side by side in a narrower window: the button keeps only its icon. */
-@media (max-width: 1099px) {
-  .continue-shelf.two .continue-go {
-    padding: 0 11px;
-  }
-
-  .continue-shelf.two .continue-go .continue-go-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-  }
 }
 
 /*

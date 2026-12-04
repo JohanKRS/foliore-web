@@ -475,39 +475,6 @@ export function booksBeingRead(books) {
 }
 
 /**
- * Continue reading, on a computer: the book read last or, when more than one
- * is being read, the last two side by side, each opening the reader where it
- * was left. The phone has the book being read in its bottom bar instead.
- */
-function ContinueShelf({ books }) {
-  const shown = booksBeingRead(books).slice(0, 2);
-  if (!shown.length) return null;
-  return html`
-    <div class=${`continue-shelf ${shown.length > 1 ? 'two' : ''}`} style=${{ '--shelf': shown.length }}>
-      ${shown.map((book) => {
-        const fraction = typeof book.reading.fraction === 'number' ? Math.min(1, Math.max(0, book.reading.fraction)) : null;
-        const percent = fraction === null ? null : Math.floor(fraction * 100);
-        const author = authorsLabel(book.authors);
-        return html`
-          <a key=${book.id} class="continue-card" href=${`index.php?read=${encodeURIComponent(book.id)}`}
-            aria-label=${t('book.continueTitle', { title: book.title })}>
-            <span class="continue-cover">
-              <${Cover} title=${book.title} authors=${book.authors} src=${coverUrl(book.id, book.cover)} toneKey=${book.id} />
-            </span>
-            <span class="continue-text">
-              <span class="continue-title">${book.title}</span>
-              <span class="continue-author">${[author, percent !== null && t('reader.percent', { percent })].filter(Boolean).join(' · ')}</span>
-              ${fraction !== null && html`<span class="continue-progress" style=${{ '--read': fraction }} aria-hidden="true"></span>`}
-            </span>
-            <span class="continue-go" aria-hidden="true">
-              <span class="icon icon-read"></span><span class="continue-go-label">${t('book.continueReading')}</span>
-            </span>
-          </a>`;
-      })}
-    </div>`;
-}
-
-/**
  * The share of the book read here, as a whole percent; 0 hides the bar, as in
  * the app. A book read has its ✓ instead, until it is opened again.
  */
@@ -1360,7 +1327,6 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
       ${books && books.length === 0 && html`<${EmptyLibrary} onPick=${pickFiles} />`}
 
       ${hasBooks && html`
-        ${wide && shelf && !batch && !searchOpen && html`<${ContinueShelf} books=${books} />`}
         ${filters.length > 0 && html`
           <p class="filters-line">
             ${t('library.filteredBy', { filters: filters.join(', ') })}
