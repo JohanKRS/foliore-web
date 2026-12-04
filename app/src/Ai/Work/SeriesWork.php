@@ -30,6 +30,8 @@ final class SeriesWork extends Work
             'plans' => [],
             'models' => [],
             'research' => [],
+            // Started over by the person: every book is researched again, not taken from what was kept.
+            'researchAgain' => ($data['anew'] ?? false) === true,
             'chat' => null,
             'counters' => ['set' => 0, 'message' => 0],
             'error' => null,
@@ -214,7 +216,8 @@ final class SeriesWork extends Work
         switch ($item['type']) {
             case 'research':
                 $book = self::book($state, $item['book']);
-                return self::lenient(static fn (): array => ['brief' => $ask('ai/cover-brief', ['id' => $book['id'], 'metadata' => $book['metadata'], 'uiLanguage' => $state['language']])['brief'] ?? null],
+                $again = ($state['researchAgain'] ?? false) === true ? ['again' => true] : [];
+                return self::lenient(static fn (): array => ['brief' => $ask('ai/cover-brief', ['id' => $book['id'], 'metadata' => $book['metadata'], 'uiLanguage' => $state['language']] + $again)['brief'] ?? null],
                     ['brief' => null]);
             case 'themes':
                 $set = self::set($state, $item['sets'][0]);

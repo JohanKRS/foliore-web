@@ -145,7 +145,7 @@ export function InsecureNotice({ state }) {
  * when dismissable, a click outside call onClose. An aside (the conversation
  * with the AI) goes beside the body.
  */
-export function Dialog({ title, onClose, children, className = '', dismissable = true, aside = null }) {
+export function Dialog({ title, onClose, children, className = '', dismissable = true, aside = null, actions = null }) {
   const ref = useRef(null);
   const titleId = useId();
   useEffect(() => {
@@ -164,9 +164,18 @@ export function Dialog({ title, onClose, children, className = '', dismissable =
       <div class="dialog-body">
         <header class="dialog-header">
           <h2 id=${titleId}>${title}</h2>
-          <button type="button" class="icon-button" aria-label=${t('action.close')} onClick=${onClose}>
-            <span class="icon icon-close" aria-hidden="true"></span>
-          </button>
+          ${actions
+            ? html`
+              <span class="dialog-header-actions">
+                ${actions}
+                <button type="button" class="icon-button" aria-label=${t('action.close')} onClick=${onClose}>
+                  <span class="icon icon-close" aria-hidden="true"></span>
+                </button>
+              </span>`
+            : html`
+              <button type="button" class="icon-button" aria-label=${t('action.close')} onClick=${onClose}>
+                <span class="icon icon-close" aria-hidden="true"></span>
+              </button>`}
         </header>
         ${children}
       </div>

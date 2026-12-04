@@ -10,12 +10,12 @@ import { authorsLabel, coverUrl, seriesLabel } from '../format.js';
 import { loadDetails, rememberDetails } from '../books.js';
 import { ChoiceGroup, Dialog } from './common.js';
 import { Cover } from './library.js';
-import { AiChat, ChatTabs, useChatBeside } from './ai-chat.js';
+import { AiChat, ChatTabs, NewChatButton, useChatBeside } from './ai-chat.js';
 import {
   AiDataNotice, AiError, AiWorking, MetadataNotes, PREVIEW_ROWS, StylePicks, useLibraryPicks, useMetadataNotes,
 } from './ai.js';
 import {
-  AppliedBadge, CountPicker, CoverStyle, ReviewLine, SeriesReferences, candidateUrl, myMessage, reviewLabel, styleOf,
+  AppliedBadge, CountPicker, CoverStyle, NO_STYLE, ReviewLine, SeriesReferences, candidateUrl, myMessage, reviewLabel, styleOf,
   useCoverChoices, useSeriesReferences,
 } from './ai-covers.js';
 import { Lightbox, ZoomButton } from './lightbox.js';
@@ -640,7 +640,7 @@ export function AiSeriesCoversDialog({ books, conversationId = null, onDone, onC
   const sorted = useMemo(() => inSets(books), []);
   const sortedById = useMemo(() => new Map(sorted.map((book) => [book.id, book])), [sorted]);
   // The sets and the conversation are kept on the server, which plans, draws and answers while the dialog is closed.
-  const { conversation: kept, view, act, loading } = useConversation('series-covers', sorted.map((book) => book.id), { id: conversationId });
+  const { conversation: kept, view, act, restart, loading } = useConversation('series-covers', sorted.map((book) => book.id), { id: conversationId });
   // The books in the order the conversation began with: its first book is every set's model.
   const ordered = useMemo(() => (view ? view.bookIds.map((id) => sortedById.get(id)).filter(Boolean) : sorted), [view?.bookIds, sorted, sortedById]);
   const first = ordered[0];
@@ -718,6 +718,29 @@ export function AiSeriesCoversDialog({ books, conversationId = null, onDone, onC
     setMessage((now) => now || returned.text);
     if (returned.images.length) chatPasted.putBack(returned.images);
   }, [returned && returned.key]);
+
+  /**
+   * A new conversation, from nothing: no sets, the options empty, and the
+   * next sets start from a new research of every book. The one before stays
+   * on the Conversations page, with its sets.
+   */
+  function startOver() {
+    restart();
+    change(NO_STYLE);
+    pasted.take();
+    chatPasted.take();
+    references.choose([]);
+    setChosen(null);
+    setLeft(new Set());
+    setError(null);
+    setMessage('');
+    setSendError(null);
+    setUnread(0);
+    setTab('main');
+    setZoom(null);
+    opened.current = false;
+    said.current = null;
+  }
 
   /** What the person asked of the AI, sent to the server; a failure to send it shows. */
   async function send(action, data = {}) {
@@ -846,14 +869,17 @@ export function AiSeriesCoversDialog({ books, conversationId = null, onDone, onC
       }
     }
   }
+  // A conversation with something in it can be started over, once the AI is done and no cover is being saved.
+  const fresh = (sets.length > 0 || chat !== null) && html`<${NewChatButton} disabled=${working} onClick=${startOver} />`;
   const conversation = withChat && html`
-    <${AiChat} beside=${beside} empty=${t('ai.chatEmpty')} messages=${messages} sending=${busy === 'chat'}
+    <${AiChat} beside=${beside} head=${fresh} empty=${t('ai.chatEmpty')} messages=${messages} sending=${busy === 'chat'}
       canSend=${chat !== null && (!working || stoppable)} placeholder=${t('ai.chatPlaceholder')} error=${sendError || asError(view && view.chatError)}
       draft=${message} onDraft=${setMessage} onSend=${ask} onClose=${saving ? null : close} pasted=${chatPasted} open=${chat !== null}
       busy=${stoppable} onStop=${stop} />`;
 
   return html`
     <${Dialog} title=${t('aiBatch.coversTitle', { count: books.length })} onClose=${saving ? () => {} : close} dismissable=${false}
+      actions=${beside ? null : fresh}
       className=${`wide ai-cover-dialog ai-batch-dialog ${withChat && beside ? 'with-chat' : ''} ${onChatTab ? 'chat-open' : ''}`}
       aside=${withChat && beside ? conversation : null}>
       ${withChat && !beside && html`<${ChatTabs} value=${tab} onChange=${showTab} firstLabel=${t('ai.chatTabCovers')} unread=${unread} />`}

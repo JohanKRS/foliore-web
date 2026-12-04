@@ -10,7 +10,7 @@ import { api, apiUrl } from '../api.js';
 import { language, t } from '../i18n.js';
 import { ChoiceGroup, Dialog } from './common.js';
 import { AiDataNotice, AiError, AiWorking, FINAL_FAILURES, LibraryPicks, SourceSwitch, useLibraryPicks } from './ai.js';
-import { AiChat, ChatTabs, useChatBeside } from './ai-chat.js';
+import { AiChat, ChatTabs, NewChatButton, useChatBeside } from './ai-chat.js';
 import { asError, useConversation } from '../conversations.js';
 import { Lightbox, ZoomButton } from './lightbox.js';
 import { AddImageButton, MAX_PASTED, PastedImages, pasteHandlers, usePasted } from './pasted.js';
@@ -28,19 +28,26 @@ const TAGS = [
 ];
 const COUNTS = [1, 2, 3, 4];
 
-// The tags, notes, cohesion, numbering and counts stay as chosen while the page is open, for one book and for a series.
-const kept = { tags: [], notes: '', versions: 2, sets: 1, cohesion: 'collection', volumeNumbers: false };
+// The counts, cohesion and numbering stay as chosen while the page is open, for one book and for a series. The tags
+// and the notes start empty each time covers are opened, and again when a conversation is started over.
+const DEFAULT_CHOICES = { versions: 2, sets: 1, cohesion: 'collection', volumeNumbers: false };
+const kept = { ...DEFAULT_CHOICES };
+export const NO_STYLE = { tags: [], notes: '' };
 
 export function resetCoverChoices() {
-  Object.assign(kept, { tags: [], notes: '', versions: 2, sets: 1, cohesion: 'collection', volumeNumbers: false });
+  Object.assign(kept, DEFAULT_CHOICES);
   briefs.clear();
   keptScale = '1';
 }
 
+/** The person's choices for new covers, and change(what) to change some; change(NO_STYLE) empties the tags and notes. */
 export function useCoverChoices() {
-  const [choices, setChoices] = useState(() => ({ ...kept }));
+  const [choices, setChoices] = useState(() => ({ ...kept, ...NO_STYLE }));
   return [choices, (change) => {
-    Object.assign(kept, change);
+    const rest = { ...change };
+    delete rest.tags;
+    delete rest.notes;
+    Object.assign(kept, rest);
     setChoices((current) => ({ ...current, ...change }));
   }];
 }
@@ -275,7 +282,7 @@ const MAX_REFERENCES = 4;
 
 /** The library's covers of the other books of the series these books are in, and those the person chose. */
 export function useSeriesReferences(ids, seriesName) {
-  const picks = useLibraryPicks('covers', ids, seriesName);
+  const picks = useLibraryPicks('covers', ids, seriesName, [], { kept: false });
   return { ...picks, covers: picks.books };
 }
 
@@ -449,7 +456,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
   // The covers and the conversation are kept on the server, which draws and answers while the dialog is closed.
-  const { view, act, loading } = useConversation('covers', [bookId], { id: conversationId });
+  const { view, act, restart, loading } = useConversation('covers', [bookId], { id: conversationId });
   const options = view ? view.options : [];
   const chat = view ? view.chat : null;
   const drawing = view ? view.drawing : [];
@@ -522,6 +529,29 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
     setMessage((now) => now || returned.text);
     if (returned.images.length) chatPasted.putBack(returned.images);
   }, [returned && returned.key]);
+
+  /**
+   * A new conversation, from nothing: the options come back empty, and the
+   * next covers start from a new research. The one before stays on the
+   * Conversations page, with its covers.
+   */
+  function startOver() {
+    restart();
+    change(NO_STYLE);
+    pasted.take();
+    chatPasted.take();
+    references.choose([]);
+    setFollow(false);
+    choose('generate', null);
+    setError(null);
+    setMessage('');
+    setSendError(null);
+    setUnread(0);
+    setTab('main');
+    setZoom(null);
+    shownRound.current = null;
+    said.current = null;
+  }
 
   /**
    * New versions from the options, after the ones already drawn; the
@@ -686,15 +716,18 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
       }
     }
   }
+  // A conversation with something in it can be started over, once the AI and this dialog are done.
+  const fresh = mode === 'generate' && (options.length > 0 || chat !== null) && html`
+    <${NewChatButton} disabled=${working} onClick=${startOver} />`;
   const conversation = withChat && html`
-    <${AiChat} beside=${beside} empty=${t('ai.chatEmpty')} messages=${messages} sending=${aiBusy === 'chat'}
+    <${AiChat} beside=${beside} head=${fresh} empty=${t('ai.chatEmpty')} messages=${messages} sending=${aiBusy === 'chat'}
       canSend=${chat !== null && (!working || stoppable)} placeholder=${t('ai.chatPlaceholder')} error=${sendError || asError(view && view.chatError)}
       draft=${message} onDraft=${setMessage} onSend=${ask} onClose=${onClose} pasted=${chatPasted} open=${chat !== null}
       busy=${stoppable} onStop=${stop} />`;
   const onChatTab = withChat && !beside && tab === 'chat';
 
   return html`
-    <${Dialog} title=${title} onClose=${onClose}
+    <${Dialog} title=${title} onClose=${onClose} actions=${beside ? null : fresh}
       className=${`wide ai-cover-dialog ${withChat && beside ? 'with-chat' : ''} ${onChatTab ? 'chat-open' : ''}`}
       aside=${withChat && beside ? conversation : null}>
       ${withChat && !beside && html`<${ChatTabs} value=${tab} onChange=${showTab} firstLabel=${t('ai.chatTabCovers')} unread=${unread} />`}

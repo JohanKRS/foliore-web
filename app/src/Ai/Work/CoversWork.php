@@ -25,6 +25,8 @@ final class CoversWork extends Work
             'options' => [],
             'chat' => null,
             'research' => null,
+            // Started over by the person: the book is researched again, not taken from what was kept.
+            'researchAgain' => ($data['anew'] ?? false) === true,
             'drawing' => [],
             'counters' => ['number' => 0, 'round' => 0, 'message' => 0],
             'error' => null,
@@ -107,8 +109,9 @@ final class CoversWork extends Work
         switch ($item['type']) {
             case 'research':
                 // Without the research a cover is still drawn from the book's details.
-                return self::lenient(static function () use ($ask, $book, $state): array {
-                    $research = $ask('ai/cover-brief', $book + ['uiLanguage' => $state['language']]);
+                $again = ($state['researchAgain'] ?? false) === true && $state['research'] === null;
+                return self::lenient(static function () use ($ask, $book, $state, $again): array {
+                    $research = $ask('ai/cover-brief', $book + ['uiLanguage' => $state['language']] + ($again ? ['again' => true] : []));
                     return ['brief' => $research['brief'] ?? null, 'summary' => $research['summary'] ?? null];
                 }, ['brief' => null, 'summary' => null]);
             case 'themes':

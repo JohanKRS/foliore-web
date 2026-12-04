@@ -2,6 +2,16 @@
 
 All notable changes to Foliore Web are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Start a conversation about covers over.** The new-conversation button beside the conversation's close button (beside the dialog's own on a phone), in a book's AI covers and in a series' covers from Edit, goes back to empty options: the next covers start from a new research of the book, or of every book of the series, new themes and new sets. The conversation before stays on the Conversations page, with its covers and sets.
+
+### Changed
+
+- **AI covers open with the style tags, the notes and the library's covers unchosen** each time, and again after starting over; the number of versions or sets, the visual unity and the volume numbering stay as chosen.
+
 ## [0.18.0] - 2026-12-04
 
 ### Added

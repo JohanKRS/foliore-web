@@ -256,6 +256,7 @@
   "ai.zoomCount": "{number} / {total}",
   "ai.zoomPick": "これを選ぶ",
   "ai.chatTitle": "会話",
+  "ai.chatNew": "新しい会話",
   "ai.chatTabCovers": "表紙",
   "ai.chatEmpty": "表紙ができたら、ここで修正を頼めます。",
   "ai.chatPlaceholder": "修正を頼む：色、文字など…",

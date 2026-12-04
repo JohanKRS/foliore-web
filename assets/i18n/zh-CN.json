@@ -256,6 +256,7 @@
   "ai.zoomCount": "{number} / {total}",
   "ai.zoomPick": "选这张",
   "ai.chatTitle": "对话",
+  "ai.chatNew": "新对话",
   "ai.chatTabCovers": "封面",
   "ai.chatEmpty": "封面生成后，可在这里要求修改。",
   "ai.chatPlaceholder": "提出修改：颜色、字体等…",
