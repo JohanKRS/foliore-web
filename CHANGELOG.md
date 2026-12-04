@@ -6,6 +6,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ### Added
 
+- **Search metadata on several books at once.** Edit on several books has **Search metadata** too (first in Data without an AI key, in the buttons' line with one): each book is searched in the open catalogues, two at a time, with its best result ready, another result to choose and the fields it changes on request. The fields ticked at the top, the same for every book, go into the fields of the books ticked; a ticked cover replaces the book's cover right away, as with one book.
 - **The day a book was read, on its page.** Under the stars of a book read, **Read on …** says when its reading ended, or **Read, no date**; a tap gives the day, or **No date** takes it away. Statistics count the book on that day.
 
 ### Changed
