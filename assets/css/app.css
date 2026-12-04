@@ -5019,41 +5019,46 @@ a.tile.away .tile-text {
 }
 
 /*
- * A series in a stack (Organize, off by default): its first book in front, a
- * little narrower than a cover, and the next two fanned out behind it, as the
- * AI's list shows a series' covers.
+ * A series in a stack (Organize, off by default): its first book in front, as
+ * big as any cover, and the next two behind it, showing at its edges. Under
+ * the mouse they open out a little more.
  */
 .stack-cover {
   isolation: isolate;
 }
 
-/* The fan keeps within the column: 82% wide, tilted 4 degrees each way. */
 .stack-front {
   position: relative;
   z-index: 1;
   display: block;
-  width: 82%;
-  margin-inline: auto;
 }
 
 .stack-back {
   position: absolute;
-  bottom: 2%;
-  left: 9%;
-  width: 82%;
-  transform-origin: 50% 85%;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  transition: transform 240ms var(--fast-out-slow-in);
 }
 
+/* Mockup A: fanned from the bottom corners, as a hand of cards. */
 .stack-back.back-1 {
-  transform: translateX(-2%) rotate(-4deg);
+  transform-origin: 0 100%;
+  transform: rotate(-3deg);
 }
 
 .stack-back.back-2 {
-  transform: translateX(2%) rotate(4deg);
+  transform-origin: 100% 100%;
+  transform: rotate(3deg);
 }
 
 .stack-cover .cover {
   box-shadow: 0 1px 4px rgb(0 0 0 / 24%);
+}
+
+/* A thin edge keeps a dark cover behind from melting into a dark page. */
+.stack-back .cover {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--line) 70%, transparent), 0 1px 4px rgb(0 0 0 / 24%);
 }
 
 .tile.selected .stack-back .cover {
@@ -5061,23 +5066,68 @@ a.tile.away .tile-text {
 }
 
 /* Mockup B: the covers behind stand straight, a step up and to the right each. */
-html[data-stack='deck'] .stack-front {
-  width: 88%;
-  margin-inline: 0 auto;
-}
-
-html[data-stack='deck'] .stack-back {
-  bottom: 0;
-  left: 0;
-  width: 88%;
-}
-
 html[data-stack='deck'] .stack-back.back-1 {
-  transform: translate(6%, -3.5%);
+  transform: translate(4%, -2.7%);
 }
 
 html[data-stack='deck'] .stack-back.back-2 {
-  transform: translate(12%, -7%);
+  transform: translate(8%, -5.4%);
+}
+
+/* Mockup C: as in the AI's list, the front cover leaning right and the others leaning left behind it. */
+html[data-stack='conv'] .stack-front {
+  transform-origin: 50% 100%;
+  transform: rotate(2deg);
+  transition: transform 240ms var(--fast-out-slow-in);
+}
+
+html[data-stack='conv'] .stack-back.back-1 {
+  transform-origin: 0 100%;
+  transform: rotate(-1.5deg);
+}
+
+html[data-stack='conv'] .stack-back.back-2 {
+  transform-origin: 0 100%;
+  transform: rotate(-4deg);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html[data-stack='conv'] .tile:hover .stack-front,
+  html[data-stack='conv'] .tile:focus-visible .stack-front {
+    transform: rotate(3deg);
+  }
+
+  html[data-stack='conv'] .tile:hover .stack-back.back-1,
+  html[data-stack='conv'] .tile:focus-visible .stack-back.back-1 {
+    transform: rotate(-3deg);
+  }
+
+  html[data-stack='conv'] .tile:hover .stack-back.back-2,
+  html[data-stack='conv'] .tile:focus-visible .stack-back.back-2 {
+    transform: rotate(-6.5deg);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tile:hover .stack-back.back-1,
+  .tile:focus-visible .stack-back.back-1 {
+    transform: rotate(-6deg);
+  }
+
+  .tile:hover .stack-back.back-2,
+  .tile:focus-visible .stack-back.back-2 {
+    transform: rotate(6deg);
+  }
+
+  html[data-stack='deck'] .tile:hover .stack-back.back-1,
+  html[data-stack='deck'] .tile:focus-visible .stack-back.back-1 {
+    transform: translate(6%, -4.5%);
+  }
+
+  html[data-stack='deck'] .tile:hover .stack-back.back-2,
+  html[data-stack='deck'] .tile:focus-visible .stack-back.back-2 {
+    transform: translate(12%, -9%);
+  }
 }
 
 /* The toggle under the series' filter, a row of its own. */
