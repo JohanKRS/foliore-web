@@ -4021,16 +4021,6 @@ html:has(.sheet-layer) {
   margin-top: 5px;
 }
 
-@media (max-width: 839px) {
-  .dialog.cover-sheet {
-    width: 100vw;
-    max-width: 100vw;
-    margin: auto 0 0;
-    border-radius: 18px 18px 0 0;
-    padding-bottom: env(safe-area-inset-bottom);
-  }
-}
-
 @media (min-width: 840px) and (hover: hover), (min-width: 840px) and (orientation: landscape) {
   .covers-layout {
     grid-template-columns: minmax(0, 1fr) 340px;
@@ -5593,11 +5583,11 @@ a.tile.away .tile-text {
   max-height: calc(100dvh - 100% - var(--bottom-bar, 0px) - 24px);
 }
 
-.organize-pop .option-group {
+:is(.organize-pop, .organize-sheet) .option-group {
   margin-bottom: 14px;
 }
 
-.organize-pop legend {
+:is(.organize-pop, .organize-sheet) legend {
   margin-bottom: 6px;
   color: var(--muted);
   font-size: 13px;
@@ -5609,7 +5599,7 @@ a.tile.away .tile-text {
  * its chips as even as the words let them be. An order and its reverse keep
  * to one row (chip-pair).
  */
-.organize-pop .option-chips label {
+:is(.organize-pop, .organize-sheet) .option-chips label {
   flex: 1 1 0;
   min-width: auto;
   min-height: 34px;
@@ -5618,19 +5608,19 @@ a.tile.away .tile-text {
   white-space: nowrap;
 }
 
-.organize-pop .chip-pair {
+:is(.organize-pop, .organize-sheet) .chip-pair {
   display: flex;
   flex: 2 1 0;
   gap: 8px;
 }
 
-.organize-pop .chip-pair:has(> :only-child) {
+:is(.organize-pop, .organize-sheet) .chip-pair:has(> :only-child) {
   flex-grow: 1;
 }
 
 /* A very narrow screen may break a chip's words, rather than have it stick out. */
 @media (max-width: 370px) {
-  .organize-pop .option-chips label {
+  :is(.organize-pop, .organize-sheet) .option-chips label {
     min-width: 0;
     white-space: normal;
   }
@@ -12451,6 +12441,90 @@ a.stats-person:hover strong {
 }
 
 /*
+ * On a phone every dialog is a sheet that rises from the bottom, as the
+ * account's menu and the AI's list are (views/common.js, views/sheet.js): the
+ * screen's width, round at the top, with the handle, as tall as it needs up
+ * to just under the status bar; a longer one scrolls inside itself. Edit, the
+ * About pages and the conversations keep that height whatever their tab shows.
+ * They have the colour of the account's menu and the AI's list. The X goes:
+ * the handle, a tap outside, Back and the dialog's own buttons close it.
+ */
+@media (max-width: 839px) {
+  .dialog,
+  .dialog.small,
+  .dialog.wide,
+  .dialog.shortcuts {
+    /* The sheets' own colour, a step lighter than the page in the dark themes: what is drawn in the page's colour inside follows it. */
+    --bg: var(--surface);
+    width: 100vw;
+    max-width: 100vw;
+    max-height: calc(100dvh - var(--safe-top) - 24px);
+    margin: auto 0 0;
+    border-width: 1px 0 0;
+    border-radius: 22px 22px 0 0;
+    box-shadow: 0 -10px 32px rgb(0 0 0 / 18%);
+  }
+
+  .dialog.wide,
+  .dialog.chat-open {
+    height: calc(100dvh - var(--safe-top) - 24px);
+  }
+
+  .dialog[open]:not([data-swapped]) {
+    animation: sheet-rise 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+
+  .dialog[open]:not([data-swapped])::backdrop {
+    animation: sheet-fade 200ms ease-out both;
+  }
+
+  .dialog > .sheet-handle {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    flex: none;
+    margin: 0;
+    background: inherit;
+  }
+
+  .dialog > .sheet-handle + .dialog-body {
+    padding-top: 2px;
+  }
+
+  .dialog-body {
+    padding-bottom: calc(1.25rem + env(safe-area-inset-bottom));
+  }
+
+  .dialog .actions {
+    margin-bottom: calc(-1.25rem - env(safe-area-inset-bottom));
+    padding-bottom: calc(1.25rem + env(safe-area-inset-bottom));
+  }
+
+  .dialog-header .dialog-close {
+    display: none;
+  }
+
+  .dialog-header .dialog-header-actions:not(:has(> :not(.dialog-close))) {
+    display: none;
+  }
+
+  /* Organize: no title, as the AI's list has none; the choices start under the handle, and the library shows through as they change it. */
+  .dialog.organize-sheet::backdrop {
+    background: rgb(0 0 0 / 22%);
+    backdrop-filter: none;
+  }
+
+  .organize-sheet > .dialog-body {
+    padding: 4px 16px calc(2px + env(safe-area-inset-bottom));
+  }
+
+  .organize-sheet .organize-reset {
+    width: calc(100% + 32px);
+    margin: 0 -16px;
+    padding: 14px 16px;
+  }
+}
+
  * The conversation about the whole library (library-chat.js): on a computer a column at the right, under the header;
  * on a phone or an upright tablet a sheet from the bottom that fills the screen, dragged down by its handle to close.
  */

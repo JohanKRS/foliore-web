@@ -1,5 +1,6 @@
 import { assetUrl, html, useEffect, useId, useLayoutEffect, useRef, useState } from '../lib.js';
 import { LANGUAGES, errorText, t } from '../i18n.js';
+import { useSheetDrag } from './sheet.js';
 
 /** The name with the app's own icon (the "Day" launcher icon, as Settings shows it in the app). */
 export function Wordmark({ tag = 'h1' }) {
@@ -142,44 +143,61 @@ export function InsecureNotice({ state }) {
     : html`<${Notice} tone="warning" title=${t('security.httpTitle')}>${t('security.httpPublic')}<//>`;
 }
 
+// Below this width a dialog is a sheet that rises from the bottom, as the account's menu and the AI's list are.
+const SHEET = '(max-width: 839px)';
+// When the last dialog went away: one opened in the same moment takes its place (Edit's ways) and does not rise again.
+let lastClosed = -Infinity;
+
+/** True where dialogs (and small windows such as Organize) are sheets from the bottom: a phone. */
+export const sheetWidth = () => window.matchMedia(SHEET).matches;
+
 /**
  * A modal dialog, open while it is rendered. Escape, the close button and,
  * when dismissable, a click outside call onClose. An aside (the conversation
- * with the AI) goes beside the body.
+ * with the AI) goes beside the body. On a phone it is a sheet from the bottom
+ * with a handle, and pulling it down calls onClose too (it goes back up if it
+ * stays open). Without a title it has no header, and label names it.
  */
-export function Dialog({ title, onClose, children, className = '', dismissable = true, aside = null, actions = null }) {
+export function Dialog({ title, label, onClose, children, className = '', dismissable = true, aside = null, actions = null }) {
   const ref = useRef(null);
   const titleId = useId();
+  const [sheet] = useState(sheetWidth);
+  const closing = useRef(onClose);
+  closing.current = onClose;
   // Opened before the page is drawn: one dialog put in another's place (Edit's ways) shows no gap between them.
   useLayoutEffect(() => {
     const dialog = ref.current;
     const opener = document.activeElement;
+    if (performance.now() - lastClosed < 80) dialog.dataset.swapped = '';
     dialog.showModal();
     return () => {
+      lastClosed = performance.now();
       if (dialog.open) dialog.close();
       if (opener && opener.isConnected) opener.focus();
     };
   }, []);
+  // Pulled down: it goes on down, then closes; if it is still open (changes not saved, work going on), it comes back.
+  useSheetDrag(ref, () => new Promise((resolve) => {
+    setTimeout(() => {
+      closing.current();
+      setTimeout(() => resolve(!(ref.current && ref.current.isConnected && ref.current.open) || false), 80);
+    }, 160);
+  }), sheet);
+  const close = html`
+    <button type="button" class="icon-button dialog-close" aria-label=${t('action.close')} onClick=${onClose}>
+      <span class="icon icon-close" aria-hidden="true"></span>
+    </button>`;
   return html`
-    <dialog ref=${ref} class=${`dialog ${className}`} aria-labelledby=${titleId}
+    <dialog ref=${ref} class=${`dialog ${className}`} aria-labelledby=${title ? titleId : undefined} aria-label=${title ? undefined : label}
       onCancel=${(event) => { event.preventDefault(); onClose(); }}
       onClick=${(event) => { if (dismissable && event.target === ref.current) onClose(); }}>
+      ${sheet && html`<div class="sheet-handle" aria-hidden="true"></div>`}
       <div class="dialog-body">
-        <header class="dialog-header">
-          <h2 id=${titleId}>${title}</h2>
-          ${actions
-            ? html`
-              <span class="dialog-header-actions">
-                ${actions}
-                <button type="button" class="icon-button" aria-label=${t('action.close')} onClick=${onClose}>
-                  <span class="icon icon-close" aria-hidden="true"></span>
-                </button>
-              </span>`
-            : html`
-              <button type="button" class="icon-button" aria-label=${t('action.close')} onClick=${onClose}>
-                <span class="icon icon-close" aria-hidden="true"></span>
-              </button>`}
-        </header>
+        ${title && html`
+          <header class="dialog-header" data-sheet-grab=${sheet ? '' : undefined}>
+            <h2 id=${titleId}>${title}</h2>
+            ${actions ? html`<span class="dialog-header-actions">${actions}${close}</span>` : close}
+          </header>`}
         ${children}
       </div>
       ${aside}
