@@ -14,6 +14,7 @@ const FILTERS = [
   { key: 'covers', label: 'conversations.filterCovers', kinds: ['covers', 'series-covers', 'edit'] },
   { key: 'metadata', label: 'conversations.filterMetadata', kinds: ['metadata', 'batch', 'edit'] },
   { key: 'reader', label: 'conversations.filterReader', kinds: ['reader'] },
+  { key: 'library', label: 'conversations.filterLibrary', kinds: ['library'] },
 ];
 
 const LONG_PRESS_MS = 550;

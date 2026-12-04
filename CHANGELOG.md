@@ -4,6 +4,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Added
+
+- **A conversation with the AI about the whole library.** The ✦ (shown with an AI key) opens **Talk about the library** first: ask about the books, your reading and your taste, or ask for changes to many books at once, such as checking every publication year. On a computer it opens as a column beside the library; on a phone as a sheet that its handle drags closed, with the library behind it still. The AI sees one short line per book (title, authors, series, year, publisher, language, tags, rating and reading), never the books' text, and reads a book's whole details only when it needs them. The books it means show as covers under its answer; the changes it proposes are listed by book, from what each field is to what it would be, and nothing is saved until **Apply**, which **Undo** takes back (a field changed again since is left as it is). It uses the provider, model and effort chosen for metadata, and its conversations are listed in Conversations with the others.
+
 ### Changed
 
 - **Choosing books ends when the last one is unchosen.** The selection's bars (its header on a computer, the bottom bar on a phone) are there only while at least one book is chosen; unchoosing the last one, or clearing the selection with its button, goes back to the library as Esc does.

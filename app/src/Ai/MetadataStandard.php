@@ -25,21 +25,25 @@ final class MetadataStandard
     /**
      * Rules for the model. $textLanguage is the language for tags and the
      * About text, or null for each book's own language; $libraryTags are
-     * reused when they name the same category.
+     * reused when they name the same category. Without $rewrite (the
+     * conversation about the library, which changes only what it is asked
+     * to), the fields that are not touched stay as they are.
      *
      * @param list<string> $libraryTags
      */
-    public static function instructions(?string $textLanguage, array $libraryTags): string
+    public static function instructions(?string $textLanguage, array $libraryTags, bool $rewrite = true): string
     {
-        $lines = [
+        $lines = $rewrite ? [
             'Rewrite every field to this standard, also the ones that already have a value: the current values are only clues, and the person wants every book, and every book of a series, filled in the same way.',
+        ] : ['Every value you write follows this standard:'];
+        array_push($lines,
             'title is the book\'s own published title in the edition\'s language, without the series name, the volume number, the author, file-name residue or edition notes, unless they are part of the published title. Use the publisher\'s capitalization for that language. subtitle is only a published subtitle, never the series.',
             'authors are full names as the books credit them, one person per item, the same spelling in every book by them. sortAuthor is the first author as "Surname, Given names".',
             'seriesName is the series as its publisher names it, written identically for every book of the series; seriesIndex is the book\'s number in it.',
             'publisher is the imprint\'s usual name, without "Ltda", "Inc." or similar suffixes.',
             'publishedDate is the year the work was first published, in its original language: never the year of this edition, a reprint, a translation or the ebook, even when the other fields describe this edition. A classic or a translated book has the year it first came out (Dom Casmurro is 1899). Only the four-digit year, or null when it cannot be verified.',
             'language must be a BCP 47 tag as EPUB dc:language stores it, such as "en", "pt-BR" or "fr". Keep the current language when it is right for the book. When it is missing, or written as a name such as "English" or "Português", return the tag instead.',
-        ];
+        );
         if ($textLanguage === null) {
             $lines[] = 'Write description/about and tags in the book\'s own language, given by the language field. If the language is unknown, infer it from the title and the existing text first.';
         } else {

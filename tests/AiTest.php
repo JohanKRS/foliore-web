@@ -2134,6 +2134,104 @@ final class AiTest extends TestCase
         $this->assertFalse(isset($this->sent[8]['body']['text']['format']['schema']['properties']['books']['items']['properties']['brief']), 'nothing more to research');
     }
 
+    public function testTheConversationAboutTheLibrarySeesOneLinePerBookAndChangesBooksOnlyWhenApplied(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $dom = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Dom Casmurro', 'authors' => ['Machado de Assis'], 'identifier' => 'urn:uuid:dom',
+            'date' => '2002-05-01', 'language' => 'pt-BR', 'description' => '<p>Bentinho e Capitu.</p>', 'text' => 'Capítulo primeiro: do título.']));
+        $this->now += 60;
+        $bras = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Memórias Póstumas de Brás Cubas', 'authors' => ['Machado de Assis'],
+            'identifier' => 'urn:uuid:bras', 'date' => '1881', 'language' => 'pt-BR', 'text' => 'Ao verme que primeiro roeu.']));
+        $worker = new App($this->root, fn (): int => $this->now);
+        $worker->openAiPost = $app->openAiPost;
+        $worker->jobProcess = static fn (string $id, string $token): bool => false;
+        $app->jobProcess = fn (string $id, string $token): bool => (new Jobs($worker))->work($id, $token);
+        $books = new Books($app->pdo());
+        $this->assertSame(null, self::body($call('POST', 'ai/conversations/find', ['kind' => 'library', 'bookIds' => []]))['conversation']);
+
+        // The AI asks for one book's whole details, then answers with changes; only real changes to books of the library are kept.
+        array_push($this->answers,
+            ['status' => 200, 'body' => self::answer(['reply' => '', 'books' => [], 'changes' => [], 'lookup' => [1, 99]])],
+            ['status' => 200, 'body' => self::answer(['reply' => 'Dom Casmurro saiu em 1899.', 'books' => [1, 2, 7], 'changes' => [
+                ['book' => 1, 'field' => 'publishedDate', 'value' => '1899', 'values' => null],
+                ['book' => 2, 'field' => 'publishedDate', 'value' => '1881', 'values' => null],
+                ['book' => 1, 'field' => 'tags', 'value' => null, 'values' => ['romance', 'Romance', 'Ficção literária']],
+                ['book' => 7, 'field' => 'title', 'value' => 'Outro', 'values' => null],
+                ['book' => 2, 'field' => 'seriesIndex', 'value' => 'muitos', 'values' => null],
+            ], 'lookup' => []])]);
+        $conversation = self::body($call('POST', 'ai/conversations/act', ['kind' => 'library', 'bookIds' => [], 'action' => 'ask',
+            'text' => 'Revise os anos de publicação.', 'uiLanguage' => 'pt-BR']))['conversation'];
+        $view = $conversation['view'];
+        $this->assertSame(['library', [], 'idle'], [$conversation['kind'], $conversation['bookIds'], $conversation['status']]);
+        $this->assertSame(['user', 'look', 'assistant'], array_column($view['log'], 'kind'));
+        $this->assertSame([$dom], $view['log'][1]['bookIds']);
+        $answer = $view['log'][2];
+        $this->assertSame([$dom, $bras], $answer['bookIds']);
+        $this->assertSame([['bookId' => $dom, 'field' => 'publishedDate', 'from' => '2002-05-01', 'to' => '1899'],
+            ['bookId' => $dom, 'field' => 'tags', 'from' => [], 'to' => ['Romance', 'Ficção literária']]], $answer['changes']);
+        $this->assertSame(null, $answer['applied']);
+
+        // One line per book, without the books' text or their About; the About only once asked for.
+        $catalog = $this->sent[0]['body']['input'][0]['content'][0]['text'];
+        $this->assertTrue(str_contains($catalog, "#1 \"Dom Casmurro\" — Machado de Assis; year 2002-05-01; lang pt-BR; no isbn;"), $catalog);
+        $this->assertTrue(str_contains($catalog, '#2 "Memórias Póstumas de Brás Cubas" — Machado de Assis; year 1881; lang pt-BR; no isbn; no about;'), $catalog);
+        foreach (['Bentinho', 'Capítulo primeiro', 'Ao verme'] as $text) {
+            $this->assertFalse(str_contains(json_encode($this->sent[0]['body'], JSON_UNESCAPED_UNICODE), $text), $text . ' is not sent');
+        }
+        $instructions = $this->sent[0]['body']['instructions'];
+        $this->assertTrue(str_contains($instructions, 'Every value you write follows this standard') && !str_contains($instructions, 'Rewrite every field'));
+        $this->assertTrue(str_contains($instructions, 'Dom Casmurro is 1899'), 'the original year');
+        $details = json_encode($this->sent[1]['body']['input'], JSON_UNESCAPED_UNICODE);
+        $this->assertTrue(str_contains($details, 'Bentinho e Capitu.') && !str_contains($details, 'Capítulo primeiro'), $details);
+        $this->assertSame('2002-05-01', $books->get($dom)['metadata']['publishedDate'], 'nothing changes before it is applied');
+
+        // Applied: saved in the books; once only; undone: back as they were.
+        $key = $answer['key'];
+        $view = self::body($call('POST', 'ai/conversations/act', ['id' => $conversation['id'], 'action' => 'apply', 'key' => $key, 'changes' => [0, 1]]))['conversation']['view'];
+        $this->assertSame([0, 1], $view['log'][2]['applied']);
+        $this->assertFalse(array_key_exists('previous', $view['log'][2]));
+        $this->assertSame(['1899', ['Romance', 'Ficção literária']], [$books->get($dom)['metadata']['publishedDate'], $books->get($dom)['metadata']['tags']]);
+        $this->assertSame(409, $call('POST', 'ai/conversations/act', ['id' => $conversation['id'], 'action' => 'apply', 'key' => $key])->status);
+        $view = self::body($call('POST', 'ai/conversations/act', ['id' => $conversation['id'], 'action' => 'undo', 'key' => $key]))['conversation']['view'];
+        $this->assertSame([null, true], [$view['log'][2]['applied'], $view['log'][2]['undone']]);
+        $this->assertSame(['2002-05-01', []], [$books->get($dom)['metadata']['publishedDate'], $books->get($dom)['metadata']['tags']]);
+        $this->assertSame(400, $call('POST', 'ai/conversations/act', ['id' => $conversation['id'], 'action' => 'apply', 'key' => 'm1'])->status);
+
+        // A field changed again since it was applied is left as it is now.
+        self::body($call('POST', 'ai/conversations/act', ['id' => $conversation['id'], 'action' => 'apply', 'key' => $key, 'changes' => [0, 1]]));
+        $metadata = $books->get($dom)['metadata'];
+        \Foliore\Api\LibraryController::editorFor($app)->updateMetadata($dom, ['tags' => ['Clássico']] + $metadata);
+        self::body($call('POST', 'ai/conversations/act', ['id' => $conversation['id'], 'action' => 'undo', 'key' => $key]));
+        $this->assertSame(['2002-05-01', ['Clássico']], [$books->get($dom)['metadata']['publishedDate'], $books->get($dom)['metadata']['tags']]);
+        self::body($call('POST', 'ai/conversations/act', ['id' => $conversation['id'], 'action' => 'apply', 'key' => $key, 'changes' => [0]]));
+
+        // The next message: the AI knows what was applied; after three looks it must answer.
+        $this->sent = [];
+        array_push($this->answers,
+            ['status' => 200, 'body' => self::answer(['reply' => '', 'books' => [], 'changes' => [], 'lookup' => [2]])],
+            ['status' => 200, 'body' => self::answer(['reply' => '', 'books' => [], 'changes' => [], 'lookup' => [2]])],
+            ['status' => 200, 'body' => self::answer(['reply' => '', 'books' => [], 'changes' => [], 'lookup' => [1]])],
+            ['status' => 200, 'body' => self::answer(['reply' => 'Você gosta de **Machado**.', 'books' => [2], 'changes' => [], 'lookup' => []])]);
+        $view = self::body($call('POST', 'ai/conversations/act', ['id' => $conversation['id'], 'action' => 'ask', 'text' => 'Do que eu gosto?']))['conversation']['view'];
+        $this->assertSame(['user', 'look', 'assistant', 'user', 'look', 'look', 'look', 'assistant'], array_column($view['log'], 'kind'));
+        $this->assertTrue(str_contains(json_encode($this->sent[0]['body']['input'], JSON_UNESCAPED_UNICODE), 'The reader applied 1 of these 2 changes'));
+        $this->assertFalse(str_contains(json_encode($this->sent[2]['body']['input']), 'Answer now'));
+        $this->assertTrue(str_contains(json_encode($this->sent[3]['body']['input']), 'Answer now'));
+        $listed = array_column(self::body($call('GET', 'ai/conversations'))['conversations'], null, 'kind')['library'];
+        $this->assertSame(['Revise os anos de publicação.', 'ai', 'Você gosta de **Machado**.'], [$listed['summary']['title'], $listed['summary']['who'], $listed['summary']['text']]);
+
+        // A message the AI could not answer goes back to the box, with what it looked up for it.
+        array_push($this->answers, ['status' => 200, 'body' => self::answer(['reply' => '', 'books' => [], 'changes' => [], 'lookup' => [1]])],
+            ['status' => 401, 'body' => '{"error":{"message":"Incorrect API key"}}']);
+        $view = self::body($call('POST', 'ai/conversations/act', ['id' => $conversation['id'], 'action' => 'ask', 'text' => 'E o próximo?']))['conversation']['view'];
+        $this->assertSame(8, count($view['log']));
+        $this->assertSame(['E o próximo?', 'ai_key_rejected'], [$view['returned']['text'], $view['chatError']['code']]);
+
+        // Found again as the newest about the library; a new one starts empty.
+        $this->assertSame($conversation['id'], self::body($call('POST', 'ai/conversations/find', ['kind' => 'library', 'bookIds' => []]))['conversation']['id']);
+    }
+
+
     /** @return array{0: App, 1: array<string, string>, 2: array<string, string>, 3: \Closure} */
     private function withKey(): array
     {
