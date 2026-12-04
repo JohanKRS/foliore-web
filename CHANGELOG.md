@@ -9,6 +9,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 - **Settings on a phone is a list with a page for each section.** The account comes first, then a row for each section with its icon and name (the Trash with how many books are in it, Updates with its dot for a new version); a row opens the section as a page of its own, with its name and Back at the top, and Back goes back to the list. The Trash's row opens the Trash itself. On a computer, a tablet turned sideways or a big tablet, the list beside the sections now shows from 840 px, and each section has its own address (#/settings/kindle, #/settings/updates…), so a reload keeps it.
 - **Choosing books ends when the last one is unchosen.** The selection's bars (its header on a computer, the bottom bar on a phone) are there only while at least one book is chosen; unchoosing the last one, or clearing the selection with its button, goes back to the library as Esc does.
 
+### Fixed
+
+- **The sheets that rise from the bottom on a phone can be pulled down to close.** Conversations (the ✦) and the account's menu go away when pulled down by their handle, with a finger or the mouse, or by a pull down anywhere in them; a short pull puts them back. While one is up, the library behind it no longer scrolls under the finger.
+
 ## [0.22.0] - 2026-12-04
 
 ### Added
