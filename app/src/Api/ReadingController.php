@@ -100,6 +100,28 @@ final class ReadingController
     }
 
     /**
+     * POST reading/read-on { id, readOn }: when the reading of a book read
+     * ended, a day the person chose (epoch milliseconds), or null for no known
+     * date. Answers with the book's reading activity as the library lists it.
+     */
+    public function readOn(Request $request): Response
+    {
+        Guard::session($this->app, $request);
+        $data = $request->json();
+        $book = $this->book($data['id'] ?? null);
+        $readOn = $data['readOn'] ?? null;
+        // A day chosen in a time zone ahead of the server's may be its tomorrow.
+        if (!array_key_exists('readOn', $data) || $readOn !== null && (!is_int($readOn) || $readOn <= 0 || $readOn > $this->app->nowMillis() + 86_400_000)) {
+            throw new HttpError(400, 'invalid_field', 'The date read is not valid.', ['field' => 'readOn']);
+        }
+        $reading = $this->reading();
+        if (!$reading->setReadOn($book['id'], $readOn)) {
+            throw new HttpError(409, 'not_read', 'The book is not marked read.');
+        }
+        return Response::json(['reading' => $reading->activityOf($book['id'], $book['originalHashSha256'])]);
+    }
+
+    /**
      * GET stats: what the statistics page needs besides the library's list,
      * the hours spent reading: [epoch hour (UTC), book id, seconds], oldest first.
      */

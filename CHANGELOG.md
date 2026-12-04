@@ -4,6 +4,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Added
+
+- **The day a book was read, on its page.** Under the stars of a book read, **Read on …** says when its reading ended, or **Read, no date**; a tap gives the day, or **No date** takes it away. Statistics count the book on that day.
+
 ### Fixed
 
 - **Books marked read are no longer counted in Statistics as read the day they were marked.** A book read to its end in the reader is read that day, and so is one being read here in the last 30 days and then marked read; any other book marked read (read elsewhere or long ago) counts among the books read, at no known date, outside the year's piles, the calendar and the streaks. The books already marked read are sorted the same way by the update.

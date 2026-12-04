@@ -328,6 +328,29 @@ final class ReadingTest extends TestCase
         $this->assertSame('not_signed_in', self::errorCode($this->request($app, 'GET', 'stats')));
     }
 
+    public function testTheDayABookWasReadIsTheReadersToGive(): void
+    {
+        [$app, $cookies, $csrf] = $this->installedWithBook();
+        $id = self::body($this->request($app, 'GET', 'books', null, $cookies))['books'][0]['id'];
+        $now = 1_800_000_000_000;
+        $this->assertSame('not_read', self::errorCode($this->request($app, 'POST', 'reading/read-on', ['id' => $id, 'readOn' => $now - 86_400_000], $cookies, $csrf)));
+
+        // Marked read without having been read here: no known date, until one is given.
+        $this->assertSame(null, self::body($this->request($app, 'POST', 'reading/finished', ['ids' => [$id], 'finished' => true], $cookies, $csrf))['reading'][$id]['readOn']);
+        $given = self::body($this->request($app, 'POST', 'reading/read-on', ['id' => $id, 'readOn' => 1_700_000_000_000], $cookies, $csrf))['reading'];
+        $this->assertSame([1_700_000_000_000, $now], [$given['readOn'], $given['finishedAt']], 'the day read, not when it was marked');
+        $this->assertSame(1_700_000_000_000, self::body($this->request($app, 'GET', 'books', null, $cookies))['books'][0]['reading']['readOn']);
+        // Today in a time zone ahead of the server's is allowed; later is not.
+        $this->assertSame($now + 43_200_000, self::body($this->request($app, 'POST', 'reading/read-on', ['id' => $id, 'readOn' => $now + 43_200_000], $cookies, $csrf))['reading']['readOn']);
+        $this->assertSame(null, self::body($this->request($app, 'POST', 'reading/read-on', ['id' => $id, 'readOn' => null], $cookies, $csrf))['reading']['readOn']);
+
+        foreach (['yesterday', 0, -5, 1.5, $now + 2 * 86_400_000] as $bad) {
+            $this->assertSame('invalid_field', self::errorCode($this->request($app, 'POST', 'reading/read-on', ['id' => $id, 'readOn' => $bad], $cookies, $csrf)), json_encode($bad));
+        }
+        $this->assertSame('invalid_field', self::errorCode($this->request($app, 'POST', 'reading/read-on', ['id' => $id], $cookies, $csrf)), 'readOn is required, null for no date');
+        $this->assertSame('book_not_found', self::errorCode($this->request($app, 'POST', 'reading/read-on', ['id' => 'nope', 'readOn' => null], $cookies, $csrf)));
+    }
+
     /** @return array{0: \Foliore\App, 1: array<string, string>, 2: array<string, string>} */
     private function installedWithBook(): array
     {

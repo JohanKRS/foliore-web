@@ -15,8 +15,9 @@ import { Cover, libraryHome } from './library.js';
 import { sendToKindle } from '../kindle.js';
 import { KindleProgress, KindleResult, kindleFailure } from './kindle.js';
 import { ShareFlow } from './share.js';
-import { isFinished, isReread, knownBook, loadDetails, markFinished, prefetchDetails, rateBooks, rememberDetails } from '../books.js';
+import { isFinished, isReread, knownBook, loadDetails, markFinished, prefetchDetails, rateBooks, rememberDetails, setReadOn } from '../books.js';
 import { RatingInput } from './rating.js';
+import { ReadOn } from './read-on.js';
 import { dialogOpen, nothingFocused, shortcut, typing, usingKeyboard } from '../keys.js';
 
 /** Goes to a screen of this page (#/...) or to the reader, a page of its own; replace keeps the history as it is. */
@@ -377,6 +378,11 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     updated({ ...book, reading: reading[book.id] || null });
   });
   const finishedLabel = t(finished ? 'book.markUnread' : 'book.markRead');
+  // When the reading ended: the day the person gives, or no known date.
+  const changeReadOn = (readOn) => run('readOn', async () => {
+    const reading = await setReadOn(book.id, readOn);
+    updated({ ...book, reading });
+  });
   // The rating shows at once; it goes back if the server refuses it.
   async function rate(rating) {
     const before = book.rating ?? null;
@@ -434,6 +440,7 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
                 <span class="icon icon-bookmark" aria-label=${t('edit.field.series')}></span><span>${series}</span>
               </p>`}
             <${RatingInput} className="headline-rating" value=${book.rating ?? null} onChange=${rate} />
+            ${finished && html`<${ReadOn} value=${book.reading?.readOn ?? null} disabled=${working} onChange=${changeReadOn} />`}
           </div>
           ${!wide && html`
             <button type="button" class="done-toggle" aria-pressed=${finished} title=${finishedLabel}
