@@ -38,12 +38,13 @@ export function publishedYear(book) {
 }
 
 /**
- * When the book was read to its end: a book marked read without having been
- * opened here has no such time (it counts as read, at no known date).
+ * When the reading of a book read ended: the reader reached its end, or it was
+ * marked read while being read here. A book marked read that was read
+ * elsewhere or long ago has no such time (it counts as read, at no known date).
  */
 export function finishedOn(book) {
-  if (!finished(book) || !(book.reading.lastReadAt > 0)) return null;
-  return book.reading.finishedAt;
+  if (!finished(book) || !(book.reading.readOn > 0)) return null;
+  return book.reading.readOn;
 }
 
 /** Counts by key, largest first, then by name. @return list<{ key, label, count, books }> */

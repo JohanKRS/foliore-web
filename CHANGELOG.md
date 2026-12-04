@@ -2,6 +2,12 @@
 
 All notable changes to Foliore Web are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- **Books marked read are no longer counted in Statistics as read the day they were marked.** A book read to its end in the reader is read that day, and so is one being read here in the last 30 days and then marked read; any other book marked read (read elsewhere or long ago) counts among the books read, at no known date, outside the year's piles, the calendar and the streaks. The books already marked read are sorted the same way by the update.
+
 ## [0.20.0] - 2026-12-04
 
 ### Added

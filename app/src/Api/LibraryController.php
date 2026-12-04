@@ -117,7 +117,7 @@ final class LibraryController
      * "Recently read".
      *
      * @param list<array{book: array<string, mixed>}> $books
-     * @return array<string, array{fraction: ?float, lastReadAt: int, finishedAt: ?int}>
+     * @return array<string, array{fraction: ?float, lastReadAt: int, finishedAt: ?int, readOn: ?int}>
      */
     private function readingActivity(array $books): array
     {
