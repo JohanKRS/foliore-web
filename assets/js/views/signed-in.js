@@ -41,9 +41,16 @@ function safeDecode(value) {
   }
 }
 
-/** #/library, #/series/<name>, #/stats, #/settings, #/trash, #/covers, #/covers/<id>, #/conversations and #/book/<id>. */
+/**
+ * #/library, #/series/<name>, #/stats, #/settings, #/settings/<section>, #/trash, #/covers, #/covers/<id>, #/conversations
+ * and #/book/<id>.
+ */
 function routeFromHash() {
   const path = location.hash.replace(/^#\/?/, '');
+  if (path.startsWith('settings/')) {
+    const id = safeDecode(path.slice(9));
+    return id ? { page: 'settings', id } : { page: 'settings' };
+  }
   if (path.startsWith('series/')) {
     const name = safeDecode(path.slice(7));
     return name && name.trim() ? { page: 'series', id: name } : { page: 'library' };
@@ -298,7 +305,7 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
       ${phpTurnedOff.length > 0 && html`
         <${Notice} tone="warning" title=${t('php.turnedOffTitle')}>
           ${t('php.turnedOff', { list: phpTurnedOff.join(', '), count: phpTurnedOff.length })}
-          <a class="link-button" href="#/settings" onClick=${(event) => { event.preventDefault(); openSettingsAt('updates-settings'); }}>
+          <a class="link-button" href="#/settings/updates" onClick=${(event) => { event.preventDefault(); openSettingsAt('updates'); }}>
             ${t('php.seeInstallation')}
           </a>
         <//>`}
@@ -341,7 +348,7 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
         <${CoversView} key=${route.id || ''} bookId=${route.id || null} books=${books} onChanged=${changed} banner=${banner} />`}
       ${route.page === 'conversations' && ConversationsView && html`<${ConversationsView} books=${books} banner=${banner} />`}
       ${route.page === 'settings' && SettingsView && html`
-        <${SettingsView} banner=${banner} bookCount=${books ? books.length : 0} trashCount=${trashCount}
+        <${SettingsView} section=${route.id || null} banner=${banner} bookCount=${books ? books.length : 0} trashCount=${trashCount}
           onSignedOut=${onSignedOut} onLanguage=${onLanguage} />`}
       ${trashed && html`
         <${Snackbar} onClose=${() => setTrashed(null)}>
