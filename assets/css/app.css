@@ -4484,10 +4484,16 @@ html:has(.dialog[open]) {
 .dialog .actions {
   position: sticky;
   z-index: 2;
-  bottom: -1.5rem;
+  /* At the foot of the dialog, which scrolls without a padding of its own: the room below the buttons stays in sight. */
+  bottom: 0;
   margin-bottom: -1.5rem;
   padding: 0.75rem 0 1.5rem;
   background: var(--bg);
+}
+
+/* With a conversation beside it, the body scrolls inside its own padding: the foot goes down over that padding. */
+.dialog.with-chat .actions {
+  bottom: -1.5rem;
 }
 
 /* Progress */
@@ -8580,6 +8586,17 @@ a.tile.away .tile-text {
   margin-top: auto;
 }
 
+/* Edit's foot: as much room above its buttons as below them, the dialog's own padding. */
+.edit-dialog > .dialog-body > .actions {
+  padding-top: 1.5rem;
+}
+
+@media (max-width: 640px) {
+  .edit-dialog > .dialog-body > .actions {
+    padding-top: 1.25rem;
+  }
+}
+
 @media (max-width: 640px) {
   .edit-dialog .actions.end > .button.lookup-start {
     flex: 1 0 100%;
@@ -9875,7 +9892,6 @@ a.tile.away .tile-text {
   }
 
   .dialog .actions {
-    bottom: -1.25rem;
     margin-bottom: -1.25rem;
     padding-bottom: 1.25rem;
   }
