@@ -8,6 +8,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 - **Ratings, 1 to 5 stars.** A book's page has five stars under its author: a tap gives the book that many, a tap on the same star takes them away (and on a computer the keys 1 to 5, or 0). **Organize › Show › Rating**, off by default, puts a star and the number at the end of the author's line in the library and, under a mouse, five stars on a cover's foot that give the rating without opening the book. **Organize › Sort** has **Highest rated** and **Lowest rated**. The rating belongs to the book: it stays through a new file and the Trash, and the MCP connector's `get_book` shows it.
 
+### Changed
+
+- **"Updated" closes by itself 10 minutes later** in Settings › Updates, as does the result of a going back or a fix that went well: coming back to it after that (from another section, tab or window) finds it gone, while it stays as long as it is being read. It still doesn't show on the next visit once it has been seen, and a failure stays until it is closed. The copy taken before the update stays under Backups.
+
 ### Fixed
 
 - **Closing Edit while the AI fills in the details only puts it away.** It asked to save or discard what the AI had brought, even before it was done; now the work goes on in Conversations, and Edit, opened again from there or on the same books, has what the AI brought in its fields. Closing asks only about what was changed by hand.
