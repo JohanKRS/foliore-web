@@ -379,8 +379,18 @@ export function AiError({ error }) {
 
 /** AiDataNoticeToggle: which account pays, and what is sent, one tap away. */
 /** What a request sends, and the model it goes to ('text' or 'image') as Settings left it. */
-export function AiDataNotice({ kind = 'text' }) {
+export function AiDataNotice({ kind = 'text', compact = false }) {
   const [open, setOpen] = useState(false);
+  const box = useRef(null);
+  // The "i" alone (compact), on the line of a dialog's buttons: what it says opens over that line, and goes on a tap elsewhere.
+  useEffect(() => {
+    if (!compact || !open) return undefined;
+    const away = (event) => {
+      if (box.current && !box.current.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [compact, open]);
   const status = useAiStatus();
   // The book's details ('text') have their own text model; finding covers ('find') and drawing them use the covers'.
   const details = kind === 'text';
@@ -396,16 +406,33 @@ export function AiDataNotice({ kind = 'text' }) {
     ? [textModel && (effort ? t('ai.planModelInUseEffort', { model: textModel, effort: effortLabel(effort) }) : t('ai.planModelInUse', { model: textModel })),
       imageModel && t('ai.coverModelInUse', { model: imageModel })]
     : [model && (effort ? t('ai.modelInUseEffort', { model, effort: effortLabel(effort) }) : t('ai.modelInUse', { model }))];
+  const heading = t(claude ? (kind === 'cover' ? 'ai.usingApiKeys' : 'ai.usingAnthropicKey') : 'ai.usingApiKey');
+  const disclosure = t(claude ? (kind === 'cover' ? 'ai.disclosureClaudeCovers' : 'ai.disclosureClaude') : 'ai.disclosure');
+  if (compact) {
+    return html`
+      <div class="ai-data compact" ref=${box}>
+        <button type="button" class="icon-button ai-data-toggle" aria-expanded=${open} aria-label=${heading} title=${heading}
+          onClick=${() => setOpen(!open)}>
+          <span class="icon icon-info" aria-hidden="true"></span>
+        </button>
+        ${open && html`
+          <div class="ai-data-pop" role="note">
+            <p class="small"><strong>${heading}</strong></p>
+            ${lines.filter(Boolean).map((line) => html`<p class="small">${line}</p>`)}
+            <p class="small muted">${disclosure}</p>
+          </div>`}
+      </div>`;
+  }
   return html`
     <div class="ai-data">
       <button type="button" class="ai-data-toggle" aria-expanded=${open} onClick=${() => setOpen(!open)}>
         <span class="icon icon-info" aria-hidden="true"></span>
-        <span>${t(claude ? (kind === 'cover' ? 'ai.usingApiKeys' : 'ai.usingAnthropicKey') : 'ai.usingApiKey')}</span>
+        <span>${heading}</span>
         <span class=${`icon ${open ? 'icon-expand-less' : 'icon-expand-more'}`} aria-hidden="true"></span>
       </button>
       ${open && html`
         ${lines.filter(Boolean).map((line) => html`<p class="small">${line}</p>`)}
-        <p class="small muted">${t(claude ? (kind === 'cover' ? 'ai.disclosureClaudeCovers' : 'ai.disclosureClaude') : 'ai.disclosure')}</p>`}
+        <p class="small muted">${disclosure}</p>`}
     </div>`;
 }
 
@@ -481,7 +508,7 @@ export function useLibraryPicks(kind, ids, seriesName, authors = [], { kept = tr
 }
 
 /** The books to tick as the style to keep, in one row of covers that scrolls sideways. */
-export function LibraryPicks({ picks, max, title, chosenText, disabled }) {
+export function LibraryPicks({ picks, max, title, hint = null, chosenText, disabled }) {
   const { books, chosen, choose } = picks;
   if (!books || !books.length) return null;
   const toggle = (id) => choose(chosen.includes(id) ? chosen.filter((other) => other !== id) : [...chosen, id]);
@@ -489,7 +516,7 @@ export function LibraryPicks({ picks, max, title, chosenText, disabled }) {
   return html`
     <section class="series-references">
       <h3 class="series-references-title">${title}</h3>
-      ${chosen.length > 0 && html`<p class="hint">${chosenText}</p>`}
+      ${hint ? html`<p class="hint">${hint}</p>` : chosen.length > 0 && html`<p class="hint">${chosenText}</p>`}
       <div class="series-references-row" role="group" aria-label=${title}>
         ${books.map((book) => {
           const on = chosen.includes(book.id);
@@ -518,7 +545,7 @@ export const MAX_STYLE_REFERENCES = 6;
 export function StylePicks({ picks, disabled }) {
   return html`
     <${LibraryPicks} picks=${picks} max=${MAX_STYLE_REFERENCES} disabled=${disabled} title=${t('ai.keepStyleHeading')}
-      chosenText=${t('ai.keepStyleChosen', { count: picks.chosen.length })} />`;
+      hint=${t('ai.keepStyleHint')} chosenText=${t('ai.keepStyleChosen', { count: picks.chosen.length })} />`;
 }
 
 /** Each field of a preview as it is shown, for one book's preview and the batch's. */

@@ -7,6 +7,8 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 ### Changed
 
 - **Trash moves down in Settings,** between Updates and About.
+- **AI covers of one book draw one version unless asked for more,** and **Style** opens folded until tags or notes are given.
+- **Edit is tidier.** The library's books chosen for the AI to fill in details, and for a series' covers, say what they are for: the AI follows them. **Change by hand on every book** names the fields set on all the books at once. What the AI sends with the API key is behind an "i" beside the dialog's buttons, on Data and on Covers. On a series' covers, what the chosen visual unity means stands beside its buttons and **Number the volumes** beside the sets, and **Generate** and **Use covers** sit at the dialog's foot as **Save** does on Data. The dialog's title and the conversation's are on one line, at the same size.
 
 ### Fixed
 
