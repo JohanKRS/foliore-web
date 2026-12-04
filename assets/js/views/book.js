@@ -506,7 +506,7 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
       <${AiCoverDialog} bookId=${book.id} draft=${metadataFrom(draft, book)} coverSrc=${coverSrc} conversationId=${conversationId} onClose=${closeAi}
         onUsed=${(next) => updated(next, t('book.coverUpdated'))} />`}
     ${dialog === 'edit' && html`
-      <${EditDialog} books=${[book]} aiReady=${aiReady || conversationId !== null} conversationId=${conversationId}
+      <${EditDialog} books=${[book]} aiReady=${aiReady || conversationId !== null} coversReady=${!ai || ai.hasOpenAiKey} conversationId=${conversationId}
         onSaved=${() => { closeAi(); edited(t('edit.saved')); }}
         onChanged=${(next) => updated(next, t('book.coverUpdated'))}
         onClose=${(changed) => { closeAi(); if (changed) edited(); }}

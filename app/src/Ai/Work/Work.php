@@ -23,7 +23,8 @@ use Foliore\Http\HttpError;
 abstract class Work
 {
     /** Failures every request would meet: they stop all the work (the page's FINAL_FAILURES). */
-    public const FINAL = ['ai_not_configured', 'ai_key_rejected', 'ai_quota', 'ai_needs_curl', 'not_signed_in'];
+    public const FINAL = ['ai_not_configured', 'ai_openai_needed', 'ai_key_rejected', 'ai_quota',
+        'ai_anthropic_key_rejected', 'ai_anthropic_quota', 'ai_needs_curl', 'not_signed_in'];
     /** Processes that work on one conversation at the same time at most. */
     public const RUNNERS = 2;
     /** What an item that was not done says: stopped, or what it needed failed. */

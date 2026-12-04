@@ -242,7 +242,7 @@ function SharedChat({ hub, part, beside, draft, setDraft, head, onClose, onStop 
  * changed; onClose(changed) whether anything was saved or not; onLeave(href)
  * goes to another screen (a cover's history).
  */
-export function EditDialog({ books, aiReady, conversationId = null, startTab = 'data', onSaved, onChanged = () => {}, onClose, onLeave }) {
+export function EditDialog({ books, aiReady, coversReady = aiReady, conversationId = null, startTab = 'data', onSaved, onChanged = () => {}, onClose, onLeave }) {
   const ordered = useMemo(() => inSets(books), []);
   const ids = useMemo(() => ordered.map((book) => book.id), [ordered]);
   const one = ordered.length === 1;
@@ -676,7 +676,8 @@ export function EditDialog({ books, aiReady, conversationId = null, startTab = '
         ]} />
       </div>`
     : html`<${EditTabs} value=${tab} onChange=${showTab} unread=${unread} chat=${aiReady} />`;
-  const coversAi = aiReady && ready && (one
+  // The covers are drawn by OpenAI, whoever writes their prompts: without its key, the conversation is the data's.
+  const coversAi = aiReady && coversReady && ready && (one
     ? html`
       <${AiCoverDialog} bookId=${ordered[0].id} draft=${metadataOf(ordered[0].id)} coverSrc=${coverUrl(ordered[0].id, covers.get(ordered[0].id), true)}
         embed=${coversEmbed} onUsed=${coverChanged} onClose=${() => {}} />`

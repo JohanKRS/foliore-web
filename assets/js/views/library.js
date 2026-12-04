@@ -1404,7 +1404,8 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
       ${dialog && dialog.kind === 'edit' && (() => {
         const chosen = dialog.ids.map((id) => byId.get(id)).filter(Boolean);
         if (!chosen.length) return null;
-        return html`<${EditDialog} books=${chosen} aiReady=${Boolean(ai && ai.hasApiKey)} ...${editHandlers(() => setDialog(null))} />`;
+        return html`<${EditDialog} books=${chosen} aiReady=${Boolean(ai && ai.hasApiKey)} coversReady=${Boolean(ai && ai.hasOpenAiKey)}
+          ...${editHandlers(() => setDialog(null))} />`;
       })()}
       ${reopened && books && (() => {
         const byId = new Map(books.map((book) => [book.id, book]));
@@ -1413,7 +1414,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
         const close = () => setReopened(null);
         const done = (message) => async (count) => { close(); await onReload(); setNotice(t(message, { count })); };
         if (reopened.kind === 'edit') {
-          return html`<${EditDialog} key=${reopened.id} books=${chosen} aiReady=${true} conversationId=${reopened.id} ...${editHandlers(close)} />`;
+          return html`<${EditDialog} key=${reopened.id} books=${chosen} aiReady=${true} coversReady=${!ai || ai.hasOpenAiKey} conversationId=${reopened.id} ...${editHandlers(close)} />`;
         }
         return reopened.kind === 'batch'
           ? html`<${AiBatchFillDialog} key=${reopened.id} books=${chosen} conversationId=${reopened.id} onClose=${close} onDone=${done('batch.done')} />`

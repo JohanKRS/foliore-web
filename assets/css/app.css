@@ -8672,7 +8672,9 @@ a.tile.away .tile-text {
   opacity: 0.5;
 }
 
-.ai-models .field:not(:first-of-type) {
+.ai-models .field:not(:first-of-type),
+.ai-models .choices + .field,
+.ai-models .choices + .kindle-state {
   margin-top: 1rem;
 }
 

@@ -600,7 +600,7 @@ export function ReaderView({ id, account: who }) {
   const progression = locator?.progression || 0;
   const overall = sections.length ? Math.max(0, Math.min(100, Math.floor(((section + progression) / sections.length) * 100))) : 0;
   const ready = Boolean(publication && nav);
-  const canAsk = ready && Boolean(ai?.hasApiKey) && Boolean(tools);
+  const canAsk = ready && Boolean(ai?.hasOpenAiKey) && Boolean(tools);
   const chatShown = canAsk && chatOpen && chrome;
 
   return html`

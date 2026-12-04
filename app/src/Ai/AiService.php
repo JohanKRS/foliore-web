@@ -11,7 +11,10 @@ use Foliore\Metadata\Fields;
  * The app's AI features with an OpenAI API key (OpenAiApiService): a preview
  * of a book's details checked on the web, covers found on the web, and new
  * covers drawn in two styles. The instructions and answer formats are the
- * app's, so both give the same kind of results.
+ * app's, so both give the same kind of results. With an Anthropic key,
+ * Claude can write the text instead (the details, the research and prompts
+ * of the covers, their review) from the same instructions; the covers are
+ * always drawn by OpenAI.
  */
 final class AiService
 {
@@ -77,8 +80,29 @@ final class AiService
         When the reader only asks something, answer it and return books as an empty list. When a request is ambiguous, ask one short question and return books as an empty list.
         Every field still follows the standard above, and the books stay alike as above. Search the web only to check a fact the reader asks about or a change depends on.
         TEXT;
-    public function __construct(private readonly OpenAi $openAi)
+    /**
+     * @param OpenAi|null $openAi draws the covers, and writes the text when no $claude is given; null without an OpenAI key
+     * @param Claude|null $claude writes the text instead, when Claude is chosen for it
+     */
+    public function __construct(private readonly ?OpenAi $openAi, private readonly ?Claude $claude = null)
     {
+    }
+
+    /** OpenAI, for what only it does (the covers' images, the conversation in the reader). */
+    private function openAi(): OpenAi
+    {
+        return $this->openAi ?? throw new AiFailure('openai_needed', 'Drawing covers needs an OpenAI API key.');
+    }
+
+    /**
+     * A text request, written for OpenAI's Responses API, answered by the
+     * provider chosen for it: Claude, or OpenAI.
+     *
+     * @throws AiFailure
+     */
+    private function text(array $body): array
+    {
+        return $this->claude !== null ? $this->claude->response($body) : $this->openAi()->response($body);
     }
 
     /**
@@ -101,7 +125,7 @@ final class AiService
             $schema['properties']['note'] = ['type' => 'string'];
             $schema['required'][] = 'note';
         }
-        $answer = $this->openAi->response(self::responsesBody($instructions, $user, 'foliore_metadata', $schema));
+        $answer = $this->text(self::responsesBody($instructions, $user, 'foliore_metadata', $schema));
         $payload = self::payload($answer);
         if ($payload === null || !is_string($payload['title'] ?? null)) {
             throw new AiFailure('request_failed', 'Empty metadata response');
@@ -157,7 +181,7 @@ final class AiService
             'required' => ['reply', 'preview'],
         ]);
         $body['input'] = $input;
-        $payload = self::payload($this->openAi->response($body));
+        $payload = self::payload($this->text($body));
         $reply = is_string($payload['reply'] ?? null) ? trim(mb_substr($payload['reply'], 0, 2000)) : '';
         $changed = is_array($payload['preview'] ?? null) && is_string($payload['preview']['title'] ?? null)
             ? MetadataStandard::standardize(self::preview($payload['preview'], $draft), $libraryTags) : null;
@@ -177,8 +201,8 @@ final class AiService
     public function bookChat(array $book, int $sections, array $history, string $cacheKey): array
     {
         $body = BookChat::body($book, $sections, $history, BookChat::callsSinceMessage($history) >= BookChat::MAX_CALLS,
-            AiModels::reasons($this->openAi->textModel));
-        return BookChat::answer($this->openAi->response($body + ['prompt_cache_key' => $cacheKey]));
+            AiModels::reasons($this->openAi()->textModel));
+        return BookChat::answer($this->openAi()->response($body + ['prompt_cache_key' => $cacheKey]));
     }
 
     /** A preview as the conversation sends it back: the answer's fields, in the schema's order. */
@@ -241,7 +265,7 @@ final class AiService
         if ($references !== []) {
             $parts[] = rtrim(self::styleReferences($references));
         }
-        $answer = $this->openAi->response(self::responsesBody($instructions, implode("\n", $parts) . "\n", 'foliore_metadata_batch', self::batchSchema($researching)));
+        $answer = $this->text(self::responsesBody($instructions, implode("\n", $parts) . "\n", 'foliore_metadata_batch', self::batchSchema($researching)));
         $payload = self::payload($answer);
         if ($payload === null || !is_array($payload['books'] ?? null)) {
             throw new AiFailure('request_failed', 'Empty metadata response');
@@ -330,7 +354,7 @@ final class AiService
             'required' => ['reply', 'books'],
         ]);
         $body['input'] = $input;
-        $payload = self::payload($this->openAi->response($body));
+        $payload = self::payload($this->text($body));
         $reply = is_string($payload['reply'] ?? null) ? trim(mb_substr($payload['reply'], 0, 2000)) : '';
         $ids = array_keys($drafts);
         $changed = [];
@@ -396,7 +420,7 @@ final class AiService
     public function enhanceSizes(string $image): array
     {
         $size = @getimagesizefromstring($image);
-        return ImageSizes::enhance($size === false ? 0 : (int) $size[0], $size === false ? 0 : (int) $size[1], AiModels::anySize($this->openAi->imageModel));
+        return ImageSizes::enhance($size === false ? 0 : (int) $size[0], $size === false ? 0 : (int) $size[1], AiModels::anySize($this->openAi()->imageModel));
     }
 
     /**
@@ -425,7 +449,7 @@ final class AiService
             $options += ['output_format' => 'jpeg', 'output_compression' => '95'];
         }
         try {
-            return ['bytes' => $this->openAi->editImage($prompt, $image, $options), 'prompt' => $prompt];
+            return ['bytes' => $this->openAi()->editImage($prompt, $image, $options), 'prompt' => $prompt];
         } catch (AiFailure $failure) {
             if ($failure->reason !== 'request_failed') {
                 throw $failure;
@@ -433,7 +457,7 @@ final class AiService
             // Not every image model takes input_fidelity.
             unset($options['input_fidelity']);
             error_log('[Foliore] AI cover enhancement again without input_fidelity: ' . ($failure->detail ?? ''));
-            return ['bytes' => $this->openAi->editImage($prompt, $image, $options), 'prompt' => $prompt];
+            return ['bytes' => $this->openAi()->editImage($prompt, $image, $options), 'prompt' => $prompt];
         }
     }
 
@@ -451,7 +475,7 @@ final class AiService
     public function coverBrief(array $draft, string $summaryLanguage = 'en'): array
     {
         $user = "Research this book for its cover.\n" . self::describe($draft) . 'Write the summary in this language: ' . $summaryLanguage . ".\n";
-        $payload = self::payload($this->openAi->response(self::responsesBody(CoverDesign::BRIEF_INSTRUCTIONS, $user, 'foliore_cover_brief', CoverDesign::briefSchema())));
+        $payload = self::payload($this->text(self::responsesBody(CoverDesign::BRIEF_INSTRUCTIONS, $user, 'foliore_cover_brief', CoverDesign::briefSchema())));
         $brief = is_string($payload['brief'] ?? null) ? trim($payload['brief']) : '';
         if ($brief === '') {
             throw new AiFailure('request_failed', 'Empty cover brief');
@@ -530,7 +554,7 @@ final class AiService
                 $input[] = ['role' => 'user', 'content' => $content];
             }
         }
-        $answer = $check(self::payload($this->openAi->response([
+        $answer = $check(self::payload($this->text([
             'instructions' => $instructions,
             'input' => $input,
             'text' => ['format' => ['type' => 'json_schema', 'name' => $name, 'strict' => true, 'schema' => $schema]],
@@ -598,7 +622,7 @@ final class AiService
             Answer with a single JSON object: {"covers":[{"imageUrl":"...","pageUrl":"...","source":"...","edition":"..."}]}.
             TEXT;
         $user = "Find cover images for this book.\n" . self::describe($draft);
-        $payload = self::payload($this->openAi->response(self::responsesBody($instructions, $user, 'foliore_cover_search', self::coverSearchSchema())));
+        $payload = self::payload($this->text(self::responsesBody($instructions, $user, 'foliore_cover_search', self::coverSearchSchema())));
         if ($payload === null) {
             return [];
         }
@@ -666,10 +690,10 @@ final class AiService
         ?string $brief = null, array $tags = [], ?string $notes = null, array $planLines = [], array $references = [], ?string $corrections = null,
         ?array $changes = null, array $pasted = [], string $cohesion = CoverDesign::COHESION_UNIFORM, bool $volumeNumbers = true): array
     {
-        $this->openAi->lastImage = null;
+        $this->openAi()->lastImage = null;
         $cover = $this->drawCover($draft, $prompt, $style, $reference, $model, $set, $brief, $tags, $notes, $planLines, $references, $corrections,
             $changes, $pasted, $cohesion, $volumeNumbers);
-        return $cover + ['sent' => self::sent($this->openAi->lastImage, $references !== [] ? 'references' : ($model !== null ? 'model' : null), count($references))];
+        return $cover + ['sent' => self::sent($this->openAi()->lastImage, $references !== [] ? 'references' : ($model !== null ? 'model' : null), count($references))];
     }
 
     /**
@@ -751,7 +775,7 @@ final class AiService
             return $this->fromReferences($final, $kept, $references, $pasted, $cohesion, $volumeNumbers);
         }
         if ($model === null) {
-            return $pasted === [] ? ['bytes' => $this->openAi->image($final), 'prompt' => $kept, 'fromModel' => false] : $this->fromPasted($final, $kept, $pasted);
+            return $pasted === [] ? ['bytes' => $this->openAi()->image($final), 'prompt' => $kept, 'fromModel' => false] : $this->fromPasted($final, $kept, $pasted);
         }
         if ($collection) {
             $sibling = $final . "\nThe " . ($pasted === [] ? '' : 'first ') . "attached image is another cover from this same publishing collection, shown ONLY as a reference for typographic voice, illustration medium, visual finish and editorial quality. "
@@ -776,7 +800,7 @@ final class AiService
                 throw $failure;
             }
             error_log('[Foliore] AI cover from the model image failed, drawing from words: ' . ($failure->detail ?? ''));
-            return ['bytes' => $this->openAi->image($final), 'prompt' => $kept, 'fromModel' => false];
+            return ['bytes' => $this->openAi()->image($final), 'prompt' => $kept, 'fromModel' => false];
         }
     }
 
@@ -796,20 +820,20 @@ final class AiService
         $images = [...array_map(static fn (array $reference): string => $reference['bytes'], $references), ...$pasted];
         try {
             try {
-                return ['bytes' => $this->openAi->editImages($prompt, $images, ['input_fidelity' => $fidelity]), 'prompt' => $kept, 'fromModel' => true];
+                return ['bytes' => $this->openAi()->editImages($prompt, $images, ['input_fidelity' => $fidelity]), 'prompt' => $kept, 'fromModel' => true];
             } catch (AiFailure $failure) {
                 if ($failure->reason !== 'request_failed') {
                     throw $failure;
                 }
                 // An image model without input_fidelity refuses the parameter.
-                return ['bytes' => $this->openAi->editImages($prompt, $images), 'prompt' => $kept, 'fromModel' => true];
+                return ['bytes' => $this->openAi()->editImages($prompt, $images), 'prompt' => $kept, 'fromModel' => true];
             }
         } catch (AiFailure $failure) {
             if ($failure->reason !== 'request_failed') {
                 throw $failure;
             }
             error_log('[Foliore] AI cover from the series\' covers failed, drawing from words: ' . ($failure->detail ?? ''));
-            return ['bytes' => $this->openAi->image($final), 'prompt' => $kept, 'fromModel' => false];
+            return ['bytes' => $this->openAi()->image($final), 'prompt' => $kept, 'fromModel' => false];
         }
     }
 
@@ -887,7 +911,7 @@ final class AiService
     {
         $image = static fn (string $bytes): array => ['type' => 'input_image', 'image_url' => OpenAi::dataUrl($bytes), 'detail' => 'high'];
         $content = [['type' => 'input_text', 'text' => $shared], ...array_map($image, $others), ['type' => 'input_text', 'text' => $text], $image($bytes)];
-        $payload = self::payload($this->openAi->response([
+        $payload = self::payload($this->text([
             'instructions' => CoverDesign::REVIEW_INSTRUCTIONS,
             'input' => [['role' => 'user', 'content' => $content]],
             'text' => ['format' => ['type' => 'json_schema', 'name' => 'foliore_cover_review', 'strict' => true, 'schema' => CoverDesign::reviewSchema()]],
@@ -914,8 +938,8 @@ final class AiService
      */
     private function siblingOf(string $prompt, string $model, array $pasted = [], string $fidelity = 'high'): string
     {
-        $draw = fn (array $options): string => $pasted === [] ? $this->openAi->editImage($prompt, $model, $options)
-            : $this->openAi->editImages($prompt, [$model, ...$pasted], $options);
+        $draw = fn (array $options): string => $pasted === [] ? $this->openAi()->editImage($prompt, $model, $options)
+            : $this->openAi()->editImages($prompt, [$model, ...$pasted], $options);
         try {
             return $draw(['input_fidelity' => $fidelity]);
         } catch (AiFailure $failure) {
@@ -937,13 +961,13 @@ final class AiService
     private function fromPasted(string $final, string $kept, array $pasted): array
     {
         try {
-            return ['bytes' => $this->openAi->editImages($final . CoverDesign::drawPasted(count($pasted)), $pasted), 'prompt' => $kept, 'fromModel' => false];
+            return ['bytes' => $this->openAi()->editImages($final . CoverDesign::drawPasted(count($pasted)), $pasted), 'prompt' => $kept, 'fromModel' => false];
         } catch (AiFailure $failure) {
             if ($failure->reason !== 'request_failed') {
                 throw $failure;
             }
             error_log('[Foliore] AI cover with the reader\'s images failed, drawing from words: ' . ($failure->detail ?? ''));
-            return ['bytes' => $this->openAi->image($final), 'prompt' => $kept, 'fromModel' => false];
+            return ['bytes' => $this->openAi()->image($final), 'prompt' => $kept, 'fromModel' => false];
         }
     }
 
@@ -994,7 +1018,7 @@ final class AiService
         }
         // The books were researched already: the plan needs no search.
         unset($body['tools'], $body['tool_choice']);
-        $plan = CoverDesign::plan(self::payload($this->openAi->response($body)));
+        $plan = CoverDesign::plan(self::payload($this->text($body)));
         if ($plan === null) {
             throw new AiFailure('request_failed', 'Empty cover plan');
         }
@@ -1053,7 +1077,7 @@ final class AiService
             }
         }
         unset($body['tools'], $body['tool_choice']);
-        $themes = CoverDesign::themes(self::payload($this->openAi->response($body)), $count);
+        $themes = CoverDesign::themes(self::payload($this->text($body)), $count);
         if ($themes === null) {
             throw new AiFailure('request_failed', 'No cover themes');
         }
