@@ -16,7 +16,7 @@ import { Dialog, Notice } from './common.js';
 import { Cover } from './library.js';
 import { LanguageList, MetaRow, coverForUpload, draftFrom, fieldOf, metadataFrom } from './edit.js';
 import { AiChat, NewChatButton, useChatBeside } from './ai-chat.js';
-import { AiDataNotice, AiError, AiWorking, MetadataNotes, SourceSwitch, StylePicks, applyPreview, useLibraryPicks } from './ai.js';
+import { AiDataNotice, AiError, AiWorking, SourceSwitch, StylePicks, applyPreview, useLibraryPicks } from './ai.js';
 import { AiCoverDialog } from './ai-covers.js';
 import { BatchLookupDialog, MetadataLookupDialog, applyLookup } from './lookup.js';
 import { AiSeriesCoversDialog, BookThumb, changedFields, fillOrder, inSets, setKey, sharesSet } from './ai-batch.js';
@@ -126,6 +126,55 @@ function Card({ icon, title, summary, open, onToggle, className = '', children }
       </button>
       ${open && html`<div class="edit-card-body">${children}</div>`}
     </section>`;
+}
+
+// Measures the example in the notes' font, to know if it fits on the field's one line.
+let ruler = null;
+const textWidth = (text, style) => {
+  ruler = ruler || document.createElement('canvas').getContext('2d');
+  ruler.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  return ruler.measureText(text).width;
+};
+
+/**
+ * The person's notes for the AI on one line with its buttons (children),
+ * the field as high as them: it grows with what is written, up to a few
+ * lines. On a phone the field and each button take a line of their own
+ * (CSS). The example shows where it fits on the field's line; where not,
+ * only the field's name.
+ */
+function FillLine({ id, value, onChange, disabled, children }) {
+  const box = useRef(null);
+  const example = t('ai.metadataNotesPlaceholder');
+  const [short, setShort] = useState(false);
+  const fit = () => {
+    const area = box.current;
+    if (!area) return;
+    const style = getComputedStyle(area);
+    setShort(textWidth(example, style) > area.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight));
+    area.style.height = 'auto';
+    // The borders on top of what is written, as the box's height counts them.
+    area.style.height = `${Math.min(area.scrollHeight + area.offsetHeight - area.clientHeight, 160)}px`;
+  };
+  useLayoutEffect(fit, [value, short]);
+  useEffect(() => {
+    if (!box.current || typeof ResizeObserver === 'undefined') return undefined;
+    let width = box.current.clientWidth;
+    const watch = new ResizeObserver(() => {
+      if (!box.current || box.current.clientWidth === width) return;
+      width = box.current.clientWidth;
+      fit();
+    });
+    watch.observe(box.current);
+    return () => watch.disconnect();
+  }, []);
+  return html`
+    <div class="fill-line">
+      <textarea id=${id} ref=${box} class="fill-notes" rows="1" maxlength="1000" aria-label=${t('ai.notesLabel')}
+        placeholder=${short ? t('ai.notesLabel') : example} value=${value} disabled=${disabled}
+        onInput=${(event) => onChange(event.currentTarget.value)}></textarea>
+      ${children}
+    </div>`;
 }
 
 /**
@@ -259,7 +308,7 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
   const [open, setOpen] = useState(() => new Set(one ? ids : ids.slice(0, 1)));
   const [all, setAll] = useState(() => Object.fromEntries(ALL.map((field) => [field.name, ''])));
   const allBefore = useRef({});
-  const [cards, setCards] = useState({ fill: true, all: false });
+  const [cards, setCards] = useState({ all: false });
   const [saving, setSaving] = useState(null);
   const [errors, setErrors] = useState(() => new Map());
   const [saveError, setSaveError] = useState(null);
@@ -348,7 +397,6 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
     setMarks(nextMarks);
     // The books the AI changed open, so the fields it set are in sight.
     setOpen((current) => new Set([...current, ...fresh.map(([id]) => id)]));
-    setCards((current) => ({ ...current, fill: false }));
   }, [results, ready, shared.loading]);
 
   /** A field typed by hand: it is the person's now, not the AI's. */
@@ -574,24 +622,22 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
 
   // The books whose fields have what the AI brought.
   const filled = results ? Object.entries(results).filter(([, result]) => result.preview).length : 0;
-  const fillSummary = ai.running ? t('aiBatch.progress', { done: ai.running.done, total: ai.running.total })
-    : filled ? t('edit.fillSummary', { count: filled }) : '';
   const missing = results ? ordered.filter((book) => results[book.id] && !results[book.id].preview).map((book) => book.id) : [];
+  // The library's books to keep the style of, small, then the notes and the button on one line, without a card
+  // around them: the button says what it does.
   const fill = aiReady && html`
-    <${Card} icon="auto-awesome" className="fill-card" title=${t('edit.fillWithAi')} summary=${fillSummary} open=${cards.fill || Boolean(ai.running)}
-      onToggle=${() => setCards((current) => ({ ...current, fill: !current.fill }))}>
-      ${ai.running && html`<${AiWorking} label=${t('aiBatch.progress', { done: ai.running.done, total: ai.running.total })} />`}
-      ${ai.error && html`<${AiError} error=${ai.error} />`}
-      <${StylePicks} picks=${styles} disabled=${ai.working || working} />
-      <${MetadataNotes} id="edit-ai-notes" value=${notes} onChange=${setNotes} disabled=${ai.working || working} />
-      <div class="actions">
+    <section class="fill-ai">
+      <${StylePicks} picks=${styles} disabled=${ai.working || working} compact />
+      <${FillLine} id="edit-ai-notes" value=${notes} onChange=${setNotes} disabled=${ai.working || working}>
         ${!ai.working && missing.length > 0 && html`
           <button type="button" class="button" disabled=${working} onClick=${() => ai.generate(missing)}>${t('aiBatch.retryMissing')}</button>`}
         <button type="button" class="button" disabled=${ai.working || working || !ready} onClick=${() => ai.generate(ids)}>
           <span class="icon icon-auto-awesome" aria-hidden="true"></span>${ai.running ? t('ai.generating') : filled ? t('edit.fillAgain') : t('edit.fillWithAi')}
         </button>
-      </div>
-    <//>`;
+      <//>
+      ${ai.running && html`<${AiWorking} label=${t('aiBatch.progress', { done: ai.running.done, total: ai.running.total })} />`}
+      ${ai.error && html`<${AiError} error=${ai.error} />`}
+    </section>`;
   const forAll = !one && html`
     <${Card} icon="select-all" className="all-card" title=${t('edit.forAll')} open=${cards.all}
       summary=${ALL.filter((spec) => all[spec.name].trim()).map((spec) => t(spec.label)).join(', ')}

@@ -32,6 +32,8 @@ const SORTS = ['importedNewest', 'recentlyRead', 'titleAsc', 'titleDesc', 'autho
 // usually do on desktops, and the number of books per row follows the window:
 // on a full HD screen about 13, 10, 8 or 6. Each kind of screen keeps its own choice.
 const PHONE = Math.min(window.screen.width, window.screen.height) < 600;
+// Under a mouse a book can be marked read, or not read, from the ✓ after its title (see TileTitle).
+const MOUSE = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
 const COLUMNS = PHONE ? ['auto', '1', '2', '3', '4'] : ['small', 'medium', 'large', 'xlarge'];
 const COLUMNS_KEY = PHONE ? 'columnsPhone' : 'coverSize';
 const COVER_WIDTHS = { small: 110, medium: 150, large: 200, xlarge: 260 };
@@ -512,11 +514,13 @@ const readPercent = (book) => {
   return typeof book.reading?.fraction === 'number' ? Math.min(100, Math.max(0, Math.floor(book.reading.fraction * 100))) : 0;
 };
 
-// Shared ResizeObserver + batched read/write rAF queue so N finished tiles cause 2 reflows instead of 2N.
+// Shared ResizeObserver + batched rAF queue: the titles with a ✓ are measured together, reads only, as their width changes.
 const tileWidths = new WeakMap();
+const tileFits = new Map();
 const pendingTiles = new Set();
 let tileFlush = 0;
 let sharedTileObserver = null;
+let fontsWatched = false;
 
 function flushTiles() {
   tileFlush = 0;
@@ -529,15 +533,77 @@ function flushTiles() {
     dirty.push(title);
   }
   pendingTiles.clear();
-  if (!dirty.length) return;
-  for (const title of dirty) title.classList.remove('cut');
-  const cut = dirty.map((title) => {
-    const text = title.firstElementChild;
-    return Boolean(text && (text.scrollHeight > text.clientHeight + 1 || text.scrollWidth > text.clientWidth + 1));
-  });
-  for (let i = 0; i < dirty.length; i += 1) {
-    if (cut[i]) dirty[i].classList.add('cut');
+  // The full title keeps its place under the shortened one, so measuring it needs no change first.
+  const fits = dirty.map(titleFit);
+  dirty.forEach((title, at) => tileFits.get(title)?.(fits[at]));
+}
+
+// The ✓ and its gap after the title, and a little to spare.
+const MARK_ROOM = 14 + 5 + 2;
+const ellipsisWidths = new Map();
+
+function ellipsisWidth(style) {
+  const font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  if (!ellipsisWidths.has(font)) {
+    const context = document.createElement('canvas').getContext('2d');
+    let width = 12;
+    if (context) {
+      context.font = font;
+      width = context.measureText('…').width;
+    }
+    ellipsisWidths.set(font, width);
   }
+  return ellipsisWidths.get(font);
+}
+
+/**
+ * Where a title with a ✓ ends when it does not fit in its two lines with the
+ * ✓ after it: the text up to the last whole word of the second line that
+ * leaves room for "…" and the ✓ (a word is cut only when the second line has
+ * no whole word that fits), shown by TileTitle in place of the title; or null
+ * when the ✓ fits after the last word.
+ */
+function titleFit(title) {
+  const full = title.firstElementChild;
+  const mark = full && full.querySelector('.tile-done');
+  if (!mark) return null;
+  const box = full.getBoundingClientRect();
+  if (mark.getBoundingClientRect().bottom <= box.bottom + 1) return null;
+  const room = box.right - ellipsisWidth(getComputedStyle(full)) - MARK_ROOM;
+  const range = document.createRange();
+  const walker = document.createTreeWalker(full, NodeFilter.SHOW_TEXT);
+  let text = '';
+  let end = 0;
+  let firstTop = null;
+  let secondLine = -1;
+  const shortened = (value) => {
+    let at = end;
+    // Rather a whole word of the second line than a piece of the next one.
+    if (at < value.length && !/\s/.test(value[at])) {
+      const space = value.slice(0, at).search(/\s\S*$/);
+      if (space >= 0 && secondLine >= 0 && space > secondLine) at = space;
+    }
+    return value.slice(0, at).replace(/[\s,;:.\-–—]+$/u, '');
+  };
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const value = node.data;
+    for (let i = 0; i < value.length; i += 1) {
+      range.setStart(node, i);
+      range.setEnd(node, i + 1);
+      const rect = range.getBoundingClientRect();
+      if (!rect.height) continue;
+      if (firstTop === null) firstTop = rect.top;
+      // A letter on the third line, hidden: the second line ended before it.
+      if (rect.top + rect.height / 2 > box.bottom) return shortened(text + value);
+      if (secondLine < 0 && rect.top - firstTop > rect.height / 2) secondLine = text.length + i;
+      const code = value.charCodeAt(i);
+      if (rect.width && rect.right <= room && !/\s/.test(value[i]) && !(code >= 0xd800 && code <= 0xdbff)) {
+        end = text.length + i + 1;
+      }
+    }
+    text += value;
+  }
+  return shortened(text);
 }
 
 function scheduleTile(title) {
@@ -545,10 +611,29 @@ function scheduleTile(title) {
   if (!tileFlush) tileFlush = requestAnimationFrame(flushTiles);
 }
 
-function observeTile(title) {
+/** Measures every title again: the book font arriving changes where they break, not how wide they are. */
+function measureAllTiles() {
+  for (const title of tileFits.keys()) {
+    tileWidths.delete(title);
+    scheduleTile(title);
+  }
+}
+
+function observeTile(title, onFit) {
+  tileFits.set(title, onFit);
   tileWidths.delete(title);
   scheduleTile(title);
-  if (typeof ResizeObserver === 'undefined') return () => { pendingTiles.delete(title); };
+  if (!fontsWatched && document.fonts) {
+    fontsWatched = true;
+    document.fonts.ready.then(measureAllTiles);
+    document.fonts.addEventListener?.('loadingdone', measureAllTiles);
+  }
+  const forget = () => {
+    tileFits.delete(title);
+    pendingTiles.delete(title);
+    tileWidths.delete(title);
+  };
+  if (typeof ResizeObserver === 'undefined') return forget;
   if (!sharedTileObserver) {
     sharedTileObserver = new ResizeObserver((entries) => {
       for (const entry of entries) scheduleTile(entry.target);
@@ -557,31 +642,41 @@ function observeTile(title) {
   sharedTileObserver.observe(title);
   return () => {
     sharedTileObserver?.unobserve(title);
-    pendingTiles.delete(title);
-    tileWidths.delete(title);
+    forget();
   };
 }
 
 /**
  * The title, and a ✓ in a full circle right after its last word when the book
- * is read. A title cut at two lines would cut its ✓ too: the ✓ then stands
- * after the two lines instead (the class cut, set as the tile's width changes).
+ * is read. A title that does not fit in two lines with its ✓ is shortened to
+ * end in "…", with the ✓ right after it (see titleFit); the full title stays
+ * under it, hidden, to be measured again as the tile's width changes.
+ * With toggle (under a mouse), the ✓ marks the book read or not read: a book
+ * not read has it too, hollow and showing only under the mouse, in the same
+ * place, so that the title does not move when it shows or when it is clicked.
+ * While books are being chosen it stays in place but does nothing.
  */
-function TileTitle({ text, done }) {
+function TileTitle({ text, done, toggle = false, choosing = false }) {
   const ref = useRef(null);
+  const [fit, setFit] = useState(null);
+  const marked = done || toggle;
   useLayoutEffect(() => {
     const title = ref.current;
-    if (!done || !title) return undefined;
-    return observeTile(title);
-  }, [done, text]);
-  if (!done) return html`<span class="tile-title">${text}</span>`;
+    if (!marked || !title) return undefined;
+    setFit(null);
+    return observeTile(title, setFit);
+  }, [marked, text]);
+  if (!marked) return html`<span class="tile-title">${text}</span>`;
   const title = String(text || '').trim();
   const at = title.lastIndexOf(' ');
-  const mark = html`<span class="icon icon-done tile-done" aria-hidden="true"></span>`;
+  const label = toggle && !choosing ? t(done ? 'book.markUnread' : 'book.markRead') : undefined;
+  const mark = html`<span class=${`icon ${done ? 'icon-done' : 'icon-done-outline unread'} tile-done ${toggle ? 'toggle' : ''}`}
+    aria-hidden="true" title=${label}></span>`;
   return html`
-    <span ref=${ref} class="tile-title done">
-      <span>${at > 0 ? title.slice(0, at + 1) : ''}<span class="tile-title-end">${at > 0 ? title.slice(at + 1) : title}${mark}</span></span>${mark}
-      <span class="visually-hidden">${t('book.finished')}</span>
+    <span ref=${ref} class=${`tile-title marked ${fit !== null ? 'fitted' : ''}`}>
+      <span class="tile-title-full">${at > 0 ? title.slice(0, at + 1) : ''}<span class="tile-title-end">${at > 0 ? title.slice(at + 1) : title}${mark}</span></span>
+      ${fit !== null && html`<span class="tile-title-fit" aria-hidden="true">${fit}<span class="tile-title-end">…${mark}</span></span>`}
+      ${done && html`<span class="visually-hidden">${t('book.finished')}</span>`}
     </span>`;
 }
 
@@ -592,9 +687,11 @@ function TileTitle({ text, done }) {
  * toggle button and the marker shows whether it is chosen. With Show › Rating,
  * its rating is at the end of the author's line and, under a mouse, five stars
  * on the cover's foot give it from here (beside the link, not inside it).
+ * Under a mouse, the ✓ after the title marks the book read, or not read (see
+ * TileTitle). done: read, as the tile shows it.
  */
 const BookTile = memo(function BookTile({
-  book, showTitle, showAuthor, showSeries, showRating, rating, inSeries = false, batch, selected, away, onPick, onRate,
+  book, showTitle, showAuthor, showSeries, showRating, rating, done, inSeries = false, batch, selected, away, onPick, onRate, onFinish,
 }) {
   const badge = gridBadge(book);
   const percent = readPercent(book);
@@ -615,7 +712,7 @@ const BookTile = memo(function BookTile({
       <span class="tile-check" aria-hidden="true" title=${batch ? undefined : t('library.selectBook')}></span>
     </span>
     <span class=${`tile-text ${showText ? '' : 'bare'}`}>
-      ${showTitle && html`<${TileTitle} text=${book.title} done=${isFinished(book)} />`}
+      ${showTitle && html`<${TileTitle} text=${book.title} done=${done} toggle=${MOUSE} choosing=${batch} />`}
       ${stars
         ? html`<span class="tile-author-row">
             <span class="tile-author">${showAuthor ? authorsLabel(book.authors) : ''}</span>${stars}
@@ -624,7 +721,16 @@ const BookTile = memo(function BookTile({
       ${series && html`<span class="tile-series">${series}</span>`}
     </span>`;
   const ids = [book.id];
-  const { link, key } = pickHandlers(book.id, ids, onPick);
+  const { link: pickLink, key } = pickHandlers(book.id, ids, onPick);
+  // The ✓ after the title marks the book read or not read instead of opening it.
+  const link = (event) => {
+    if (event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.target.closest('.tile-done.toggle')) {
+      event.preventDefault();
+      onFinish(book.id, !done);
+      return;
+    }
+    pickLink(event);
+  };
   return html`
     <li class="tile-item" data-key=${book.id}>
       ${batch
@@ -907,6 +1013,8 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
   const [sharing, setSharing] = useState(null);
   // Ratings just given from the library, shown until the list brings them back.
   const [rated, setRated] = useState(() => new Map());
+  // Books just marked read (true) or not read (false) from the library, shown so until the list brings them back.
+  const [marked, setMarked] = useState(() => new Map());
   const ai = useAiStatus();
   const wide = useWide();
   const reload = useRef(onReload);
@@ -920,6 +1028,27 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
       setNotice({ tone: 'danger', text: errorText(failure) });
     } finally {
       setRated((current) => {
+        const next = new Map(current);
+        next.delete(id);
+        return next;
+      });
+    }
+  }, []);
+  /**
+   * Marks one book read, or not read (its progress and place go), from the ✓
+   * after its title. It stays in the grid, as books marked while choosing do,
+   * even if the reading filter would now leave it out.
+   */
+  const finish = useCallback(async (id, finished) => {
+    setHeld((current) => new Set([...(current || []), id]));
+    setMarked((current) => new Map(current).set(id, finished));
+    try {
+      await markFinished([id], finished);
+      await reload.current();
+    } catch (failure) {
+      setNotice({ tone: 'danger', text: errorText(failure) });
+    } finally {
+      setMarked((current) => {
         const next = new Map(current);
         next.delete(id);
         return next;
@@ -1445,8 +1574,9 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
                   <${BookTile} key=${entry.key} book=${entry.book} showTitle=${options.showTitle} showAuthor=${options.showAuthor}
                     showSeries=${options.showSeries} showRating=${options.showRating}
                     rating=${rated.has(entry.book.id) ? rated.get(entry.book.id) : entry.book.rating ?? null}
+                    done=${marked.has(entry.book.id) ? marked.get(entry.book.id) : isFinished(entry.book)}
                     inSeries=${!shelf} batch=${batch} selected=${selected.has(entry.book.id)}
-                    away=${kept !== null && !kept.has(entry.book.id)} onPick=${pick} onRate=${rate} />`
+                    away=${kept !== null && !kept.has(entry.book.id)} onPick=${pick} onRate=${rate} onFinish=${finish} />`
                 : html`
                   <${StackTile} key=${entry.key} entry=${entry} showTitle=${options.showTitle} showAuthor=${options.showAuthor}
                     showSeries=${options.showSeries} batch=${batch} selected=${entry.series.books.every((book) => selected.has(book.id))}
