@@ -59,6 +59,7 @@ final class Router
         'POST books/update' => [LibraryController::class, 'update'],
         'POST books/update-batch' => [LibraryController::class, 'updateBatch'],
         'POST books/delete' => [LibraryController::class, 'delete'],
+        'POST books/rating' => [LibraryController::class, 'rate'],
         'POST books/trash' => [LibraryController::class, 'moveToTrash'],
         'POST books/restore' => [LibraryController::class, 'restore'],
         'GET trash' => [LibraryController::class, 'trash'],

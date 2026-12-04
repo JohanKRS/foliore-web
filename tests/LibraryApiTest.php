@@ -473,6 +473,48 @@ final class LibraryApiTest extends TestCase
         $this->assertSame([$kept], array_column(self::body($this->request($app, 'GET', 'trash', null, $cookies))['books'], 'id'));
     }
 
+    public function testRatings(): void
+    {
+        [$app, $cookies, $csrf] = $this->installed();
+        $first = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Iracema', 'identifier' => 'urn:x:iracema', 'text' => 'Iracema']))['bookId'];
+        $second = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Senhora', 'identifier' => 'urn:x:senhora', 'text' => 'Senhora']))['bookId'];
+        $ratingOf = function (string $id) use ($app, $cookies): mixed {
+            $list = self::body($this->request($app, 'GET', 'books', null, $cookies))['books'];
+            return array_column($list, 'rating', 'id')[$id];
+        };
+        $this->assertSame(null, $ratingOf($first));
+
+        $rated = self::body($this->request($app, 'POST', 'books/rating', ['ids' => [$first, $second], 'rating' => 4], $cookies, $csrf));
+        $this->assertSame([$first => 4, $second => 4], $rated['ratings']);
+        $this->assertSame(4, $ratingOf($second));
+        $this->request($app, 'POST', 'books/rating', ['ids' => [$first], 'rating' => 5], $cookies, $csrf);
+        $this->assertSame(5, self::body($this->request($app, 'GET', 'books/get', null, $cookies, [], '203.0.113.7', ['id' => $first]))['book']['rating']);
+
+        // Editing the book keeps its rating, and the answer carries it.
+        $edited = self::body($this->request($app, 'POST', 'books/update', ['id' => $first, 'metadata' => ['title' => 'Iracema (1865)']], $cookies, $csrf));
+        $this->assertSame(5, $edited['book']['rating']);
+
+        // Out of range, not a whole number, or a book that is not there: nothing changes.
+        foreach ([0, 6, 3.5, '4'] as $wrong) {
+            $this->assertSame('invalid_field', self::errorCode($this->request($app, 'POST', 'books/rating', ['ids' => [$first], 'rating' => $wrong], $cookies, $csrf)));
+        }
+        $this->assertSame('book_not_found', self::errorCode($this->request($app, 'POST', 'books/rating', ['ids' => [$first, 'missing'], 'rating' => 1], $cookies, $csrf)));
+        $this->assertSame(5, $ratingOf($first));
+
+        // null takes it away.
+        $cleared = self::body($this->request($app, 'POST', 'books/rating', ['ids' => [$second], 'rating' => null], $cookies, $csrf));
+        $this->assertSame([$second => null], $cleared['ratings']);
+        $this->assertSame(null, $ratingOf($second));
+
+        // The Trash keeps it; deleting the book for good takes it away.
+        $this->request($app, 'POST', 'books/trash', ['ids' => [$first]], $cookies, $csrf);
+        $this->assertSame([5], array_column(self::body($this->request($app, 'GET', 'trash', null, $cookies))['books'], 'rating'));
+        $this->request($app, 'POST', 'books/restore', ['ids' => [$first]], $cookies, $csrf);
+        $this->assertSame(5, $ratingOf($first));
+        $this->request($app, 'POST', 'books/delete', ['ids' => [$first]], $cookies, $csrf);
+        $this->assertSame(0, (int) $app->pdo()->query('SELECT count(*) FROM book_rating')->fetchColumn());
+    }
+
     public function testOnlineMetadataThroughTheApi(): void
     {
         [$app, $cookies, $csrf] = $this->installed();
