@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from './lib.js';
 import { api, apiDetached, ApiError } from './api.js';
 import { language } from './i18n.js';
+import { useAiStatus } from './views/ai.js';
 
 /** How often a conversation the AI works on is asked again, and the list while something works or not. */
 const FOLLOW_MS = 1500;
@@ -95,11 +96,19 @@ function changed(conversation, { refresh = true } = {}) {
   }
 }
 
-/** The person's conversations, newest first; null until the first answer. */
+/**
+ * The person's conversations, newest first; null until the first answer.
+ * Without an API key there is no AI to follow: none, and nothing is asked
+ * of the server (the ✦ and its list show only with a key).
+ */
 export function useConversations() {
+  const ai = useAiStatus();
+  const keyed = Boolean(ai && ai.hasApiKey);
   const [current, setCurrent] = useState(list);
   useEffect(() => {
+    if (!keyed) return undefined;
     listeners.add(setCurrent);
+    setCurrent(list);
     if (list === null || listTimer === null) refreshConversations();
     return () => {
       listeners.delete(setCurrent);
@@ -108,7 +117,8 @@ export function useConversations() {
         listTimer = null;
       }
     };
-  }, []);
+  }, [keyed]);
+  if (!keyed) return ai ? [] : null;
   return current;
 }
 

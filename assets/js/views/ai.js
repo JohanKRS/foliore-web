@@ -13,6 +13,13 @@ import { ChoiceGroup, Notice, PasswordField, Progress } from './common.js';
 let known = null;
 let asking = null;
 let generation = 0;
+// The screens shown now that follow the answer: a key saved or cleared in Settings shows or hides the AI at once.
+const watchers = new Set();
+
+function publishStatus(next) {
+  known = next;
+  watchers.forEach((watch) => watch(next));
+}
 
 /** Forgets the answer and cached AI form picks, for the next account to sign in on this page. */
 export function resetAiStatus() {
@@ -26,21 +33,28 @@ export function resetAiStatus() {
 /**
  * Whether this account has an API key ({ hasApiKey }: OpenAI's or
  * Anthropic's; hasOpenAiKey and hasAnthropicKey say which), or null until the
- * server answered. Asked once per visit: Settings › AI updates it when the
- * key changes here.
+ * server answered. Asked once per visit: Settings › AI updates it, and every
+ * screen that follows it, when a key changes here.
  */
 export function useAiStatus() {
   const [status, setStatus] = useState(known);
   useEffect(() => {
-    if (known) return undefined;
+    watchers.add(setStatus);
+    if (known) {
+      setStatus(known);
+      return () => watchers.delete(setStatus);
+    }
     let alive = true;
     const mine = generation;
     asking ??= api('ai').then((result) => {
-      if (mine === generation) known = result.ai;
+      if (mine === generation) publishStatus(result.ai);
       return result.ai;
     }).finally(() => { if (mine === generation) asking = null; });
     asking.then((ai) => { if (alive) setStatus(ai); }, () => {});
-    return () => { alive = false; };
+    return () => {
+      alive = false;
+      watchers.delete(setStatus);
+    };
   }, []);
   return status;
 }
@@ -55,7 +69,7 @@ export function AiSection() {
   const [notice, setNotice] = useState(null);
 
   function remember(next) {
-    known = next;
+    publishStatus(next);
     setStatus(next);
   }
 

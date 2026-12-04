@@ -8519,8 +8519,19 @@ a.tile.away .tile-text {
 }
 
 .edit-card .cover-style-toggle .icon-auto-awesome,
-.edit-card .cover-style-toggle .icon-select-all {
+.edit-card .cover-style-toggle .icon-select-all,
+.lookup-first .cover-style-toggle .icon-search {
   color: var(--primary);
+}
+
+/* Without an AI key, the catalogues' search opens from the top of Data, as Fill in with AI would. */
+.lookup-first .cover-style-toggle:hover:not(:disabled) .cover-style-title {
+  color: var(--primary);
+}
+
+.lookup-first .cover-style-toggle:disabled {
+  cursor: default;
+  opacity: 0.55;
 }
 
 .edit-card-body {

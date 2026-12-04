@@ -10,6 +10,8 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ### Changed
 
+- **The AI shows only with an API key.** Without an OpenAI or Anthropic key in Settings › AI, the ✦ in the header and the account menu's Conversations are gone too (Edit, the reader and a book's page already hid the AI), and the page no longer asks the server for conversations. A key saved or removed there shows or hides them at once.
+- **Without an AI key, Edit on one book opens with Search metadata at the top of Data,** where Fill in with AI would be, instead of in the buttons' line.
 - **Statistics › Year of publication piles the books by year,** one pile for each year, its dots as large as the years shown leave room for; the axis is still marked by decade.
 
 ### Fixed
