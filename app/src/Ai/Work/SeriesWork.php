@@ -19,6 +19,8 @@ final class SeriesWork extends Work
 {
     /** The longest prompt kept with a cover; one is a few thousand characters. */
     private const MAX_SENT = 40000;
+    /** 2: the list's pile is the books of one set, no longer the first book of each set. */
+    protected const SUMMARY = 2;
 
     public function fresh(array $data): array
     {
@@ -563,12 +565,17 @@ final class SeriesWork extends Work
 
     protected function summary(array $state): array
     {
-        $first = $state['books'][0]['id'];
+        // The list shows the series as a pile of its books: the first covers of the newest set with any drawn.
         $covers = [];
         foreach ($state['sets'] as $set) {
-            $history = $set['tiles'][$first]['candidate']['history'] ?? null;
-            if (is_string($history) && count($covers) < 3) {
-                $covers[] = $history;
+            foreach ($state['books'] as $book) {
+                $history = $set['tiles'][$book['id']]['candidate']['history'] ?? null;
+                if (is_string($history) && count($covers) < 3) {
+                    $covers[] = $history;
+                }
+            }
+            if ($covers !== []) {
+                break;
             }
         }
         $last = $state['chat'] === null ? null : end($state['chat']['log']);

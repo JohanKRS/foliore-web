@@ -45,7 +45,16 @@ final class AiConversationController
             [$part] = $this->revive($request, (string) $id, $key);
             $kick += $part;
         }
-        return Response::json(['conversations' => $this->conversations()->list($key), 'kick' => (object) $kick]);
+        $conversations = $this->conversations();
+        $list = $conversations->list($key);
+        // A summary made before the list showed what it shows now is made again, once.
+        foreach ($list as $index => $conversation) {
+            $work = Work::for($conversation['kind']);
+            if ($conversation['status'] !== 'working' && $work->outdated($conversation['summary'])) {
+                $list[$index]['summary'] = $conversations->resummarize($conversation['id'], $key, $work->settle(...)) ?? $conversation['summary'];
+            }
+        }
+        return Response::json(['conversations' => $list, 'kick' => (object) $kick]);
     }
 
     /** One conversation as the page shows it; with seen, the person saw it as it is now. */

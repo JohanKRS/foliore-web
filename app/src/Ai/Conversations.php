@@ -119,6 +119,39 @@ final class Conversations
     }
 
     /**
+     * Makes the summary of a conversation that is not working again with
+     * $settle (Work::settle), without dating it: it keeps its place in the
+     * list and does not show as new. The new summary; null when the
+     * conversation is gone, working or cannot be opened.
+     *
+     * @param callable(array): array $settle
+     */
+    public function resummarize(string $id, LibraryKey $key, callable $settle): ?array
+    {
+        $this->pdo->exec('BEGIN IMMEDIATE');
+        try {
+            $row = $this->row($id);
+            $state = $row === null || $row['status'] === 'working' ? null : self::open((string) $row['state'], $key);
+            if ($state === null) {
+                $this->pdo->exec('COMMIT');
+                return null;
+            }
+            $state = $settle($state);
+            $meta = self::meta($state);
+            $this->pdo->prepare('UPDATE ai_conversation SET state = ?, summary = ? WHERE id = ?')
+                ->execute([self::seal($state, $key->publicKey), self::seal($meta['summary'], $key->publicKey), $id]);
+            $this->pdo->exec('COMMIT');
+        } catch (\Throwable $error) {
+            try {
+                $this->pdo->exec('ROLLBACK');
+            } catch (\Throwable) {
+            }
+            throw $error;
+        }
+        return $meta['summary'];
+    }
+
+    /**
      * Every conversation, the newest first, with what its list shows: the
      * last thing said, and whether something came since the person last saw it.
      *

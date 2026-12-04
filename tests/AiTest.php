@@ -1799,6 +1799,24 @@ final class AiTest extends TestCase
         $this->assertTrue(str_starts_with($prompt($second)['sent']['text'], CoverDesign::INSTRUCTIONS));
         $this->assertSame('not_found', self::errorCode($call('POST', 'ai/conversations/prompt', ['id' => $conversation['id'], 'set' => 's9', 'book' => $first])));
 
+        // The list shows the series as a pile of the set's books, the first book first.
+        $pile = [$set['tiles'][$first]['candidate']['history'], $set['tiles'][$second]['candidate']['history']];
+        $listed = self::body($call('GET', 'ai/conversations'))['conversations'][0];
+        $this->assertSame([$pile, 2], [$listed['summary']['covers'], $listed['summary']['v']]);
+
+        // A summary made before (the first book of each set) is made again once; the conversation keeps its place and is not new.
+        $conversations = new Conversations($app->pdo());
+        $key = (new \ReflectionMethod(Guard::class, 'libraryKey'))->invoke(null, $app, Guard::session($app, new Request('GET', [], [], $cookies, '')));
+        $conversations->change($conversation['id'], $key, static fn (array $state): array => ['meta' => ['summary' => ['who' => 'ai', 'sets' => 1, 'covers' => [$pile[0]], 'failed' => false]] + $state['meta']] + $state, $this->now);
+        $before = $conversations->list($key)[0];
+        $this->assertSame([[$pile[0]], false], [$before['summary']['covers'], isset($before['summary']['v'])]);
+        $this->now += 60;
+        $after = self::body($call('GET', 'ai/conversations'))['conversations'][0];
+        $this->assertSame([$pile, 2, 1, $before['updatedAt']], [$after['summary']['covers'], $after['summary']['v'], $after['summary']['sets'], $after['updatedAt']]);
+        $this->assertSame([$pile, $before['seenAt']], [$conversations->list($key)[0]['summary']['covers'], $conversations->list($key)[0]['seenAt']], 'written, not dated');
+        $this->assertFalse(Work::for('series-covers')->outdated($after['summary']));
+        $this->assertFalse(Work::for('covers')->outdated(['covers' => []]), 'a kind whose summary did not change');
+
         // The covers used are kept as applied, book by book; a cover not of the conversation is not.
         $this->assertSame([], (array) $conversation['view']['applied']);
         $firstCover = $set['tiles'][$first]['candidate']['id'];
