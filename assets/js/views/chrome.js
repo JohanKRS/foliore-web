@@ -27,6 +27,7 @@ import { useInstall } from '../pwa.js';
 import { roleLabel } from './accounts.js';
 import { Avatar } from './avatar.js';
 import { AiActivity, AiSheet } from './ai-activity.js';
+import { useSheetDrag } from './sheet.js';
 
 /**
  * What the signed-in screens share with their frame: the account, the Trash's
@@ -97,9 +98,11 @@ export function Ornament({ className = '' }) {
  * On a phone a search takes the header over the same way: a button to close it
  * and the field where the title was. search: { query, label, placeholder,
  * closeLabel, inputRef, onInput, onClose }. lead is what comes before Library
- * in the wide header (the library's search field).
+ * in the wide header (the library's search field). On a phone backHref puts
+ * Back before the title (a series, a section of Settings); onBack may take the
+ * click over.
  */
-export function TopChrome({ title, actions, lead = null, children, page, selection = null, search = null, backHref = null }) {
+export function TopChrome({ title, actions, lead = null, children, page, selection = null, search = null, backHref = null, onBack }) {
   const wide = useWide();
   const chrome = useContext(ChromeContext);
   // Coming back from a selection or a search, the header's own row fades in instead of popping.
@@ -128,7 +131,7 @@ export function TopChrome({ title, actions, lead = null, children, page, selecti
           : html`
           <div class=${`top-chrome-row ${back}`} key="title">
             ${backHref && html`
-              <a class="chrome-button chrome-up" href=${backHref} aria-label=${t('action.back')} title=${t('action.back')}>
+              <a class="chrome-button chrome-up" href=${backHref} aria-label=${t('action.back')} title=${t('action.back')} onClick=${onBack}>
                 <span class="icon icon-back" aria-hidden="true"></span>
               </a>`}
             <h1 class=${`chrome-title ${backHref ? 'compact after-up' : ''}`}>
@@ -387,20 +390,9 @@ export function ChromeButton({ icon, label, onClick, pressed, disabled = false }
     </button>`;
 }
 
-let settingsFocus = null;
-
-/** Opens Settings at one of its sections, by the section's id. */
-export function openSettingsAt(sectionId) {
-  settingsFocus = sectionId;
-  if (location.hash === '#/settings') window.dispatchEvent(new HashChangeEvent('hashchange'));
-  else location.hash = '#/settings';
-}
-
-/** The section Settings should open at, if any; asked once. */
-export function takeSettingsFocus() {
-  const focus = settingsFocus;
-  settingsFocus = null;
-  return focus;
+/** Opens Settings at one of its sections ('kindle', 'updates'...): its own page on a phone, chosen in the list on a computer. */
+export function openSettingsAt(section) {
+  location.hash = `#/settings/${section}`;
 }
 
 /**
@@ -525,6 +517,7 @@ function AccountSheet({ chrome, active, from, onClose, onLeave }) {
   const ai = useAiStatus();
   const [closing, setClosing] = useState(false);
   const [phone] = useState(() => window.innerWidth < 840);
+  useSheetDrag(root, () => close(), phone);
 
   useEffect(() => {
     // An entry in the history of its own, so that Back closes the menu and stays on the screen.
@@ -611,8 +604,8 @@ function AccountSheet({ chrome, active, from, onClose, onLeave }) {
         ${ai?.hasApiKey && link('conversations', 'forum', t('nav.conversations'))}
         ${link('settings', 'settings', t('nav.settings'))}
         ${chrome.update && html`
-          <a role="menuitem" class="menu-item menu-update" href="#/settings"
-            onClick=${(event) => { event.preventDefault(); close(() => openSettingsAt('updates-settings')); }}>
+          <a role="menuitem" class="menu-item menu-update" href="#/settings/updates"
+            onClick=${(event) => { event.preventDefault(); close(() => openSettingsAt('updates')); }}>
             <span class="icon icon-update" aria-hidden="true"></span>
             <span class="menu-label">${t('updates.footer', { version: chrome.update.version })}</span>
           </a>`}
@@ -653,7 +646,7 @@ function FooterStrip({ chrome, active, online, onLeave, reading }) {
         <span class="chrome-spacer"></span>
         <span class="footer-version">Foliore ${chrome.version}</span>
         ${chrome.update && html`
-          <a class="footer-update" href="#/settings" onClick=${(event) => { event.preventDefault(); openSettingsAt('updates-settings'); }}>
+          <a class="footer-update" href="#/settings/updates" onClick=${(event) => { event.preventDefault(); openSettingsAt('updates'); }}>
             <span class="icon icon-update" aria-hidden="true"></span>${t('updates.footer', { version: chrome.update.version })}
           </a>`}
         <a class=${`footer-trash ${inTrash ? 'current' : ''}`} href="#/trash" aria-current=${inTrash ? 'page' : undefined}

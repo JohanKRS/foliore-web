@@ -74,7 +74,7 @@ export function AiMessage({ children }) {
  */
 export function AiChat({ empty, messages, sending, canSend, placeholder, error, draft, onDraft, onSend, onClose, beside, pasted = null,
   head = null, attachment = null, extra = null, working = null, progress = 0, focus = 0, className = '', allowEmpty = false, compose = null, open = true,
-  busy = false, onStop = null }) {
+  busy = false, onStop = null, title = null }) {
   const log = useRef(null);
   const box = useRef(null);
   const pinned = useRef(true);
@@ -126,7 +126,7 @@ export function AiChat({ empty, messages, sending, canSend, placeholder, error, 
     <aside class=${`ai-chat ${className}`} aria-label=${t('ai.chatTitle')}>
       ${beside && html`
         <header class="ai-chat-head">
-          <h3>${t('ai.chatTitle')}</h3>
+          <h3>${title || t('ai.chatTitle')}</h3>
           ${head}
           ${onClose && html`
             <button type="button" class="icon-button" aria-label=${t('action.close')} onClick=${onClose}>
@@ -134,7 +134,7 @@ export function AiChat({ empty, messages, sending, canSend, placeholder, error, 
             </button>`}
         </header>`}
       <div class="ai-chat-log" ref=${log} aria-live="polite" onScroll=${onLogScroll}>
-        ${count === 0 && empty && html`<p class="ai-chat-empty">${empty}</p>`}
+        ${count === 0 && empty && (typeof empty === 'string' ? html`<p class="ai-chat-empty">${empty}</p>` : empty)}
         ${messages.map((message) => (message.who === 'me'
           ? html`<div key=${message.key} class="chat-message me">${message.content}</div>`
           : html`<${AiMessage} key=${message.key}>${message.content}<//>`))}

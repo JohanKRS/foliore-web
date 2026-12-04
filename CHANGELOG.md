@@ -7,14 +7,19 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 ### Added
 
 - **Mark a book read or unread from the library, under the mouse.** On a computer, a hollow ✓ shows after the title of a book not read while the mouse is on the book, and a click on it marks the book read; a click on a read book's green ✓ marks it unread (its progress and place go, as on its page). The book stays in view until the reading filter changes.
+- **A conversation with the AI about the whole library.** The ✦ (shown with an AI key) opens **Talk about your library** first: ask about the books, your reading and your taste, or ask for changes to many books at once, such as checking every publication year. On a computer it opens as a column beside the library; on a phone as a sheet that its handle drags closed, with the library behind it still. The AI sees one short line per book (title, authors, series, year, publisher, language, tags, rating and reading), never the books' text, and reads a book's whole details only when it needs them. The books it means show as covers under its answer; the changes it proposes are listed by book, from what each field is to what it would be, and nothing is saved until **Apply**, which **Undo** takes back (a field changed again since is left as it is). It uses the provider, model and effort chosen for metadata, and its conversations are listed in Conversations with the others.
 
 ### Changed
 
+- **The years of publication on a phone run down the screen.** On a phone and an upright tablet the chart has a row for a year or a few, with dots a finger can see. A touch shows the nearest book in a card of covers; a finger held on the chart, or moved sideways along it, runs through the books, and once it lets go the covers slide through all of them in the order they came out. The middle cover opens the book, and on the way back the card is open on it again; Back, Esc or a touch away closes it. On a computer the chart stays across, with its tips.
+- **The statistics keep their place.** A book or a series opened from the statistics goes back there (Back, Esc, the browser's or the phone's back), and the page is where it was left, with the same year on the shelf and the series as they were shown. Opened from the menu, the statistics start at their top.
+- **Settings on a phone is a list with a page for each section.** The account comes first, then a row for each section with its icon and name (the Trash with how many books are in it, Updates with its dot for a new version); a row opens the section as a page of its own, with its name and Back at the top, and Back goes back to the list. The Trash's row opens the Trash itself. On a computer, a tablet turned sideways or a big tablet, the list beside the sections now shows from 840 px, and each section has its own address (#/settings/kindle, #/settings/updates…), so a reload keeps it.
 - **Choosing books ends when the last one is unchosen.** The selection's bars (its header on a computer, the bottom bar on a phone) are there only while at least one book is chosen; unchoosing the last one, or clearing the selection with its button, goes back to the library as Esc does.
 
 ### Fixed
 
 - **A read book's ✓ comes right after the "…" of a title cut at two lines,** instead of at the far end of the line.
+- **The sheets that rise from the bottom on a phone can be pulled down to close.** Conversations (the ✦) and the account's menu go away when pulled down by their handle, with a finger or the mouse, or by a pull down anywhere in them; a short pull puts them back. While one is up, the library behind it no longer scrolls under the finger.
 
 ## [0.22.0] - 2026-12-04
 

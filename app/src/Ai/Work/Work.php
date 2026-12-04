@@ -51,6 +51,7 @@ abstract class Work
             'batch' => new BatchWork(),
             'reader' => new ReaderWork(),
             'edit' => new EditWork(),
+            'library' => new LibraryWork(),
             default => throw new HttpError(400, 'invalid_field', 'Unknown kind of conversation.', ['field' => 'kind']),
         };
     }

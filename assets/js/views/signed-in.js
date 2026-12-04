@@ -12,22 +12,30 @@ import { resetCoverChoices } from './ai-covers.js';
 import { Notice, PhpMissingNotice, Snackbar } from './common.js';
 import { ChromeContext, openSettingsAt } from './chrome.js';
 import { BookView } from './book.js';
-import { LibraryView, booksBeingRead, forgetLibraryPlace, forgetSeriesHome, libraryNeighbours, returningFrom } from './library.js';
+import {
+  LibraryView, booksBeingRead, cameFromStats, forgetLibraryPlace, forgetSeriesHome, libraryNeighbours, returningFrom,
+} from './library.js';
 import { DuplicatesDialog, UploadPanel } from './import.js';
 import { useShortcutsList } from './shortcuts.js';
+import { LibraryChatHost } from './library-chat.js';
 
 const PAGES = ['library', 'stats', 'settings', 'trash', 'covers', 'conversations'];
 
 // Secondary pages are loaded on demand so opening the library does not parse Settings, Updates, Covers or Trash.
 const lazyViews = { stats: null, settings: null, trash: null, covers: null, conversations: null };
 let resetSettings = null;
+let resetStats = null;
 const lazyLoaders = {
   settings: () => import('./settings.js').then((m) => {
     lazyViews.settings = m.SettingsView;
     resetSettings = m.resetSettingsSection;
     return m.SettingsView;
   }),
-  stats: () => import('./stats.js').then((m) => { lazyViews.stats = m.StatsView; return m.StatsView; }),
+  stats: () => import('./stats.js').then((m) => {
+    lazyViews.stats = m.StatsView;
+    resetStats = m.forgetStats;
+    return m.StatsView;
+  }),
   trash: () => import('./trash.js').then((m) => { lazyViews.trash = m.TrashView; return m.TrashView; }),
   covers: () => import('./covers.js').then((m) => { lazyViews.covers = m.CoversView; return m.CoversView; }),
   conversations: () => import('./conversations.js').then((m) => { lazyViews.conversations = m.ConversationsView; return m.ConversationsView; }),
@@ -41,9 +49,16 @@ function safeDecode(value) {
   }
 }
 
-/** #/library, #/series/<name>, #/stats, #/settings, #/trash, #/covers, #/covers/<id>, #/conversations and #/book/<id>. */
+/**
+ * #/library, #/series/<name>, #/stats, #/settings, #/settings/<section>, #/trash, #/covers, #/covers/<id>, #/conversations
+ * and #/book/<id>.
+ */
 function routeFromHash() {
   const path = location.hash.replace(/^#\/?/, '');
+  if (path.startsWith('settings/')) {
+    const id = safeDecode(path.slice(9));
+    return id ? { page: 'settings', id } : { page: 'settings' };
+  }
   if (path.startsWith('series/')) {
     const name = safeDecode(path.slice(7));
     return name && name.trim() ? { page: 'series', id: name } : { page: 'library' };
@@ -186,6 +201,7 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
       resetCoverChoices();
       resetConversations();
       resetSettings?.();
+      resetStats?.();
     };
   }, []);
 
@@ -215,6 +231,10 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
       if (shown.current.page === 'book' && (next.page === 'library' || next.page === 'series')) returningFrom(shown.current.id);
       // A book opened from another screen goes back to the library, not to a series seen before.
       if (next.page !== 'book' && next.page !== 'library' && next.page !== 'series') forgetSeriesHome();
+      // A book or a series opened from the statistics goes back there (and to the place there it was opened from)
+      // while the way goes through books, series and covers; the library or another screen ends that.
+      if (shown.current.page === 'stats' && (next.page === 'book' || next.page === 'series')) cameFromStats(true);
+      else if (!['book', 'series', 'covers', 'stats'].includes(next.page)) cameFromStats(false);
       navigate(routeDirection(shown.current, next), () => setRoute(next));
     };
     window.addEventListener('hashchange', update);
@@ -298,7 +318,7 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
       ${phpTurnedOff.length > 0 && html`
         <${Notice} tone="warning" title=${t('php.turnedOffTitle')}>
           ${t('php.turnedOff', { list: phpTurnedOff.join(', '), count: phpTurnedOff.length })}
-          <a class="link-button" href="#/settings" onClick=${(event) => { event.preventDefault(); openSettingsAt('updates-settings'); }}>
+          <a class="link-button" href="#/settings/updates" onClick=${(event) => { event.preventDefault(); openSettingsAt('updates'); }}>
             ${t('php.seeInstallation')}
           </a>
         <//>`}
@@ -341,7 +361,7 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
         <${CoversView} key=${route.id || ''} bookId=${route.id || null} books=${books} onChanged=${changed} banner=${banner} />`}
       ${route.page === 'conversations' && ConversationsView && html`<${ConversationsView} books=${books} banner=${banner} />`}
       ${route.page === 'settings' && SettingsView && html`
-        <${SettingsView} banner=${banner} bookCount=${books ? books.length : 0} trashCount=${trashCount}
+        <${SettingsView} section=${route.id || null} banner=${banner} bookCount=${books ? books.length : 0} trashCount=${trashCount}
           onSignedOut=${onSignedOut} onLanguage=${onLanguage} />`}
       ${trashed && html`
         <${Snackbar} onClose=${() => setTrashed(null)}>
@@ -352,6 +372,7 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
           </div>
         <//>`}
       ${shortcutsList}
+      <${LibraryChatHost} books=${books} onChanged=${changed} />
       <${UploadPanel} uploads=${uploads} onReview=${() => setReviewing(true)} />
       ${reviewing && uploads.reviews.length > 0 && html`
         <${DuplicatesDialog} reviews=${uploads.reviews} onResolve=${uploads.resolve} onClose=${() => setReviewing(false)} />`}

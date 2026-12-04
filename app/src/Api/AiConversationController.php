@@ -6,6 +6,7 @@ namespace Foliore\Api;
 
 use Foliore\Ai\Conversations;
 use Foliore\Ai\Work\EditWork;
+use Foliore\Ai\Work\LibraryWork;
 use Foliore\Ai\Work\SeriesWork;
 use Foliore\Ai\Work\Work;
 use Foliore\App;
@@ -18,6 +19,7 @@ use Foliore\Library\Books;
 use Foliore\Metadata\Fields;
 use Foliore\Metadata\Languages;
 use Foliore\Security\LibraryKey;
+use Foliore\Storage\Database;
 
 /**
  * The person's conversations with the AI, whose work goes on on the server
@@ -82,7 +84,8 @@ final class AiConversationController
         $session = Guard::session($this->app, $request);
         $key = Guard::libraryKey($this->app, $session);
         $data = $request->json();
-        $id = $this->conversations()->find(self::kind($data), self::bookIds($data));
+        $kind = self::kind($data);
+        $id = $this->conversations()->find($kind, self::bookIds($data, $kind));
         if ($id === null) {
             return Response::json(['conversation' => null, 'kick' => (object) []]);
         }
@@ -108,7 +111,7 @@ final class AiConversationController
                 throw new HttpError(404, 'conversation_not_found');
             }
             $kind = self::kind($data);
-            $bookIds = self::bookIds($data);
+            $bookIds = self::bookIds($data, $kind);
             $hashes = (new Books($this->app->pdo()))->contentHashes($bookIds);
             foreach ($bookIds as $bookId) {
                 if (!isset($hashes[$bookId])) {
@@ -127,9 +130,11 @@ final class AiConversationController
         }
         $work = Work::for($kind);
         // What the person applied from it is kept with it, whatever the AI is doing.
-        $changed = $conversations->change($id, $key, static fn (array $state): array => $action === 'applied'
-            ? $work->markApplied($state, $data)
-            : $work->act($state, $action, $data), $now);
+        $changed = $kind === 'library' && in_array($action, ['apply', 'undo'], true)
+            ? $this->libraryChanges($id, $key, $action, $data, $now)
+            : $conversations->change($id, $key, static fn (array $state): array => $action === 'applied'
+                ? $work->markApplied($state, $data)
+                : $work->act($state, $action, $data), $now);
         if ($changed === null) {
             throw new HttpError(404, 'conversation_not_found');
         }
@@ -140,6 +145,79 @@ final class AiConversationController
             [$kick, $changed] = $this->revive($request, $id, $key);
         }
         return Response::json(['conversation' => $this->shown($id, $key, $changed), 'kick' => (object) $kick]);
+    }
+
+    /**
+     * Saves in the books the changes the person chose of an answer in the
+     * conversation about the library (apply), or puts back what they were
+     * (undo): all the books in one transaction, then the conversation keeps
+     * what each field was. A field changed again since is left as it is
+     * now, and a book gone from the library is skipped.
+     */
+    private function libraryChanges(string $id, LibraryKey $key, string $action, array $data, int $now): ?array
+    {
+        $conversations = $this->conversations();
+        $found = $conversations->get($id, $key) ?? throw new HttpError(404, 'conversation_not_found');
+        $work = new LibraryWork();
+        [$entry, $chosen] = $work->changesOf($found['state'], $data);
+        if (($action === 'apply') !== ($entry['applied'] === null)) {
+            throw new HttpError(409, 'conflict', $action === 'apply' ? 'These changes were applied already.' : 'These changes are not applied.');
+        }
+        $pdo = $this->app->pdo();
+        $books = new Books($pdo);
+        $editor = LibraryController::editorFor($this->app);
+        $indices = $action === 'apply' ? $chosen : $entry['applied'];
+        $byBook = [];
+        foreach ($indices as $index) {
+            $byBook[$entry['changes'][$index]['bookId']][$index] = $entry['changes'][$index];
+        }
+        $previous = Database::transaction($pdo, static function () use ($action, $byBook, $books, $editor, $entry): array {
+            $previous = [];
+            foreach ($byBook as $bookId => $changes) {
+                $item = $books->get((string) $bookId);
+                if ($item === null || $item['book']['trashedAt'] !== null) {
+                    continue;
+                }
+                $draft = $item['metadata'];
+                $touched = [];
+                foreach ($changes as $index => $change) {
+                    $field = $change['field'];
+                    if ($action === 'apply') {
+                        $previous[$index] = ['was' => $draft[$field] ?? null];
+                        $draft[$field] = $change['to'];
+                        $touched[] = $index;
+                    } elseif (isset($entry['previous'][$index]) && self::same($draft[$field] ?? null, $entry['previous'][$index]['set'] ?? null)) {
+                        $draft[$field] = $entry['previous'][$index]['was'];
+                        $touched[] = $index;
+                    }
+                }
+                if ($touched === []) {
+                    continue;
+                }
+                $saved = $editor->updateMetadata((string) $bookId, $draft)['metadata'];
+                if ($action === 'apply') {
+                    foreach ($touched as $index) {
+                        $previous[$index]['set'] = $saved[$changes[$index]['field']] ?? null;
+                    }
+                }
+            }
+            return $previous;
+        });
+        if ($action === 'apply' && $previous === []) {
+            throw new HttpError(404, 'book_not_found');
+        }
+        $applied = array_keys($previous);
+        sort($applied);
+        return $conversations->change($id, $key, static fn (array $state): array => $work->recorded($state, $entry['key'], $applied, $action === 'apply' ? $previous : null), $now);
+    }
+
+    /** Whether a field still has the value it was given (a series number may come back as a whole number). */
+    private static function same(mixed $now, mixed $set): bool
+    {
+        if ((is_int($now) || is_float($now)) && (is_int($set) || is_float($set))) {
+            return (float) $now === (float) $set;
+        }
+        return $now === $set;
     }
 
     /**
@@ -357,9 +435,16 @@ final class AiConversationController
         return $kind;
     }
 
-    /** @return list<string> */
-    private static function bookIds(array $data): array
+    /**
+     * The books a conversation is about; none for the one about the whole library.
+     *
+     * @return list<string>
+     */
+    private static function bookIds(array $data, string $kind): array
     {
+        if ($kind === 'library') {
+            return [];
+        }
         $ids = [];
         foreach (is_array($data['bookIds'] ?? null) ? $data['bookIds'] : [] as $id) {
             if (is_string($id) && preg_match('/^[A-Za-z0-9._-]{1,64}$/', $id) === 1 && !in_array($id, $ids, true)) {

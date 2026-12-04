@@ -80,6 +80,22 @@ final class AiService
         Every field still follows the standard above, and the books stay alike as above. Search the web only to check a fact the reader asks about or a change depends on.
         TEXT;
     /**
+     * How the conversation about the whole library answers the reader: from
+     * one line per book (no text of the books), asking for a book's whole
+     * details when it needs them, and proposing changes the reader applies.
+     */
+    private const LIBRARY_CHAT_INSTRUCTIONS = <<<'TEXT'
+        You are the reader's librarian in Foliore, their ebook library, and talk with them about the whole library: questions about the books, their reading and their taste, recommendations, and changes to the books' details.
+        Return only JSON matching the schema. Answer in the reader's language, given below, plainly and briefly; use a short list only when it helps (several books, steps). Never mention book numbers to the reader: name the books by title.
+        The library is given as one line per book, each starting with its number (#12). A line has what is filled in: title, subtitle, authors, series and number, year of first publication, publisher, language, tags, "no isbn" and "no about" when they are missing, the reader's rating (1 to 5 stars), "read" with the day they finished it, or "reading" with how far they are, and when the book was added. The books' text and their About texts are not in it.
+        books lists the numbers of the books your reply is about, in the order you mention them, at most 24: the reader sees their covers below your words. An empty list when the reply is about no book in particular.
+        lookup asks for the whole details of some books (their About texts, ISBN and every field), at most 40 numbers, when the answer needs more than their lines say: then reply is empty, books and changes are empty lists, and the details come in the next message. Ask only for what you need, all at once. Otherwise lookup is an empty list.
+        changes proposes new values for books' details when the reader asks for a change, a review or a correction (for example "check every publication year"): one entry per book and field, with the book's number, the field, and the new value. Nothing is saved until the reader applies them, so propose every change the request calls for, at most 400, and leave out the fields that stay as they are. For authors and tags give the whole new list in values and value as null; for every other field give the new text in value (or null to clear it) and values as null; seriesIndex as a number written as text, such as "2" or "2.5". description is the About text: write one only when the reader asks for it, as simple HTML in <p> paragraphs, spoiler-free and in your own words, never copied from the web. Say in reply what you propose and why, briefly; the reader sees each change listed below it.
+        When the reader only asks or talks, answer and return changes as an empty list. When a request is ambiguous, ask one short question.
+        Never invent bibliographic facts. Use what you reliably know, and search the web only to verify what you are not sure of (an original publication year, a series order). When a value cannot be verified, leave the field as it is and say so.
+        TEXT;
+
+    /**
      * @param OpenAi|null $openAi draws the covers, and writes the text when no $claude is given; null without an OpenAI key
      * @param Claude|null $claude writes the text instead, when Claude is chosen for it
      */
@@ -369,6 +385,92 @@ final class AiService
             throw new AiFailure('request_failed', 'Empty answer in the conversation');
         }
         return ['reply' => $reply, 'books' => $changed];
+    }
+
+    /**
+     * The conversation about the whole library: the reader's newest message,
+     * answered with one line per book ($catalog, LibraryCatalog) and the
+     * conversation so far, in the order it came; the details of the books the
+     * AI asked for go where it asked for them. The library comes first and
+     * changes only when a book does, so most of each request is read from
+     * the prompt cache. Nothing is saved: the reader applies the changes.
+     *
+     * @param list<array{kind: string, text?: string, books?: list<int>, changes?: list<array>, applied?: ?string, details?: string}> $log
+     *        user, assistant (with the numbers it showed, the changes it proposed and what the reader did with them) and look entries
+     *        (the numbers asked for, and their details), ending with the reader's message or the details asked for
+     * @param bool $final the AI has looked up books for this message enough times: it answers now
+     * @return array{reply: string, books: list<int>, changes: list<array{book: int, field: string, value: mixed}>, lookup: list<int>}
+     * @throws AiFailure
+     */
+    public function libraryChat(string $catalog, int $count, array $log, string $language, ?string $textLanguage, array $libraryTags, bool $final): array
+    {
+        $instructions = self::LIBRARY_CHAT_INSTRUCTIONS . "\n" . MetadataStandard::instructions($textLanguage, $libraryTags, false);
+        $intro = 'The library: ' . $count . ' books, one line each.' . "\n\n" . $catalog . "\n\nThe reader's language: " . $language . '.';
+        $input = [['role' => 'user', 'content' => [['type' => 'input_text', 'text' => $intro . "\n"]]]];
+        $said = static fn (string $reply, array $books, array $changes, array $lookup): string => json_encode(
+            ['reply' => $reply, 'books' => $books, 'changes' => $changes, 'lookup' => $lookup], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        foreach ($log as $entry) {
+            if ($entry['kind'] === 'user') {
+                $input[] = ['role' => 'user', 'content' => [['type' => 'input_text', 'text' => $entry['text']]]];
+            } elseif ($entry['kind'] === 'look') {
+                $input[] = ['role' => 'assistant', 'content' => $said('', [], [], $entry['books'])];
+                $input[] = ['role' => 'user', 'content' => [['type' => 'input_text',
+                    'text' => "The whole details of the books you asked for:\n" . ($entry['details'] !== '' ? $entry['details'] : '(none of them is in the library any more)')]]];
+            } else {
+                $input[] = ['role' => 'assistant', 'content' => $said($entry['text'], $entry['books'], $entry['changes'], [])];
+                if (($entry['applied'] ?? null) !== null) {
+                    $input[] = ['role' => 'user', 'content' => [['type' => 'input_text', 'text' => '(' . $entry['applied'] . ')']]];
+                }
+            }
+        }
+        if ($final) {
+            $input[] = ['role' => 'user', 'content' => [['type' => 'input_text', 'text' => '(Answer now with what you have: lookup must be an empty list.)']]];
+        }
+        $fields = ['title', 'subtitle', 'authors', 'sortAuthor', 'seriesName', 'seriesIndex', 'language', 'publisher', 'publishedDate', 'description', 'tags', 'isbn'];
+        $numbers = ['type' => 'array', 'items' => ['type' => 'integer']];
+        $body = self::responsesBody($instructions, '', 'foliore_library_chat', [
+            'type' => 'object',
+            'additionalProperties' => false,
+            'properties' => [
+                'reply' => ['type' => 'string'],
+                'books' => $numbers,
+                'changes' => ['type' => 'array', 'items' => [
+                    'type' => 'object',
+                    'additionalProperties' => false,
+                    'properties' => [
+                        'book' => ['type' => 'integer'],
+                        'field' => ['type' => 'string', 'enum' => $fields],
+                        'value' => ['type' => ['string', 'null']],
+                        'values' => ['anyOf' => [['type' => 'array', 'items' => ['type' => 'string']], ['type' => 'null']]],
+                    ],
+                    'required' => ['book', 'field', 'value', 'values'],
+                ]],
+                'lookup' => $numbers,
+            ],
+            'required' => ['reply', 'books', 'changes', 'lookup'],
+        ]);
+        $body['input'] = $input;
+        $payload = self::payload($this->text($body));
+        if ($payload === null) {
+            throw new AiFailure('request_failed', 'Empty answer in the conversation');
+        }
+        $ints = static fn (mixed $list, int $max): array => array_slice(array_values(array_unique(array_filter(is_array($list) ? $list : [], 'is_int'))), 0, $max);
+        $changes = [];
+        foreach (is_array($payload['changes'] ?? null) ? $payload['changes'] : [] as $change) {
+            if (!is_array($change) || !is_int($change['book'] ?? null) || !in_array($change['field'] ?? null, $fields, true)) {
+                continue;
+            }
+            $list = in_array($change['field'], ['authors', 'tags'], true);
+            $value = $list ? (is_array($change['values'] ?? null) ? array_values(array_filter($change['values'], 'is_string')) : (is_string($change['value'] ?? null) ? [$change['value']] : []))
+                : (is_string($change['value'] ?? null) ? $change['value'] : null);
+            $changes[] = ['book' => $change['book'], 'field' => $change['field'], 'value' => $value];
+        }
+        $reply = is_string($payload['reply'] ?? null) ? trim(mb_substr($payload['reply'], 0, 8000)) : '';
+        $lookup = $final ? [] : $ints($payload['lookup'] ?? null, LibraryCatalog::MAX_LOOKUP);
+        if ($reply === '' && $changes === [] && $lookup === []) {
+            throw new AiFailure('request_failed', 'Empty answer in the conversation');
+        }
+        return ['reply' => $reply, 'books' => $ints($payload['books'] ?? null, 24), 'changes' => array_slice($changes, 0, 400), 'lookup' => $lookup];
     }
 
     /** The passage of the book for the author's voice, after its metadata. */
