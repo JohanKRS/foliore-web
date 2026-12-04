@@ -15,7 +15,8 @@ import { KindleBatchDialog, KindleProgress, KindleResult, kindleFailure } from '
 import { PublicDomainLinks } from './public-domain.js';
 import { SHARE_MAX_BOOKS, ShareFlow } from './share.js';
 import { pageReady } from '../transition.js';
-import { FINISHED, isFinished, isReread, markFinished, prefetchDetails } from '../books.js';
+import { FINISHED, isFinished, isReread, markFinished, prefetchDetails, rateBooks } from '../books.js';
+import { RatingInput, RatingStars } from './rating.js';
 import { dialogOpen, shortcut, typing, usingKeyboard } from '../keys.js';
 
 // The library's display options are kept in this browser, like the app keeps them on the phone.
@@ -23,7 +24,7 @@ const STORE = 'foliore.library';
 const SERIES = ['all', 'with', 'without'];
 // Where the person is with each book: not opened yet, being read, read.
 const READING = ['all', 'unread', 'reading', 'read'];
-const SORTS = ['importedNewest', 'recentlyRead', 'titleAsc', 'titleDesc', 'authorAsc', 'authorDesc', 'yearDesc', 'yearAsc', 'series'];
+const SORTS = ['importedNewest', 'recentlyRead', 'titleAsc', 'titleDesc', 'authorAsc', 'authorDesc', 'yearDesc', 'yearAsc', 'ratingDesc', 'ratingAsc', 'series'];
 // How big the grid is. A phone (a screen whose short side is under 600 px,
 // held either way) has a fixed width, so it picks books per row: Auto (columns
 // of at least 150 px, as in the app) or 1 to 4, with 2 by default. A computer's
@@ -35,7 +36,7 @@ const COLUMNS = PHONE ? ['auto', '1', '2', '3', '4'] : ['small', 'medium', 'larg
 const COLUMNS_KEY = PHONE ? 'columnsPhone' : 'coverSize';
 const COVER_WIDTHS = { small: 110, medium: 150, large: 200, xlarge: 260 };
 const DEFAULTS = {
-  reading: 'all', series: 'all', stacks: false, sort: 'importedNewest', columns: PHONE ? '2' : 'medium', showTitle: true, showAuthor: true, showSeries: true,
+  reading: 'all', series: 'all', stacks: false, sort: 'importedNewest', columns: PHONE ? '2' : 'medium', showTitle: true, showAuthor: true, showSeries: true, showRating: false,
 };
 
 function savedOptions() {
@@ -59,6 +60,7 @@ function loadOptions() {
     showTitle: flag('showTitle'),
     showAuthor: flag('showAuthor'),
     showSeries: flag('showSeries'),
+    showRating: flag('showRating'),
   };
 }
 
@@ -242,6 +244,11 @@ function sortBooks(books, sort) {
       const yb = years.get(b);
       return missingLast(ya, yb) || dir * ((ya ?? 0) - (yb ?? 0)) || byTitle(a, b);
     });
+  }
+  if (sort === 'ratingDesc' || sort === 'ratingAsc') {
+    const dir = sort === 'ratingAsc' ? 1 : -1;
+    return [...books].sort((a, b) => missingLast(a.rating ?? null, b.rating ?? null)
+      || dir * ((a.rating ?? 0) - (b.rating ?? 0)) || byTitle(a, b));
   }
   const compare = {
     importedNewest: newest,
@@ -560,15 +567,21 @@ function TileTitle({ text, done }) {
  * One book. Outside selection it is a link to the book's page, with a round
  * marker on its cover that appears under the mouse; clicking the marker, or the
  * book with Ctrl, Cmd or Shift, starts selecting. While selecting, the book is a
- * toggle button and the marker shows whether it is chosen.
+ * toggle button and the marker shows whether it is chosen. With Show › Rating,
+ * its rating is at the end of the author's line and, under a mouse, five stars
+ * on the cover's foot give it from here (beside the link, not inside it).
  */
-const BookTile = memo(function BookTile({ book, showTitle, showAuthor, showSeries, inSeries = false, batch, selected, away, onPick }) {
+const BookTile = memo(function BookTile({
+  book, showTitle, showAuthor, showSeries, showRating, rating, inSeries = false, batch, selected, away, onPick, onRate,
+}) {
   const badge = gridBadge(book);
   const percent = readPercent(book);
   // On a series' screen its name is the title: the number is enough.
   const number = inSeries ? formatSeriesIndex(book.seriesIndex) : null;
   const series = !showSeries ? null : inSeries ? number && t('library.seriesNumber', { number }) : seriesLabel(book);
-  const showText = showTitle || showAuthor || series;
+  // With Show › Rating, a star and the number at the end of the author's line.
+  const stars = showRating && rating ? html`<${RatingStars} value=${rating} />` : null;
+  const showText = showTitle || showAuthor || series || stars;
   const inner = html`
     <span class="tile-cover">
       <${Cover} title=${book.title} authors=${book.authors} src=${coverUrl(book.id, book.cover)} toneKey=${book.id}
@@ -581,7 +594,11 @@ const BookTile = memo(function BookTile({ book, showTitle, showAuthor, showSerie
     </span>
     <span class=${`tile-text ${showText ? '' : 'bare'}`}>
       ${showTitle && html`<${TileTitle} text=${book.title} done=${isFinished(book)} />`}
-      ${showAuthor && html`<span class="tile-author">${authorsLabel(book.authors)}</span>`}
+      ${stars
+        ? html`<span class="tile-author-row">
+            <span class="tile-author">${showAuthor ? authorsLabel(book.authors) : ''}</span>${stars}
+          </span>`
+        : showAuthor && html`<span class="tile-author">${authorsLabel(book.authors)}</span>`}
       ${series && html`<span class="tile-series">${series}</span>`}
     </span>`;
   const ids = [book.id];
@@ -594,6 +611,8 @@ const BookTile = memo(function BookTile({ book, showTitle, showAuthor, showSerie
         : html`<a class=${`tile ${away ? 'away' : ''}`} href=${`#/book/${encodeURIComponent(book.id)}`} onClick=${link} onKeyDown=${key}
             onPointerDown=${(event) => { if (event.button === 0) prefetchDetails(book.id); }}
             title=${away ? t('offline.notKept') : undefined}>${inner}</a>`}
+      ${showRating && !batch && html`
+        <${RatingInput} className="tile-rate" value=${rating || null} focusable=${false} onChange=${(value) => onRate(book.id, value)} />`}
     </li>`;
 });
 
@@ -795,7 +814,7 @@ function OrganizeMenu({ options, onChange, wide }) {
           <fieldset class="option-group">
             <legend>${t('organize.display')}</legend>
             <div class="option-chips">
-              ${['showTitle', 'showAuthor', 'showSeries'].map((name) => html`
+              ${['showTitle', 'showAuthor', 'showSeries', 'showRating'].map((name) => html`
                 <label class=${options[name] ? 'selected' : ''}>
                   <input type="checkbox" checked=${options[name]} onChange=${(event) => onChange({ ...options, [name]: event.currentTarget.checked })} />
                   <span>${t(`organize.${name}`)}</span>
@@ -861,8 +880,27 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
   const [kindle, setKindle] = useState(null);
   // The books being shared (see share.js), from the tap on Share until its menu or dialog closes.
   const [sharing, setSharing] = useState(null);
+  // Ratings just given from the library, shown until the list brings them back.
+  const [rated, setRated] = useState(() => new Map());
   const ai = useAiStatus();
   const wide = useWide();
+  const reload = useRef(onReload);
+  reload.current = onReload;
+  const rate = useCallback(async (id, rating) => {
+    setRated((current) => new Map(current).set(id, rating));
+    try {
+      await rateBooks([id], rating);
+      await reload.current();
+    } catch (failure) {
+      setNotice({ tone: 'danger', text: errorText(failure) });
+    } finally {
+      setRated((current) => {
+        const next = new Map(current);
+        next.delete(id);
+        return next;
+      });
+    }
+  }, []);
   useOpening((conversation) => ['series-covers', 'batch', 'edit'].includes(conversation.kind), setReopened);
   // Without a connection, the books not kept in this browser are shown faded: they do not open.
   const online = useOnline();
@@ -1354,8 +1392,10 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
               ${entries.map((entry) => (entry.book
                 ? html`
                   <${BookTile} key=${entry.key} book=${entry.book} showTitle=${options.showTitle} showAuthor=${options.showAuthor}
-                    showSeries=${options.showSeries} inSeries=${!shelf} batch=${batch} selected=${selected.has(entry.book.id)}
-                    away=${kept !== null && !kept.has(entry.book.id)} onPick=${pick} />`
+                    showSeries=${options.showSeries} showRating=${options.showRating}
+                    rating=${rated.has(entry.book.id) ? rated.get(entry.book.id) : entry.book.rating ?? null}
+                    inSeries=${!shelf} batch=${batch} selected=${selected.has(entry.book.id)}
+                    away=${kept !== null && !kept.has(entry.book.id)} onPick=${pick} onRate=${rate} />`
                 : html`
                   <${StackTile} key=${entry.key} entry=${entry} showTitle=${options.showTitle} showAuthor=${options.showAuthor}
                     showSeries=${options.showSeries} batch=${batch} selected=${entry.series.books.every((book) => selected.has(book.id))}

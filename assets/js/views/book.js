@@ -15,7 +15,8 @@ import { Cover, libraryHome } from './library.js';
 import { sendToKindle } from '../kindle.js';
 import { KindleProgress, KindleResult, kindleFailure } from './kindle.js';
 import { ShareFlow } from './share.js';
-import { isFinished, isReread, knownBook, loadDetails, markFinished, prefetchDetails, rememberDetails } from '../books.js';
+import { isFinished, isReread, knownBook, loadDetails, markFinished, prefetchDetails, rateBooks, rememberDetails } from '../books.js';
+import { RatingInput } from './rating.js';
 import { dialogOpen, nothingFocused, shortcut, typing, usingKeyboard } from '../keys.js';
 
 /** Goes to a screen of this page (#/...) or to the reader, a page of its own; replace keeps the history as it is. */
@@ -209,6 +210,11 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
       } else if (event.key === 'Escape') {
         event.preventDefault();
         go(libraryHome());
+      } else if (/^[0-5]$/.test(event.key) && !event.repeat && now.rate && !event.shiftKey) {
+        // 1 to 5 give the book that many stars (the same number again takes them away), 0 takes them away.
+        event.preventDefault();
+        const stars = Number(event.key) || null;
+        now.rate(stars === now.rating ? null : stars);
       } else if (event.key === 'Enter' && !event.repeat && nothingFocused(event) && now.canRead) {
         event.preventDefault();
         go(`index.php?read=${encodeURIComponent(id)}`);
@@ -371,6 +377,21 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     updated({ ...book, reading: reading[book.id] || null });
   });
   const finishedLabel = t(finished ? 'book.markUnread' : 'book.markRead');
+  // The rating shows at once; it goes back if the server refuses it.
+  async function rate(rating) {
+    const before = book.rating ?? null;
+    setBook((current) => ({ ...current, rating }));
+    setActionError(null);
+    try {
+      await rateBooks([book.id], rating);
+      onChanged();
+    } catch (failure) {
+      setBook((current) => ({ ...current, rating: before }));
+      setActionError(failure);
+    }
+  }
+  keys.current.rate = rate;
+  keys.current.rating = book.rating ?? null;
   const readLabel = t(book.reading?.fraction != null && (!finished || isReread(book)) ? 'book.continueReading' : 'reader.read');
   const exportLabel = busy === 'download' ? t('book.preparing') : t('book.export');
 
@@ -412,6 +433,7 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
               <p class="headline-series">
                 <span class="icon icon-bookmark" aria-label=${t('edit.field.series')}></span><span>${series}</span>
               </p>`}
+            <${RatingInput} className="headline-rating" value=${book.rating ?? null} onChange=${rate} />
           </div>
           ${!wide && html`
             <button type="button" class="done-toggle" aria-pressed=${finished} title=${finishedLabel}

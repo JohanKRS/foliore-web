@@ -153,3 +153,20 @@ export async function markFinished(ids, finished) {
   }
   return reading;
 }
+
+/**
+ * Gives books 1 to 5 stars, or takes their rating away (null): POST
+ * books/rating. Answers with each book's rating, by id.
+ */
+export async function rateBooks(ids, rating) {
+  const result = await api('books/rating', { ids, rating });
+  const ratings = result.ratings || {};
+  for (const id of ids) {
+    const value = ratings[id] ?? null;
+    const entry = details.get(id);
+    if (entry) details.set(id, { ...entry, book: { ...entry.book, rating: value } });
+    const line = summaries.get(id);
+    if (line) summaries.set(id, { ...line, rating: value });
+  }
+  return ratings;
+}

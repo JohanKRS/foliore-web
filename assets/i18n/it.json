@@ -1484,5 +1484,14 @@
   "edit.chatFilled.one": "Ho cercato il libro e compilato i dati. Cambia i campi come vuoi.",
   "edit.chatFilled.other": "Ho cercato i {count} libri e compilato i dati. Cambia i campi come vuoi.",
   "edit.unsavedBody": "Salvare le modifiche ai dati prima di uscire?",
-  "conversations.kindEdit": "Dati e copertine"
+  "conversations.kindEdit": "Dati e copertine",
+  "rating.label": "Voto",
+  "rating.stars.one": "{count} stella",
+  "rating.stars.other": "{count} stelle",
+  "rating.value": "{count} stelle su 5",
+  "rating.clear": "Togli il voto",
+  "organize.showRating": "Voto",
+  "sort.ratingDesc": "Voto più alto",
+  "sort.ratingAsc": "Voto più basso",
+  "shortcuts.rate": "Dare il voto"
 }
