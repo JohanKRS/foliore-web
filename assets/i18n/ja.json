@@ -405,7 +405,6 @@
   "book.spineItems": "読む順序の項目",
   "book.technical": "技術情報",
   "book.unknownAuthor": "著者不明",
-  "book.unsavedBody": "この本を閉じる前に変更を保存しますか？",
   "book.unsavedTitle": "未保存の変更",
   "book.warnings": "警告",
   "bookStatus.EDITED": "編集済み",

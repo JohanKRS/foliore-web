@@ -1,11 +1,11 @@
-import { html, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from '../lib.js';
+import { html, useEffect, useId, useLayoutEffect, useRef, useState } from '../lib.js';
 import { pageReady, slideTo } from '../transition.js';
 import { api, apiUrl } from '../api.js';
 import { errorText, t } from '../i18n.js';
 import { coverUrl, descriptionRuns, formatBytes, formatDate, formatDateTime, seriesLabel } from '../format.js';
 import { ConfirmDialog, Dialog, Notice } from './common.js';
 import { BackChrome, BottomBar, ChromeButton, ChromeTextButton, Ornament, useWide } from './chrome.js';
-import { MetaRow, draftFrom, fieldOf, metadataFrom } from './edit.js';
+import { MetaRow, draftFrom, metadataFrom } from './edit.js';
 import { EditDialog } from './edit-books.js';
 import { MetadataLookupDialog, applyLookup } from './lookup.js';
 import { applyPreview, useAiStatus } from './ai.js';
@@ -101,39 +101,17 @@ function OriginalsDialog({ book, onChanged, onClose }) {
     <//>`;
 }
 
-/** The details that just arrived, keeping what was typed into the fields meanwhile. */
-function keepEdits(current, before, after) {
-  const next = { ...after };
-  for (const key of Object.keys(current)) {
-    if (JSON.stringify(current[key]) !== JSON.stringify(before[key])) next[key] = current[key];
-  }
-  return next;
-}
-
-/** The unsaved-changes question the app asks before leaving a book. */
-function LeaveDialog({ saving, onSave, onDiscard, onClose }) {
-  return html`
-    <${Dialog} title=${t('book.unsavedTitle')} onClose=${saving ? () => {} : onClose} className="small">
-      <p>${t('book.unsavedBody')}</p>
-      <div class="actions end">
-        <button type="button" class="button" disabled=${saving} onClick=${onDiscard}>${t('book.discard')}</button>
-        <button type="button" class="button primary" disabled=${saving} onClick=${onSave} autofocus>
-          ${saving ? t('status.saving') : t('action.save')}
-        </button>
-      </div>
-    <//>`;
-}
-
 /**
- * A book's page, as the app's "Edit book" screen: the cover (which opens the
- * reader) and the headline, what the book is about, its metadata in place,
- * and the file. On a phone or tablet the bottom bar holds Kindle, Read (Save
- * while there are changes) and Share between Library and the account, and
- * Export is with the file; on a computer they are all in the header.
+ * A book's page: the cover (which opens the reader) and the headline, what
+ * the book is about, its metadata, and the file. Edit opens the Edit dialog
+ * (edit-books.js), where the details and the cover are changed and saved. On
+ * a phone or tablet the bottom bar holds Kindle, Read and Share between
+ * Library and the account, and Export is with the file; on a computer they
+ * are all in the header.
  *
  * From the keyboard, the arrows go to the book before or after this one in
  * the library's order (neighbours: { previous, next }), Esc back to the
- * library, Enter to the reader, and Ctrl+S saves.
+ * library and Enter to the reader.
  */
 export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
   const wide = useWide();
@@ -142,17 +120,14 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
   // the details arrive. The view is keyed by the book, so this runs once per book.
   const [known] = useState(() => knownBook(id));
   const [book, setBook] = useState(known.book);
-  const [draft, setDraft] = useState(() => (known.book ? draftFrom(known.book) : null));
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(null);
   const [notice, setNotice] = useState(null);
   const [actionError, setActionError] = useState(null);
-  const [saveError, setSaveError] = useState(null);
   const [dialog, setDialog] = useState(null);
   // A conversation about the book's covers or details opened again from the AI's list, once the book is here whole.
   const [reopen, setReopen] = useState(null);
   const [conversationId, setConversationId] = useState(null);
-  const [leaving, setLeaving] = useState(null);
   const [kindle, setKindle] = useState(null);
   // The book as it goes to share.js, from the tap on Share until its menu or dialog closes.
   const [sharing, setSharing] = useState(null);
@@ -171,10 +146,7 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     setDialog(null);
     setConversationId(null);
   };
-  // A preview of the AI applied to the boxes: once the book is saved with it, its conversation keeps that it was applied.
-  const appliedPreview = useRef(null);
   const ids = useId();
-  const formId = `${ids}-form`;
 
   useLayoutEffect(() => {
     window.scrollTo(0, 0);
@@ -188,9 +160,7 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     let alive = true;
     loadDetails(id).then((next) => {
       if (!alive) return;
-      const before = shown.current;
       setBook(next);
-      setDraft((current) => (current && before ? keepEdits(current, draftFrom(before), draftFrom(next)) : draftFrom(next)));
     }, (failure) => {
       if (!alive) return;
       // What the page shows from before stays, unless it was only the library's line or the book is gone.
@@ -213,48 +183,17 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     if (book) document.title = `${book.title} · Foliore`;
   }, [book && book.title]);
 
-  const savedDraftJson = useMemo(() => (book ? JSON.stringify(draftFrom(book)) : null), [book]);
-  const dirty = Boolean(savedDraftJson && draft && JSON.stringify(draft) !== savedDraftJson);
-  // Set once the unsaved-changes question was answered: the reader then opens without the browser asking again.
-  const answered = useRef(false);
-
-  useEffect(() => {
-    if (!dirty) return undefined;
-    const warn = (event) => {
-      if (answered.current) return;
-      event.preventDefault();
-      event.returnValue = '';
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
-
-  /** Moving to another screen: a book with unsaved changes asks first. */
-  function leave(href) {
-    if (!dirty) return false;
-    setLeaving(href);
-    return true;
-  }
-
   // Read by the keys below, which are set up once.
   const keys = useRef({});
-  keys.current = { dirty, busy, neighbours, canRead: Boolean(book && !book.trashedAt && !error), leave, save };
+  keys.current = { neighbours, canRead: Boolean(book && !book.trashedAt && !error) };
 
   useEffect(() => {
     const go = (href, slide = null, replace = false) => {
-      if (keys.current.leave(href)) return;
       if (slide) slideTo(slide);
       follow(href, replace);
     };
     const key = (event) => {
       const now = keys.current;
-      // Ctrl+S (Cmd+S) saves the changes, also while typing in a box; never the browser's "Save page".
-      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 's') {
-        if (dialogOpen()) return;
-        event.preventDefault();
-        if (now.dirty && now.busy === null) now.save();
-        return;
-      }
       // Esc in a box leaves the box; the next Esc goes back.
       if (event.key === 'Escape' && typing(event.target) && !dialogOpen() && !event.defaultPrevented) {
         event.target.blur();
@@ -306,57 +245,31 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     }
   }
 
-  async function save(event) {
-    if (event) event.preventDefault();
-    if (draft.title.trim() === '') {
-      setSaveError({ code: 'title_required' });
-      return false;
-    }
-    setBusy('save');
-    setSaveError(null);
-    setNotice(null);
-    try {
-      const result = await api('books/update', { id: book.id, metadata: metadataFrom(draft, book) });
-      const applied = appliedPreview.current;
-      appliedPreview.current = null;
-      if (applied) applied();
-      setBook(result.book);
-      setDraft(draftFrom(result.book));
-      setNotice(t('edit.saved'));
-      onChanged();
-      return true;
-    } catch (failure) {
-      setSaveError(failure);
-      return false;
-    } finally {
-      setBusy(null);
-    }
-  }
+  const downloadEpub = () => run('download', async () => {
+    const result = await api('books/export', { id });
+    updated(result.book);
+    download(result.download, result.fileName);
+  });
 
-  // Export, Share and Kindle take the book as it is on the screen, as in the app: unsaved changes are saved first.
-  const downloadEpub = async () => {
-    if (dirty && !(await save())) return;
-    await run('download', async () => {
-      const result = await api('books/export', { id });
-      updated(result.book);
-      download(result.download, result.fileName);
-    });
-  };
+  /** The details chosen in a conversation from before Edit (a book's AI details, or the catalogues), saved at once. */
+  const saveDetails = (next, applied = null) => run('save', async () => {
+    const result = await api('books/update', { id: book.id, metadata: metadataFrom(next, book) });
+    if (applied) applied();
+    updated(result.book, t('edit.saved'));
+  });
 
   /** The phone's share menu, or a link to copy (see share.js). */
-  async function share() {
-    if (dirty && !(await save())) return;
+  function share() {
     setNotice(null);
     setActionError(null);
     setSharing([{
       id,
-      title: draft.title.trim() || book.title,
-      authors: draft.authors.split(',').map((name) => name.trim()).filter(Boolean),
+      title: book.title,
+      authors: book.authors || [],
     }]);
   }
 
   async function sendKindle() {
-    if (dirty && !(await save())) return;
     setBusy('kindle');
     setNotice(null);
     setActionError(null);
@@ -382,7 +295,6 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     try {
       const next = await loadDetails(id);
       setBook(next);
-      setDraft(draftFrom(next));
       setActionError(null);
       setNotice(message || null);
       onChanged();
@@ -391,15 +303,9 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     }
   }
 
-  // Back to the library, or to the series' screen the book was opened from.
-  const back = (event) => {
-    if (leave(libraryHome())) event.preventDefault();
-  };
-
-  /** Deleting moves the book to the Trash (unsaved changes are dropped); the library's snackbar offers Undo. */
+  /** Deleting moves the book to the Trash; the library's snackbar offers Undo. */
   const moveToTrash = () => run('trash', async () => {
     await onTrash([id]);
-    setDraft(draftFrom(book));
     location.hash = libraryHome();
   });
 
@@ -407,7 +313,6 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     await api('books/restore', { ids: [id] });
     const restored = await loadDetails(id);
     setBook(restored);
-    setDraft(draftFrom(restored));
     await onChanged();
   });
 
@@ -442,10 +347,11 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
       <${BottomBar} active="library" />`;
   }
 
-  // Until the details arrive the page shows the library's values and Edit waits.
+  // The details as shown. Until they arrive the page shows the library's values and Edit waits.
+  const draft = draftFrom(book);
   const partial = Boolean(book.partial);
   // The props every row takes: its value as text.
-  const row = (name) => ({ id: `${ids}-${name}`, value: draft[name], error: fieldOf(saveError) === name ? errorText(saveError) : null });
+  const row = (name) => ({ id: `${ids}-${name}`, value: draft[name] });
 
   const readHref = `index.php?read=${encodeURIComponent(book.id)}`;
   const firstAuthor = draft.authors.split(',').map((name) => name.trim()).find(Boolean);
@@ -466,27 +372,22 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
   });
   const finishedLabel = t(finished ? 'book.markUnread' : 'book.markRead');
   const readLabel = t(book.reading?.fraction != null && (!finished || isReread(book)) ? 'book.continueReading' : 'reader.read');
-  const saveLabel = busy === 'save' ? t('status.saving') : t('action.save');
   const exportLabel = busy === 'download' ? t('book.preparing') : t('book.export');
 
-  // The bottom bar, between Library and the account: Kindle, Read (Save while there are changes) and Share.
+  // The bottom bar, between Library and the account: Kindle, Read and Share.
   const barActions = [
     { icon: 'mail', label: t('kindle.button'), onClick: sendKindle, disabled: working },
-    dirty
-      ? { icon: 'save', label: t('action.save'), form: formId, primary: true, disabled: working }
-      : {
-        icon: 'read', label: readLabel, href: readHref, primary: true, cover: coverUrl(book.id, book.cover),
-        // A book read shows no progress around its cover, as in the library.
-        progress: finished && !isReread(book) ? null : book.reading?.fraction ?? null,
-      },
+    {
+      icon: 'read', label: readLabel, href: readHref, primary: true, cover: coverUrl(book.id, book.cover),
+      // A book read shows no progress around its cover, as in the library.
+      progress: finished && !isReread(book) ? null : book.reading?.fraction ?? null,
+    },
     { icon: 'share', label: t('share.button'), onClick: share, disabled: working },
   ];
 
-  // On a computer Read (or Save) stands in the middle of the header, where the library's search is, and the rest
+  // On a computer Read stands in the middle of the header, where the library's search is, and the rest
   // are icons after Library: Read or not, then sending it out, from Kindle to the file itself.
-  const headerRead = dirty
-    ? html`<${ChromeTextButton} icon="save" label=${saveLabel} form=${formId} disabled=${working} pill />`
-    : html`<${ChromeTextButton} icon="read" label=${readLabel} href=${readHref} pill />`;
+  const headerRead = html`<${ChromeTextButton} icon="read" label=${readLabel} href=${readHref} pill />`;
   const headerActions = html`
     <${ChromeButton} icon=${finished ? 'done' : 'done-outline'} label=${finishedLabel} pressed=${finished}
       disabled=${working} onClick=${toggleFinished} />
@@ -495,8 +396,8 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     <${ChromeButton} icon="download" label=${exportLabel} disabled=${working} onClick=${downloadEpub} />`;
 
   return html`
-    <${BackChrome} title=${t('edit.title')} onBack=${back} backHref=${libraryHome()} actions=${wide ? headerActions : null}
-      lead=${wide ? headerRead : null} onLeave=${leave} />
+    <${BackChrome} title=${t('edit.title')} backHref=${libraryHome()} actions=${wide ? headerActions : null}
+      lead=${wide ? headerRead : null} />
     <div class="book-page">
       <div class="book-side">
         <a class="book-cover" href=${readHref} aria-label=${t('book.openReader', { title: book.title })}>
@@ -543,7 +444,7 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
               : html`<p class="description muted">${t('book.noDescription')}</p>`}
         </section>
 
-        <form id=${formId} class="book-section metadata" onSubmit=${save} novalidate>
+        <section class="book-section metadata">
           <div class="section-head">
             <h2 class="section-heading">${t('book.metadata')}</h2>
             <button type="button" class="edit-toggle" disabled=${partial} onClick=${() => setDialog('edit')}>
@@ -564,8 +465,7 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
             <${MetaRow} ...${row('tags')} icon="tag" label=${t('edit.field.tags')} />
             <${MetaRow} ...${row('isbn')} icon="description" label=${t('edit.field.isbn')} />
           </div>
-          ${saveError && html`<${Notice} tone="danger">${errorText(saveError)}<//>`}
-        </form>
+        </section>
 
         <section class="book-section file-info">
           <h2 class="section-heading">${t('book.fileSection')}</h2>
@@ -594,14 +494,14 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     ${kindle && kindle.progress && html`<${KindleProgress} progress=${kindle.progress} />`}
     ${kindle && kindle.report && html`<${KindleResult} report=${kindle.report} onClose=${() => setKindle(null)} />`}
     ${sharing && html`<${ShareFlow} books=${sharing} onClose=${() => setSharing(null)} />`}
-    <${BottomBar} active="library" actions=${barActions} onLeave=${leave} />
+    <${BottomBar} active="library" actions=${barActions} />
 
     ${dialog === 'lookup' && html`
       <${MetadataLookupDialog} bookId=${book.id} draft=${metadataFrom(draft, book)} aiReady=${aiReady || conversationId !== null}
         conversationId=${conversationId} onClose=${closeAi}
         onCoverChanged=${(next) => updated(next, t('book.coverUpdated'))}
-        onApply=${(metadata, chosen) => setDraft((current) => applyLookup(current, metadata, chosen))}
-        onApplyPreview=${(preview, saved) => { setDraft((current) => applyPreview(current, preview)); appliedPreview.current = saved; }} />`}
+        onApply=${(metadata, chosen) => saveDetails(applyLookup(draft, metadata, chosen))}
+        onApplyPreview=${(preview, saved) => saveDetails(applyPreview(draft, preview), saved)} />`}
     ${dialog === 'covers' && html`
       <${AiCoverDialog} bookId=${book.id} draft=${metadataFrom(draft, book)} coverSrc=${coverSrc} conversationId=${conversationId} onClose=${closeAi}
         onUsed=${(next) => updated(next, t('book.coverUpdated'))} />`}
@@ -613,9 +513,5 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
         onLeave=${(href) => { closeAi(); follow(href); }} />`}
     ${dialog === 'originals' && html`
       <${OriginalsDialog} book=${book} onClose=${() => setDialog(null)} onChanged=${(next) => (next ? updated(next) : onChanged())} />`}
-    ${dialog === 'technical' && html`<${TechnicalDialog} book=${book} onClose=${() => setDialog(null)} />`}
-    ${leaving && html`
-      <${LeaveDialog} saving=${busy === 'save'} onClose=${() => setLeaving(null)}
-        onDiscard=${() => { const href = leaving; setLeaving(null); setDraft(draftFrom(book)); appliedPreview.current = null; answered.current = true; follow(href); }}
-        onSave=${async () => { const href = leaving; if (await save()) { setLeaving(null); answered.current = true; follow(href); } else setLeaving(null); }} />`}`;
+    ${dialog === 'technical' && html`<${TechnicalDialog} book=${book} onClose=${() => setDialog(null)} />`}`;
 }

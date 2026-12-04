@@ -15,7 +15,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 - **Edit, Kindle and Share end the selection.** Once one of them is used on the books chosen in the library, the books are no longer selected. **Read** and **Not read** still keep them chosen, so they can be marked back. Books Kindle could not send are listed in its report instead of staying selected.
 - **AI covers open with the style tags, the notes and the library's covers unchosen** each time, and again after starting over; the number of versions or sets, the visual unity and the volume numbering stay as chosen.
-- **A book's page shows its details, and Edit changes them.** **Edit** beside the metadata, and the pencil beside **About this book**, open the Edit dialog on the book; its conversations open on the book's page. With one book chosen the library says **Edit** instead of **Edit together**.
+- **A book's page shows its details, and Edit changes them.** **Edit** beside the metadata, and the pencil beside **About this book**, open the Edit dialog on the book, which saves them; the page has no **Save** of its own any more. Its conversations open on the book's page. With one book chosen the library says **Edit** instead of **Edit together**.
 - **The AI's About is longer:** two paragraphs, three at most when the book has that much to say, instead of a single short one.
 
 ### Fixed

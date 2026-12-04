@@ -405,7 +405,6 @@
   "book.spineItems": "Elementos en el orden de lectura",
   "book.technical": "Información técnica",
   "book.unknownAuthor": "Autor desconocido",
-  "book.unsavedBody": "¿Guardar los cambios antes de salir de este libro?",
   "book.unsavedTitle": "Cambios sin guardar",
   "book.warnings": "Avisos",
   "bookStatus.EDITED": "Editado",
