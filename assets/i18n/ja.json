@@ -380,7 +380,6 @@
   "book.markUnread": "未読にする",
   "book.finished": "読了",
   "book.readOn": "{date}に読了",
-  "book.readNoDate": "読了（日付なし）",
   "book.readOnField": "読了日",
   "book.noDate": "日付なし",
   "book.unfinished": "未読",

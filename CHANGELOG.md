@@ -7,13 +7,26 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 ### Added
 
 - **Search metadata on several books at once.** Edit on several books has **Search metadata** too (first in Data without an AI key, in the buttons' line with one): each book is searched in the open catalogues, two at a time, with its best result ready, another result to choose and the fields it changes on request. The fields ticked at the top, the same for every book, go into the fields of the books ticked; a ticked cover replaces the book's cover right away, as with one book.
-- **The day a book was read, on its page.** Under the stars of a book read, **Read on …** says when its reading ended, or **Read, no date**; a tap gives the day, or **No date** takes it away. Statistics count the book on that day.
+
+### Changed
+
+- **The AI's year is the year a book was first published,** in its original language, never this edition's, a reprint's or a translation's (Dom Casmurro is 1899): on one book, on several, in their conversation and in the MCP connector's metadata standard.
+
+### Fixed
+
+- **A series' stack, closed, stays inside the gap between books.** Its covers behind showed more the larger the covers, so stacks side by side ran into each other; they now show the same few pixels at any size, and open out under the mouse as before.
+
+## [0.21.0] - 2026-12-04
+
+### Added
+
+- **The day a book was read, on its page.** Read (✓) on a book already read opens the day its reading ended, to give or take away (**No date**), and **Mark as unread**; on a book not read, one tap still marks it read. The day shows under Read on a phone or a tablet, on the stars' line, and on a computer under the stars (**Read on …**, or **Read**), which opens it too. Statistics count the book on that day.
 
 ### Changed
 
 - **The AI shows only with an API key.** Without an OpenAI or Anthropic key in Settings › AI, the ✦ in the header and the account menu's Conversations are gone too (Edit, the reader and a book's page already hid the AI), and the page no longer asks the server for conversations. A key saved or removed there shows or hides them at once.
-- **The AI's year is the year a book was first published,** in its original language, never this edition's, a reprint's or a translation's (Dom Casmurro is 1899): on one book, on several, in their conversation and in the MCP connector's metadata standard.
 - **Without an AI key, Edit on one book opens with Search metadata at the top of Data,** where Fill in with AI would be, instead of in the buttons' line.
+- **Statistics › Year of publication piles the books by year,** one pile for each year, its dots as large as the years shown leave room for; the axis is still marked by decade.
 
 ### Fixed
 

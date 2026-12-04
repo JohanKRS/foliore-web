@@ -380,7 +380,6 @@
   "book.markUnread": "标记为未读",
   "book.finished": "已读",
   "book.readOn": "{date}读完",
-  "book.readNoDate": "已读，无日期",
   "book.readOnField": "读完日期",
   "book.noDate": "无日期",
   "book.unfinished": "未读",

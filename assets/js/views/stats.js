@@ -600,15 +600,15 @@ function Collection({ stats, tone, tip }) {
     ${published.length > 1 && html`<${Timeline} entries=${published} tone=${tone} tip=${tip} />`}`;
 }
 
-/** When the books came out: one dot per book, piled by decade along the years. */
+/** When the books came out: one dot per book, piled by year, the axis marked by decade or more. */
 function Timeline({ entries, tone, tip }) {
   const from = Math.floor(entries[0].year / 10) * 10;
   const to = Math.floor(entries[entries.length - 1].year / 10) * 10 + 10;
-  const decades = new Map();
+  // A pile per year; the axis keeps its decades.
+  const years = new Map();
   for (const entry of entries) {
-    const decade = Math.floor(entry.year / 10) * 10;
-    if (!decades.has(decade)) decades.set(decade, []);
-    decades.get(decade).push(entry);
+    if (!years.has(entry.year)) years.set(entry.year, []);
+    years.get(entry.year).push(entry);
   }
   const span = Math.max(10, to - from);
   const position = (year) => `${((year - from) / span) * 100}%`;
@@ -617,19 +617,21 @@ function Timeline({ entries, tone, tip }) {
   for (let year = Math.ceil(from / step) * step; year <= to; year += step) ticks.push(year);
   const oldest = entries[0];
   const newest = entries[entries.length - 1];
-  const tallest = Math.max(...[...decades.values()].map((list) => list.length));
+  const tallest = Math.max(...[...years.values()].map((list) => list.length));
   return html`
     <${Section} title=${t('stats.published')} className="stats-timeline">
-      <div class="stats-timeline-chart" style=${{ '--rows': Math.max(4, tallest) }}>
-        ${[...decades.entries()].map(([decade, list]) => html`
-          <span key=${decade} class="stats-decade" style=${{ left: position(decade + 5) }}>
-            ${list.map(({ book, year }) => html`
-              <a key=${book.id} class="stats-dot" href=${`#/book/${encodeURIComponent(book.id)}`} style=${{ '--tone': tone(book) }}
-                aria-label=${`${book.title}, ${year}`} ...${tip.props(html`<${BookTip} book=${book} lines=${[String(year)]} />`)}></a>`)}
-          </span>`)}
-      </div>
-      <div class="stats-timeline-axis" aria-hidden="true">
-        ${ticks.map((year) => html`<span key=${year} style=${{ left: position(year) }}>${year}</span>`)}
+      <div class="stats-timeline-plot" style=${{ '--years': span, '--rows': Math.max(4, tallest) }}>
+        <div class="stats-timeline-chart">
+          ${[...years.entries()].map(([year, list]) => html`
+            <span key=${year} class="stats-timeline-year" style=${{ left: position(year + 0.5) }}>
+              ${list.map(({ book }) => html`
+                <a key=${book.id} class="stats-dot" href=${`#/book/${encodeURIComponent(book.id)}`} style=${{ '--tone': tone(book) }}
+                  aria-label=${`${book.title}, ${year}`} ...${tip.props(html`<${BookTip} book=${book} lines=${[String(year)]} />`)}></a>`)}
+            </span>`)}
+        </div>
+        <div class="stats-timeline-axis" aria-hidden="true">
+          ${ticks.map((year) => html`<span key=${year} style=${{ left: position(year) }}>${year}</span>`)}
+        </div>
       </div>
       <p class="stats-ends">
         <span><strong>${oldest.book.title}</strong> <span class="muted">${oldest.year}</span></span>

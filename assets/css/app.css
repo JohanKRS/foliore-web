@@ -5222,10 +5222,13 @@ a.tile.away .tile-text {
 /*
  * A series in a stack (Organize, off by default): its first book in front, as
  * big as any cover, and the next two behind it fanned from its bottom corners,
- * as a hand of cards, showing at its edges. Under the mouse they open out more.
+ * as a hand of cards, showing at its edges. Closed, they show the same 8 px at
+ * the top whatever the cover's size (its width, as a container, gives the
+ * angle), well inside the gap between books. Under the mouse they open out more.
  */
 .stack-cover {
   isolation: isolate;
+  container-type: inline-size;
 }
 
 /* Over the books on both sides, while it opens out and until it has closed. */
@@ -5257,12 +5260,14 @@ a.tile.away .tile-text {
 
 .stack-back.back-1 {
   transform-origin: 0 100%;
-  transform: rotate(-3deg);
+  transform: rotate(-1.5deg);
+  transform: rotate(calc(-1 * atan2(8px, 150cqw)));
 }
 
 .stack-back.back-2 {
   transform-origin: 100% 100%;
-  transform: rotate(3deg);
+  transform: rotate(1.5deg);
+  transform: rotate(atan2(8px, 150cqw));
 }
 
 .stack-cover .cover {
@@ -5756,17 +5761,31 @@ a.tile.away .tile-text {
   margin-top: 16px;
 }
 
-/* Phone and tablet: Read, to mark the book by hand, beside its title (a computer has it in the header). */
+/*
+ * Phone and tablet: Read, to mark the book by hand, beside its title (a computer has it in the header),
+ * its check on the title's first line, and the day it was read on the stars' line.
+ */
 .book-headline-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 12px;
+  grid-template-rows: repeat(var(--rows, 3), auto);
+  column-gap: 12px;
   margin-top: 16px;
 }
 
 .book-headline-row > .book-headline {
-  margin-top: 0;
+  display: contents;
+}
+
+.book-headline-row > .book-headline > * {
+  grid-column: 1;
+}
+
+.book-headline-row > .read-mark {
+  grid-column: 2;
+  grid-row: 1 / -2;
+  justify-self: center;
+  align-self: start;
 }
 
 .done-toggle {
@@ -5775,7 +5794,7 @@ a.tile.away .tile-text {
   align-items: center;
   gap: 2px;
   min-width: 48px;
-  padding: 4px 2px;
+  padding: 0 4px 4px;
   border: 0;
   border-radius: 8px;
   background: none;
@@ -5790,9 +5809,30 @@ a.tile.away .tile-text {
   color: var(--moss);
 }
 
+.done-toggle[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--moss) 10%, transparent);
+}
+
+/* The check in the middle of the title's first line (30px). */
 .done-toggle .icon {
   width: 26px;
   height: 26px;
+  margin-top: 2px;
+}
+
+/* The day under Read, in the middle of the stars' line (they stand 4px below the line above). */
+.read-on-day {
+  grid-column: 2;
+  grid-row: -2 / -1;
+  justify-self: center;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  margin-top: 4px;
+  color: var(--moss);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .done-toggle:disabled {
@@ -5887,9 +5927,12 @@ a.tile.away .tile-text {
   margin: 4px 0 0 -6px;
 }
 
-/* When the reading ended, under the stars of a book read: a tap gives the day, or takes it away. */
-.read-on {
+/* When the reading ended: under Read (above the line under a computer's stars), the day, and Mark as unread. */
+.read-mark {
   position: relative;
+}
+
+.read-mark.line {
   margin-top: 6px;
 }
 
@@ -5915,9 +5958,7 @@ a.tile.away .tile-text {
   cursor: default;
 }
 
-/* A phone has Read beside the title: the line is only the day. */
 .read-on-button .icon {
-  display: none;
   width: 16px;
   height: 16px;
   color: var(--moss);
@@ -5926,7 +5967,7 @@ a.tile.away .tile-text {
 .read-on-popup {
   position: absolute;
   top: calc(100% + 6px);
-  left: 0;
+  right: 0;
   z-index: 40;
   width: 260px;
   display: grid;
@@ -5953,6 +5994,36 @@ a.tile.away .tile-text {
 
 .read-on-actions .button {
   padding: 0.45rem 0.6rem;
+}
+
+.read-on-unread {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.read-on-unread:hover {
+  color: var(--ink);
+}
+
+.read-on-unread .icon {
+  width: 18px;
+  height: 18px;
+}
+
+/* A computer's header: the day drops from Read, inside the window's edge. */
+.read-mark.header .read-on-popup {
+  top: calc(100% + 12px);
+  right: -8px;
 }
 
 .book-main > .notice:first-child,
@@ -6302,7 +6373,7 @@ a.tile.away .tile-text {
     text-align: center;
   }
 
-  /* The title stays centred under the cover, Read at its side. */
+  /* The title stays centred under the cover, Read at its side (the day may reach into the gap). */
   .book-side .book-headline-row {
     flex: none;
     width: min(100%, 720px);
@@ -6311,10 +6382,17 @@ a.tile.away .tile-text {
 
   .book-side .book-headline-row::before {
     content: '';
+    grid-column: 1;
+    grid-row: 1;
   }
 
-  .book-side .book-headline-row > .book-headline {
-    width: auto;
+  .book-side .book-headline-row > .book-headline > * {
+    grid-column: 2;
+  }
+
+  .book-side .book-headline-row > .read-mark,
+  .book-side .book-headline-row > .read-on-day {
+    grid-column: 3;
   }
 
   .book-side .headline-series {
@@ -6326,17 +6404,10 @@ a.tile.away .tile-text {
     margin-left: 0;
   }
 
-  /* A computer has the line with its check, under the stars; the day opens above it, over the cover. */
-  .book-side .read-on-button .icon {
-    display: block;
-  }
-
-  .book-side .book-headline-row .read-on-button .icon {
-    display: none;
-  }
-
-  .book-side .read-on-popup {
+  /* Under a computer's stars, the day opens above the line, over the cover. */
+  .book-side .read-mark.line .read-on-popup {
     top: auto;
+    right: auto;
     bottom: calc(100% + 6px);
     left: 50%;
     transform: translateX(-50%);
@@ -11931,21 +12002,27 @@ a.stats-person:hover strong {
   font-size: 14px;
 }
 
-/* Year of publication: a dot per book, piled by decade. */
+/* Year of publication: a dot per book, piled by year, as wide as a year leaves room for. */
+.stats-timeline-plot {
+  container-type: inline-size;
+  --dot-max: 7px;
+  --dot: clamp(3px, calc((100cqw - 32px) / var(--years) - 2px), var(--dot-max));
+  --dot-gap: clamp(1px, calc(var(--dot) / 4), 2px);
+}
+
 .stats-timeline-chart {
-  --dot: 7px;
   position: relative;
-  height: calc(var(--rows) * (var(--dot) + 2px) + 6px);
-  margin: 4px 8px 0;
+  height: calc(var(--rows) * (var(--dot) + var(--dot-gap)) + 6px);
+  margin: 4px 16px 0;
   border-bottom: 1px solid var(--line);
 }
 
-.stats-decade {
+.stats-timeline-year {
   position: absolute;
   bottom: 4px;
   display: flex;
   flex-direction: column-reverse;
-  gap: 2px;
+  gap: var(--dot-gap);
   transform: translateX(-50%);
 }
 
@@ -11955,20 +12032,20 @@ a.stats-person:hover strong {
   height: var(--dot);
   border-radius: 50%;
   background: var(--tone);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 14%, transparent), 0 0 0 2px var(--bg);
+  box-shadow: 0 0 0 calc(var(--dot-gap) / 2) color-mix(in srgb, var(--ink) 14%, transparent), 0 0 0 var(--dot-gap) var(--bg);
   transition: transform 140ms var(--fast-out-slow-in);
 }
 
 .stats-dot:hover,
 .stats-dot:focus-visible {
-  transform: scale(1.35);
+  transform: scale(1.5);
   outline: none;
 }
 
 .stats-timeline-axis {
   position: relative;
   height: 20px;
-  margin: 0 8px;
+  margin: 0 16px;
   color: var(--muted);
   font-size: 11px;
 }
@@ -12178,8 +12255,11 @@ a.stats-person:hover strong {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .stats-timeline-plot {
+    --dot-max: 10px;
+  }
+
   .stats-timeline-chart {
-    --dot: 10px;
     margin-top: 8px;
   }
 }
