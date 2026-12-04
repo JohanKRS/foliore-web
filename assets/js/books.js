@@ -144,14 +144,26 @@ export async function markFinished(ids, finished) {
   const result = await api('reading/finished', { ids, finished });
   const reading = result.reading || {};
   if (!finished) forgetPlaces(keptFor(), ids);
-  // What is known of these books says so too, so that their pages open as they are now.
-  for (const id of ids) {
-    const entry = details.get(id);
-    if (entry) details.set(id, { ...entry, book: { ...entry.book, reading: reading[id] || null } });
-    const line = summaries.get(id);
-    if (line) summaries.set(id, { ...line, reading: reading[id] || null });
-  }
+  for (const id of ids) keepReading(id, reading[id] || null);
   return reading;
+}
+
+/**
+ * When the reading of a book read ended (epoch milliseconds), or null for no
+ * known date (POST reading/read-on). Answers with the book's reading activity.
+ */
+export async function setReadOn(id, readOn) {
+  const result = await api('reading/read-on', { id, readOn });
+  keepReading(id, result.reading || null);
+  return result.reading || null;
+}
+
+// What is known of the book says so too, so that its page opens as it is now.
+function keepReading(id, reading) {
+  const entry = details.get(id);
+  if (entry) details.set(id, { ...entry, book: { ...entry.book, reading } });
+  const line = summaries.get(id);
+  if (line) summaries.set(id, { ...line, reading });
 }
 
 /**

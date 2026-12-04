@@ -109,6 +109,7 @@ final class Router
         'GET reading' => [ReadingController::class, 'show'],
         'POST reading/position' => [ReadingController::class, 'position'],
         'POST reading/finished' => [ReadingController::class, 'finished'],
+        'POST reading/read-on' => [ReadingController::class, 'readOn'],
         'GET stats' => [ReadingController::class, 'stats'],
         'POST reading/bookmark' => [ReadingController::class, 'addBookmark'],
         'POST reading/bookmark-delete' => [ReadingController::class, 'deleteBookmark'],

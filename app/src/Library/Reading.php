@@ -243,6 +243,18 @@ final class Reading
     }
 
     /**
+     * When the reading of a book read ended, as the person tells it (epoch
+     * milliseconds), or that it is not known (null). False when the book is
+     * not marked read.
+     */
+    public function setReadOn(string $bookId, ?int $readOn): bool
+    {
+        $stmt = $this->pdo->prepare('UPDATE reading_progress SET read_on = ? WHERE book_id = ? AND finished_at IS NOT NULL');
+        $stmt->execute([$readOn, $bookId]);
+        return $stmt->rowCount() > 0;
+    }
+
+    /**
      * Marks the book not read: its progress and its place go, so that it opens
      * from the start and is not one being read. Its bookmarks stay.
      */

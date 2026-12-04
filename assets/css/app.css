@@ -5887,6 +5887,74 @@ a.tile.away .tile-text {
   margin: 4px 0 0 -6px;
 }
 
+/* When the reading ended, under the stars of a book read: a tap gives the day, or takes it away. */
+.read-on {
+  position: relative;
+  margin-top: 6px;
+}
+
+.read-on-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.read-on-button:hover:not(:disabled),
+.read-on-button[aria-expanded='true'] {
+  color: var(--ink);
+}
+
+.read-on-button:disabled {
+  cursor: default;
+}
+
+/* A phone has Read beside the title: the line is only the day. */
+.read-on-button .icon {
+  display: none;
+  width: 16px;
+  height: 16px;
+  color: var(--moss);
+}
+
+.read-on-popup {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 40;
+  width: 260px;
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  text-align: left;
+  scroll-margin-bottom: calc(var(--bottom-bar) + env(safe-area-inset-bottom, 0px) + 16px);
+}
+
+.read-on-popup input {
+  min-height: 2.6rem;
+  padding: 0.45rem 0.7rem;
+}
+
+.read-on-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.read-on-actions .button {
+  padding: 0.45rem 0.6rem;
+}
+
 .book-main > .notice:first-child,
 .book-main > .banners:first-child {
   margin-top: 16px;
@@ -6224,7 +6292,7 @@ a.tile.away .tile-text {
 
   /* Without an image: the column's width, or less where the column is short (room kept for the title). */
   .book-side .book-cover .cover.placeholder {
-    width: min(100%, (var(--side-height) - 48px - 130px) * 2 / 3);
+    width: min(100%, (var(--side-height) - 48px - 160px) * 2 / 3);
     max-height: 100%;
   }
 
@@ -6256,6 +6324,22 @@ a.tile.away .tile-text {
   .book-side .headline-rating {
     justify-content: center;
     margin-left: 0;
+  }
+
+  /* A computer has the line with its check, under the stars; the day opens above it, over the cover. */
+  .book-side .read-on-button .icon {
+    display: block;
+  }
+
+  .book-side .book-headline-row .read-on-button .icon {
+    display: none;
+  }
+
+  .book-side .read-on-popup {
+    top: auto;
+    bottom: calc(100% + 6px);
+    left: 50%;
+    transform: translateX(-50%);
   }
 
   .book-section.about > .ornament {
