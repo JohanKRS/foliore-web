@@ -78,7 +78,8 @@ final class Jobs
             return self::accepted($id);
         }
         // The same request, as it runs here without the header.
-        $work = new Request($request->method, $request->query, array_diff_key($request->server, ['HTTP_X_FOLIORE_BACKGROUND' => 1]), $request->cookies, $request->rawBody());
+        $work = new Request($request->method, $request->query, array_diff_key($request->server, ['HTTP_X_FOLIORE_BACKGROUND' => 1]), $request->cookies, $request->rawBody(),
+            internal: $request->internal);
         $token = $session['token'];
         $finish = self::finisher();
         if ($finish !== null) {
@@ -114,10 +115,20 @@ final class Jobs
      */
     public function launch(Request $from, string $route, array $body): bool
     {
+        return $this->spawn($from, $route, $body) !== null;
+    }
+
+    /**
+     * A request of the server's own for the session of $from, as a job that
+     * a separate process took: its id, for jobs/result. Null when this server
+     * has no separate process (nothing was started).
+     */
+    public function spawn(Request $from, string $route, array $body): ?string
+    {
         if ($this->app->jobProcess === null) {
             $dataDir = $this->app->config()->dataDir();
             if ($this->app->config()->get('separate_process', true) === false || Spawn::failedRecently($dataDir) || Spawn::unavailable() !== null) {
-                return false;
+                return null;
             }
         }
         $session = Guard::session($this->app, $from);
@@ -131,10 +142,10 @@ final class Jobs
         $pdo->prepare('INSERT INTO background_job (id, session_hash, route, request, state, created_at) VALUES (?, ?, ?, ?, ?, ?)')
             ->execute([$id, $session['idHash'], $route, $saved, 'waiting', $now]);
         if ($this->separately($id, $session['token'])) {
-            return true;
+            return $id;
         }
         $pdo->prepare('DELETE FROM background_job WHERE id = ? AND state = ?')->execute([$id, 'waiting']);
-        return false;
+        return null;
     }
 
     /**
@@ -185,7 +196,8 @@ final class Jobs
             'HTTP_X_FOLIORE_REQUEST' => '1',
             'HTTP_X_FOLIORE_CSRF' => $session['csrf'] ?? '',
         ];
-        $request = new Request('POST', ['api' => (string) $row['route']], $server, [Sessions::COOKIE => $token], is_string($saved['body'] ?? null) ? $saved['body'] : '');
+        $request = new Request('POST', ['api' => (string) $row['route']], $server, [Sessions::COOKIE => $token], is_string($saved['body'] ?? null) ? $saved['body'] : '',
+            internal: true);
         $this->run($id, $token, $request);
         return true;
     }

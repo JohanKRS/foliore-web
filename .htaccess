@@ -39,6 +39,14 @@ DirectoryIndex index.php
     </FilesMatch>
 </IfModule>
 
+# The MCP connector's token (index.php?mcp) comes in the Authorization header,
+# which Apache keeps from PHP when PHP runs apart from it (CGI, FastCGI).
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule ^(index\.php)?$ - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+</IfModule>
+
 # The same limits as .user.ini, for hosts that run PHP inside Apache.
 <IfModule mod_php.c>
     php_value upload_max_filesize 200M
@@ -54,11 +62,14 @@ DirectoryIndex index.php
 </IfModule>
 
 # LiteSpeed: an AI request that runs in the web server (where the separate
-# process can't start, see README, "Hosting notes") goes on after its answer.
+# process can't start, see README, "Hosting notes") goes on after its answer,
+# and so does an MCP call that waits for the AI when its client leaves.
 # Without noabort, LiteSpeed stops the process as soon as the answer is sent.
 # Only these requests: LiteSpeed advises against noabort for all of them.
 <IfModule Litespeed>
     RewriteEngine On
     RewriteCond %{QUERY_STRING} (^|&)api=ai(/|%2F) [NC]
+    RewriteRule ^(index\.php)?$ - [E=noabort:1,E=noconntimeout:1]
+    RewriteCond %{QUERY_STRING} (^|&)mcp(=|&|$) [NC]
     RewriteRule ^(index\.php)?$ - [E=noabort:1,E=noconntimeout:1]
 </IfModule>

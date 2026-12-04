@@ -42,6 +42,8 @@ jobs:
           node-version: 22
       - name: Check scripts and translations
         run: node tools/check-assets.mjs
+      - name: Reader scripts
+        run: node --test tests/reader/*.test.mjs
 
   libmobi:
     name: MOBI converter matches its sources

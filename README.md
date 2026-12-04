@@ -225,6 +225,10 @@ Foliore works fully without AI. With your own OpenAI API key, added in **Setting
 - **Claude or OpenAI.** With an Anthropic key too, **Provider** chooses who writes the covers' research, themes, plans, prompts and checks, and who fills in the details, each with its own model (the newest Opus on your key unless you choose one). The covers are always drawn by OpenAI's image model, and the conversation in the reader and the voice stay on OpenAI. With only an Anthropic key, the details and their conversation work, and the AI cover buttons are not shown.
 - The book’s details, the metadata prompt with your notes, the details of the books you tick as the style to keep, your cover tags, notes and reference images, what you write in the conversations, each drawn cover (for its check) and, in the reader, only the parts of the book the AI looks at go to OpenAI with your key (to Anthropic, for what Claude writes), and the usage is billed to that account. The conversations are sent the same way each time, with covers as small previews, so most of each request is read from OpenAI’s prompt cache, at a fraction of the price. The keys are sealed with the library key on the server and never come back to the browser: the server starts a voice conversation, and then the sound goes straight between the browser and OpenAI.
 
+### Connect an assistant (MCP)
+
+Claude, or another assistant that speaks [MCP](https://modelcontextprotocol.io), can work on your library: find books, read and change their details and covers, and ask Foliore’s AI to fill in a book’s details or draw new covers, as the app’s buttons do. Make a token in **Settings → MCP connector** (each account has its own, shown once) and add the **connector address** in Claude under **Settings → Connectors → Add custom connector**; for Claude Code, copy the ready command. The connector shows Foliore’s icon. Covers drawn this way are in the book’s conversation and cover history, the AI usage goes to the account’s key as in the app, and **Revoke** ends the token at once. The tools and how a long request goes on are in [docs/mcp.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/mcp.md).
+
 ### Send to Kindle
 
 **Kindle** on a book’s page, or on books selected in the library, emails the prepared EPUB to your Kindle. Set it up once in **Settings → Kindle**:
@@ -317,6 +321,7 @@ Looking for something to read? An empty library and the end of Settings link to 
 php -S 127.0.0.1:8000 tools/dev-router.php   # then open http://127.0.0.1:8000
 php tests/run.php                            # PHP tests, including a real HTTP server
 node tools/check-assets.mjs                  # scripts parse, translations match en.json
+node --test tests/reader/*.test.mjs          # the reader's picture tones
 tools/build-release.sh                       # dist/foliore-web-<version>.zip and foliore-web-docker-<version>.zip
 tools/docker-smoke.sh                        # builds the Docker image and tries it
 ```
@@ -535,6 +540,10 @@ O Foliore funciona por completo sem IA. Com a sua própria chave de API da OpenA
 - **Um modelo para cada uso.** Em **Configurações → Inteligência artificial**, capas, metadados, conversa nos livros e conversa por voz têm cada um o próprio modelo e esforço, o mais novo da sua chave se você não escolher. A conversa por voz também tem o próprio idioma, então a interface pode estar em inglês e a voz em português, e vozes que você ouve antes de escolher.
 - **Claude ou OpenAI.** Com uma chave da Anthropic também, o **Provedor** escolhe quem escreve a pesquisa, os temas, os planos, os prompts e as conferências das capas, e quem preenche os dados, cada um com o próprio modelo (o Opus mais novo da sua chave se você não escolher). As capas são sempre desenhadas pelo modelo de imagem da OpenAI, e a conversa no leitor e a voz continuam na OpenAI. Só com a chave da Anthropic, os dados e a conversa deles funcionam, e os botões de capas com IA não aparecem.
 - Os dados do livro, o prompt dos metadados com as suas observações, os dados dos livros que você marca como estilo, as tags, observações e imagens de referência das capas, o que você escreve nas conversas, cada capa desenhada (para a conferência) e, no leitor, só as partes do livro que a IA olha vão para a OpenAI com a sua chave (para a Anthropic, no que o Claude escreve), e o uso é cobrado nessa conta. As conversas vão sempre do mesmo jeito, com as capas em miniatura, então a maior parte de cada pedido é lida do cache de prompt da OpenAI, por uma fração do preço. As chaves ficam seladas com a chave da biblioteca no servidor e nunca voltam para o navegador: o servidor começa a conversa por voz, e depois o som vai direto entre o navegador e a OpenAI.
+
+#### Conectar um assistente (MCP)
+
+O Claude, ou outro assistente que fale [MCP](https://modelcontextprotocol.io), pode trabalhar na sua biblioteca: achar livros, ler e mudar os dados e as capas deles e pedir à IA do Foliore para preencher os dados de um livro ou desenhar capas novas, como os botões do app fazem. Gere um token em **Configurações → Conector MCP** (cada conta tem o seu, mostrado uma vez só) e adicione o **endereço do conector** no Claude, em **Configurações → Conectores → Adicionar conector personalizado**; no Claude Code, copie o comando pronto. O conector aparece com o ícone do Foliore. As capas desenhadas assim ficam na conversa e no histórico de capas do livro, o uso da IA vai para a chave da conta como no app, e **Revogar** encerra o token na hora. As ferramentas e como um pedido longo continua estão em [docs/mcp.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/mcp.md).
 
 #### Enviar para o Kindle
 

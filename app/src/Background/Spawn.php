@@ -20,6 +20,24 @@ final class Spawn
     public const FAILED_FILE = 'background-failed.txt';
     private const PAUSE = 3600;
 
+    /**
+     * How long the web server lets one of its PHP processes run, in seconds,
+     * where it says so (LiteSpeed's LSAPI_MAX_PROCESS_TIME), or null. A
+     * request that waits for a separate process answers before then.
+     */
+    public static function webLimit(): ?int
+    {
+        if (PHP_SAPI !== 'litespeed') {
+            return null;
+        }
+        $value = getenv('LSAPI_MAX_PROCESS_TIME');
+        if ($value === false) {
+            $environment = @file_get_contents('/proc/self/environ');
+            $value = is_string($environment) && preg_match('/(?:\A|\0)LSAPI_MAX_PROCESS_TIME=(\d{1,6})(?:\0|\z)/', $environment, $match) === 1 ? $match[1] : false;
+        }
+        return is_string($value) && ctype_digit($value) && (int) $value > 0 ? (int) $value : null;
+    }
+
     /** Why a separate process can't be started on this server, or null when it can. */
     public static function unavailable(): ?string
     {

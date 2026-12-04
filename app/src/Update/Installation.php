@@ -27,7 +27,7 @@ final class Installation
     public const FOLDERS = ['app', 'assets'];
     /** What a release has had outside those folders. A newer release may add files, never folders. */
     public const FILES = [
-        'index.php', '.htaccess', '.user.ini', 'LICENSE',
+        'index.php', '.htaccess', '.user.ini', 'LICENSE', 'favicon.ico',
         'data/.htaccess', 'data/index.html', 'data/web.config', 'third-party/libmobi/INTEGRATION.txt',
     ];
     /** Files people edit for their server: an edited one is kept as it is, and the page says so. */

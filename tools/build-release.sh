@@ -25,7 +25,7 @@ mkdir -p dist/server/$name dist/docker
 
 # The server folder: the code, its licenses and the files that protect it.
 out="dist/server/$name"
-cp -R index.php .htaccess .user.ini LICENSE app assets "$out/"
+cp -R index.php .htaccess .user.ini LICENSE favicon.ico app assets "$out/"
 mkdir "$out/data"
 cp data/.htaccess data/index.html data/web.config "$out/data/"
 # About shows libmobi's notice, which says where its sources are.

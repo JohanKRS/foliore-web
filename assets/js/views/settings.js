@@ -12,6 +12,7 @@ import { BottomBar, ChromeContext, Ornament, TopChrome, signOutHere, takeSetting
 import { Avatar, photoForUpload } from './avatar.js';
 import { KindleSection } from './kindle.js';
 import { AiSection } from './ai.js';
+import { McpSection } from './mcp.js';
 import { AboutSection } from './about.js';
 import { PublicDomainLinks } from './public-domain.js';
 import { AccountsSection, roleLabel } from './accounts.js';
@@ -26,6 +27,7 @@ const FOCUS_TO_SECTION = {
   'ai-settings': 'ai',
   'accounts-settings': 'accounts',
   'shares-settings': 'sharing',
+  'mcp-settings': 'mcp',
 };
 
 export function resetSettingsSection() {
@@ -105,6 +107,7 @@ export function SettingsView({ banner, bookCount = 0, trashCount = 0, onSignedOu
     { id: 'kindle', icon: 'mail', label: t('kindle.title'), render: () => [html`<${KindleSection} />`] },
     { id: 'sharing', icon: 'share', label: t('shares.title'), render: () => [html`<${SharesSection} />`] },
     { id: 'ai', icon: 'auto-awesome', label: t('ai.title'), render: () => [html`<${AiSection} />`] },
+    { id: 'mcp', icon: 'power', label: t('mcp.title'), render: () => [html`<${McpSection} />`] },
     { id: 'app', icon: 'install', label: t('pwa.title'),
       render: () => [html`<${InstallSection} />`, html`<${OfflineSection} account=${settings.account} />`] },
     { id: 'trash', icon: 'delete', label: t('nav.trash'), render: () => [html`<${TrashSection} count=${trashCount} />`] },
