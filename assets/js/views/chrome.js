@@ -5,8 +5,8 @@
 // with its actions on the right and the ornament under it, and at the bottom
 // the bar with Library and the account (whose menu has All covers, the
 // Conversations, Settings, the Trash, Install and Sign out) at its ends and,
-// between them, the book being read or, on a book's page, its actions; over
-// it, while the AI works or has something new, a small bar (ai-activity.js).
+// between them, the book being read or, on a book's page, its actions. The
+// AI's work is the ✦ in the header, before the screen's actions (ai-activity.js).
 // A tablet held upright (840 px and wider) keeps it, with the app's tablet bar.
 //
 // On a computer, or a tablet turned sideways, the navigation is at the top, as
@@ -26,7 +26,7 @@ import { forgetAccount, useOnline } from '../offline.js';
 import { useInstall } from '../pwa.js';
 import { roleLabel } from './accounts.js';
 import { Avatar } from './avatar.js';
-import { AiActivity, AiMiniBar } from './ai-activity.js';
+import { AiActivity, AiSheet } from './ai-activity.js';
 
 /**
  * What the signed-in screens share with their frame: the account, the Trash's
@@ -50,6 +50,29 @@ export function useWide() {
     return () => query.removeEventListener('change', change);
   }, []);
   return wide;
+}
+
+/**
+ * Library and Foliore, on the library itself, and on a phone the library's title: the whole library
+ * from its top (LibraryView clears its search and goes up).
+ */
+export const LIBRARY_HOME = 'foliore:library-home';
+
+function onLibraryNow() {
+  const path = location.hash.replace(/^#\/?/, '');
+  return path === '' || path === 'library';
+}
+
+function goHome() {
+  window.dispatchEvent(new CustomEvent(LIBRARY_HOME));
+}
+
+/** On the library its own links do not reload it: they bring it home. False elsewhere, where they go to it. */
+function homeOnLibrary(event) {
+  if (!onLibraryNow()) return false;
+  event.preventDefault();
+  goHome();
+  return true;
 }
 
 /** The app's EditorialDivider: a hairline with a small diamond in the middle. */
@@ -86,6 +109,8 @@ export function TopChrome({ title, actions, lead = null, children, page, selecti
   if (wide && chrome) {
     return html`<${WideChrome} page=${page} title=${title} actions=${actions} lead=${lead} selection=${selection} back=${back}>${children}<//>`;
   }
+  // The AI's ✦ comes before the screen's actions; the Conversations' own screen has no need of it.
+  const ai = chrome && page !== 'conversations' && html`<${AiActivity} books=${chrome.books} sheet />`;
   return html`
     <header class=${`top-chrome ${page === 'library' || page === 'series' ? 'on-library' : ''} ${selection ? 'selecting' : search ? 'searching' : ''}`}>
       ${selection
@@ -106,8 +131,12 @@ export function TopChrome({ title, actions, lead = null, children, page, selecti
               <a class="chrome-button chrome-up" href=${backHref} aria-label=${t('action.back')} title=${t('action.back')}>
                 <span class="icon icon-back" aria-hidden="true"></span>
               </a>`}
-            <h1 class=${`chrome-title ${backHref ? 'compact after-up' : ''}`}>${title}</h1>
-            ${actions && html`<div class="chrome-actions">${actions}</div>`}
+            <h1 class=${`chrome-title ${backHref ? 'compact after-up' : ''}`}>
+              ${page === 'library' && !backHref
+                ? html`<button type="button" class="chrome-title-button" onClick=${goHome}>${title}</button>`
+                : title}
+            </h1>
+            ${(actions || ai) && html`<div class="chrome-actions">${ai}${actions}</div>`}
           </div>`}
       ${children}
       <${Ornament} className="chrome-ornament" />
@@ -147,7 +176,7 @@ export function BackChrome({ title, onBack, actions, lead = null, onLeave, backH
           <span class="icon icon-back" aria-hidden="true"></span><span>${t('action.back')}</span>
         </a>
         <h1 class="chrome-title compact">${title}</h1>
-        <span class="chrome-balance" aria-hidden="true"></span>
+        <div class="chrome-balance">${chrome && html`<${AiActivity} books=${chrome.books} onLeave=${onLeave} sheet />`}</div>
       </div>
       <${Ornament} className="chrome-ornament" />
     </header>`;
@@ -190,7 +219,7 @@ function WideChrome({ page, title, actions, lead = null, children, onLeave, sele
     <header class="top-chrome wide">
       <div class=${`top-chrome-row ${back}`} key="title">
         <a class="chrome-brand" href="#/library" aria-label=${library ? undefined : t('nav.library')}
-          aria-current=${library ? 'page' : undefined} onClick=${(event) => go(event, '#/library')}>
+          aria-current=${library ? 'page' : undefined} onClick=${(event) => homeOnLibrary(event) || go(event, '#/library')}>
           <img class="chrome-icon" src=${assetUrl('assets/img/icon-96.png')} alt="" width="32" height="32" />
           <span class="chrome-wordmark">Foliore</span>
         </a>
@@ -199,7 +228,7 @@ function WideChrome({ page, title, actions, lead = null, children, onLeave, sele
         ${lead && html`<div class="chrome-actions chrome-lead">${lead}</div>`}
         <nav class="app-tabs" aria-label=${t('nav.label')}>
           <a href="#/library" class=${`app-tab ${shelf ? 'active' : ''}`} aria-current=${library ? 'page' : undefined}
-            onClick=${(event) => go(event, '#/library')}>
+            onClick=${(event) => homeOnLibrary(event) || go(event, '#/library')}>
             <span class="icon icon-collection" aria-hidden="true"></span><${SteadyLabel} text=${t('nav.library')} />
           </a>
         </nav>
@@ -461,7 +490,7 @@ export function BottomBar({ active, actions = null, selection = null, onLeave })
       <div class="bar-line"></div>
       <nav class=${`bottom-nav ${selected.current ? 'after-selection' : ''}`} key="tabs" aria-label=${t('nav.label')}>
         <a href="#/library" class=${`nav-item nav-library ${library ? 'active' : ''}`} aria-current=${library ? 'page' : undefined}
-          onClick=${(event) => { if (onLeave && onLeave('#/library')) event.preventDefault(); }}>
+          onClick=${(event) => { if (!homeOnLibrary(event) && onLeave && onLeave('#/library')) event.preventDefault(); }}>
           <span class="nav-icon"><span class="icon icon-collection" aria-hidden="true"></span></span>
           <span class="nav-label">${t('nav.library')}</span>
         </a>
@@ -475,7 +504,7 @@ export function BottomBar({ active, actions = null, selection = null, onLeave })
       </nav>
     </div>`,
     menu && html`<${AccountSheet} chrome=${chrome} active=${active} from=${menu} onClose=${() => setMenu(null)} onLeave=${onLeave} />`,
-    chrome && active !== 'conversations' && html`<${AiMiniBar} books=${chrome.books} onLeave=${onLeave} />`,
+    chrome && html`<${AiSheet} books=${chrome.books} onLeave=${onLeave} />`,
   ];
 }
 

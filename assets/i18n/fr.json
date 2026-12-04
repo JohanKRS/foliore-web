@@ -636,7 +636,6 @@
   "conversations.deleteBody": "Les couvertures qu’elle a dessinées restent dans Toutes les couvertures.",
   "conversations.deleteConfirm": "Supprimer",
   "conversations.deleteTitle": "Supprimer cette conversation ?",
-  "conversations.dismiss": "Masquer",
   "conversations.drawing": "Dessin {done} sur {total}",
   "conversations.drawingStart": "Dessin en cours",
   "conversations.drawn.one": "{count} version prête",

@@ -1,14 +1,13 @@
-// The AI's work while its dialogs are closed (see conversations.js): on a
-// computer, a button in the header with a ring of how far it is and a dot for
-// something new, and the list it opens; on a phone or an upright tablet, a
-// small bar over the bottom bar while the AI works or has something new, and
-// the sheet it opens. Each conversation opens again where it was had.
+// The AI's work while its dialogs are closed (see conversations.js): a button
+// in the header with a ring of how far it is and a dot for something new; on
+// a computer it opens a list under it, on a phone or an upright tablet a sheet
+// from the bottom. Each conversation opens again where it was had.
 
 import { html, useEffect, useMemo, useRef, useState } from '../lib.js';
 import { apiUrl } from '../api.js';
 import { language, t } from '../i18n.js';
 import { coverUrl, placeholderTone } from '../format.js';
-import { conversationHref, isNew, markSeen, openConversation, stopConversation, useConversations } from '../conversations.js';
+import { conversationHref, isNew, openConversation, stopConversation, useConversations } from '../conversations.js';
 
 export const KIND_LABELS = {
   covers: 'conversations.kindCovers',
@@ -211,19 +210,25 @@ export function openFrom(conversation, onLeave) {
   openConversation(conversation);
 }
 
+// On a phone the ✦ is in the header, whose glass would hold a sheet drawn inside it to the header's
+// own box: the sheet is drawn by AiSheet, beside the bottom bar, and the ✦ asks it to open.
+const sheetOpeners = new Set();
+const openSheet = () => sheetOpeners.forEach((open) => open(true));
+
 /**
- * The wide header's ✦, before the account: a ring while the AI works, a dot
- * when something came that the person has not seen, and the list it opens.
- * Shown once there is a conversation.
+ * The header's ✦: a ring while the AI works, a dot when something came that
+ * the person has not seen, and the list it opens (on a computer, before the
+ * account) or, with sheet (a phone or an upright tablet, before the screen's
+ * actions), the sheet (see AiSheet). Shown once there is a conversation.
  */
-export function AiActivity({ books, onLeave }) {
+export function AiActivity({ books, onLeave, sheet = false }) {
   const list = useConversations();
   const [open, setOpen] = useState(false);
   const root = useRef(null);
   const byId = useMemo(() => new Map((books || []).map((book) => [book.id, book])), [books]);
 
   useEffect(() => {
-    if (!open) return undefined;
+    if (!open || sheet) return undefined;
     const away = (event) => {
       if (!root.current?.contains(event.target)) setOpen(false);
     };
@@ -255,13 +260,13 @@ export function AiActivity({ books, onLeave }) {
 
   return html`
     <div class="ai-activity-menu" ref=${root}>
-      <button type="button" class=${`ai-activity ${open ? 'open' : ''}`} aria-expanded=${open} aria-label=${label} title=${label}
-        onClick=${() => setOpen(!open)}>
+      <button type="button" class=${`ai-activity ${open ? 'open' : ''}`} aria-haspopup="dialog" aria-expanded=${sheet ? undefined : open}
+        aria-label=${label} title=${label} onClick=${() => (sheet ? openSheet() : setOpen(!open))}>
         ${working.length > 0 && html`<${Ring} fraction=${fractionOfAll(working)} />`}
         <span class="icon icon-auto-awesome" aria-hidden="true"></span>
         ${fresh && html`<span class="new-dot" aria-hidden="true"></span>`}
       </button>
-      ${open && html`
+      ${open && !sheet && html`
         <div class="ai-works" role="dialog" aria-label=${t('conversations.activity')}>
           <${WorkList} conversations=${shownFirst(list, 4)} byId=${byId}
             onOpen=${(conversation) => { setOpen(false); openFrom(conversation, onLeave); }} />
@@ -270,57 +275,22 @@ export function AiActivity({ books, onLeave }) {
     </div>`;
 }
 
-/**
- * On a phone or an upright tablet: a small bar over the bottom bar while the
- * AI works or has something new, with how many more there are. A tap opens
- * the only one, or the sheet with all of them; when nothing works, × puts
- * what is new away.
- */
-export function AiMiniBar({ books, onLeave }) {
+/** On a phone or an upright tablet, the sheet the header's ✦ opens; drawn with the bottom bar. */
+export function AiSheet({ books, onLeave }) {
   const list = useConversations();
-  const [sheet, setSheet] = useState(false);
+  const [open, setOpen] = useState(false);
   const byId = useMemo(() => new Map((books || []).map((book) => [book.id, book])), [books]);
-  const shown = (list || []).filter((one) => one.status === 'working' || isNew(one));
-  // The screen leaves room under its end for the bar.
-  const showing = shown.length > 0;
   useEffect(() => {
-    document.body.classList.toggle('with-ai-mini', showing);
-    return () => document.body.classList.remove('with-ai-mini');
-  }, [showing]);
-  if (!shown.length && !sheet) return null;
-  const working = shown.filter((one) => one.status === 'working');
-  const first = working[0] || shown[0];
-
-  const open = (conversation) => openFrom(conversation, onLeave);
-
+    sheetOpeners.add(setOpen);
+    return () => sheetOpeners.delete(setOpen);
+  }, []);
+  if (!open || !list) return null;
   return html`
-    ${first && html`
-      <div class="ai-mini" role="status">
-        <button type="button" class="ai-mini-open" onClick=${() => (shown.length === 1 ? open(first) : setSheet(true))}>
-          <${Thumbs} conversation=${first} byId=${byId} />
-          <span class="ai-mini-text">
-            <span class="title">${t(KIND_LABELS[first.kind])} · ${titleOf(first, byId)}</span>
-            <${Line} conversation=${first} className="status" />
-          </span>
-          ${shown.length > 1 && html`<span class="more">+${shown.length - 1}</span>`}
-        </button>
-        ${working.length > 0
-          ? html`
-            <span class="ai-mini-ring" aria-hidden="true">
-              <${Ring} fraction=${fractionOfAll(working)} /><span class="icon icon-auto-awesome"></span>
-            </span>`
-          : html`
-            <button type="button" class="ai-mini-dismiss" aria-label=${t('conversations.dismiss')} title=${t('conversations.dismiss')}
-              onClick=${() => markSeen(shown.map((one) => one.id))}>
-              <span class="icon icon-close" aria-hidden="true"></span>
-            </button>`}
-      </div>`}
-    ${sheet && html`
-      <${WorkSheet} conversations=${shownFirst(list || [], 4)} byId=${byId} onClose=${() => setSheet(false)}
-        onOpen=${open} onLeave=${onLeave} />`}`;
+    <${WorkSheet} conversations=${shownFirst(list, 4)} byId=${byId} onClose=${() => setOpen(false)}
+      onOpen=${(conversation) => openFrom(conversation, onLeave)} onLeave=${onLeave} />`;
 }
 
-/** The sheet from the bar: every conversation at work or with something new, the latest, and the way to all of them. */
+/** The sheet from the header's ✦ on a phone: every conversation at work or with something new, the latest, and the way to all of them. */
 function WorkSheet({ conversations, byId, onOpen, onClose, onLeave }) {
   const ended = useRef(false);
   const leaving = useRef(null);

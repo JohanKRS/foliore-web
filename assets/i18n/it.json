@@ -636,7 +636,6 @@
   "conversations.deleteBody": "Le copertine che ha disegnato restano in Tutte le copertine.",
   "conversations.deleteConfirm": "Elimina",
   "conversations.deleteTitle": "Eliminare questa conversazione?",
-  "conversations.dismiss": "Ignora",
   "conversations.drawing": "Disegno {done} di {total}",
   "conversations.drawingStart": "Sta disegnando",
   "conversations.drawn.one": "{count} versione pronta",
