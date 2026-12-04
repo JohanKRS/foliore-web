@@ -8420,8 +8420,12 @@ a.tile.away .tile-text {
   margin-top: 0.25rem;
 }
 
-.edit-card-body .actions {
-  margin-top: 0.75rem;
+/* A card's own buttons stay in it: not the dialog's foot, which stands over the card's lower border. */
+.dialog .edit-card-body .actions {
+  position: static;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  background: none;
 }
 
 /* On every book: three fields a row, two on a phone. */
