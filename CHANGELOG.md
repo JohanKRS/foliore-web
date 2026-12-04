@@ -4,6 +4,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Changed
+
+- **Trash moves down in Settings,** between Updates and About.
+
 ### Fixed
 
 - **Continue reading in a computer's footer rises around its cover in Firefox too.** There the strip's glass stood at full width above the footer, as high as the cover, instead of only around it as on the phone's bar.
