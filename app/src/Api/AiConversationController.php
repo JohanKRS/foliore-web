@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Foliore\Api;
 
 use Foliore\Ai\Conversations;
+use Foliore\Ai\Work\EditWork;
 use Foliore\Ai\Work\SeriesWork;
 use Foliore\Ai\Work\Work;
 use Foliore\App;
@@ -157,8 +158,11 @@ final class AiConversationController
         }
         $set = $data['set'] ?? null;
         $book = $data['book'] ?? null;
-        $sent = $found['kind'] === 'series-covers' && is_string($set) && is_string($book)
-            ? (new SeriesWork())->promptOf($found['state'], $set, $book) : null;
+        $sent = !is_string($set) || !is_string($book) ? null : match ($found['kind']) {
+            'series-covers' => (new SeriesWork())->promptOf($found['state'], $set, $book),
+            'edit' => (new EditWork())->promptOf($found['state'], $set, $book),
+            default => null,
+        };
         if ($sent === null) {
             throw new HttpError(404, 'not_found');
         }

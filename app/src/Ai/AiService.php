@@ -26,7 +26,7 @@ final class AiService
         The description/about field is an original back-cover text, written as if by the book's own author: in the author's voice, diction, rhythm and register, so that it reads like the book itself. When a passage of the book is given, take the voice from it; otherwise from what is reliably known of the author's style, or the book's genre and period.
         The passage is only a sample of the voice. Never tell, quote or hint at its events, characters' fates or revelations: it comes from the middle of the book.
         The description/about must be spoiler-free: present the premise, the main characters and what is at stake at the start of the story, and stop there. Do not reveal endings, twists, deaths, secret identities, or late-story revelations.
-        Keep it brief: one paragraph of 2 to 4 sentences. Write it as simple HTML, which the EPUB's description holds and reading apps show: the paragraph in <p>, <em> for titles of works and foreign words, <strong> only rarely, for a single word that carries the premise; no other tags, no attributes, links, headings or lists. Avoid generic marketing copy, hype, superlatives, rhetorical questions, melodrama, stock phrases such as "a gripping tale" or "invites the reader", and anything cringe or embarrassing.
+        Give it room: two paragraphs, three at most when the book has that much to say (a premise with several layers, a wide cast, a nonfiction book with several threads). A slight book can take less, but never pad. Write it as simple HTML, which the EPUB's description holds and reading apps show: each paragraph in its own <p>, <em> for titles of works and foreign words, <strong> only rarely, for a single word that carries the premise; no other tags, no attributes, links, headings or lists. Avoid generic marketing copy, hype, superlatives, rhetorical questions, melodrama, stock phrases such as "a gripping tale" or "invites the reader", and anything cringe or embarrassing.
         Write it yourself. Do not copy or paraphrase publisher blurbs, reviews or summaries found on the web; use the web only to check facts.
         Only when neither the passage nor reliable sources give enough to write a genuinely good description/about, keep the current one or return null rather than vague catalog copy.
         When the current EPUB metadata is incomplete, ambiguous, missing ISBN, or lacks enough context for the about field, use web search to verify public bibliographic facts from reliable sources before filling fields.
@@ -58,10 +58,13 @@ final class AiService
      */
     private const BATCH_INSTRUCTIONS = <<<'TEXT'
         You receive several books at once. Fill in each of them, and return one entry per book with its id exactly as given.
-        Treat them as one set. Books of the same series, or by the same author in the same edition line, must be written the same way: the identical series name and author spelling, consecutive series numbers, the same title pattern, the same publisher form, a shared tag vocabulary (the same genre tags across a series; subject tags only differ when a book's central topic does), and About texts with the same voice, person, tense and length (2 to 4 sentences).
+        Treat them as one set. Books of the same series, or by the same author in the same edition line, must be written the same way: the identical series name and author spelling, consecutive series numbers, the same title pattern, the same publisher form, a shared tag vocabulary (the same genre tags across a series; subject tags only differ when a book's central topic does), and About texts with the same voice, person, tense and a comparable length.
         The About of a later volume must not reveal how earlier volumes end.
         One web search about a series can serve all of its books; search again only for what is still unverified.
         TEXT;
+
+    /** The research for the cover that a book filled in brings with it, so the covers do not search for it again. */
+    private const BATCH_BRIEF = 'For each book asked to be researched for its cover, also return brief: what you learned of the book, for the designer who will draw its cover, in English, 6 to 10 short lines:';
 
     /**
      * How the conversation beside a batch's previews answers the reader: the
@@ -201,14 +204,20 @@ final class AiService
      * @param list<array> $examples
      * @param array<string, string> $samples a passage of each book, by id, for the author's voice
      * @param list<array> $references books of the library the reader chose as the style to keep
+     * @param array<string, ?string> $research the research on each book for its cover, by id, when it is asked for: what is known
+     *     already goes with the book, and a book with none comes back with it ($briefs), so it is searched for once
+     * @param array<string, string> $briefs filled in with the research each book of $research came back with
      * @return array<string, array> the preview of each book the answer covered, by id
      * @throws AiFailure
      */
-    public function metadataBatchPreview(array $drafts, string $prompt, ?string $textLanguage, array $libraryTags, array $examples = [], array $samples = [], array $references = []): array
+    public function metadataBatchPreview(array $drafts, string $prompt, ?string $textLanguage, array $libraryTags, array $examples = [], array $samples = [], array $references = [],
+        array $research = [], ?array &$briefs = null): array
     {
+        $researching = in_array(null, $research, true);
         $instructions = self::METADATA_INSTRUCTIONS . "\n" . MetadataStandard::instructions($textLanguage, $libraryTags)
             . "\n" . self::BATCH_INSTRUCTIONS . "\n"
-            . 'Answer with a single JSON object: {"books":[{"id":"...", ' . self::FIELDS . '}]}, one entry per book.';
+            . ($researching ? self::BATCH_BRIEF . "\n" . CoverDesign::BRIEF_POINTS . "\nReturn brief as null for the other books.\n" : '')
+            . 'Answer with a single JSON object: {"books":[{"id":"...", ' . self::FIELDS . ($researching ? ', brief' : '') . '}]}, one entry per book.';
         $parts = [$prompt, '', 'Fill in these ' . count($drafts) . ' books together.'];
         $number = 0;
         foreach ($drafts as $id => $draft) {
@@ -216,6 +225,11 @@ final class AiService
             $parts[] = '';
             $parts[] = "Book $number (id: $id)";
             $parts[] = rtrim(self::describe($draft) . self::sample($samples[$id] ?? null));
+            if (is_string($research[$id] ?? null)) {
+                $parts[] = "What earlier research on the web found about this book, for its cover (context only: still check bibliographic facts):\n" . $research[$id];
+            } elseif (array_key_exists($id, $research)) {
+                $parts[] = 'Research this book for its cover too (brief).';
+            }
         }
         if ($examples !== []) {
             $parts[] = '';
@@ -227,18 +241,23 @@ final class AiService
         if ($references !== []) {
             $parts[] = rtrim(self::styleReferences($references));
         }
-        $answer = $this->openAi->response(self::responsesBody($instructions, implode("\n", $parts) . "\n", 'foliore_metadata_batch', self::batchSchema()));
+        $answer = $this->openAi->response(self::responsesBody($instructions, implode("\n", $parts) . "\n", 'foliore_metadata_batch', self::batchSchema($researching)));
         $payload = self::payload($answer);
         if ($payload === null || !is_array($payload['books'] ?? null)) {
             throw new AiFailure('request_failed', 'Empty metadata response');
         }
         $previews = [];
+        $briefs = [];
         foreach ($payload['books'] as $entry) {
             $id = is_array($entry) && is_string($entry['id'] ?? null) ? trim($entry['id']) : '';
             if (!isset($drafts[$id]) || isset($previews[$id]) || !is_string($entry['title'] ?? null)) {
                 continue;
             }
             $previews[$id] = MetadataStandard::standardize(self::preview($entry, $drafts[$id]), $libraryTags);
+            $brief = is_string($entry['brief'] ?? null) ? trim($entry['brief']) : '';
+            if (array_key_exists($id, $research) && $research[$id] === null && $brief !== '') {
+                $briefs[$id] = mb_substr($brief, 0, CoverDesign::MAX_BRIEF);
+            }
         }
         if ($previews === []) {
             throw new AiFailure('request_failed', 'Empty metadata response');
@@ -1166,10 +1185,10 @@ final class AiService
         return ['type' => 'object', 'additionalProperties' => false, 'properties' => $properties, 'required' => array_keys($properties)];
     }
 
-    private static function batchSchema(): array
+    private static function batchSchema(bool $brief = false): array
     {
         $book = self::metadataSchema();
-        $book['properties'] = ['id' => ['type' => 'string']] + $book['properties'];
+        $book['properties'] = ['id' => ['type' => 'string']] + $book['properties'] + ($brief ? ['brief' => ['type' => ['string', 'null']]] : []);
         $book['required'] = array_keys($book['properties']);
         return [
             'type' => 'object',

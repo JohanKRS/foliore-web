@@ -3,7 +3,7 @@ import { api } from '../api.js';
 import { errorText, language, t } from '../i18n.js';
 import { authorsLabel, coverUrl, formatSeriesIndex, placeholderTone, seriesLabel } from '../format.js';
 import { Notice } from './common.js';
-import { BatchEditDialog } from './edit.js';
+import { EditDialog } from './edit-books.js';
 import { AiBatchFillDialog, AiSeriesCoversDialog } from './ai-batch.js';
 import { useOpening } from '../conversations.js';
 import { useAiStatus } from './ai.js';
@@ -896,7 +896,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
   const [sharing, setSharing] = useState(null);
   const ai = useAiStatus();
   const wide = useWide();
-  useOpening((conversation) => conversation.kind === 'series-covers' || conversation.kind === 'batch', setReopened);
+  useOpening((conversation) => ['series-covers', 'batch', 'edit'].includes(conversation.kind), setReopened);
   // Without a connection, the books not kept in this browser are shown faded: they do not open.
   const online = useOnline();
   const kept = useKeptIds(!online);
@@ -1254,8 +1254,16 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
     endBatch();
   }
 
-  /** Edit on the books chosen; the choosing ends behind it. */
+  /** What the Edit dialog does as it closes: the library shows what was saved, or goes to a cover's history. */
+  const editHandlers = (close) => ({
+    onSaved: async (count) => { close(); await onReload(); setNotice(t('batch.done', { count })); },
+    onClose: async (changed) => { close(); if (changed) await onReload(); },
+    onLeave: (href) => { close(); location.hash = href; },
+  });
+
+  /** Edit on the books chosen, one or more; the choosing ends behind it. */
   function editSelected() {
+    selectedIds.forEach(prefetchDetails);
     setDialog({ kind: 'edit', ids: selectedIds });
     endBatch();
   }
@@ -1319,7 +1327,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
       pressed: allShownSelected, disabled: !visible.length, onClick: selectVisible,
     },
     actions: [
-      { icon: 'edit', label: t('batch.edit'), short: t('action.edit'), disabled: none || working, onClick: editSelected },
+      { icon: 'edit', label: t(selected.size === 1 ? 'action.edit' : 'batch.edit'), short: t('action.edit'), disabled: none || working, onClick: editSelected },
       { icon: 'mail', label: t('kindle.button'), disabled: none || working, onClick: sendSelected },
       { icon: 'share', label: t('share.button'), disabled: none || working, onClick: shareSelected },
       {
@@ -1393,16 +1401,10 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
         ? html`<${KindleResult} report=${kindle.report} onClose=${() => setKindle(null)} />`
         : html`<${KindleBatchDialog} report=${kindle.report} onClose=${() => setKindle(null)}
             titles=${new Map((books || []).map((book) => [book.id, book.title]))} />`)}
-      ${dialog && dialog.kind === 'edit' && html`
-        <${BatchEditDialog} ids=${dialog.ids} onClose=${() => setDialog(null)} aiReady=${Boolean(ai && ai.hasApiKey)}
-          onAi=${(kind) => setDialog({ kind: `ai-${kind}`, ids: dialog.ids })}
-          onDone=${async (count) => { setDialog(null); await onReload(); setNotice(t('batch.done', { count })); }} />`}
-      ${dialog && (dialog.kind === 'ai-fill' || dialog.kind === 'ai-covers') && (() => {
+      ${dialog && dialog.kind === 'edit' && (() => {
         const chosen = dialog.ids.map((id) => byId.get(id)).filter(Boolean);
-        const done = (message) => async (count) => { setDialog(null); await onReload(); setNotice(t(message, { count })); };
-        return dialog.kind === 'ai-fill'
-          ? html`<${AiBatchFillDialog} books=${chosen} onClose=${() => setDialog(null)} onDone=${done('batch.done')} />`
-          : html`<${AiSeriesCoversDialog} books=${chosen} onClose=${() => setDialog(null)} onDone=${done('aiBatch.coversDone')} />`;
+        if (!chosen.length) return null;
+        return html`<${EditDialog} books=${chosen} aiReady=${Boolean(ai && ai.hasApiKey)} ...${editHandlers(() => setDialog(null))} />`;
       })()}
       ${reopened && books && (() => {
         const byId = new Map(books.map((book) => [book.id, book]));
@@ -1410,6 +1412,9 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
         if (!chosen.length) return null;
         const close = () => setReopened(null);
         const done = (message) => async (count) => { close(); await onReload(); setNotice(t(message, { count })); };
+        if (reopened.kind === 'edit') {
+          return html`<${EditDialog} key=${reopened.id} books=${chosen} aiReady=${true} conversationId=${reopened.id} ...${editHandlers(close)} />`;
+        }
         return reopened.kind === 'batch'
           ? html`<${AiBatchFillDialog} key=${reopened.id} books=${chosen} conversationId=${reopened.id} onClose=${close} onDone=${done('batch.done')} />`
           : html`<${AiSeriesCoversDialog} key=${reopened.id} books=${chosen} conversationId=${reopened.id} onClose=${close} onDone=${done('aiBatch.coversDone')} />`;

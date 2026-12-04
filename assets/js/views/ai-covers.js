@@ -430,7 +430,14 @@ export const myMessage = (entry) => (entry.images && entry.images.length
   ? [html`<span class="chat-images">${entry.images.map((image) => html`<img key=${image.id} src=${image.shown} alt="" />`)}</span>`, entry.text]
   : entry.text);
 
-export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId = null, onUsed, onClose }) {
+/**
+ * New covers for one book: found on the web, drawn by the AI (with the
+ * conversation beside them) or the cover improved. With embed it is the
+ * Covers screen of the Edit dialog (edit-books.js): it takes that dialog's
+ * conversation (embed.conversation) and puts its messages and its box into
+ * the one conversation there (embed.hub); a cover used keeps it open.
+ */
+export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId = null, embed = null, onUsed, onClose }) {
   const [mode, setMode] = useState('generate');
   const [choices, change] = useCoverChoices();
   const pasted = usePasted();
@@ -447,7 +454,8 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
   const [busy, setBusy] = useState(null);
   const [checking, setChecking] = useState(null);
   const [error, setError] = useState(null);
-  const [message, setMessage] = useState('');
+  const [ownMessage, setOwnMessage] = useState('');
+  const [message, setMessage] = embed ? [embed.draft, embed.setDraft] : [ownMessage, setOwnMessage];
   const [sendError, setSendError] = useState(null);
   const [tab, setTab] = useState('main');
   const [unread, setUnread] = useState(0);
@@ -456,7 +464,8 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
   // The covers and the conversation are kept on the server, which draws and answers while the dialog is closed.
-  const { view, act, restart, loading } = useConversation('covers', [bookId], { id: conversationId });
+  const own = useConversation('covers', [bookId], { id: conversationId, off: Boolean(embed) });
+  const { view, act, restart, loading } = embed ? embed.conversation : own;
   const options = view ? view.options : [];
   const chat = view ? view.chat : null;
   const drawing = view ? view.drawing : [];
@@ -558,13 +567,13 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
    * conversation shows them too. On the server the AI researches the book,
    * chooses a theme for each version, then they are drawn.
    */
-  async function generate() {
+  async function generate(asked = {}) {
     setError(null);
     choose('generate', null);
     try {
       await act('generate', {
         metadata: draft, versions: choices.versions, ...styleOf(choices, pasted), picked: references.chosen,
-        follow: follow && !references.chosen.length,
+        follow: follow && !references.chosen.length, ...asked,
       });
     } catch (failure) {
       if (alive.current) setError(failure);
@@ -582,6 +591,14 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
 
   /** A message to the AI; what it asks to draw again is drawn as new versions. Sent while the AI works, it steers it. */
   async function ask(text) {
+    // Before the first covers, in the Edit dialog's one conversation: what is written is what they are drawn with.
+    if (!chat) {
+      setMessage('');
+      setMode('generate');
+      change({ notes: text });
+      await generate({ notes: text });
+      return;
+    }
     const images = chatPasted.take();
     setMessage('');
     setSendError(null);
@@ -656,6 +673,10 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
       // A version drawn in the conversation is kept as applied there, so it is not offered again.
       if (mode === 'generate') await act('applied', { candidate }).catch(() => {});
       onUsed(book);
+      if (embed) {
+        if (alive.current) setBusy(null);
+        return;
+      }
       onClose();
     } catch (failure) {
       if (!alive.current) return;
@@ -689,14 +710,14 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
   const openZoom = (id) => setZoom({ start: Math.max(0, zoomItems.findIndex((item) => item.id === id)) });
 
   // The conversation is beside the covers on a computer, and a tab on a phone once there is one.
-  const withChat = mode === 'generate' && (beside || chat !== null);
+  const withChat = !embed && mode === 'generate' && (beside || chat !== null);
   const messages = [];
   const byKey = new Map(options.map((option) => [option.key, option]));
   for (const entry of chat ? chat.log : []) {
     if (entry.kind === 'user') {
-      messages.push({ who: 'me', key: entry.key, content: myMessage(entry) });
+      messages.push({ who: 'me', key: entry.key, at: entry.at, content: myMessage(entry) });
     } else if (entry.kind === 'assistant') {
-      messages.push({ who: 'ai', key: entry.key, content: [html`<p>${entry.text}</p>`] });
+      messages.push({ who: 'ai', key: entry.key, at: entry.at, content: [html`<p>${entry.text}</p>`] });
     } else {
       const round = entry.keys.map((key) => byKey.get(key)).filter(Boolean);
       const done = round.filter((option) => option.state === 'done').length;
@@ -707,7 +728,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
           round.every((option) => ['done', 'failed'].includes(option.state)) && done > 0 && html`<p class="chat-cost">${t('ai.chatRedrawn', { count: done })}</p>`];
       } else {
         messages.push({
-          who: 'ai', key: entry.key,
+          who: 'ai', key: entry.key, at: entry.at,
           content: entry.first
             ? [chat.research.summary && html`<p>${chat.research.summary}</p>`, chat.research.brief && html`<${ResearchToggle} brief=${chat.research.brief} />`,
               html`<p>${t('ai.chatDrew', { count: round.length })}</p>`, cards]
@@ -726,12 +747,18 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
       busy=${stoppable} onStop=${stop} />`;
   const onChatTab = withChat && !beside && tab === 'chat';
 
-  return html`
-    <${Dialog} title=${title} onClose=${onClose} actions=${beside ? null : fresh}
-      className=${`wide ai-cover-dialog ${withChat && beside ? 'with-chat' : ''} ${onChatTab ? 'chat-open' : ''}`}
-      aside=${withChat && beside ? conversation : null}>
-      ${withChat && !beside && html`<${ChatTabs} value=${tab} onChange=${showTab} firstLabel=${t('ai.chatTabCovers')} unread=${unread} />`}
-      ${onChatTab ? conversation : html`
+  // In the Edit dialog, the one conversation there shows this one's messages, and its box writes here.
+  useEffect(() => {
+    if (!embed) return;
+    embed.hub.parts.covers = {
+      messages, sending: aiBusy === 'chat', canSend: chat !== null ? !working || stoppable : !working && !loading && !pasted.working,
+      placeholder: t('ai.chatPlaceholder'), error: sendError || asError(view && view.chatError), onSend: ask, pasted: chatPasted,
+      busy: stoppable, started: options.length > 0 || chat !== null, working, reset: startOver,
+    };
+    embed.hub.notify();
+  });
+
+  const body = html`
       <${SourceSwitch} value=${mode} disabled=${working} onChange=${setMode} options=${modes} />
 
       ${mode === 'generate' && aiBusy === 'brief' && html`<${AiWorking} label=${t('ai.researching')} />`}
@@ -818,7 +845,8 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
             <button type="button" class="button primary" disabled=${working || !selected[mode]} onClick=${use}>
               ${busy === 'use' ? t('status.saving') : t('ai.useCover')}
             </button>`}
-      </div>`}
+      </div>`;
+  const zoomed = html`
       ${zoom && zoomItems.length > 0 && html`
         <${Lightbox} items=${zoomItems} start=${zoom.start} selected=${selected[mode]} onClose=${() => setZoom(null)}
           onPick=${(id) => {
@@ -826,5 +854,17 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
             // Chosen from the conversation on a phone: the covers, with Use cover, come back in sight.
             if (onChatTab) showTab('main');
           }} />`}
+`;
+  if (embed) {
+    return embed.hidden ? null : html`${body}${zoomed}`;
+  }
+
+  return html`
+    <${Dialog} title=${title} onClose=${onClose} actions=${beside ? null : fresh}
+      className=${`wide ai-cover-dialog ${withChat && beside ? 'with-chat' : ''} ${onChatTab ? 'chat-open' : ''}`}
+      aside=${withChat && beside ? conversation : null}>
+      ${withChat && !beside && html`<${ChatTabs} value=${tab} onChange=${showTab} firstLabel=${t('ai.chatTabCovers')} unread=${unread} />`}
+      ${onChatTab ? conversation : body}
+      ${zoomed}
     <//>`;
 }
