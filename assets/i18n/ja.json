@@ -165,7 +165,7 @@
   "ai.newestModelUnknown": "最新",
   "ai.keepStyleHeading": "ライブラリにあるこのシリーズや著者の本",
   "ai.keepStyleHint": "選んだ本が参考になります。AI はそのタグ、紹介文の調子、シリーズ名にそろえます。",
-  "ai.keepStyleShort": "スタイルを合わせる",
+  "ai.keepStyleShort": "これらの本の書き方に合わせる",
   "ai.keepStyleChosen.one": "{count} 冊を選択",
   "ai.keepStyleChosen.other": "{count} 冊を選択",
   "ai.notesLabel": "メモ",

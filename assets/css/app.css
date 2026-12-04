@@ -8812,23 +8812,41 @@ a.tile.away .tile-text {
   border: 0;
 }
 
+/* The title in two lines at most, even ones. */
 .series-references.compact .series-references-title {
   flex: none;
+  max-width: 8rem;
   margin: 0;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 400;
+  line-height: 1.35;
   color: var(--muted);
+  text-wrap: balance;
 }
 
+/* Only the covers that fit are shown (LibraryPicks), so the line never scrolls. */
 .series-references.compact .series-references-row {
   flex: 1 1 auto;
   min-width: 0;
   gap: 6px;
   padding: 3px 3px 3px 0;
+  overflow: hidden;
 }
 
 .series-references.compact .series-reference {
   width: 30px;
+  min-width: 30px;
+}
+
+/* With books left out, the covers shown share the line to its end, a little wider or further apart. */
+.series-references.compact .series-references-row.filled {
+  justify-content: space-between;
+}
+
+.series-references.compact .series-references-row.filled .series-reference {
+  flex: 1 1 0;
+  width: auto;
+  max-width: 34px;
 }
 
 .series-references.compact .series-reference-frame {

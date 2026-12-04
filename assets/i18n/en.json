@@ -165,7 +165,7 @@
   "ai.newestModelUnknown": "The newest",
   "ai.keepStyleHeading": "Books of this series or author in your library",
   "ai.keepStyleHint": "The ones you choose are references: the AI follows their tags, the tone of their About and their series name.",
-  "ai.keepStyleShort": "Keep the style of",
+  "ai.keepStyleShort": "Fill in the style of these books",
   "ai.keepStyleChosen.one": "{count} book chosen",
   "ai.keepStyleChosen.other": "{count} books chosen",
   "ai.notesLabel": "Notes",

@@ -165,7 +165,7 @@
   "ai.newestModelUnknown": "最新",
   "ai.keepStyleHeading": "书库中本系列或该作者的书",
   "ai.keepStyleHint": "你选的书会作为参考：AI 会沿用它们的标签、简介的语气和系列名。",
-  "ai.keepStyleShort": "沿用风格",
+  "ai.keepStyleShort": "按这些书的风格填写",
   "ai.keepStyleChosen.one": "已选 {count} 本",
   "ai.keepStyleChosen.other": "已选 {count} 本",
   "ai.notesLabel": "备注",

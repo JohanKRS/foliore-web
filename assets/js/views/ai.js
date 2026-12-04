@@ -3,7 +3,7 @@
 // (ai-metadata.js) and the cover dialog share. Nothing changes in a book
 // until the person applies a preview (and saves) or uses a cover.
 
-import { html, useEffect, useRef, useState } from '../lib.js';
+import { html, useEffect, useLayoutEffect, useRef, useState } from '../lib.js';
 import { api } from '../api.js';
 import { errorText, language, t } from '../i18n.js';
 import { languageName } from '../languages.js';
@@ -524,16 +524,40 @@ export function useLibraryPicks(kind, ids, seriesName, authors = [], { kept = tr
 /** The books to tick as the style to keep, in one row of covers that scrolls sideways. */
 export function LibraryPicks({ picks, max, title, hint = null, chosenText, disabled, compact = false }) {
   const { books, chosen, choose } = picks;
+  // Compact: one line, the title then small covers without their names (Edit's Data, above the notes), only as many
+  // as the line has room for, in the list's order (the series' books first); again when its width changes.
+  const row = useRef(null);
+  const [room, setRoom] = useState(null);
+  const count = books ? books.length : 0;
+  useLayoutEffect(() => {
+    if (!compact || !row.current) return undefined;
+    const measure = () => {
+      const line = row.current;
+      const cover = line && line.querySelector('.series-reference');
+      if (!cover) return;
+      const style = getComputedStyle(line);
+      const gap = parseFloat(style.columnGap) || 0;
+      const width = line.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      // A cover's least width: those shown widen a little to end with the line when some are left out.
+      const least = parseFloat(getComputedStyle(cover).minWidth) || cover.offsetWidth;
+      setRoom(Math.max(1, Math.floor((width + gap) / (least + gap))));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const watch = new ResizeObserver(measure);
+    watch.observe(row.current);
+    return () => watch.disconnect();
+  }, [compact, count]);
   if (!books || !books.length) return null;
   const toggle = (id) => choose(chosen.includes(id) ? chosen.filter((other) => other !== id) : [...chosen, id]);
   const full = chosen.length >= max;
-  // Compact: one line, the title then small covers without their names (Edit's Data, above the notes).
+  const shown = compact && room !== null ? books.slice(0, room) : books;
   return html`
     <section class=${`series-references ${compact ? 'compact' : ''}`}>
       <h3 class="series-references-title">${title}</h3>
       ${!compact && (hint ? html`<p class="hint">${hint}</p>` : chosen.length > 0 && html`<p class="hint">${chosenText}</p>`)}
-      <div class="series-references-row" role="group" aria-label=${title}>
-        ${books.map((book) => {
+      <div class=${`series-references-row ${shown.length < books.length ? 'filled' : ''}`} role="group" aria-label=${title} ref=${row}>
+        ${shown.map((book) => {
           const on = chosen.includes(book.id);
           const number = book.sameSeries !== false ? formatSeriesIndex(book.seriesIndex) : '';
           return html`
