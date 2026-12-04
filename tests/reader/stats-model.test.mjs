@@ -15,19 +15,19 @@ const hour = (ms) => Math.floor(ms / 3_600_000);
 
 const books = [
   { id: 'a', title: 'A', authors: ['José Saramago'], language: 'pt', tags: ['Ficção'], publishedDate: '1995-01-01', rating: 5,
-    reading: { fraction: 1, lastReadAt: at(2026, 11, 20, 21), finishedAt: at(2026, 11, 20, 21, 10) } },
+    reading: { fraction: 1, lastReadAt: at(2026, 11, 20, 21), finishedAt: at(2026, 11, 20, 21, 10), readOn: at(2026, 11, 20, 21, 10) } },
   { id: 'b', title: 'B', authors: ['jose saramago ', 'José Saramago'], language: 'PT', tags: ['ficção', 'Clássico'], publishedDate: '  1982', rating: 4,
     reading: { fraction: 0.4, lastReadAt: at(2026, 12, 3, 22), finishedAt: null } },
-  // Marked read without having been opened here: read, at no known date.
+  // Marked read, read elsewhere: read, at no known date, though it was once opened here.
   { id: 'c', title: 'C', authors: ['Ursula K. Le Guin'], language: 'en', seriesName: 'Terramar', seriesIndex: 2,
-    reading: { fraction: 1, lastReadAt: 0, finishedAt: at(2026, 6, 1) } },
+    reading: { fraction: 1, lastReadAt: at(2026, 5, 2), finishedAt: at(2026, 6, 1), readOn: null } },
   { id: 'd', title: 'D', authors: ['Ursula K. Le Guin'], seriesName: ' Terramar ', seriesIndex: 1, reading: null },
   { id: 'e', title: 'E', authors: [], seriesName: 'terramar', seriesIndex: null, reading: null },
   // Read before, being read again.
   { id: 'f', title: 'F', authors: ['Ana'], rating: 6, publishedDate: 'sem data',
-    reading: { fraction: 0.2, lastReadAt: at(2026, 12, 4, 10), finishedAt: at(2025, 1, 10) } },
+    reading: { fraction: 0.2, lastReadAt: at(2026, 12, 4, 10), finishedAt: at(2025, 1, 10), readOn: at(2025, 1, 10) } },
   { id: 'g', title: 'G', authors: ['Frank Herbert'], seriesName: 'Duna', seriesIndex: 1, rating: 5,
-    reading: { fraction: 1, lastReadAt: at(2026, 3, 5, 20), finishedAt: at(2026, 3, 5, 20) } },
+    reading: { fraction: 1, lastReadAt: at(2026, 3, 5, 20), finishedAt: at(2026, 3, 5, 20), readOn: at(2026, 3, 5, 20) } },
 ];
 
 const time = [
@@ -85,7 +85,8 @@ test('the time read: by day, hour and weekday, the week and the year', () => {
   // Days known from before the time was counted: the last one opened, the one read to its end.
   assert.equal(read.readDays.has('2026-03-05'), true);
   assert.equal(read.readDays.has('2025-01-10'), true);
-  assert.equal(read.readDays.has('2026-06-01'), false, 'c was never opened');
+  assert.equal(read.readDays.has('2026-06-01'), false, 'c was marked read that day, not read');
+  assert.equal(read.readDays.has('2026-05-02'), true, 'c was opened that day');
 });
 
 test('streaks of days with reading: the current one waits for today', () => {

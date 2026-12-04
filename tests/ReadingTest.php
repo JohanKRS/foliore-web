@@ -74,10 +74,10 @@ final class ReadingTest extends TestCase
         $this->assertSame(0.4, $activity['book-1']['fraction']);
         $this->assertSame($now + 5001, $activity['book-1']['lastReadAt'], 'the newest of this progress and the position');
         $reading->merge(ReadingState::of([self::position('book-2', self::locator('a.xhtml'), $now + 9000, 'android-1')]));
-        $this->assertSame(['fraction' => null, 'lastReadAt' => $now + 9000, 'finishedAt' => null], $reading->activity(['book-2' => self::HASH])['book-2']);
+        $this->assertSame(['fraction' => null, 'lastReadAt' => $now + 9000, 'finishedAt' => null, 'readOn' => null], $reading->activity(['book-2' => self::HASH])['book-2']);
         // One book's page reads only its own rows, with the same answer.
         $this->assertSame($activity['book-1'], $reading->activityOf('book-1', self::HASH));
-        $this->assertSame(['fraction' => null, 'lastReadAt' => $now + 9000, 'finishedAt' => null], $reading->activityOf('book-2', self::HASH));
+        $this->assertSame(['fraction' => null, 'lastReadAt' => $now + 9000, 'finishedAt' => null, 'readOn' => null], $reading->activityOf('book-2', self::HASH));
         $this->assertSame(null, $reading->activityOf('book-3', str_repeat('d', 64)), 'another edition');
         $this->assertSame(null, $reading->activityOf('book-4', self::HASH), 'never read');
 
@@ -131,6 +131,101 @@ final class ReadingTest extends TestCase
         // The hours stay when the book is marked not read: they were read.
         $reading->markUnread('book-1');
         $this->assertSame(2, count($reading->time()));
+    }
+
+    public function testWhenTheReadingOfABookEnded(): void
+    {
+        $pdo = Database::open($this->temporaryDir() . '/foliore.sqlite');
+        (new Migrator($pdo, dirname(__DIR__) . '/app/migrations'))->migrate();
+        $now = 1_800_000_000_000;
+        $reading = new Reading($pdo, 'web-a', static function () use (&$now): int {
+            return $now;
+        });
+        $readOn = static fn (string $id): ?int => $reading->activityOf($id, self::HASH)['readOn'] ?? null;
+        $day = 86_400_000;
+
+        // Read to the end here: finished then.
+        $reading->saveProgress('read', self::HASH, 0.5);
+        $now += 1000;
+        $reading->saveProgress('read', self::HASH, 1.0);
+        $this->assertSame($now, $reading->activityOf('read', self::HASH)['finishedAt']);
+        $this->assertSame($now, $readOn('read'));
+        // Marked read again, or opened again at the end: still then.
+        $finished = $now;
+        $now += $day;
+        $reading->markFinished('read', self::HASH);
+        $reading->saveProgress('read', self::HASH, 1.0);
+        $this->assertSame($finished, $readOn('read'));
+        // Read again to the end: the reading ended later.
+        $reading->saveProgress('read', self::HASH, 0.1);
+        $now += $day;
+        $reading->saveProgress('read', self::HASH, 0.999);
+        $this->assertSame($now, $readOn('read'));
+
+        // Marked read without having been read here, or opened only: read, at no known date.
+        $reading->markFinished('never', self::HASH);
+        $this->assertSame($now, $reading->activityOf('never', self::HASH)['finishedAt']);
+        $this->assertSame(null, $readOn('never'));
+        $reading->saveProgress('opened', self::HASH, 0.0);
+        $reading->markFinished('opened', self::HASH);
+        $this->assertSame(null, $readOn('opened'));
+        // First opened at its end (a place kept from elsewhere): read, but not here.
+        $reading->saveProgress('elsewhere', self::HASH, 1.0);
+        $this->assertSame($now, $reading->activityOf('elsewhere', self::HASH)['finishedAt']);
+        $this->assertSame(null, $readOn('elsewhere'));
+
+        // Being read here, then marked read: finished then; left long ago: no known date.
+        $reading->saveProgress('reading', self::HASH, 0.9);
+        $reading->saveProgress('left', self::HASH, 0.4);
+        $now += Reading::BEING_READ_MS - 1000;
+        $reading->markFinished('reading', self::HASH);
+        $this->assertSame($now, $readOn('reading'));
+        $now += 2000;
+        $reading->markFinished('left', self::HASH);
+        $this->assertSame(null, $readOn('left'));
+
+        // Not read takes it all away.
+        $reading->markUnread('reading');
+        $this->assertSame(null, $reading->activityOf('reading', self::HASH));
+    }
+
+    /** The books marked read before the reading's end was kept: only those read here have a date. */
+    public function testTheBooksReadBeforeKeepTheirDates(): void
+    {
+        $older = $this->temporaryDir();
+        foreach (glob(dirname(__DIR__) . '/app/migrations/*.sql') ?: [] as $file) {
+            if ((int) basename($file) <= 22) {
+                copy($file, $older . '/' . basename($file));
+            }
+        }
+        $pdo = Database::open($this->temporaryDir() . '/foliore.sqlite');
+        (new Migrator($pdo, $older))->migrate();
+        $now = 1_800_000_000_000;
+        $insert = $pdo->prepare('INSERT INTO reading_progress (book_id, content_hash, fraction, read_at, finished_at) VALUES (?, ?, ?, ?, ?)');
+        foreach ([
+            ['reader', 1.0, $now - 5000, $now - 5000],
+            ['reread', 0.3, $now, $now - 86_400_000],
+            ['by-hand-never-opened', 1.0, 0, $now],
+            ['by-hand-read-long-ago', 1.0, $now - 3 * 86_400_000, $now],
+            ['by-hand-just-read', 1.0, $now - 1_800_000, $now],
+            ['being-read', 0.5, $now, null],
+        ] as [$id, $fraction, $readAt, $finishedAt]) {
+            $insert->execute([$id, self::HASH, $fraction, $readAt, $finishedAt]);
+        }
+        (new Migrator($pdo, dirname(__DIR__) . '/app/migrations'))->migrate();
+        $reading = new Reading($pdo, 'web-a', static fn (): int => $now);
+        $dates = [];
+        foreach (['reader', 'reread', 'by-hand-never-opened', 'by-hand-read-long-ago', 'by-hand-just-read', 'being-read'] as $id) {
+            $dates[$id] = $reading->activityOf($id, self::HASH)['readOn'];
+        }
+        $this->assertSame([
+            'reader' => $now - 5000,
+            'reread' => $now - 86_400_000,
+            'by-hand-never-opened' => null,
+            'by-hand-read-long-ago' => null,
+            'by-hand-just-read' => $now,
+            'being-read' => null,
+        ], $dates);
     }
 
     public function testTheReaderApi(): void
