@@ -10,7 +10,7 @@ import { MetadataLookupDialog, applyLookup } from './lookup.js';
 import { applyPreview, useAiStatus } from './ai.js';
 import { AiCoverDialog } from './ai-covers.js';
 import { useOpening } from '../conversations.js';
-import { Cover } from './library.js';
+import { Cover, libraryHome } from './library.js';
 import { sendToKindle } from '../kindle.js';
 import { KindleProgress, KindleResult, kindleFailure } from './kindle.js';
 import { ShareFlow } from './share.js';
@@ -350,7 +350,7 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
         if (other) go(`#/book/${encodeURIComponent(other)}`, event.repeat ? null : next ? 'next' : 'previous', true);
       } else if (event.key === 'Escape') {
         event.preventDefault();
-        go('#/library');
+        go(libraryHome());
       } else if (event.key === 'Enter' && !event.repeat && nothingFocused(event) && now.canRead) {
         event.preventDefault();
         go(`index.php?read=${encodeURIComponent(id)}`);
@@ -472,15 +472,16 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     if (leave(event.currentTarget.getAttribute('href'))) event.preventDefault();
   };
 
+  // Back to the library, or to the series' screen the book was opened from.
   const back = (event) => {
-    if (leave('#/library')) event.preventDefault();
+    if (leave(libraryHome())) event.preventDefault();
   };
 
   /** Deleting moves the book to the Trash (unsaved changes are dropped); the library's snackbar offers Undo. */
   const moveToTrash = () => run('trash', async () => {
     await onTrash([id]);
     setDraft(draftFrom(book));
-    location.hash = '#/library';
+    location.hash = libraryHome();
   });
 
   const restore = () => run('restore', async () => {
@@ -493,7 +494,7 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
 
   if (error || !book) {
     return html`
-      <${BackChrome} title=${t('edit.title')} />
+      <${BackChrome} title=${t('edit.title')} backHref=${libraryHome()} />
       <section class="page-body">
         ${error
           ? html`<${Notice} tone=${error.code === 'book_not_found' ? 'info' : 'danger'}>
@@ -506,7 +507,7 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
 
   if (book.trashedAt) {
     return html`
-      <${BackChrome} title=${t('edit.title')} />
+      <${BackChrome} title=${t('edit.title')} backHref=${libraryHome()} />
       <section class="page-body">
         ${actionError && html`<${Notice} tone="danger">${errorText(actionError)}<//>`}
         <${Notice} tone="info" title=${book.title}>
@@ -582,8 +583,8 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     <${ChromeButton} icon="download" label=${exportLabel} disabled=${working} onClick=${downloadEpub} />`;
 
   return html`
-    <${BackChrome} title=${t('edit.title')} onBack=${back} actions=${wide ? headerActions : null} lead=${wide ? headerRead : null}
-      onLeave=${leave} />
+    <${BackChrome} title=${t('edit.title')} onBack=${back} backHref=${libraryHome()} actions=${wide ? headerActions : null}
+      lead=${wide ? headerRead : null} onLeave=${leave} />
     <div class="book-page">
       <div class="book-side">
         <a class="book-cover" href=${readHref} aria-label=${t('book.openReader', { title: book.title })}>

@@ -36,8 +36,12 @@ export function slideTo(direction) {
 export function routeDirection(from, to) {
   const side = sideways;
   sideways = null;
-  if (from.page === 'library' && to.page === 'book') return 'forward';
-  if (from.page === 'book' && to.page === 'library') return 'back';
+  // The library, a series' screen opened from its stack, then a book.
+  const shelf = (route) => route.page === 'library' || route.page === 'series';
+  if (from.page === 'library' && to.page === 'series') return 'forward';
+  if (from.page === 'series' && to.page === 'library') return 'back';
+  if (shelf(from) && to.page === 'book') return 'forward';
+  if (from.page === 'book' && shelf(to)) return 'back';
   if (from.page === 'book' && to.page === 'book' && from.id !== to.id) return side;
   return null;
 }
