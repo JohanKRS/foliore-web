@@ -1572,7 +1572,7 @@
   "libraryChat.changes.other": "{count} changes",
   "libraryChat.chooseAll": "Select all",
   "libraryChat.chooseNone": "Clear all",
-  "libraryChat.showAll.one": "Show the {count} book",
+  "libraryChat.showAll.one": "Show {count} book",
   "libraryChat.showAll.other": "Show all {count} books",
   "libraryChat.apply.one": "Apply {count} change",
   "libraryChat.apply.other": "Apply {count} changes",

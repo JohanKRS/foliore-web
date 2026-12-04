@@ -1572,7 +1572,7 @@
   "libraryChat.changes.other": "{count} 处修改",
   "libraryChat.chooseAll": "全选",
   "libraryChat.chooseNone": "全不选",
-  "libraryChat.showAll.one": "显示这本书",
+  "libraryChat.showAll.one": "显示 {count} 本书",
   "libraryChat.showAll.other": "显示全部 {count} 本书",
   "libraryChat.apply.one": "应用 {count} 处修改",
   "libraryChat.apply.other": "应用 {count} 处修改",
