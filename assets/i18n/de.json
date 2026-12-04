@@ -1479,8 +1479,6 @@
   "edit.aboutLabel": "Über das Buch",
   "edit.fillWithAi": "Mit KI ausfüllen",
   "edit.fillAgain": "Neu ausfüllen",
-  "edit.fillSummary.one": "{count} Buch ausgefüllt",
-  "edit.fillSummary.other": "{count} Bücher ausgefüllt",
   "edit.forAll": "Von Hand bei allen Büchern ändern",
   "edit.forAllKeep": "Jedes Buch behält seinen",
   "edit.eachBook": "Jedes Buch",

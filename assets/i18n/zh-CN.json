@@ -1479,8 +1479,6 @@
   "edit.aboutLabel": "简介",
   "edit.fillWithAi": "用 AI 填写",
   "edit.fillAgain": "重新填写",
-  "edit.fillSummary.one": "已填写 {count} 本书",
-  "edit.fillSummary.other": "已填写 {count} 本书",
   "edit.forAll": "手动修改所有书",
   "edit.forAllKeep": "保留每本书自己的",
   "edit.eachBook": "每本书",

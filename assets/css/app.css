@@ -8771,6 +8771,58 @@ a.tile.away .tile-text {
   opacity: 0.55;
 }
 
+/* Fill in with AI: the notes and the button on one line, the field as high as the button; it grows with what is written. */
+.fill-ai {
+  margin: 0.5rem 0 0.75rem;
+}
+
+.fill-line {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.fill-line .fill-notes {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 2.5rem;
+  padding: 0.55rem 0.85rem;
+  font-size: 14px;
+  line-height: 1.45;
+  resize: none;
+}
+
+.fill-line .button {
+  flex: none;
+  min-height: 2.5rem;
+  white-space: nowrap;
+}
+
+/* On a phone, notes longer than the line take a line of their own, the buttons under them. */
+.fill-line.spill {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.fill-line.spill .fill-notes {
+  flex-basis: 100%;
+}
+
+.fill-ai .ai-working,
+.fill-ai .series-references {
+  margin: 0.75rem 0 0;
+}
+
+@media (max-width: 560px) {
+  .fill-line {
+    gap: 0.4rem;
+  }
+
+  .fill-line .button {
+    padding-inline: 0.8rem;
+  }
+}
+
 .edit-card-body {
   padding: 0 0 0.85rem;
 }

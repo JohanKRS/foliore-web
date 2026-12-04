@@ -1479,8 +1479,6 @@
   "edit.aboutLabel": "紹介",
   "edit.fillWithAi": "AIで入力",
   "edit.fillAgain": "もう一度入力",
-  "edit.fillSummary.one": "{count} 冊を入力済み",
-  "edit.fillSummary.other": "{count} 冊を入力済み",
   "edit.forAll": "すべての本を手動で変更",
   "edit.forAllKeep": "各本の値のまま",
   "edit.eachBook": "各本",

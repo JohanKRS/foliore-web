@@ -1479,8 +1479,6 @@
   "edit.aboutLabel": "Sobre",
   "edit.fillWithAi": "Preencher com IA",
   "edit.fillAgain": "Preencher de novo",
-  "edit.fillSummary.one": "{count} livro preenchido",
-  "edit.fillSummary.other": "{count} livros preenchidos",
   "edit.forAll": "Mudar à mão em todos os livros",
   "edit.forAllKeep": "Mantém o de cada livro",
   "edit.eachBook": "Cada livro",

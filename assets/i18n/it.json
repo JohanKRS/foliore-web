@@ -1479,8 +1479,6 @@
   "edit.aboutLabel": "Sinossi",
   "edit.fillWithAi": "Compila con l’IA",
   "edit.fillAgain": "Compila di nuovo",
-  "edit.fillSummary.one": "{count} libro compilato",
-  "edit.fillSummary.other": "{count} libri compilati",
   "edit.forAll": "Cambiare a mano su tutti i libri",
   "edit.forAllKeep": "Ogni libro tiene il suo",
   "edit.eachBook": "Ogni libro",

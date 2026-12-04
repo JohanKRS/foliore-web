@@ -1479,8 +1479,6 @@
   "edit.aboutLabel": "Sinopsis",
   "edit.fillWithAi": "Rellenar con IA",
   "edit.fillAgain": "Rellenar de nuevo",
-  "edit.fillSummary.one": "{count} libro rellenado",
-  "edit.fillSummary.other": "{count} libros rellenados",
   "edit.forAll": "Cambiar a mano en todos los libros",
   "edit.forAllKeep": "Cada libro mantiene el suyo",
   "edit.eachBook": "Cada libro",
