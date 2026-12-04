@@ -721,6 +721,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
   const [selected, setSelected] = useState(() => new Set());
   // The books marked read or not read while choosing books: shown until the choosing ends (see shownBooks).
   const [held, setHeld] = useState(null);
+  // Edit or the AI's fill-in or covers, on the books chosen when it opened (the choosing ends as it opens).
   const [dialog, setDialog] = useState(null);
   // A series' covers or a batch opened again from the AI's list: its own dialog, on the books still here.
   const [reopened, setReopened] = useState(null);
@@ -982,9 +983,10 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
     setSelected(allShownSelected ? new Set() : new Set(visible.map((book) => book.id)));
   }
 
-  /** Sends the selection to Kindle; what was not sent stays selected, as in the app. */
+  /** Sends the selection to Kindle; the choosing ends, and the report tells what was not sent. */
   async function sendSelected() {
-    const ids = [...selected];
+    const ids = selectedIds;
+    endBatch();
     setKindle({ progress: { preparing: true, done: 0, total: ids.length } });
     let report;
     try {
@@ -992,7 +994,6 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
     } catch (failure) {
       report = kindleFailure(ids, failure);
     }
-    setSelected(new Set(report.retryable));
     setKindle({ report, ids });
     onReload();
   }
@@ -1053,7 +1054,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
     }
   }
 
-  /** Shares the selection: the phone's share menu, or a link to copy (see share.js). */
+  /** Shares the selection: the phone's share menu, or a link to copy (see share.js). The choosing ends. */
   function shareSelected() {
     setNotice(null);
     if (selectedIds.length > SHARE_MAX_BOOKS) {
@@ -1061,6 +1062,13 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
       return;
     }
     setSharing(selectedIds.map((id) => byId.get(id)).filter(Boolean).map((book) => ({ id: book.id, title: book.title, authors: book.authors })));
+    endBatch();
+  }
+
+  /** Edit on the books chosen; the choosing ends behind it. */
+  function editSelected() {
+    setDialog({ kind: 'edit', ids: selectedIds });
+    endBatch();
   }
 
   // The filters on, by name: "Showing only: Reading, With series".
@@ -1122,7 +1130,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
       pressed: allShownSelected, disabled: !visible.length, onClick: selectVisible,
     },
     actions: [
-      { icon: 'edit', label: t('batch.edit'), short: t('action.edit'), disabled: none || working, onClick: () => setDialog('edit') },
+      { icon: 'edit', label: t('batch.edit'), short: t('action.edit'), disabled: none || working, onClick: editSelected },
       { icon: 'mail', label: t('kindle.button'), disabled: none || working, onClick: sendSelected },
       { icon: 'share', label: t('share.button'), disabled: none || working, onClick: shareSelected },
       {
@@ -1181,14 +1189,14 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
         ? html`<${KindleResult} report=${kindle.report} onClose=${() => setKindle(null)} />`
         : html`<${KindleBatchDialog} report=${kindle.report} onClose=${() => setKindle(null)}
             titles=${new Map((books || []).map((book) => [book.id, book.title]))} />`)}
-      ${dialog === 'edit' && html`
-        <${BatchEditDialog} ids=${selectedIds} onClose=${() => setDialog(null)} aiReady=${Boolean(ai && ai.hasApiKey)}
-          onAi=${(kind) => setDialog(`ai-${kind}`)}
-          onDone=${async (count) => { setDialog(null); endBatch(); await onReload(); setNotice(t('batch.done', { count })); }} />`}
-      ${(dialog === 'ai-fill' || dialog === 'ai-covers') && (() => {
-        const chosen = selectedIds.map((id) => byId.get(id)).filter(Boolean);
-        const done = (message) => async (count) => { setDialog(null); endBatch(); await onReload(); setNotice(t(message, { count })); };
-        return dialog === 'ai-fill'
+      ${dialog && dialog.kind === 'edit' && html`
+        <${BatchEditDialog} ids=${dialog.ids} onClose=${() => setDialog(null)} aiReady=${Boolean(ai && ai.hasApiKey)}
+          onAi=${(kind) => setDialog({ kind: `ai-${kind}`, ids: dialog.ids })}
+          onDone=${async (count) => { setDialog(null); await onReload(); setNotice(t('batch.done', { count })); }} />`}
+      ${dialog && (dialog.kind === 'ai-fill' || dialog.kind === 'ai-covers') && (() => {
+        const chosen = dialog.ids.map((id) => byId.get(id)).filter(Boolean);
+        const done = (message) => async (count) => { setDialog(null); await onReload(); setNotice(t(message, { count })); };
+        return dialog.kind === 'ai-fill'
           ? html`<${AiBatchFillDialog} books=${chosen} onClose=${() => setDialog(null)} onDone=${done('batch.done')} />`
           : html`<${AiSeriesCoversDialog} books=${chosen} onClose=${() => setDialog(null)} onDone=${done('aiBatch.coversDone')} />`;
       })()}
@@ -1203,7 +1211,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
           : html`<${AiSeriesCoversDialog} key=${reopened.id} books=${chosen} conversationId=${reopened.id} onClose=${close} onDone=${done('aiBatch.coversDone')} />`;
       })()}
       ${sharing && html`
-        <${ShareFlow} books=${sharing} onClose=${(shared) => { setSharing(null); if (shared) endBatch(); }} />`}
+        <${ShareFlow} books=${sharing} onClose=${() => setSharing(null)} />`}
     </section>
     <${BottomBar} active="library" selection=${selection || null} />`;
 }
