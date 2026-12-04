@@ -13,11 +13,23 @@ import { languageName } from '../languages.js';
 import { DAY_MS, dayKey, libraryStats, shiftDay } from '../stats-model.js';
 import { Notice } from './common.js';
 import { BottomBar, Ornament, TopChrome, useWide } from './chrome.js';
-import { Cover, seriesHref } from './library.js';
+import { Cover, backToStats, seriesHref } from './library.js';
 
 // The placeholder covers' colours (app.css, .cover.placeholder.tone-N), for books with no cover of their own.
 const TONES = ['#a87335', '#4f6b58', '#9a5b43', '#4d5f78', '#6f5470'];
 const TONES_KEY = 'foliore.stats.tones';
+
+// The page as it was left for a book or a series opened from it, to find it the same on the way back:
+// where it was scrolled to, the year on the shelf, all the series or a few.
+let place = null;
+// The time read, as GET stats last gave it: on the way back the page is whole at once, in its place.
+let knownTime = null;
+
+/** Whoever signs in next sees their own numbers, from the top. */
+export function forgetStats() {
+  place = null;
+  knownTime = null;
+}
 
 // ---- Numbers, dates and durations in the interface language ----
 
@@ -295,11 +307,15 @@ function wobble(text, range) {
   return (hash % 1000) / 1000 * range;
 }
 
-function YearShelf({ stats, tone, tip, now }) {
+function YearShelf({ stats, tone, tip, now, kept }) {
   const years = [...stats.years.keys()].sort((a, b) => a - b);
   const thisYear = new Date(now).getFullYear();
   if (!years.includes(thisYear) && years.length) years.push(thisYear);
-  const [year, setYear] = useState(years[years.length - 1]);
+  const [year, setShownYear] = useState(years.includes(kept.year) ? kept.year : years[years.length - 1]);
+  const setYear = (value) => {
+    kept.year = value;
+    setShownYear(value);
+  };
   const months = stats.years.get(year) || Array.from({ length: 12 }, () => []);
   const count = months.reduce((sum, month) => sum + month.length, 0);
   const max = Math.max(3, ...months.map((month) => month.length));
@@ -530,8 +546,12 @@ function Ratings({ stats }) {
     <//>`;
 }
 
-function People({ stats }) {
-  const [allSeries, setAllSeries] = useState(false);
+function People({ stats, kept }) {
+  const [allSeries, setShownSeries] = useState(kept.allSeries);
+  const setAllSeries = (value) => {
+    kept.allSeries = value;
+    setShownSeries(value);
+  };
   const authors = stats.authors.slice(0, 6);
   const series = allSeries ? stats.series : stats.series.slice(0, 6);
   return html`
@@ -644,14 +664,21 @@ function Timeline({ entries, tone, tip }) {
 
 export function StatsView({ books, banner }) {
   const wide = useWide();
-  const [time, setTime] = useState(null);
+  const [time, setTime] = useState(knownTime);
   const [error, setError] = useState(null);
   const tip = useTip();
   const [now] = useState(() => Date.now());
+  // Back from a book or a series opened here: the page as it was left. Opened otherwise: from its top.
+  const [back] = useState(() => (backToStats() ? place : null));
+  const kept = useRef({ year: back?.year ?? null, allSeries: back?.allSeries ?? false });
 
   useEffect(() => {
     let alive = true;
-    api('stats').then((result) => { if (alive) setTime(result.time || []); }, (failure) => { if (alive) setError(failure); });
+    api('stats').then((result) => {
+      if (!alive) return;
+      knownTime = result.time || [];
+      setTime(knownTime);
+    }, (failure) => { if (alive) setError(failure); });
     return () => { alive = false; };
   }, [books]);
 
@@ -659,6 +686,26 @@ export function StatsView({ books, banner }) {
   const tone = useTones(list);
   const stats = useMemo(() => libraryStats(list, time || [], now, language()), [books, time, now]);
   const ready = books !== null && (time !== null || error);
+
+  // The way back finds the page where it was, once it is all there (at once when its numbers are known).
+  const placed = useRef(false);
+  useLayoutEffect(() => {
+    if (!ready || placed.current) return;
+    placed.current = true;
+    if (back && back.scroll > 0) window.scrollTo(0, back.scroll);
+  }, [ready]);
+
+  useLayoutEffect(() => {
+    // As in the library: the browser's own restoring, on the way back, would scroll the book's page (still on
+    // screen) to this page's place before this page is there. It is restored above instead.
+    const restoring = history.scrollRestoration;
+    if (restoring) history.scrollRestoration = 'manual';
+    return () => {
+      // By now the address is the next screen's: its entry gets the browser's restoring back.
+      if (restoring) history.scrollRestoration = restoring;
+      place = placed.current ? { scroll: window.scrollY, ...kept.current } : null;
+    };
+  }, []);
 
   return html`
     <${TopChrome} title=${t('nav.stats')} page="stats" />
@@ -675,10 +722,10 @@ export function StatsView({ books, banner }) {
       ${ready && list.length > 0 && html`
         <${Figures} stats=${stats} />
         ${stats.reading.length > 0 && html`<${ReadingNow} books=${stats.reading} />`}
-        ${(stats.years.size > 0 || stats.finished > 0) && html`<${YearShelf} stats=${stats} tone=${tone} tip=${tip} now=${now} />`}
+        ${(stats.years.size > 0 || stats.finished > 0) && html`<${YearShelf} stats=${stats} tone=${tone} tip=${tip} now=${now} kept=${kept.current} />`}
         ${stats.time.readDays.size > 0 && html`<${Rhythm} stats=${stats} books=${list} tip=${tip} now=${now} wide=${wide} />`}
         ${stats.ratings.count > 0 && html`<${Ratings} stats=${stats} />`}
-        <${People} stats=${stats} />
+        <${People} stats=${stats} kept=${kept.current} />
         <${Collection} stats=${stats} tone=${tone} tip=${tip} />`}
       <${Tip} tip=${tip.tip} area=${tip.area} />
     </section>
