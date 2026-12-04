@@ -208,6 +208,8 @@ export function useConversation(kind, bookIds, { id = null } = {}) {
   const [conversation, setConversation] = useState(undefined);
   const alive = useRef(true);
   const generation = useRef(0);
+  // Started over (restart): the conversation the next act makes does the research again.
+  const anew = useRef(false);
   useEffect(() => () => { alive.current = false; }, []);
 
   const take = (result, { refresh = true, gen = generation.current } = {}) => {
@@ -260,14 +262,15 @@ export function useConversation(kind, bookIds, { id = null } = {}) {
   async function act(action, data = {}) {
     const gen = generation.current;
     const result = await api('ai/conversations/act', {
-      ...(conversation ? { id: conversation.id } : { kind, bookIds }), action, uiLanguage: language(), ...data,
+      ...(conversation ? { id: conversation.id } : { kind, bookIds, anew: anew.current || undefined }), action, uiLanguage: language(), ...data,
     });
     return take(result, { refresh: true, gen });
   }
 
-  /** The next act starts a new conversation; the one before stays in the list. */
+  /** The next act starts a new conversation, from nothing; the one before stays in the list. */
   const restart = () => {
     generation.current += 1;
+    anew.current = true;
     setConversation(null);
   };
 

@@ -4165,6 +4165,19 @@ html:has(.dialog[open]) {
   margin: -0.25rem -0.75rem 0 0;
 }
 
+/* Buttons beside the close button (a new conversation, on a phone). */
+.dialog-header-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  margin: -0.25rem -0.75rem 0 0;
+}
+
+.dialog-header .dialog-header-actions .icon-button {
+  margin: 0;
+}
+
 /* The keyboard shortcuts ("?"): a column for the library, the book and the reader; one under another on a narrow window. */
 .dialog.shortcuts {
   width: min(48rem, calc(100vw - 2rem));
@@ -7336,6 +7349,18 @@ a.tile.away .tile-text {
 
 .ai-chat-head .icon-button {
   margin: -0.15rem -0.15rem -0.15rem 0;
+}
+
+/* A new conversation, just before the close button; waits while the AI works. */
+.ai-cover-dialog .ai-chat-head .chat-new {
+  margin-left: auto;
+  margin-right: -0.4rem;
+}
+
+.ai-cover-dialog .chat-new:disabled {
+  opacity: 0.4;
+  cursor: default;
+  background: transparent;
 }
 
 .ai-chat-log {
