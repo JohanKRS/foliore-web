@@ -13,9 +13,10 @@
 // desktop apps have it: Foliore and the screen's name on the left; Library, the
 // screen's own actions, the AI's work (see ai-activity.js) and the account's
 // menu (All covers, the Conversations, Settings, Install and Sign out) on the
-// right. The book being read is at the top of the library there (see
-// ContinueShelf in library.js). A thin strip at the bottom shows the
-// connection, the version and the Trash. Both edges line up with the library's grid.
+// right. A thin strip at the bottom has the book being read on its left, its
+// cover standing up out of the strip as on the phone's bar, with Continue
+// reading and how far it was read; on its right the connection, the version
+// and the Trash. Both edges line up with the library's grid.
 
 import { assetUrl, createContext, html, useContext, useEffect, useRef, useState } from '../lib.js';
 import { api } from '../api.js';
@@ -415,7 +416,9 @@ export function BottomBar({ active, actions = null, selection = null, onLeave })
   // Coming back from a selection, the tabs fade in instead of popping.
   const selected = useRef(false);
   if (selection) selected.current = true;
-  if (wide && chrome) return html`<${FooterStrip} chrome=${chrome} active=${active} online=${online} onLeave=${onLeave} />`;
+  if (wide && chrome) {
+    return html`<${FooterStrip} chrome=${chrome} active=${active} online=${online} onLeave=${onLeave} reading=${actions ? null : chrome.reading} />`;
+  }
   const account = (chrome && chrome.account) || {};
   const name = account.username || '';
   const library = active === 'library' && !actions;
@@ -589,19 +592,21 @@ function AccountSheet({ chrome, active, from, onClose, onLeave }) {
 }
 
 /**
- * The wide screens' bottom strip: whether there is a connection (only when
- * there is none), the version and the Trash with its count.
+ * The wide screens' bottom strip: the book being read (reading, as the frame
+ * has it; not on a book's page, which has its own Read), whether there is a
+ * connection (only when there is none), the version and the Trash with its count.
  */
-function FooterStrip({ chrome, active, online, onLeave }) {
+function FooterStrip({ chrome, active, online, onLeave, reading }) {
   const count = chrome.trashCount || 0;
   const inTrash = active === 'trash';
   const openTrash = (event) => {
     if (onLeave && onLeave('#/trash')) event.preventDefault();
   };
   return html`
-    <footer class="footer-strip">
+    <footer class=${`footer-strip ${reading ? 'has-medal' : ''}`}>
       <div class="bar-line"></div>
       <div class="footer-row">
+        ${reading && html`<${FooterContinue} reading=${reading} />`}
         ${!online && html`
           <span class="footer-offline" role="status">
             <span class="icon icon-cloud-off" aria-hidden="true"></span>${t('offline.bar')}
@@ -619,4 +624,29 @@ function FooterStrip({ chrome, active, online, onLeave }) {
         </a>
       </div>
     </footer>`;
+}
+
+/**
+ * Continue reading in the wide screens' strip: the cover standing up out of
+ * the strip at its left edge, with the strip's rim and hairline around it as
+ * on the phone's bar, a quiet Continue reading, and how far the book was read
+ * along much of the strip.
+ */
+function FooterContinue({ reading }) {
+  const fraction = typeof reading.fraction === 'number' ? Math.min(1, Math.max(0, reading.fraction)) : null;
+  return html`
+    <a class="footer-continue" href=${`index.php?read=${encodeURIComponent(reading.id)}`}
+      aria-label=${t('book.continueTitle', { title: reading.title })} title=${reading.title}>
+      <span class=${`footer-medal ${reading.cover ? 'has-cover' : ''}`} aria-hidden="true">
+        ${reading.cover ? html`<img src=${reading.cover} alt="" draggable=${false} />` : html`<span class="icon icon-read"></span>`}
+      </span>
+      <span class="footer-continue-label" aria-hidden="true">
+        <span class="icon icon-read"></span>${t('nav.continueReading')}
+      </span>
+      ${fraction !== null && html`
+        <span class="footer-progress" aria-hidden="true">
+          <span class="footer-progress-track" style=${{ '--read': fraction }}></span>
+          <span class="footer-percent">${t('reader.percent', { percent: Math.floor(fraction * 100) })}</span>
+        </span>`}
+    </a>`;
 }
