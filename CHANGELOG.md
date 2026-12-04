@@ -7,10 +7,12 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 ### Added
 
 - **Series in stacks,** a choice in **Organize**, under Series, off by default. The books of a series that the library shows become one stack, with the series' name (and its ✓ once every book is read), the author and how many books. A series with a single book shown stays a book, and a search shows the books themselves. A stack opens the series' own screen, its books in their order, where a book's **Back** returns to; choosing a stack chooses all its books.
+- **Start a conversation about covers over.** The new-conversation button beside the conversation's close button (beside the dialog's own on a phone), in a book's AI covers and in a series' covers from Edit, goes back to empty options: the next covers start from a new research of the book, or of every book of the series, new themes and new sets. The conversation before stays on the Conversations page, with its covers and sets.
 
 ### Changed
 
 - **Edit, Kindle and Share end the selection.** Once one of them is used on the books chosen in the library, the books are no longer selected. **Read** and **Not read** still keep them chosen, so they can be marked back. Books Kindle could not send are listed in its report instead of staying selected.
+- **AI covers open with the style tags, the notes and the library's covers unchosen** each time, and again after starting over; the number of versions or sets, the visual unity and the volume numbering stay as chosen.
 
 ## [0.18.0] - 2026-12-04
 

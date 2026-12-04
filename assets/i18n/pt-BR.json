@@ -256,6 +256,7 @@
   "ai.zoomCount": "{number} de {total}",
   "ai.zoomPick": "Escolher esta",
   "ai.chatTitle": "Conversa",
+  "ai.chatNew": "Nova conversa",
   "ai.chatTabCovers": "Capas",
   "ai.chatEmpty": "Depois de gerar as capas, peça ajustes aqui.",
   "ai.chatPlaceholder": "Peça um ajuste: cores, letras, o que mudar…",

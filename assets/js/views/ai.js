@@ -398,8 +398,8 @@ export function MetadataNotes({ id, value, onChange, disabled }) {
 }
 
 // Books of the library chosen as the style the AI keeps: the covers of a series' other books for its new covers, and
-// the details of the series' other books (or the author's) for the text. They stay chosen for the series while the
-// page is open, so the next book of it starts with them.
+// the details of the series' other books (or the author's) for the text. The details stay chosen for the series while
+// the page is open, so the next book of it starts with them; covers start with none chosen each time (kept false).
 const keptPicks = new Map();
 const pickName = (name) => String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
 const PICK_ROUTES = { covers: ['ai/series-covers', 'covers'], books: ['ai/series-books', 'books'] };
@@ -409,10 +409,10 @@ const PICK_ROUTES = { covers: ['ai/series-covers', 'covers'], books: ['ai/series
  * series, and for 'books' then the others by their authors) and those the
  * person chose, in the list's order.
  */
-export function useLibraryPicks(kind, ids, seriesName, authors = []) {
+export function useLibraryPicks(kind, ids, seriesName, authors = [], { kept = true } = {}) {
   const key = `${kind}:${pickName(seriesName) || pickName(authors[0])}`;
   const [books, setBooks] = useState(null);
-  const [chosen, setChosen] = useState(() => keptPicks.get(key) || []);
+  const [chosen, setChosen] = useState(() => (kept && keptPicks.get(key)) || []);
   useEffect(() => {
     let alive = true;
     const [route, field] = PICK_ROUTES[kind];
@@ -424,7 +424,7 @@ export function useLibraryPicks(kind, ids, seriesName, authors = []) {
     return () => { alive = false; };
   }, []);
   const choose = (next) => {
-    keptPicks.set(key, next);
+    if (kept) keptPicks.set(key, next);
     setChosen(next);
   };
   const listed = books || [];

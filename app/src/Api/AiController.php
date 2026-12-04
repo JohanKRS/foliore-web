@@ -544,7 +544,8 @@ final class AiController
         $draft = $this->draft($data);
         $language = $this->uiLanguage($data);
         $briefs = new CoverBriefs($this->app->pdo());
-        $kept = $briefs->get($bookId, $draft, $language);
+        // A conversation started over asks for the research again, in place of the one kept.
+        $kept = ($data['again'] ?? false) === true ? null : $briefs->get($bookId, $draft, $language);
         if ($kept !== null) {
             return ($kept + ['kept' => true]);
         }

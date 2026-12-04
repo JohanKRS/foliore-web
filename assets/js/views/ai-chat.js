@@ -38,6 +38,18 @@ export function ChatTabs({ value, onChange, firstLabel, unread }) {
     </div>`;
 }
 
+/**
+ * Starts the conversation over: the dialog goes back to its options, and the
+ * next request researches again and draws from nothing. The one before stays
+ * on the Conversations page.
+ */
+export function NewChatButton({ onClick, disabled }) {
+  return html`
+    <button type="button" class="icon-button chat-new" aria-label=${t('ai.chatNew')} title=${t('ai.chatNew')} disabled=${disabled} onClick=${onClick}>
+      <span class="icon icon-add-comment" aria-hidden="true"></span>
+    </button>`;
+}
+
 /** One message of the AI's, at the left like in a messenger; the person's own are at the right. */
 export function AiMessage({ children }) {
   return html`<div class="chat-message ai"><div class="chat-text">${children}</div></div>`;
