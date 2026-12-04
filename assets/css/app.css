@@ -8586,14 +8586,20 @@ a.tile.away .tile-text {
   margin-top: auto;
 }
 
-/* Edit's foot: as much room above its buttons as below them, the dialog's own padding. */
+/*
+ * Edit's foot: a line above it from one side of the dialog to the other, and as much room above its buttons as
+ * below them, the dialog's own padding.
+ */
 .edit-dialog > .dialog-body > .actions {
-  padding-top: 1.5rem;
+  margin-inline: -1.5rem;
+  padding: 1.5rem 1.5rem;
+  border-top: 1px solid var(--line);
 }
 
 @media (max-width: 640px) {
   .edit-dialog > .dialog-body > .actions {
-    padding-top: 1.25rem;
+    margin-inline: -1.1rem;
+    padding: 1.25rem 1.1rem;
   }
 }
 
