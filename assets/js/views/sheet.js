@@ -32,7 +32,8 @@ const working = (target) => Boolean(target.closest?.('button, a, input, select, 
  * data-sheet-grab), with a finger or the mouse; with a finger, also from
  * anywhere in it whose list is at its top. Let go far enough, or with a flick,
  * and dismiss() is called as the sheet goes on down; if dismiss() returns
- * false the sheet stays, and goes back up, as it does after a short pull.
+ * false (or a promise of false) the sheet stayed open, and goes back up, as
+ * it does after a short pull.
  */
 export function useSheetDrag(ref, dismiss, enabled = true) {
   const latest = useRef(dismiss);
@@ -65,14 +66,23 @@ export function useSheetDrag(ref, dismiss, enabled = true) {
       const flicked = drag.speed > FLICK && pulled > SLOP * 2 && performance.now() - drag.at < 120;
       drag = null;
       delete sheet.dataset.dragging;
-      if ((pulled > Math.min(sheet.offsetHeight * SHARE, MOST) || flicked) && latest.current() !== false) {
+      if (pulled > Math.min(sheet.offsetHeight * SHARE, MOST) || flicked) {
         // On its way down from where it was let go; the layer's own closing does not move it again.
         sheet.dataset.dragged = '';
         sheet.style.transition = 'translate 200ms cubic-bezier(0.4, 0, 1, 1)';
         sheet.style.translate = '0 calc(100% + 24px)';
+        const result = latest.current();
+        if (result === false) back(true);
+        else if (result && typeof result.then === 'function') result.then((closed) => { if (closed === false) back(true); });
         return;
       }
-      sheet.style.transition = pulled > 0 ? 'translate 220ms cubic-bezier(0.2, 0.8, 0.2, 1)' : 'none';
+      back(pulled > 0);
+    }
+
+    /** Puts the sheet back up, where it was before the pull (it stayed open). */
+    function back(moved) {
+      delete sheet.dataset.dragged;
+      sheet.style.transition = moved ? 'translate 220ms cubic-bezier(0.2, 0.8, 0.2, 1)' : 'none';
       sheet.style.translate = '';
     }
 
@@ -92,7 +102,7 @@ export function useSheetDrag(ref, dismiss, enabled = true) {
 
     // The rest of the sheet, by finger: a pull down where nothing above is left to scroll moves the sheet instead.
     function touchStart(event) {
-      if (event.touches.length !== 1 || drag || grabbed(event.target) || event.target.closest?.('input[type=range]')) {
+      if (event.touches.length !== 1 || drag || grabbed(event.target) || event.target.closest?.('input, textarea, select, [contenteditable]')) {
         touch = null;
         return;
       }

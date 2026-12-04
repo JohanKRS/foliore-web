@@ -2,7 +2,7 @@ import { html, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, u
 import { api } from '../api.js';
 import { errorText, language, t } from '../i18n.js';
 import { authorsLabel, coverUrl, formatSeriesIndex, placeholderTone, seriesLabel } from '../format.js';
-import { Notice } from './common.js';
+import { Dialog, Notice, sheetWidth } from './common.js';
 import { EditDialog } from './edit-books.js';
 import { AiBatchFillDialog, AiSeriesCoversDialog } from './ai-batch.js';
 import { useOpening } from '../conversations.js';
@@ -759,7 +759,8 @@ function swallowNextClick() {
  * The header's button for the library's filters and how it looks, and the
  * small window it opens under it, as the AI's list does: the page stays in
  * view and changes as the choices are made. A click outside, Esc or the
- * button closes it; on a phone, Back too.
+ * button closes it; on a phone, where it is a sheet from the bottom as the
+ * other dialogs are, Back and pulling it down too.
  */
 function OrganizeMenu({ options, onChange, wide }) {
   const [open, setOpen] = useState(false);
@@ -812,40 +813,42 @@ function OrganizeMenu({ options, onChange, wide }) {
     };
   }, [open, wide]);
 
+  const choices = open && html`
+    <${Choices} name="reading" legend=${t('organize.reading')} values=${READING} value=${options.reading}
+      labelKey=${(value) => t(`readingFilter.${value}`)} onChange=${set('reading')} />
+    <${Choices} name="series" legend=${t('organize.series')} values=${SERIES} value=${options.series}
+      labelKey=${(value) => t(`seriesFilter.${value}`)} onChange=${set('series')}>
+      <div class="option-chips option-toggle">
+        <label class=${options.stacks ? 'selected' : ''}>
+          <input type="checkbox" checked=${options.stacks} onChange=${(event) => onChange({ ...options, stacks: event.currentTarget.checked })} />
+          <span>${t('organize.stacks')}</span>
+        </label>
+      </div>
+    <//>
+    <${Choices} name="sort" legend=${t('organize.sort')} values=${SORTS} value=${options.sort} pairs
+      labelKey=${(value) => t(`sort.${value}`)} onChange=${set('sort')} />
+    <${Choices} name="columns" legend=${t(PHONE ? 'organize.grid' : 'organize.coverSize')} values=${COLUMNS} value=${options.columns}
+      labelKey=${columnsLabel} onChange=${set('columns')} />
+    <fieldset class="option-group">
+      <legend>${t('organize.display')}</legend>
+      <div class="option-chips">
+        ${['showTitle', 'showAuthor', 'showSeries', 'showRating'].map((name) => html`
+          <label class=${options[name] ? 'selected' : ''}>
+            <input type="checkbox" checked=${options[name]} onChange=${(event) => onChange({ ...options, [name]: event.currentTarget.checked })} />
+            <span>${t(`organize.${name}`)}</span>
+          </label>`)}
+      </div>
+    </fieldset>
+    ${!isDefault(options) && html`
+      <button type="button" class="organize-reset" onClick=${() => onChange({ ...DEFAULTS })}>${t('organize.reset')}</button>`}`;
+
   return html`
     <div class="organize-menu" ref=${root}>
       <${ChromeButton} icon="tune" label=${t('organize.title')} pressed=${open}
         onClick=${() => (open ? closeRef.current?.() : setOpen(true))} />
-      ${open && html`
-        <div class="organize-pop" role="dialog" aria-label=${t('organize.title')}>
-          <${Choices} name="reading" legend=${t('organize.reading')} values=${READING} value=${options.reading}
-            labelKey=${(value) => t(`readingFilter.${value}`)} onChange=${set('reading')} />
-          <${Choices} name="series" legend=${t('organize.series')} values=${SERIES} value=${options.series}
-            labelKey=${(value) => t(`seriesFilter.${value}`)} onChange=${set('series')}>
-            <div class="option-chips option-toggle">
-              <label class=${options.stacks ? 'selected' : ''}>
-                <input type="checkbox" checked=${options.stacks} onChange=${(event) => onChange({ ...options, stacks: event.currentTarget.checked })} />
-                <span>${t('organize.stacks')}</span>
-              </label>
-            </div>
-          <//>
-          <${Choices} name="sort" legend=${t('organize.sort')} values=${SORTS} value=${options.sort} pairs
-            labelKey=${(value) => t(`sort.${value}`)} onChange=${set('sort')} />
-          <${Choices} name="columns" legend=${t(PHONE ? 'organize.grid' : 'organize.coverSize')} values=${COLUMNS} value=${options.columns}
-            labelKey=${columnsLabel} onChange=${set('columns')} />
-          <fieldset class="option-group">
-            <legend>${t('organize.display')}</legend>
-            <div class="option-chips">
-              ${['showTitle', 'showAuthor', 'showSeries', 'showRating'].map((name) => html`
-                <label class=${options[name] ? 'selected' : ''}>
-                  <input type="checkbox" checked=${options[name]} onChange=${(event) => onChange({ ...options, [name]: event.currentTarget.checked })} />
-                  <span>${t(`organize.${name}`)}</span>
-                </label>`)}
-            </div>
-          </fieldset>
-          ${!isDefault(options) && html`
-            <button type="button" class="organize-reset" onClick=${() => onChange({ ...DEFAULTS })}>${t('organize.reset')}</button>`}
-        </div>`}
+      ${open && (wide || !sheetWidth()
+        ? html`<div class="organize-pop" role="dialog" aria-label=${t('organize.title')}>${choices}</div>`
+        : html`<${Dialog} label=${t('organize.title')} className="organize-sheet" onClose=${() => closeRef.current?.()}>${choices}<//>`)}
     </div>`;
 }
 
