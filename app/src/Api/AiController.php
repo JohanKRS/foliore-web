@@ -416,7 +416,7 @@ final class AiController
             if ($book === null || $book['book']['trashedAt'] !== null) {
                 throw new HttpError(404, 'book_not_found');
             }
-            $current[$id] = Fields::sanitize($book['metadata']);
+            $current[$id] = self::drafted($data, $id) ?? Fields::sanitize($book['metadata']);
             $found[$id] = $book;
         }
         $examples = [];
@@ -441,12 +441,57 @@ final class AiController
             }
         }
         $references = $this->styleReferences($data['references'] ?? null, array_keys($current));
-        $previews = $this->call(static fn (): array => $service->metadataBatchPreview($current, $prompt, $language, $tags, $examples, $samples, $references));
+        $research = ($data['research'] ?? false) === true ? $this->research($data, $current) : [];
+        $briefs = [];
+        $previews = $this->call(static function () use ($service, $current, $prompt, $language, $tags, $examples, $samples, $references, $research, &$briefs): array {
+            return $service->metadataBatchPreview($current, $prompt, $language, $tags, $examples, $samples, $references, $research, $briefs);
+        });
         $answer = [];
+        $kept = new CoverBriefs($this->app->pdo());
         foreach ($current as $id => $metadata) {
-            $answer[] = ['id' => $id, 'current' => $metadata, 'preview' => $previews[$id] ?? null];
+            $entry = ['id' => $id, 'current' => $metadata, 'preview' => $previews[$id] ?? null];
+            if (array_key_exists($id, $research)) {
+                // Searched for with the details: kept for the covers, for the book as it will be saved.
+                if (isset($briefs[$id])) {
+                    $kept->put($id, $entry['preview'] ?? $metadata, $briefs[$id], '', $this->uiLanguage($data), gmdate('Y-m-d\TH:i:s\Z', $this->app->now()));
+                }
+                $entry['brief'] = $research[$id] ?? $briefs[$id] ?? null;
+            }
+            $answer[] = $entry;
         }
         return (['books' => $answer]);
+    }
+
+    /**
+     * The research on each book for its cover that is known already: what the
+     * page sent (a conversation's), or what was kept for the book (unless it
+     * starts over); null for a book to research with its details.
+     *
+     * @param array<string, array> $current
+     * @return array<string, ?string>
+     */
+    private function research(array $data, array $current): array
+    {
+        $given = is_array($data['briefs'] ?? null) ? $data['briefs'] : [];
+        $kept = new CoverBriefs($this->app->pdo());
+        $language = $this->uiLanguage($data);
+        $research = [];
+        foreach ($current as $id => $metadata) {
+            $brief = is_string($given[$id] ?? null) && trim($given[$id]) !== '' ? mb_substr(trim($given[$id]), 0, CoverDesign::MAX_BRIEF) : null;
+            $research[$id] = $brief ?? (($data['again'] ?? false) === true ? null : ($kept->get($id, $metadata, $language)['brief'] ?? null));
+        }
+        return $research;
+    }
+
+    /** A book's details as the page has them now (edited, not saved yet), when it sent them. */
+    private static function drafted(array $data, string $id): ?array
+    {
+        $draft = is_array($data['drafts'] ?? null) ? ($data['drafts'][$id] ?? null) : null;
+        if (!is_array($draft)) {
+            return null;
+        }
+        $clean = Fields::sanitize($draft);
+        return $clean['title'] === '' ? null : $clean;
     }
 
     /**
@@ -477,7 +522,7 @@ final class AiController
             if ($book === null || $book['book']['trashedAt'] !== null) {
                 throw new HttpError(404, 'book_not_found');
             }
-            $current[$id] = Fields::sanitize($book['metadata']);
+            $current[$id] = self::drafted($data, $id) ?? Fields::sanitize($book['metadata']);
         }
         $entries = $data['log'] ?? null;
         if (!is_array($entries) || $entries === [] || !array_is_list($entries) || count($entries) > self::MAX_CHAT_ENTRIES) {
