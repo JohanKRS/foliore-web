@@ -504,7 +504,7 @@ final class AiTest extends TestCase
             'brief' => 'Gothic novel on a foggy coast.', 'tags' => ['retro', 'typographic', 'retro', 'unknown'], 'notes' => 'Use deep green.']))['candidate'];
         $request = $this->sent[0];
         $this->assertSame('https://api.openai.com/v1/images/generations', $request['url']);
-        $this->assertSame(['model' => 'gpt-image-2.6', 'size' => '1024x1536', 'n' => 1], array_intersect_key($request['body'], ['model' => 1, 'size' => 1, 'n' => 1]));
+        $this->assertSame(['model' => 'gpt-image-2.6', 'n' => 1, 'size' => '1024x1536'], self::sortedKeys(array_intersect_key($request['body'], ['model' => 1, 'size' => 1, 'n' => 1])));
         // The designer's instructions, the research, the mixed style tags and the reader's note.
         $prompt = $request['body']['prompt'];
         $this->assertTrue(str_starts_with($prompt, 'You are an award-winning literary book-cover art director.'));
@@ -642,8 +642,8 @@ final class AiTest extends TestCase
             'prompt' => 'Covers for a series.', 'style' => 'Series', 'model' => ['book' => $first, 'candidate' => $chosen['id']]]))['candidate'];
         $edit = $this->sent[1];
         $this->assertSame('https://api.openai.com/v1/images/edits', $edit['url']);
-        $this->assertSame(['input_fidelity' => 'high', 'model' => 'gpt-image-2.6', 'size' => '1024x1536', 'n' => '1'],
-            array_intersect_key($edit['body'], ['model' => 1, 'size' => 1, 'n' => 1, 'input_fidelity' => 1]));
+        $this->assertSame(['input_fidelity' => 'high', 'model' => 'gpt-image-2.6', 'n' => '1', 'size' => '1024x1536'],
+            self::sortedKeys(array_intersect_key($edit['body'], ['model' => 1, 'size' => 1, 'n' => 1, 'input_fidelity' => 1])));
         $this->assertTrue($sibling['fromModel']);
         $this->assertSame(['file' => 'reference.jpg', 'type' => 'image/jpeg', 'bytes' => $model], $edit['body']['image']);
         $this->assertTrue(str_contains($edit['body']['prompt'], "Series: The Saga #2\n"));
@@ -923,6 +923,13 @@ final class AiTest extends TestCase
         $this->assertSame(['hasApiKey' => false, 'hasOpenAiKey' => false, 'hasAnthropicKey' => false],
             $flags(self::body($call('POST', 'ai/key-clear', ['provider' => 'anthropic']))['ai']));
         $this->assertSame('ai_not_configured', self::errorCode($call('POST', 'ai/metadata', ['id' => $bookId, 'metadata' => ['title' => 'Book'], 'prompt' => 'Fill.'])));
+    }
+
+    /** The fields of a request in key order, as the order they are sent in does not matter. */
+    private static function sortedKeys(array $fields): array
+    {
+        ksort($fields);
+        return $fields;
     }
 
     private static function answer(array $payload, bool $fenced = false): string
@@ -1491,6 +1498,37 @@ final class AiTest extends TestCase
         $this->assertFalse(AiModels::anySize('gpt-image-1.5') || AiModels::anySize('gpt-image-1-mini') || AiModels::anySize('gpt-6'));
     }
 
+    public function testCoversAreDrawnInTheProportionsChosen(): void
+    {
+        // About the standard portrait's pixels, in sizes the image API takes; the older models draw only 2:3 and 1:1.
+        $this->assertSame([[992, 1584, '5:8'], [1024, 1536, '2:3'], [1088, 1456, '3:4'], [1248, 1248, '1:1']],
+            array_map(static fn (string $ratio): array => ImageSizes::cover($ratio, true), array_keys(CoverDesign::RATIOS)));
+        $this->assertSame([[1024, 1536, '2:3'], [1024, 1536, '2:3'], [1024, 1536, '2:3'], [1024, 1024, '1:1']],
+            array_map(static fn (string $ratio): array => ImageSizes::cover($ratio, false), array_keys(CoverDesign::RATIOS)));
+        $this->assertSame(['2:3', '2:3', '3:4'], [CoverDesign::ratio('9:16'), CoverDesign::ratio(null), CoverDesign::ratio('3:4')]);
+
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
+        $draft = ['title' => 'Book', 'authors' => ['Ada Lovelace']];
+        $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(496, 792, [90, 30, 30]))]]])];
+        $this->assertTrue(self::body($call('POST', 'ai/generate-cover', ['id' => $bookId, 'metadata' => $draft, 'style' => 'Quiet.', 'ratio' => '5:8']))['candidate'] !== null);
+        $this->assertSame('992x1584', $this->sent[0]['body']['size']);
+        $this->assertTrue(str_contains($this->sent[0]['body']['prompt'], "\nA strict 5:8 vertical ratio, the cover filling the whole image."));
+
+        // A square cover is a cover too when it is drawn.
+        $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(624, 624, [30, 90, 30]))]]])];
+        $this->assertTrue(self::body($call('POST', 'ai/generate-cover', ['id' => $bookId, 'metadata' => $draft, 'style' => 'Quiet.', 'ratio' => '1:1']))['candidate'] !== null);
+        $this->assertSame('1248x1248', $this->sent[1]['body']['size']);
+        $this->assertTrue(str_contains($this->sent[1]['body']['prompt'], "\nA square 1:1 format, the cover filling the whole image."));
+
+        // A model before GPT Image 2 draws 2:3 when asked for 5:8, and the page knows it can't draw any size.
+        $this->assertFalse(self::body($call('POST', 'ai/models', ['imageModel' => 'gpt-image-1.5']))['ai']['imageAnySize']);
+        $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(512, 768, [30, 30, 90]))]]])];
+        $this->assertSame(200, $call('POST', 'ai/generate-cover', ['id' => $bookId, 'metadata' => $draft, 'style' => 'Quiet.', 'ratio' => '5:8'])->status);
+        $this->assertSame('1024x1536', $this->sent[2]['body']['size']);
+        $this->assertTrue(str_contains($this->sent[2]['body']['prompt'], "\nA strict 2:3 vertical ratio, the cover filling the whole image."));
+    }
+
     public function testModelsComeFromTheKeysList(): void
     {
         [$app, $cookies, $csrf, $call] = $this->withKey();
@@ -1752,7 +1790,7 @@ final class AiTest extends TestCase
         $this->assertSame(['covers', [$bookId], 'idle'], [$conversation['kind'], $conversation['bookIds'], $conversation['status']]);
         $view = $conversation['view'];
         $this->assertSame([[1, 'done', 'A bússola'], [2, 'done', 'O fim do mar']], array_map(static fn (array $option): array => [$option['number'], $option['state'], $option['theme']['name']], $view['options']));
-        $this->assertSame(['tags' => ['retro'], 'notes' => 'Azul.', 'images' => null], $view['options'][0]['style']);
+        $this->assertSame(['tags' => ['retro'], 'notes' => 'Azul.', 'images' => null, 'ratio' => '2:3'], $view['options'][0]['style']);
         $this->assertSame('ok', $view['options'][0]['candidate']['review']['verdict']);
         $this->assertSame(['brief' => 'Sea fantasy.', 'summary' => 'Fantasia marítima.'], $view['chat']['research']);
         $this->assertSame([['kind' => 'covers', 'key' => 'r1', 'keys' => ['r1-0', 'r1-1'], 'first' => true]], $view['chat']['log']);
@@ -1790,7 +1828,7 @@ final class AiTest extends TestCase
         $view = self::body($call('POST', 'ai/conversations/act', ['id' => $conversation['id'], 'action' => 'ask', 'text' => 'Título maior na 1.']))['conversation']['view'];
         $this->assertSame(['covers', 'user', 'assistant', 'covers'], array_column($view['chat']['log'], 'kind'));
         $this->assertSame(['Título maior na 1.', 'Redesenho a versão 1.'], [$view['chat']['log'][1]['text'], $view['chat']['log'][2]['text']]);
-        $this->assertSame([3, 1, 'título maior', 'done', ['tags' => ['retro'], 'notes' => 'Azul.', 'images' => null]],
+        $this->assertSame([3, 1, 'título maior', 'done', ['tags' => ['retro'], 'notes' => 'Azul.', 'images' => null, 'ratio' => '2:3']],
             [$view['options'][0]['number'], $view['options'][0]['from'], $view['options'][0]['label'], $view['options'][0]['state'], $view['options'][0]['style']]);
         $chat = $this->sent[0]['body']['input'];
         $this->assertTrue(str_contains($chat[1]['content'][0]['text'], 'Version 1'), 'the covers drawn go with the message');

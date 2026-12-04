@@ -45,7 +45,7 @@ export function ChatTabs({ value, onChange, firstLabel, unread }) {
  */
 export function NewChatButton({ onClick, disabled }) {
   return html`
-    <button type="button" class="icon-button chat-new" aria-label=${t('ai.chatNew')} title=${t('ai.chatNew')} disabled=${disabled} onClick=${onClick}>
+    <button type="button" class="icon-button chat-new" aria-label=${t('ai.chatNew')} data-tip=${t('ai.chatNew')} disabled=${disabled} onClick=${onClick}>
       <span class="icon icon-add-comment" aria-hidden="true"></span>
     </button>`;
 }
@@ -157,10 +157,10 @@ export function AiChat({ empty, messages, sending, canSend, placeholder, error, 
           ${pasted && html`<${AddImageButton} pasted=${pasted} disabled=${!canSend} />`}
           ${extra}
           ${stopping ? html`
-            <button type="button" class="chat-send stop" aria-label=${t('ai.chatStop')} title=${t('ai.chatStop')} onClick=${onStop}>
+            <button type="button" class="chat-send stop" aria-label=${t('ai.chatStop')} data-tip=${t('ai.chatStop')} onClick=${onStop}>
               <span class="icon icon-stop" aria-hidden="true"></span>
             </button>` : html`
-            <button type="button" class="chat-send" aria-label=${t('ai.chatSend')} title=${t('ai.chatSend')} disabled=${!ready} onClick=${send}>
+            <button type="button" class="chat-send" aria-label=${t('ai.chatSend')} data-tip=${t('ai.chatSend')} disabled=${!ready} onClick=${send}>
               <span class="icon icon-arrow-up" aria-hidden="true"></span>
             </button>`}
         </div>`}

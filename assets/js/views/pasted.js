@@ -141,7 +141,7 @@ export function PastedImages({ images, onRemove, disabled }) {
 export function AddImageButton({ pasted, disabled }) {
   const input = useRef(null);
   return html`
-    <button type="button" class="icon-button add-image" aria-label=${t('ai.addImage')} title=${t('ai.addImage')}
+    <button type="button" class="icon-button add-image" aria-label=${t('ai.addImage')} data-tip=${t('ai.addImage')}
       disabled=${disabled || pasted.images.length >= MAX_PASTED} onClick=${() => input.current.click()}>
       <span class="icon icon-add-photo" aria-hidden="true"></span>
     </button>

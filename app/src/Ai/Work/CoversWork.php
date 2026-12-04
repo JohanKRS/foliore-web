@@ -140,6 +140,7 @@ final class CoversWork extends Work
                     'tags' => $option['style']['tags'],
                     'notes' => $option['style']['notes'],
                     'images' => $option['style']['images'],
+                    'ratio' => $option['style']['ratio'] ?? null,
                     'review' => true,
                     'uiLanguage' => $state['language'],
                     'references' => $option['picked'] === [] ? null : $option['picked'],

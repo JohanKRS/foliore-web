@@ -263,6 +263,8 @@ final class SeriesWork extends Work
                 return $ask('ai/generate-cover', self::compact([
                     'id' => $book['id'], 'metadata' => $book['metadata'], 'theme' => $set['theme'], 'brief' => $state['research'][$book['id']] ?? null,
                     'tags' => $style['tags'], 'notes' => $style['notes'], 'images' => $style['images'],
+                    // Every cover of a set has the set's proportions, also one drawn again with other words.
+                    'ratio' => $set['style']['ratio'] ?? null,
                     'set' => $state['titles'] === [] ? null : $state['titles'], 'review' => true, 'uiLanguage' => $state['language'],
                     'cohesion' => $set['cohesion'] ?? CoverDesign::COHESION_UNIFORM,
                     'volumeNumbers' => $volumeNumbers,

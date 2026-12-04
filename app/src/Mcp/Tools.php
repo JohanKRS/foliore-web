@@ -163,6 +163,8 @@ final class Tools
                 'inputSchema' => ['type' => 'object', 'properties' => [
                     'book_id' => $bookId,
                     'versions' => ['type' => 'integer', 'minimum' => 1, 'maximum' => CoverDesign::MAX_VERSIONS, 'description' => 'How many different covers. Default 2.'],
+                    'aspect_ratio' => ['type' => 'string', 'enum' => array_keys(CoverDesign::RATIOS),
+                        'description' => 'Width to height: 5:8 (ebook), 2:3 (printed book), 3:4 (e-reader screen) or 1:1. Default 2:3. Image models before GPT Image 2 draw only 2:3 and 1:1.'],
                     'style_tags' => ['type' => 'array', 'items' => ['type' => 'string', 'enum' => array_keys(CoverDesign::TAGS)], 'maxItems' => 6, 'description' => 'Looks to go for. None leaves it to the designer.'],
                     'notes' => ['type' => 'string', 'maxLength' => CoverDesign::MAX_NOTES, 'description' => 'What the covers should show or avoid, in any language.'],
                     'series_look_book_ids' => $references(CoverDesign::MAX_REFERENCES, 'Other books of the library whose covers the new ones must look like (a series). Without them, the covers are new and the library\'s are not looked at.'),
@@ -422,6 +424,10 @@ final class Tools
         if (!is_array($tags) || count($tags) > 6 || array_diff($tags, array_keys(CoverDesign::TAGS)) !== []) {
             throw new HttpError(422, 'invalid_field', 'style_tags must list up to 6 of the tags in the tool\'s schema.');
         }
+        $ratio = $args['aspect_ratio'] ?? CoverDesign::DEFAULT_RATIO;
+        if (!is_string($ratio) || !isset(CoverDesign::RATIOS[$ratio])) {
+            throw new HttpError(422, 'invalid_field', 'aspect_ratio must be one of ' . implode(', ', array_keys(CoverDesign::RATIOS)) . '.');
+        }
         $looks = $this->bookIds($args, 'series_look_book_ids', CoverDesign::MAX_REFERENCES, [$id]);
         // The book's covers conversation goes on, as in the app, unless it is still busy with something else.
         $found = $this->data($this->api('POST', 'ai/conversations/find', ['kind' => 'covers', 'bookIds' => [$id]]))['conversation'] ?? null;
@@ -433,6 +439,7 @@ final class Tools
             'versions' => $versions,
             'tags' => array_values($tags),
             'notes' => self::text($args, 'notes', CoverDesign::MAX_NOTES) ?? '',
+            'ratio' => $ratio,
             'picked' => $looks,
         ]));
         $conversation = $started['conversation'];

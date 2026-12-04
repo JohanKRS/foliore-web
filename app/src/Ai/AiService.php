@@ -747,8 +747,11 @@ final class AiService
         return array_values($found);
     }
 
-    /** A found image is used only when it looks like a cover: big enough and taller than wide. */
-    public static function usableCover(string $bytes): bool
+    /**
+     * A found image is used only when it looks like a cover: big enough and
+     * taller than wide. A drawn one ($drawn) may also be square (1:1).
+     */
+    public static function usableCover(string $bytes, bool $drawn = false): bool
     {
         $size = $bytes === '' ? false : @getimagesizefromstring($bytes);
         if ($size === false || !in_array($size[2], [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_WEBP, IMAGETYPE_GIF], true)) {
@@ -759,7 +762,7 @@ final class AiService
             return false;
         }
         $ratio = $height / $width;
-        return $ratio >= 1.15 && $ratio <= 2.0;
+        return $ratio >= ($drawn ? 0.95 : 1.15) && $ratio <= 2.0;
     }
 
     /**
@@ -779,6 +782,7 @@ final class AiService
      * @param list<array{title: string, seriesIndex: ?float, bytes: string}> $references
      * @param ?string $corrections what the review found wrong in an earlier attempt, for this one to get right
      * @param ?array{from: int, keep: string, change: string, label: string} $changes a change the reader asked for in the conversation (CoverDesign::changes)
+     * @param string $ratio the proportions (CoverDesign::RATIOS); an image model that draws only fixed sizes draws 2:3 instead of the others
      * The answer also says what was sent to the image model for it (sent):
      * the prompt word for word, and the images that went with it, in the
      * order they were attached (the set's first cover, or the covers chosen
@@ -789,11 +793,12 @@ final class AiService
      */
     public function generateCover(array $draft, string $prompt, string $style, ?array $reference, ?string $model = null, array $set = [],
         ?string $brief = null, array $tags = [], ?string $notes = null, array $planLines = [], array $references = [], ?string $corrections = null,
-        ?array $changes = null, array $pasted = [], string $cohesion = CoverDesign::COHESION_UNIFORM, bool $volumeNumbers = true): array
+        ?array $changes = null, array $pasted = [], string $cohesion = CoverDesign::COHESION_UNIFORM, bool $volumeNumbers = true,
+        string $ratio = CoverDesign::DEFAULT_RATIO): array
     {
         $this->openAi()->lastImage = null;
         $cover = $this->drawCover($draft, $prompt, $style, $reference, $model, $set, $brief, $tags, $notes, $planLines, $references, $corrections,
-            $changes, $pasted, $cohesion, $volumeNumbers);
+            $changes, $pasted, $cohesion, $volumeNumbers, $ratio);
         return $cover + ['sent' => self::sent($this->openAi()->lastImage, $references !== [] ? 'references' : ($model !== null ? 'model' : null), count($references))];
     }
 
@@ -825,8 +830,10 @@ final class AiService
     /** @return array{bytes: string, prompt: string, fromModel: bool} */
     private function drawCover(array $draft, string $prompt, string $style, ?array $reference, ?string $model, array $set,
         ?string $brief, array $tags, ?string $notes, array $planLines, array $references, ?string $corrections,
-        ?array $changes, array $pasted, string $cohesion, bool $volumeNumbers = true): array
+        ?array $changes, array $pasted, string $cohesion, bool $volumeNumbers = true, string $ratio = CoverDesign::DEFAULT_RATIO): array
     {
+        [$width, $height, $ratio] = ImageSizes::cover(CoverDesign::ratio($ratio), AiModels::anySize($this->openAi()->imageModel));
+        $size = ['size' => $width . 'x' . $height];
         $series = trim((string) ($draft['seriesName'] ?? ''));
         $collection = $cohesion === CoverDesign::COHESION_COLLECTION;
         // The instructions are the same for every cover; what is kept with a cover (and followed by the next ones) is the rest.
@@ -868,15 +875,15 @@ final class AiService
             array_push($lines, '', 'Series visual reference to follow in spirit, without copying:',
                 'Reference book: ' . $reference['title'], 'Reference style: ' . $reference['style'], 'Reference prompt: ' . $reference['prompt']);
         }
-        array_push($lines, '', 'A strict 2:3 vertical ratio, the cover filling the whole image.');
+        array_push($lines, '', CoverDesign::ratioLine($ratio));
         $kept = implode("\n", $lines) . "\n";
         // What the review found wrong in an earlier attempt goes to this drawing only.
         $final = CoverDesign::INSTRUCTIONS . "\n\n" . $kept . ($corrections === null || trim($corrections) === '' ? '' : CoverDesign::corrections($corrections));
         if ($references !== []) {
-            return $this->fromReferences($final, $kept, $references, $pasted, $cohesion, $volumeNumbers);
+            return $this->fromReferences($final, $kept, $references, $pasted, $cohesion, $volumeNumbers, $size);
         }
         if ($model === null) {
-            return $pasted === [] ? ['bytes' => $this->openAi()->image($final), 'prompt' => $kept, 'fromModel' => false] : $this->fromPasted($final, $kept, $pasted);
+            return $pasted === [] ? ['bytes' => $this->openAi()->image($final, $size), 'prompt' => $kept, 'fromModel' => false] : $this->fromPasted($final, $kept, $pasted, $size);
         }
         if ($collection) {
             $sibling = $final . "\nThe " . ($pasted === [] ? '' : 'first ') . "attached image is another cover from this same publishing collection, shown ONLY as a reference for typographic voice, illustration medium, visual finish and editorial quality. "
@@ -895,13 +902,13 @@ final class AiService
                 . ($pasted === [] ? '' : CoverDesign::drawPasted(count($pasted), 1));
         }
         try {
-            return ['bytes' => $this->siblingOf($sibling, $model, $pasted, $collection ? 'low' : 'high'), 'prompt' => $kept, 'fromModel' => true];
+            return ['bytes' => $this->siblingOf($sibling, $model, $pasted, $collection ? 'low' : 'high', $size), 'prompt' => $kept, 'fromModel' => true];
         } catch (AiFailure $failure) {
             if ($failure->reason !== 'request_failed') {
                 throw $failure;
             }
             error_log('[Foliore] AI cover from the model image failed, drawing from words: ' . ($failure->detail ?? ''));
-            return ['bytes' => $this->openAi()->image($final), 'prompt' => $kept, 'fromModel' => false];
+            return ['bytes' => $this->openAi()->image($final, $size), 'prompt' => $kept, 'fromModel' => false];
         }
     }
 
@@ -913,7 +920,8 @@ final class AiService
      * @param list<array{title: string, seriesIndex: ?float, bytes: string}> $references
      * @return array{bytes: string, prompt: string, fromModel: bool}
      */
-    private function fromReferences(string $final, string $kept, array $references, array $pasted = [], string $cohesion = CoverDesign::COHESION_UNIFORM, bool $volumeNumbers = true): array
+    private function fromReferences(string $final, string $kept, array $references, array $pasted = [], string $cohesion = CoverDesign::COHESION_UNIFORM, bool $volumeNumbers = true,
+        array $size = []): array
     {
         $fidelity = $cohesion === CoverDesign::COHESION_COLLECTION ? 'low' : 'high';
         $prompt = $final . CoverDesign::drawReferences($references, count($pasted), $cohesion, $volumeNumbers)
@@ -921,20 +929,20 @@ final class AiService
         $images = [...array_map(static fn (array $reference): string => $reference['bytes'], $references), ...$pasted];
         try {
             try {
-                return ['bytes' => $this->openAi()->editImages($prompt, $images, ['input_fidelity' => $fidelity]), 'prompt' => $kept, 'fromModel' => true];
+                return ['bytes' => $this->openAi()->editImages($prompt, $images, ['input_fidelity' => $fidelity] + $size), 'prompt' => $kept, 'fromModel' => true];
             } catch (AiFailure $failure) {
                 if ($failure->reason !== 'request_failed') {
                     throw $failure;
                 }
                 // An image model without input_fidelity refuses the parameter.
-                return ['bytes' => $this->openAi()->editImages($prompt, $images), 'prompt' => $kept, 'fromModel' => true];
+                return ['bytes' => $this->openAi()->editImages($prompt, $images, $size), 'prompt' => $kept, 'fromModel' => true];
             }
         } catch (AiFailure $failure) {
             if ($failure->reason !== 'request_failed') {
                 throw $failure;
             }
             error_log('[Foliore] AI cover from the series\' covers failed, drawing from words: ' . ($failure->detail ?? ''));
-            return ['bytes' => $this->openAi()->image($final), 'prompt' => $kept, 'fromModel' => false];
+            return ['bytes' => $this->openAi()->image($final, $size), 'prompt' => $kept, 'fromModel' => false];
         }
     }
 
@@ -993,7 +1001,7 @@ final class AiService
                 error_log('[Foliore] AI cover drawn again after its review failed, the first one is kept: ' . $failure->getMessage());
                 break;
             }
-            if (!self::usableCover($again['bytes'])) {
+            if (!self::usableCover($again['bytes'], true)) {
                 break;
             }
             $cover = $again;
@@ -1037,10 +1045,10 @@ final class AiService
      * uniform series' locked grid, while low fidelity keeps a collection's
      * typographic voice and medium without cloning its layout.
      */
-    private function siblingOf(string $prompt, string $model, array $pasted = [], string $fidelity = 'high'): string
+    private function siblingOf(string $prompt, string $model, array $pasted = [], string $fidelity = 'high', array $size = []): string
     {
-        $draw = fn (array $options): string => $pasted === [] ? $this->openAi()->editImage($prompt, $model, $options)
-            : $this->openAi()->editImages($prompt, [$model, ...$pasted], $options);
+        $draw = fn (array $options): string => $pasted === [] ? $this->openAi()->editImage($prompt, $model, $options + $size)
+            : $this->openAi()->editImages($prompt, [$model, ...$pasted], $options + $size);
         try {
             return $draw(['input_fidelity' => $fidelity]);
         } catch (AiFailure $failure) {
@@ -1059,16 +1067,16 @@ final class AiService
      * @param list<string> $pasted
      * @return array{bytes: string, prompt: string, fromModel: bool}
      */
-    private function fromPasted(string $final, string $kept, array $pasted): array
+    private function fromPasted(string $final, string $kept, array $pasted, array $size = []): array
     {
         try {
-            return ['bytes' => $this->openAi()->editImages($final . CoverDesign::drawPasted(count($pasted)), $pasted), 'prompt' => $kept, 'fromModel' => false];
+            return ['bytes' => $this->openAi()->editImages($final . CoverDesign::drawPasted(count($pasted)), $pasted, $size), 'prompt' => $kept, 'fromModel' => false];
         } catch (AiFailure $failure) {
             if ($failure->reason !== 'request_failed') {
                 throw $failure;
             }
             error_log('[Foliore] AI cover with the reader\'s images failed, drawing from words: ' . ($failure->detail ?? ''));
-            return ['bytes' => $this->openAi()->image($final), 'prompt' => $kept, 'fromModel' => false];
+            return ['bytes' => $this->openAi()->image($final, $size), 'prompt' => $kept, 'fromModel' => false];
         }
     }
 

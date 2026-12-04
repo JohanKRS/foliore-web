@@ -124,14 +124,16 @@ final class OpenAi
     }
 
     /**
-     * One image for the prompt, as PNG bytes.
+     * One image for the prompt, as PNG bytes. $options set other fields
+     * (size) over the defaults.
      *
+     * @param array<string, string> $options
      * @throws AiFailure
      */
-    public function image(string $prompt): string
+    public function image(string $prompt, array $options = []): string
     {
         $this->lastImage = ['prompt' => $prompt, 'images' => 0];
-        return self::imageBytes($this->post(self::IMAGES, [
+        return self::imageBytes($this->post(self::IMAGES, $options + [
             'model' => $this->imageModel,
             'prompt' => $prompt,
             'size' => self::IMAGE_SIZE,

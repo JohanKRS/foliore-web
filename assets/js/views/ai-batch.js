@@ -8,14 +8,14 @@ import { api } from '../api.js';
 import { errorText, t } from '../i18n.js';
 import { authorsLabel, coverUrl, seriesLabel } from '../format.js';
 import { loadDetails, rememberDetails } from '../books.js';
-import { ChoiceGroup, Dialog } from './common.js';
+import { Dialog } from './common.js';
 import { Cover } from './library.js';
 import { AiChat, ChatTabs, NewChatButton, useChatBeside } from './ai-chat.js';
 import {
   AiDataNotice, AiError, AiWorking, MetadataNotes, PREVIEW_ROWS, StylePicks, useLibraryPicks, useMetadataNotes,
 } from './ai.js';
 import {
-  AppliedBadge, CountPicker, CoverStyle, NO_STYLE, ReviewLine, SeriesReferences, candidateUrl, myMessage, reviewLabel, styleOf,
+  AppliedBadge, AskButton, CoverAsk, CoverChoices, NO_STYLE, ReviewLine, SeriesReferences, candidateUrl, countChoice, myMessage, ratioChoice, reviewLabel, shapeOf, styleOf, useAnySize,
   useCoverChoices, useSeriesReferences,
 } from './ai-covers.js';
 import { Lightbox, ZoomButton } from './lightbox.js';
@@ -439,14 +439,16 @@ async function coverDraft(book) {
   };
 }
 
-function CoverTile({ book, tile, label, note, status, selected, applied = false, disabled, onSelect, onRedo, onZoom }) {
+function CoverTile({ book, tile, label, note, status, shape = null, selected, applied = false, disabled, onSelect, onRedo, onZoom }) {
   const candidate = tile?.candidate;
+  // In its own proportions, or its set's until it is drawn.
+  const proportions = candidate && candidate.width && candidate.height ? `${candidate.width} / ${candidate.height}` : shape ? String(shape) : null;
   return html`
     <div class="series-cover">
       <div class="cover-option-item">
         <button type="button" class=${`cover-option ${selected ? 'selected' : ''}`} aria-pressed=${selected}
           disabled=${!candidate || disabled} onClick=${onSelect}>
-          <span class="cover-option-frame">
+          <span class="cover-option-frame" style=${proportions ? { aspectRatio: proportions } : undefined}>
             ${candidate
               ? html`<img src=${candidateUrl(book.id, candidate)} alt=${label} />`
               : html`<span class="cover-option-empty"><strong>${label}</strong><span>${status ?? note}</span></span>`}
@@ -638,6 +640,7 @@ function SetPrompt({ entry, books, conversationId }) {
  */
 export function AiSeriesCoversDialog({ books, conversationId = null, title = null, switcher = null, hidden = false, embed = null, onDone, onClose }) {
   const [choices, change] = useCoverChoices();
+  const anySize = useAnySize();
   const pasted = usePasted();
   const chatPasted = usePasted();
   const sorted = useMemo(() => inSets(books), []);
@@ -910,7 +913,35 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
     embed.hub.notify();
   });
 
+  const askLabel = working && busy?.done === undefined && busy !== 'chat' ? t('ai.generating')
+    : sets.length ? t('aiBatch.generateNewSets') : t('aiBatch.generateSets', { count: choices.sets });
   const body = html`
+      <${CoverChoices} disabled=${working} items=${[
+        countChoice('cover-sets', t('aiBatch.setsLabel'), choices.sets, (count) => change({ sets: count })),
+        ratioChoice('cover-ratio', choices, change, anySize),
+        {
+          name: 'cover-cohesion', label: t('aiBatch.cohesionLabel'), value: choices.cohesion, onChange: (cohesion) => change({ cohesion }),
+          hint: t(choices.cohesion === 'uniform' ? 'aiBatch.cohesionUniformHint' : 'aiBatch.cohesionCollectionHint'),
+          options: [
+            { value: 'collection', label: t('aiBatch.cohesionCollection'), tipTitle: t('aiBatch.cohesionCollection'), tip: t('aiBatch.cohesionCollectionHint') },
+            { value: 'uniform', label: t('aiBatch.cohesionUniform'), tipTitle: t('aiBatch.cohesionUniform'), tip: t('aiBatch.cohesionUniformHint') },
+          ],
+        },
+        {
+          name: 'cover-volumes', label: t('aiBatch.volumesLabel'), value: choices.volumeNumbers ? 'numbered' : 'plain',
+          onChange: (value) => change({ volumeNumbers: value === 'numbered' }),
+          options: [
+            { value: 'plain', label: t('aiBatch.volumesPlain') },
+            { value: 'numbered', label: t('aiBatch.volumesNumbered'), tip: t('aiBatch.volumeNumbers'),
+              icon: html`<span class="icon icon-numbers" aria-hidden="true"></span>` },
+          ],
+        },
+      ]} />
+      <${SeriesReferences} references=${references} disabled=${working} />
+      <${CoverAsk} id="series-cover" choices=${choices} onChange=${change} disabled=${working} pasted=${pasted}
+        placeholder=${t('aiBatch.requestPlaceholder')}>
+        <${AskButton} label=${askLabel} disabled=${working || pasted.working} onClick=${generate} />
+      <//>
       ${busy?.research !== undefined && html`
         <${AiWorking} label=${t('aiBatch.researching', { done: busy.research, total: busy.total })} />`}
       ${busy?.themes && html`<${AiWorking} label=${t('ai.choosingThemes')} />`}
@@ -919,24 +950,7 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
         <${AiWorking} label=${t('aiBatch.progressSeries', { done: tiles.filter(finished).length, total: tiles.length })} />`}
       ${busy?.done !== undefined && html`<${AiWorking} label=${t('aiBatch.applying', { done: busy.done, total: busy.total })} />`}
       ${shownError && html`<${AiError} error=${shownError} />`}
-      <${SeriesReferences} references=${references} disabled=${working} />
-      <${CoverStyle} id="series-cover" choices=${choices} onChange=${change} disabled=${working} pasted=${pasted} />
-      <div class="cover-cohesion">
-        <${ChoiceGroup} name="cover-cohesion" label=${t('aiBatch.cohesionLabel')} value=${choices.cohesion} disabled=${working}
-          onChange=${(cohesion) => change({ cohesion })}
-          options=${[
-            { value: 'collection', label: t('aiBatch.cohesionCollection') },
-            { value: 'uniform', label: t('aiBatch.cohesionUniform') },
-          ]}
-          after=${html`<p class="hint">${t(choices.cohesion === 'uniform' ? 'aiBatch.cohesionUniformHint' : 'aiBatch.cohesionCollectionHint')}</p>`} />
-      </div>
-      <${CountPicker} name="cover-sets" label=${t('aiBatch.setsLabel')} value=${choices.sets} disabled=${working}
-        onChange=${(count) => change({ sets: count })} after=${html`
-          <label class="check-row cover-follow cover-numbers">
-            <input type="checkbox" checked=${choices.volumeNumbers} disabled=${working}
-              onChange=${(event) => change({ volumeNumbers: event.currentTarget.checked })} />
-            <span>${t('aiBatch.volumeNumbers')}</span>
-          </label>`} />
+      ${embed && embed.current}
 
       ${sets.length > 0 && html`
         <div class="cover-sets" role="radiogroup" aria-label=${t('aiBatch.setsLabel')}>
@@ -957,7 +971,7 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
                     const tile = entry.tiles[book.id];
                     const isModel = book.id === first.id;
                     return html`
-                      <${CoverTile} key=${book.id} book=${book} tile=${tile} label=${book.title} disabled=${working}
+                      <${CoverTile} key=${book.id} book=${book} tile=${tile} label=${book.title} disabled=${working} shape=${shapeOf(entry.style?.ratio)}
                         note=${coverNote(tile, isModel, book)} status=${tileStatus(tile)} applied=${isApplied(entry, book)}
                         selected=${isChosen && Boolean(tile?.candidate) && !left.has(book.id) && !isApplied(entry, book)} onSelect=${() => pick(entry, book)}
                         onRedo=${finished(tile) ? () => redo(entry, book) : null} onZoom=${tile?.candidate && (() => openZoom(tile.candidate.id))} />`;
@@ -978,10 +992,6 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
         <${AiDataNotice} compact kind="cover" />
         ${sets.length > 0 && !working && failed && html`
           <button type="button" class="button" onClick=${retryFailed}>${t('aiBatch.retryFailed')}</button>`}
-        <button type="button" class="button" disabled=${working || pasted.working} onClick=${generate}>
-          <span class="icon icon-auto-awesome" aria-hidden="true"></span>
-          ${working && busy?.done === undefined && busy !== 'chat' ? t('ai.generating') : sets.length ? t('aiBatch.generateNewSets') : t('aiBatch.generateSets', { count: choices.sets })}
-        </button>
         <button type="button" class="button primary" disabled=${working || toUse.length === 0} onClick=${use}>
           ${toUse.length ? t('aiBatch.useCovers', { count: toUse.length })
             : setApplied ? html`<span class="icon icon-check" aria-hidden="true"></span>${t('aiBatch.coversApplied')}` : t('ai.useCover')}
