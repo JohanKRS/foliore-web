@@ -11857,21 +11857,27 @@ a.stats-person:hover strong {
   font-size: 14px;
 }
 
-/* Year of publication: a dot per book, piled by decade. */
+/* Year of publication: a dot per book, piled by year, as wide as a year leaves room for. */
+.stats-timeline-plot {
+  container-type: inline-size;
+  --dot-max: 7px;
+  --dot: clamp(3px, calc((100cqw - 32px) / var(--years) - 2px), var(--dot-max));
+  --dot-gap: clamp(1px, calc(var(--dot) / 4), 2px);
+}
+
 .stats-timeline-chart {
-  --dot: 7px;
   position: relative;
-  height: calc(var(--rows) * (var(--dot) + 2px) + 6px);
-  margin: 4px 8px 0;
+  height: calc(var(--rows) * (var(--dot) + var(--dot-gap)) + 6px);
+  margin: 4px 16px 0;
   border-bottom: 1px solid var(--line);
 }
 
-.stats-decade {
+.stats-timeline-year {
   position: absolute;
   bottom: 4px;
   display: flex;
   flex-direction: column-reverse;
-  gap: 2px;
+  gap: var(--dot-gap);
   transform: translateX(-50%);
 }
 
@@ -11881,20 +11887,20 @@ a.stats-person:hover strong {
   height: var(--dot);
   border-radius: 50%;
   background: var(--tone);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 14%, transparent), 0 0 0 2px var(--bg);
+  box-shadow: 0 0 0 calc(var(--dot-gap) / 2) color-mix(in srgb, var(--ink) 14%, transparent), 0 0 0 var(--dot-gap) var(--bg);
   transition: transform 140ms var(--fast-out-slow-in);
 }
 
 .stats-dot:hover,
 .stats-dot:focus-visible {
-  transform: scale(1.35);
+  transform: scale(1.5);
   outline: none;
 }
 
 .stats-timeline-axis {
   position: relative;
   height: 20px;
-  margin: 0 8px;
+  margin: 0 16px;
   color: var(--muted);
   font-size: 11px;
 }
@@ -12104,8 +12110,11 @@ a.stats-person:hover strong {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .stats-timeline-plot {
+    --dot-max: 10px;
+  }
+
   .stats-timeline-chart {
-    --dot: 10px;
     margin-top: 8px;
   }
 }
