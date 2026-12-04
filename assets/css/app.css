@@ -2816,6 +2816,7 @@ button.ghost:hover {
   -webkit-backdrop-filter: none;
 }
 
+/* Positions in two values: mask-position has no three-value form ("left 17px top"), and Firefox would drop the whole mask. */
 .footer-strip.has-medal::before {
   content: '';
   position: absolute;
@@ -2825,10 +2826,10 @@ button.ghost:hover {
   backdrop-filter: blur(24px) saturate(1.1);
   -webkit-backdrop-filter: blur(24px) saturate(1.1);
   -webkit-mask:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 52 21'%3E%3Cpath d='M0 20h.5A5.5 5.5 0 0 0 6 14.5V7a7 7 0 0 1 7-7h26a7 7 0 0 1 7 7v7.5a5.5 5.5 0 0 0 5.5 5.5h.5v1H0z'/%3E%3C/svg%3E") left 17px top / 52px 21px no-repeat,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 52 21'%3E%3Cpath d='M0 20h.5A5.5 5.5 0 0 0 6 14.5V7a7 7 0 0 1 7-7h26a7 7 0 0 1 7 7v7.5a5.5 5.5 0 0 0 5.5 5.5h.5v1H0z'/%3E%3C/svg%3E") 17px 0 / 52px 21px no-repeat,
     linear-gradient(#000, #000) left bottom / 100% calc(100% - 20px) no-repeat;
   mask:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 52 21'%3E%3Cpath d='M0 20h.5A5.5 5.5 0 0 0 6 14.5V7a7 7 0 0 1 7-7h26a7 7 0 0 1 7 7v7.5a5.5 5.5 0 0 0 5.5 5.5h.5v1H0z'/%3E%3C/svg%3E") left 17px top / 52px 21px no-repeat,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 52 21'%3E%3Cpath d='M0 20h.5A5.5 5.5 0 0 0 6 14.5V7a7 7 0 0 1 7-7h26a7 7 0 0 1 7 7v7.5a5.5 5.5 0 0 0 5.5 5.5h.5v1H0z'/%3E%3C/svg%3E") 17px 0 / 52px 21px no-repeat,
     linear-gradient(#000, #000) left bottom / 100% calc(100% - 20px) no-repeat;
   pointer-events: none;
 }

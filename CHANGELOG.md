@@ -2,6 +2,12 @@
 
 All notable changes to Foliore Web are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- **Continue reading in a computer's footer rises around its cover in Firefox too.** There the strip's glass stood at full width above the footer, as high as the cover, instead of only around it as on the phone's bar.
+
 ## [0.19.0] - 2026-12-04
 
 ### Added
