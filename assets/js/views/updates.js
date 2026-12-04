@@ -9,7 +9,7 @@
 // Where the server can't replace its own files (a Docker image, a folder PHP
 // may not write, a Git clone), the page says how to update instead.
 
-import { html, useContext, useEffect, useRef, useState } from '../lib.js';
+import { html, useContext, useEffect, useMemo, useRef, useState } from '../lib.js';
 import { ApiError, api, apiUpdate } from '../api.js';
 import { errorText, t } from '../i18n.js';
 import { ConfirmDialog, Dialog, ExternalLink, Notice, Progress } from './common.js';
@@ -289,6 +289,12 @@ export function UpdatesSection() {
     api('updates/dismiss', {}).catch(() => {});
   }
 
+  /** The result is old by the time the page comes back to it: it goes from here too. */
+  function expire() {
+    setStatus((current) => current && { ...current, last: null });
+    forget();
+  }
+
   async function setAutoCheck(on) {
     setStatus({ ...status, autoCheck: on });
     try {
@@ -308,7 +314,7 @@ export function UpdatesSection() {
   }
 
   const newer = status.releases.filter((release) => release.newer && release.download);
-  const actions = { start, carryOn, cancel, dismiss, forget, onRestore: setRestoring, reload: () => load(false) };
+  const actions = { start, carryOn, cancel, dismiss, forget, expire, onRestore: setRestoring, reload: () => load(false) };
   return html`
     <section class="settings-section" id="updates-settings">
       <h2 class="section-title">${t('updates.title')}</h2>
@@ -574,16 +580,56 @@ function useSeen(ref, onSeen) {
   }, [Boolean(onSeen)]);
 }
 
+// How old a result that went well may be when the page comes back to it.
+const KEEP_FOR = 10 * 60 * 1000;
+
+/**
+ * Calls onOld when the page comes back to the element (shown again in
+ * Settings, scrolled back to, or the tab or window in front again) once the
+ * moment `until` has passed. Not while it stays in view: it doesn't go from
+ * under the eyes of whoever is reading it.
+ */
+function useGoneWhenOld(ref, until, onOld) {
+  useEffect(() => {
+    if (!onOld || !ref.current) return undefined;
+    let shown = false;
+    const check = () => {
+      if (Date.now() >= until) onOld();
+    };
+    const observer = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(([entry]) => {
+      shown = entry.isIntersecting;
+      if (shown) check();
+    });
+    observer?.observe(ref.current);
+    const onBack = () => {
+      if (shown && document.visibilityState === 'visible') check();
+    };
+    document.addEventListener('visibilitychange', onBack);
+    window.addEventListener('focus', onBack);
+    return () => {
+      observer?.disconnect();
+      document.removeEventListener('visibilitychange', onBack);
+      window.removeEventListener('focus', onBack);
+    };
+  }, [until, Boolean(onOld)]);
+}
+
 /**
  * What the last update, fix or restore did. One that went well is forgotten
- * on the server once it has been on screen a moment: it stays here until the
- * page is left, and the next visit doesn't show it. One that failed stays
- * until it is closed.
+ * on the server once it has been on screen a moment, so the next visit
+ * doesn't show it; on this page it closes when the page comes back to it 10
+ * minutes after it ended. One that failed stays until it is closed.
  */
 function LastResult({ status, last, actions }) {
   const box = useRef(null);
   const failed = last.kind === 'rescued' || (last.kind === 'undone' && last.error && last.error.code !== 'update_cancelled');
+  // Its age by the server's clock when the page got it, counted on from there by this one.
+  const until = useMemo(() => {
+    const age = status.now && last.at ? Math.max(0, status.now - last.at) * 1000 : 0;
+    return Date.now() + KEEP_FOR - age;
+  }, [last]);
   useSeen(box, failed ? null : actions.forget);
+  useGoneWhenOld(box, until, failed ? null : actions.expire);
   return html`<div ref=${box}><${LastResultCard} status=${status} last=${last} actions=${actions} /></div>`;
 }
 
