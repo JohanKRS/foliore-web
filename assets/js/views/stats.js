@@ -192,11 +192,18 @@ function BookTip({ book, lines }) {
 
 // ---- Pieces ----
 
+const FIVE = [1, 2, 3, 4, 5];
+
+/** A rating, or an average of them, in the stars of the book's page. */
 function Stars({ value, size = 'small' }) {
+  const row = FIVE.map((n) => html`<span key=${n} class="icon icon-star"></span>`);
+  // The whole stars and their gaps, then the part of the next one.
+  const whole = Math.floor(value);
+  const width = `calc(${whole} * (var(--star) + 1px) + ${(value - whole).toFixed(3)} * var(--star))`;
   return html`
-    <span class=${`stars ${size}`} role="img" aria-label=${t('stats.stars', { count: number(value, 1) })}>
-      <span class="stars-track">★★★★★</span>
-      <span class="stars-fill" style=${{ width: `${(value / 5) * 100}%` }}>★★★★★</span>
+    <span class=${`stars ${size}`} role="img" aria-label=${t('rating.value', { count: number(value, 1) })}>
+      <span class="stars-track" aria-hidden="true">${row}</span>
+      <span class="stars-fill" aria-hidden="true" style=${{ width }}>${row}</span>
     </span>`;
 }
 

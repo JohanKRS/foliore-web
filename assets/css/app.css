@@ -11471,23 +11471,33 @@ a.tile.away .tile-text {
 
 .stars {
   position: relative;
-  display: inline-block;
-  font-family: var(--sans);
-  line-height: 1;
-  letter-spacing: 1px;
-  white-space: nowrap;
+  display: inline-flex;
+  width: max-content;
+  vertical-align: middle;
 }
 
 .stars.small {
-  font-size: 12px;
+  --star: 13px;
 }
 
 .stars.large {
-  font-size: 20px;
+  --star: 22px;
+}
+
+.stars-track,
+.stars-fill {
+  display: flex;
+  gap: 1px;
+}
+
+.stars .icon {
+  flex: none;
+  width: var(--star);
+  height: var(--star);
 }
 
 .stars-track {
-  color: color-mix(in srgb, var(--line) 90%, var(--muted));
+  color: var(--field-line);
 }
 
 .stars-fill {
@@ -11553,6 +11563,21 @@ a.tile.away .tile-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Languages and genres: one column of names, as wide as the longest (up to about half). */
+.stats-bars:not(.stats-rating-bars) {
+  grid-template-columns: fit-content(48%) minmax(0, 1fr) auto;
+  column-gap: 12px;
+}
+
+.stats-bars:not(.stats-rating-bars) > .stats-bar-row {
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.stats-bars:not(.stats-rating-bars) .stats-bar-label {
+  min-width: 84px;
 }
 
 .stats-bar-track {

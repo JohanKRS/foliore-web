@@ -159,7 +159,7 @@ export function ReaderView({ id, account: who }) {
   const latest = useRef({});
   const pending = useRef({ locator: null, fraction: null, timer: null });
   // The reading time not yet sent, in milliseconds, and when the person last moved in the book.
-  const readTime = useRef({ ms: 0, moved: Date.now(), tick: Date.now() });
+  const readTime = useRef({ ms: 0, moved: Date.now(), tick: Date.now(), shown: true });
   // The server's place as this reader knows it: the newest clock seen, the last place it sent and when it last asked.
   const known = useRef({ clock: 0, sent: null, asked: 0 });
   const scripts = useRef(null);
@@ -310,38 +310,44 @@ export function ReaderView({ id, account: who }) {
     return () => clearTimeout(timer);
   }, [prefs]);
 
-  // The reading time: a tick every few seconds adds what passed while the book was being read.
+  // The reading time: what passed while the book was shown and used in the last few minutes,
+  // counted every few seconds and as the place is sent.
+  function countReadTime() {
+    const clock = readTime.current;
+    const now = Date.now();
+    if (clock.shown && now - clock.moved <= READ_IDLE_MS) clock.ms += Math.max(0, Math.min(now - clock.tick, READ_TICK_MS * 2));
+    clock.tick = now;
+  }
+
   useEffect(() => {
     const clock = readTime.current;
     clock.moved = Date.now();
     clock.tick = Date.now();
-    const timer = setInterval(() => {
-      const now = Date.now();
-      const passed = Math.max(0, Math.min(now - clock.tick, READ_TICK_MS * 2));
-      clock.tick = now;
-      if (document.visibilityState === 'visible' && now - clock.moved <= READ_IDLE_MS) clock.ms += passed;
-    }, READ_TICK_MS);
+    clock.shown = document.visibilityState === 'visible';
+    const timer = setInterval(countReadTime, READ_TICK_MS);
     const touched = () => { clock.moved = Date.now(); };
-    const shown = () => {
-      if (document.visibilityState !== 'visible') return;
-      clock.tick = Date.now();
-      clock.moved = Date.now();
+    // Hidden, the stretch before counts; shown again, the count starts over from now.
+    const visibility = () => {
+      countReadTime();
+      clock.shown = document.visibilityState === 'visible';
+      if (clock.shown) clock.moved = Date.now();
     };
     window.addEventListener('pointerdown', touched);
     window.addEventListener('keydown', touched);
     window.addEventListener('wheel', touched, { passive: true });
-    document.addEventListener('visibilitychange', shown);
+    document.addEventListener('visibilitychange', visibility);
     return () => {
       clearInterval(timer);
       window.removeEventListener('pointerdown', touched);
       window.removeEventListener('keydown', touched);
       window.removeEventListener('wheel', touched);
-      document.removeEventListener('visibilitychange', shown);
+      document.removeEventListener('visibilitychange', visibility);
     };
   }, [id]);
 
   /** The whole seconds read since the last time they were sent; the rest waits for the next. */
   function takeReadTime() {
+    countReadTime();
     const clock = readTime.current;
     const seconds = Math.min(MAX_READ_SECONDS, Math.floor(clock.ms / 1000));
     clock.ms = Math.max(0, clock.ms - seconds * 1000);

@@ -7,6 +7,8 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 ### Added
 
 - **Ratings, 1 to 5 stars.** A book's page has five stars under its author: a tap gives the book that many, a tap on the same star takes them away (and on a computer the keys 1 to 5, or 0). **Organize › Show › Rating**, off by default, puts a star and the number at the end of the author's line in the library and, under a mouse, five stars on a cover's foot that give the rating without opening the book. **Organize › Sort** has **Highest rated** and **Lowest rated**. The rating belongs to the book: it stays through a new file and the Trash, and the MCP connector's `get_book` shows it.
+- **Statistics.** A page of the library in numbers, first in the account menu on a computer and a phone: books, read, being read, authors, series and hours of reading; the books being read; the books read in a year as piles of spines in their covers' colours, month by month, with the busiest month and how long a book takes; the reading rhythm, with the current and longest streaks of days, the last 7 days, the year, a calendar of 53 weeks and the hours and days of the week read most; ratings, with the average, how many books have each and the five-star covers; authors and series, how much of each is read; languages, genres and years of publication. Pointing at anything tells more about it.
+- **The reader counts the time read,** while its page is shown and was used in the last five minutes, and sends it with the place read, offline too. The server keeps it by hour (an update brings the new table). Days before the time was counted show in the calendar from when books were last opened and read to their end.
 
 ### Fixed
 
