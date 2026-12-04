@@ -1,0 +1,126 @@
+// What the statistics page counts (assets/js/stats-model.js), from the library's list and the
+// hours read: the days are the browser's own, here São Paulo's.
+//   node --test tests/reader/*.test.mjs
+
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+
+process.env.TZ = 'America/Sao_Paulo';
+const source = readFileSync(new URL('../../assets/js/stats-model.js', import.meta.url), 'utf8');
+const { libraryStats, publishedYear, dayKey, shiftDay, finishedOn } = await import(`data:text/javascript,${encodeURIComponent(source)}`);
+
+const at = (year, month, day, hour = 12, minute = 0) => new Date(year, month - 1, day, hour, minute).getTime();
+const hour = (ms) => Math.floor(ms / 3_600_000);
+
+const books = [
+  { id: 'a', title: 'A', authors: ['José Saramago'], language: 'pt', tags: ['Ficção'], publishedDate: '1995-01-01', rating: 5,
+    reading: { fraction: 1, lastReadAt: at(2026, 11, 20, 21), finishedAt: at(2026, 11, 20, 21, 10) } },
+  { id: 'b', title: 'B', authors: ['jose saramago ', 'José Saramago'], language: 'PT', tags: ['ficção', 'Clássico'], publishedDate: '  1982', rating: 4,
+    reading: { fraction: 0.4, lastReadAt: at(2026, 12, 3, 22), finishedAt: null } },
+  // Marked read without having been opened here: read, at no known date.
+  { id: 'c', title: 'C', authors: ['Ursula K. Le Guin'], language: 'en', seriesName: 'Terramar', seriesIndex: 2,
+    reading: { fraction: 1, lastReadAt: 0, finishedAt: at(2026, 6, 1) } },
+  { id: 'd', title: 'D', authors: ['Ursula K. Le Guin'], seriesName: ' Terramar ', seriesIndex: 1, reading: null },
+  { id: 'e', title: 'E', authors: [], seriesName: 'terramar', seriesIndex: null, reading: null },
+  // Read before, being read again.
+  { id: 'f', title: 'F', authors: ['Ana'], rating: 6, publishedDate: 'sem data',
+    reading: { fraction: 0.2, lastReadAt: at(2026, 12, 4, 10), finishedAt: at(2025, 1, 10) } },
+  { id: 'g', title: 'G', authors: ['Frank Herbert'], seriesName: 'Duna', seriesIndex: 1, rating: 5,
+    reading: { fraction: 1, lastReadAt: at(2026, 3, 5, 20), finishedAt: at(2026, 3, 5, 20) } },
+];
+
+const time = [
+  [hour(at(2025, 12, 31, 23)), 'f', 500],
+  [hour(at(2026, 11, 1, 15)), 'a', 900],
+  [hour(at(2026, 11, 20, 21)), 'a', 1200],
+  [hour(at(2026, 12, 2, 7)), 'b', 300],
+  [hour(at(2026, 12, 3, 22)), 'b', 1800],
+  [hour(at(2026, 12, 3, 23)), 'b', 600],
+  [hour(at(2026, 12, 4, 10)), 'f', 1200],
+  [hour(at(2026, 12, 4, 11)), 'gone', 0],
+];
+const now = at(2026, 12, 4, 14, 30);
+
+test('the books read, being read, and when they were read to their end', () => {
+  const stats = libraryStats(books, time, now, 'pt-BR');
+  assert.equal(stats.total, 7);
+  assert.equal(stats.finished, 4);
+  assert.equal(stats.undated, 1, 'c counts as read, at no known date');
+  assert.equal(finishedOn(books[2]), null);
+  assert.deepEqual(stats.reading.map((book) => book.id), ['f', 'b'], 'the last one opened first');
+  assert.deepEqual([...stats.years.keys()], [2025, 2026]);
+  assert.deepEqual(stats.years.get(2026).map((month) => month.map((entry) => entry.book.id)),
+    [[], [], ['g'], [], [], [], [], [], [], [], ['a'], []]);
+  assert.deepEqual(stats.years.get(2025)[0].map((entry) => entry.book.id), ['f']);
+});
+
+test('authors, series, languages and genres', () => {
+  const stats = libraryStats(books, time, now, 'pt-BR');
+  assert.deepEqual(stats.authors.map((entry) => [entry.label, entry.count, entry.read]),
+    [['José Saramago', 2, 1], ['Ursula K. Le Guin', 2, 1], ['Ana', 1, 1], ['Frank Herbert', 1, 1]],
+    'one name however it is written, each book once');
+  assert.deepEqual(stats.series.map((entry) => [entry.label, entry.count, entry.read, entry.books.map((book) => book.id)]),
+    [['Terramar', 3, 1, ['d', 'c', 'e']], ['Duna', 1, 1, ['g']]], 'the one under way first, its books by volume');
+  assert.deepEqual(stats.languages.map((entry) => [entry.key, entry.count]), [['pt', 2], ['en', 1]]);
+  assert.deepEqual(stats.tags.map((entry) => [entry.label, entry.count]), [['Ficção', 2], ['Clássico', 1]]);
+  assert.deepEqual(stats.published.map((entry) => [entry.book.id, entry.year]), [['b', 1982], ['a', 1995]]);
+});
+
+test('the time read: by day, hour and weekday, the week and the year', () => {
+  const { time: read } = libraryStats(books, time, now, 'pt-BR');
+  assert.equal(read.total, 6500);
+  assert.equal(read.year, 6000);
+  assert.equal(read.lastWeek, 3900, 'today and the six days before');
+  assert.equal(read.days.get('2026-12-03').seconds, 2400);
+  assert.equal(read.days.get('2026-12-03').books.get('b'), 2400);
+  assert.equal(read.days.has('2026-12-04'), true);
+  assert.equal(read.hours[22], 1800);
+  assert.equal(read.hours[23], 1100);
+  assert.equal(read.weekdays[5], 2400, 'Fridays, the 20th and the 4th');
+  assert.equal(read.weekdays.reduce((sum, seconds) => sum + seconds, 0), 6500);
+  assert.deepEqual(read.perBook.get('a'), { seconds: 2100, first: hour(at(2026, 11, 1, 15)) * 3_600_000, last: hour(at(2026, 11, 20, 21)) * 3_600_000 });
+  // a was first read on 1 November and finished on the 20th; f was finished before its time was counted.
+  assert.equal(read.averageDays, 20);
+  // Days known from before the time was counted: the last one opened, the one read to its end.
+  assert.equal(read.readDays.has('2026-03-05'), true);
+  assert.equal(read.readDays.has('2025-01-10'), true);
+  assert.equal(read.readDays.has('2026-06-01'), false, 'c was never opened');
+});
+
+test('streaks of days with reading: the current one waits for today', () => {
+  assert.equal(libraryStats(books, time, now).time.current, 3);
+  assert.equal(libraryStats(books, time, at(2026, 12, 5, 9)).time.current, 3, 'nothing read yet today');
+  assert.equal(libraryStats(books, time, at(2026, 12, 6, 9)).time.current, 0);
+  const { longest, longestEnd } = libraryStats(books, time, now).time;
+  assert.deepEqual([longest, longestEnd], [3, '2026-12-04']);
+  assert.deepEqual(libraryStats([], [], now).time, {
+    total: 0, lastWeek: 0, year: 0, days: new Map(), readDays: new Set(), hours: Array(24).fill(0), weekdays: Array(7).fill(0),
+    perBook: new Map(), current: 0, longest: 0, longestEnd: null, averageDays: null,
+  });
+});
+
+test('ratings: only the books with one', () => {
+  const { ratings } = libraryStats(books, time, now);
+  assert.equal(ratings.count, 3, 'a 6 is no rating');
+  assert.equal(ratings.average, 14 / 3);
+  assert.deepEqual(ratings.counts, [0, 0, 0, 1, 2]);
+  assert.deepEqual(ratings.best.map((book) => book.id), ['a', 'g']);
+  assert.equal(libraryStats([books[3]], [], now).ratings.average, null);
+});
+
+test('the year published, and the calendar days whatever the clock changes', () => {
+  assert.equal(publishedYear({ publishedDate: '2001-09' }), 2001);
+  assert.equal(publishedYear({ publishedDate: '-0400' }), -400);
+  assert.equal(publishedYear({ publishedDate: '' }), null);
+  assert.equal(publishedYear({}), null);
+  process.env.TZ = 'America/New_York';
+  try {
+    // Clocks went forward on 8 March 2026 there: that day has 23 hours.
+    assert.equal(shiftDay(new Date(2026, 2, 7, 23, 30).getTime(), 1), new Date(2026, 2, 8).getTime());
+    assert.equal(shiftDay(new Date(2026, 2, 9, 0, 30).getTime(), -1), new Date(2026, 2, 8).getTime());
+    assert.equal(dayKey(shiftDay(new Date(2026, 2, 8, 12).getTime(), 1)), '2026-03-09');
+  } finally {
+    process.env.TZ = 'America/Sao_Paulo';
+  }
+});

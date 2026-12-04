@@ -198,7 +198,9 @@ final class Reading
         if ($seconds === 0) {
             return;
         }
-        $hour = intdiv($atMillis ?? ($this->nowMillis)(), 3_600_000);
+        // A browser's clock ahead of the server's does not put reading in the future.
+        $now = ($this->nowMillis)();
+        $hour = intdiv(min($atMillis ?? $now, $now), 3_600_000);
         $this->pdo->prepare('INSERT INTO reading_time (hour, book_id, seconds) VALUES (?, ?, ?)
             ON CONFLICT (hour, book_id) DO UPDATE SET seconds = min(3600, reading_time.seconds + excluded.seconds)')
             ->execute([$hour, $bookId, $seconds]);

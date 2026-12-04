@@ -25,6 +25,11 @@ import { useShortcutsList } from './shortcuts.js';
 
 const PREFERENCES_KEY = 'foliore.reader.preferences';
 const SAVE_DELAY_MS = 1500;
+// Time spent reading, for the statistics: counted while the page is in view and the person moved in
+// the book (or touched the page) within the last few minutes; a sleeping computer adds nothing.
+const READ_TICK_MS = 5000;
+const READ_IDLE_MS = 5 * 60 * 1000;
+const MAX_READ_SECONDS = 3600;
 const DEFAULTS = {
   theme: 'paper', font: 'serif', fontSize: 20, lineHeight: 1.6, margin: 24, mode: 'pages',
   publisherStyles: false, justify: false, adaptIllustrations: true,
@@ -153,6 +158,8 @@ export function ReaderView({ id, account: who }) {
   const frame = useRef(null);
   const latest = useRef({});
   const pending = useRef({ locator: null, fraction: null, timer: null });
+  // The reading time not yet sent, in milliseconds, and when the person last moved in the book.
+  const readTime = useRef({ ms: 0, moved: Date.now(), tick: Date.now() });
   // The server's place as this reader knows it: the newest clock seen, the last place it sent and when it last asked.
   const known = useRef({ clock: 0, sent: null, asked: 0 });
   const scripts = useRef(null);
@@ -303,6 +310,44 @@ export function ReaderView({ id, account: who }) {
     return () => clearTimeout(timer);
   }, [prefs]);
 
+  // The reading time: a tick every few seconds adds what passed while the book was being read.
+  useEffect(() => {
+    const clock = readTime.current;
+    clock.moved = Date.now();
+    clock.tick = Date.now();
+    const timer = setInterval(() => {
+      const now = Date.now();
+      const passed = Math.max(0, Math.min(now - clock.tick, READ_TICK_MS * 2));
+      clock.tick = now;
+      if (document.visibilityState === 'visible' && now - clock.moved <= READ_IDLE_MS) clock.ms += passed;
+    }, READ_TICK_MS);
+    const touched = () => { clock.moved = Date.now(); };
+    const shown = () => {
+      if (document.visibilityState !== 'visible') return;
+      clock.tick = Date.now();
+      clock.moved = Date.now();
+    };
+    window.addEventListener('pointerdown', touched);
+    window.addEventListener('keydown', touched);
+    window.addEventListener('wheel', touched, { passive: true });
+    document.addEventListener('visibilitychange', shown);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('pointerdown', touched);
+      window.removeEventListener('keydown', touched);
+      window.removeEventListener('wheel', touched);
+      document.removeEventListener('visibilitychange', shown);
+    };
+  }, [id]);
+
+  /** The whole seconds read since the last time they were sent; the rest waits for the next. */
+  function takeReadTime() {
+    const clock = readTime.current;
+    const seconds = Math.min(MAX_READ_SECONDS, Math.floor(clock.ms / 1000));
+    clock.ms = Math.max(0, clock.ms - seconds * 1000);
+    return seconds;
+  }
+
   // Leaving: the last position is saved, even as the page closes.
   useEffect(() => {
     const leave = () => {
@@ -312,12 +357,13 @@ export function ReaderView({ id, account: who }) {
       pending.current.locator = null;
       pending.current.fraction = null;
       const fraction = wholeBook(latest.current);
-      if (!last && fraction === null) return;
+      const seconds = takeReadTime();
+      if (!last && fraction === null && !seconds) return;
       const away = navigator.onLine === false;
-      rememberPlace(account, id, { locator: last, fraction }, away);
+      rememberPlace(account, id, { locator: last, fraction, seconds }, away);
       if (!away) {
         if (last) known.current.sent = last;
-        apiKeepalive('reading/position', { id, ...(last && { locator: last }), ...(fraction !== null && { fraction }) });
+        apiKeepalive('reading/position', { id, ...(last && { locator: last }), ...(fraction !== null && { fraction }), ...(seconds && { seconds }) });
       }
     };
     const visibility = () => {
@@ -467,31 +513,36 @@ export function ReaderView({ id, account: who }) {
       latest.current.nav = { ...current, section, locator: value, fragment: null, user: false };
       setNav((state) => (state && state.token === current.token ? { ...state, section, locator: value, fragment: null, user: false } : state));
     }
-    if (user) pending.current.locator = value;
+    if (user) {
+      pending.current.locator = value;
+      readTime.current.moved = Date.now();
+    }
     clearTimeout(pending.current.timer);
     pending.current.timer = setTimeout(() => {
       const { locator: last, fraction } = pending.current;
       pending.current.locator = null;
       pending.current.fraction = null;
       if (!last && fraction === null) return;
+      const seconds = takeReadTime();
       if (navigator.onLine === false) {
-        rememberPlace(account, id, { locator: last, fraction }, true);
+        rememberPlace(account, id, { locator: last, fraction, seconds }, true);
         return;
       }
       rememberPlace(account, id, { locator: last, fraction }, false);
       if (last) known.current.sent = last;
-      api('reading/position', { id, ...(last && { locator: last }), ...(fraction !== null && { fraction }) }).then((result) => {
+      api('reading/position', { id, ...(last && { locator: last }), ...(fraction !== null && { fraction }), ...(seconds && { seconds }) }).then((result) => {
         setOffline(false);
         if (typeof result?.clock === 'number') known.current.clock = Math.max(known.current.clock, result.clock);
       }, (error) => {
         if (offlineError(error)) {
           // The connection went: the place waits in this browser.
-          rememberPlace(account, id, { locator: last, fraction }, true);
+          rememberPlace(account, id, { locator: last, fraction, seconds }, true);
           setOffline(true);
           return;
         }
         pending.current.locator ??= last;
         pending.current.fraction ??= fraction;
+        readTime.current.ms += seconds * 1000;
       });
     }, SAVE_DELAY_MS);
   }
