@@ -1484,5 +1484,14 @@
   "edit.chatFilled.one": "本を調べてデータを入力しました。各項目は自由に変更できます。",
   "edit.chatFilled.other": "{count} 冊を調べてデータを入力しました。各項目は自由に変更できます。",
   "edit.unsavedBody": "終了する前にデータの変更を保存しますか？",
-  "conversations.kindEdit": "データと表紙"
+  "conversations.kindEdit": "データと表紙",
+  "rating.label": "評価",
+  "rating.stars.one": "星{count}つ",
+  "rating.stars.other": "星{count}つ",
+  "rating.value": "5つ星中{count}",
+  "rating.clear": "評価を外す",
+  "organize.showRating": "評価",
+  "sort.ratingDesc": "評価が高い順",
+  "sort.ratingAsc": "評価が低い順",
+  "shortcuts.rate": "評価する"
 }

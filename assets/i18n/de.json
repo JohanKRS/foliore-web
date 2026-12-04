@@ -1484,5 +1484,14 @@
   "edit.chatFilled.one": "Ich habe das Buch recherchiert und die Daten ausgefüllt. Ändere die Felder nach Belieben.",
   "edit.chatFilled.other": "Ich habe die {count} Bücher recherchiert und die Daten ausgefüllt. Ändere die Felder nach Belieben.",
   "edit.unsavedBody": "Änderungen an den Daten vor dem Verlassen speichern?",
-  "conversations.kindEdit": "Daten und Cover"
+  "conversations.kindEdit": "Daten und Cover",
+  "rating.label": "Bewertung",
+  "rating.stars.one": "{count} Stern",
+  "rating.stars.other": "{count} Sterne",
+  "rating.value": "{count} von 5 Sternen",
+  "rating.clear": "Bewertung entfernen",
+  "organize.showRating": "Bewertung",
+  "sort.ratingDesc": "Beste Bewertung",
+  "sort.ratingAsc": "Schlechteste Bewertung",
+  "shortcuts.rate": "Bewerten"
 }
