@@ -12446,13 +12446,16 @@ a.stats-person:hover strong {
  * screen's width, round at the top, with the handle, as tall as it needs up
  * to just under the status bar; a longer one scrolls inside itself. Edit, the
  * About pages and the conversations keep that height whatever their tab shows.
- * The X goes: the handle, a tap outside, Back and the dialog's own buttons close it.
+ * They have the colour of the account's menu and the AI's list. The X goes:
+ * the handle, a tap outside, Back and the dialog's own buttons close it.
  */
 @media (max-width: 839px) {
   .dialog,
   .dialog.small,
   .dialog.wide,
   .dialog.shortcuts {
+    /* The sheets' own colour, a step lighter than the page in the dark themes: what is drawn in the page's colour inside follows it. */
+    --bg: var(--surface);
     width: 100vw;
     max-width: 100vw;
     max-height: calc(100dvh - var(--safe-top) - 24px);
@@ -12506,10 +12509,6 @@ a.stats-person:hover strong {
   }
 
   /* Organize: no title, as the AI's list has none; the choices start under the handle, and the library shows through as they change it. */
-  .dialog.organize-sheet {
-    background: var(--surface);
-  }
-
   .dialog.organize-sheet::backdrop {
     background: rgb(0 0 0 / 22%);
     backdrop-filter: none;
