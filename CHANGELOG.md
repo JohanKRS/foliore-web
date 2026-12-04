@@ -6,6 +6,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ### Added
 
+- **Mark a book read or unread from the library, under the mouse.** On a computer, a hollow ✓ shows after the title of a book not read while the mouse is on the book, and a click on it marks the book read; a click on a read book's green ✓ marks it unread (its progress and place go, as on its page). The book stays in view until the reading filter changes.
 - **A conversation with the AI about the whole library.** The ✦ (shown with an AI key) opens **Talk about your library** first: ask about the books, your reading and your taste, or ask for changes to many books at once, such as checking every publication year. On a computer it opens as a column beside the library; on a phone as a sheet that its handle drags closed, with the library behind it still. The AI sees one short line per book (title, authors, series, year, publisher, language, tags, rating and reading), never the books' text, and reads a book's whole details only when it needs them. The books it means show as covers under its answer; the changes it proposes are listed by book, from what each field is to what it would be, and nothing is saved until **Apply**, which **Undo** takes back (a field changed again since is left as it is). It uses the provider, model and effort chosen for metadata, and its conversations are listed in Conversations with the others.
 
 ### Changed
@@ -18,6 +19,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ### Fixed
 
+- **A read book's ✓ comes right after the "…" of a title cut at two lines,** instead of at the far end of the line.
 - **The sheets that rise from the bottom on a phone can be pulled down to close.** Conversations (the ✦) and the account's menu go away when pulled down by their handle, with a finger or the mouse, or by a pull down anywhere in them; a short pull puts them back. While one is up, the library behind it no longer scrolls under the finger.
 
 ## [0.22.0] - 2026-12-04
