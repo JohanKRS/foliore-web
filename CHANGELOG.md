@@ -2,11 +2,16 @@
 
 All notable changes to Foliore Web are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.18.0] - 2026-12-04
 
 ### Added
 
 - **What drew each cover of a series' set.** Under each set, **Prompt** opens the style tags, the visual unity and your notes it was drawn with, then each cover, which opens the prompt the image model got for it, word for word, with the images sent along (the set's first cover, covers from your library, your reference images) and a button to copy it. It is kept with the conversation and loaded only when opened.
+- **Number the volumes on the covers,** a choice for a series' AI covers, off by default. Unticked, the covers carry no volume number or numeral, and the AI is told so when it plans, draws, checks and redraws them in the conversation.
+
+### Changed
+
+- **AI covers no longer lean towards a vintage, paper-textured look.** The art director's instructions, themes and plans take the look, medium and finish from each book and the style tags chosen, with no default of aged paper, grain or patina unless asked for. When several style tags are chosen, the AI fuses all of them, giving each a clear role, instead of dropping some.
 
 ### Fixed
 
