@@ -158,6 +158,8 @@ const openers = new Set();
 
 /** Where a conversation is had: a book's page (Edit on that book alone among them), the library, or the reader (a page of its own). */
 export function conversationHref(conversation) {
+  // The library's opens over whatever screen is shown.
+  if (conversation.kind === 'library') return location.hash || '#/library';
   const book = encodeURIComponent(conversation.bookIds[0]);
   if (conversation.kind === 'reader') return `index.php?read=${book}&chat=1`;
   const own = conversation.kind === 'covers' || conversation.kind === 'metadata' || (conversation.kind === 'edit' && conversation.bookIds.length === 1);

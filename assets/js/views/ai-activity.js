@@ -8,6 +8,8 @@ import { apiUrl } from '../api.js';
 import { language, t } from '../i18n.js';
 import { coverUrl, placeholderTone } from '../format.js';
 import { conversationHref, isNew, openConversation, stopConversation, useConversations } from '../conversations.js';
+import { useAiStatus } from './ai.js';
+import { openLibraryChat } from './library-chat.js';
 import { useSheetDrag } from './sheet.js';
 
 export const KIND_LABELS = {
@@ -17,6 +19,7 @@ export const KIND_LABELS = {
   batch: 'conversations.kindBatch',
   reader: 'conversations.kindReader',
   edit: 'conversations.kindEdit',
+  library: 'conversations.kindLibrary',
 };
 
 /** The books of a conversation that are still in the library. */
@@ -24,6 +27,8 @@ export const booksOf = (conversation, byId) => conversation.bookIds.map((id) => 
 
 /** What a conversation is about: the book's title, or the series and how many books. */
 export function titleOf(conversation, byId) {
+  // The library's: what the person asked first.
+  if (conversation.kind === 'library') return conversation.summary?.title || t('libraryChat.title');
   const books = booksOf(conversation, byId);
   if (conversation.kind === 'covers' || conversation.kind === 'metadata' || conversation.kind === 'reader' || conversation.bookIds.length === 1) {
     return books[0] ? books[0].title : t('conversations.bookGone');
@@ -34,7 +39,7 @@ export function titleOf(conversation, byId) {
 }
 
 /** Whether it can open: its book, or some of its books, are still in the library. */
-export const canOpen = (conversation, byId) => booksOf(conversation, byId).length > 0;
+export const canOpen = (conversation, byId) => conversation.kind === 'library' || booksOf(conversation, byId).length > 0;
 
 /** How far the AI is, from 0 to 1, or null when it cannot tell. */
 export function fractionOf(conversation) {
@@ -57,6 +62,7 @@ function workingText(conversation) {
     case 'filling': return at ? t('conversations.filling', at) : t('conversations.preview');
     case 'preview': return t('conversations.preview');
     case 'chat': return t('conversations.answering');
+    case 'look': return t('conversations.looking');
     default: return t('conversations.working');
   }
 }
@@ -94,6 +100,9 @@ export function Line({ conversation, className = 'last' }) {
  * versions), else the books' own; fanned when there are several, the first on top.
  */
 export function Thumbs({ conversation, byId }) {
+  if (conversation.kind === 'library') {
+    return html`<span class="conv-thumbs library" aria-hidden="true"><span class="icon icon-collection"></span></span>`;
+  }
   const drawn = (conversation.summary?.covers || []).map((id) => apiUrl('covers/image', { id }));
   const books = booksOf(conversation, byId);
   const own = books.slice(0, 3).map((book) => coverUrl(book.id, book.cover)).filter(Boolean);
@@ -186,6 +195,20 @@ function WorkList({ conversations, byId, onOpen }) {
     </ul>`;
 }
 
+/** The first line of the list: the conversation about the whole library. */
+function LibraryEntry({ onOpen }) {
+  return html`
+    <ul class="ai-works-list">
+      <li class="ai-work ai-work-library">
+        <button type="button" class="ai-work-open" onClick=${onOpen}>
+          <span class="lib-entry-icon" aria-hidden="true"><span class="icon icon-forum"></span></span>
+          <span class="ai-work-text"><span class="title">${t('libraryChat.open')}</span></span>
+          <span class="icon icon-chevron-right go" aria-hidden="true"></span>
+        </button>
+      </li>
+    </ul>`;
+}
+
 function AllLink({ onGo }) {
   return html`
     <a class="ai-works-foot" href="#/conversations" onClick=${(event) => { event.preventDefault(); onGo(); }}>
@@ -223,7 +246,8 @@ const openSheet = () => sheetOpeners.forEach((open) => open(true));
  * actions), the sheet (see AiSheet). Shown once there is a conversation.
  */
 export function AiActivity({ books, onLeave, sheet = false }) {
-  const list = useConversations();
+  const ai = useAiStatus();
+  const list = useConversations() || [];
   const [open, setOpen] = useState(false);
   const root = useRef(null);
   const byId = useMemo(() => new Map((books || []).map((book) => [book.id, book])), [books]);
@@ -249,7 +273,8 @@ export function AiActivity({ books, onLeave, sheet = false }) {
     };
   }, [open]);
 
-  if (!list || list.length === 0) return null;
+  // With an API key it is always there: the conversation about the library starts from it.
+  if (!ai?.hasApiKey) return null;
   const working = list.filter((one) => one.status === 'working');
   const fresh = list.some((one) => one.status !== 'working' && isNew(one));
   const label = working.length ? t('conversations.activityWorking', { count: working.length }) : t('conversations.activity');
@@ -269,9 +294,11 @@ export function AiActivity({ books, onLeave, sheet = false }) {
       </button>
       ${open && !sheet && html`
         <div class="ai-works" role="dialog" aria-label=${t('conversations.activity')}>
-          <${WorkList} conversations=${shownFirst(list, 4)} byId=${byId}
-            onOpen=${(conversation) => { setOpen(false); openFrom(conversation, onLeave); }} />
-          <${AllLink} onGo=${all} />
+          <${LibraryEntry} onOpen=${() => { setOpen(false); openLibraryChat(); }} />
+          ${list.length > 0 && html`
+            <${WorkList} conversations=${shownFirst(list, 4)} byId=${byId}
+              onOpen=${(conversation) => { setOpen(false); openFrom(conversation, onLeave); }} />
+            <${AllLink} onGo=${all} />`}
         </div>`}
     </div>`;
 }
@@ -285,9 +312,9 @@ export function AiSheet({ books, onLeave }) {
     sheetOpeners.add(setOpen);
     return () => sheetOpeners.delete(setOpen);
   }, []);
-  if (!open || !list) return null;
+  if (!open) return null;
   return html`
-    <${WorkSheet} conversations=${shownFirst(list, 4)} byId=${byId} onClose=${() => setOpen(false)}
+    <${WorkSheet} conversations=${shownFirst(list || [], 4)} byId=${byId} onClose=${() => setOpen(false)}
       onOpen=${(conversation) => openFrom(conversation, onLeave)} onLeave=${onLeave} />`;
 }
 
@@ -346,8 +373,10 @@ function WorkSheet({ conversations, byId, onOpen, onClose, onLeave }) {
       <div class="sheet-scrim" onClick=${() => close()}></div>
       <div class="account-sheet ai-sheet" role="dialog" aria-label=${t('conversations.activity')} ref=${sheet}>
         <div class="sheet-handle" aria-hidden="true"></div>
-        <${WorkList} conversations=${conversations} byId=${byId} onOpen=${(conversation) => close(() => onOpen(conversation))} />
-        <${AllLink} onGo=${() => close(() => { if (!(onLeave && onLeave('#/conversations'))) goToAll(); })} />
+        <${LibraryEntry} onOpen=${() => close(() => openLibraryChat())} />
+        ${conversations.length > 0 && html`
+          <${WorkList} conversations=${conversations} byId=${byId} onOpen=${(conversation) => close(() => onOpen(conversation))} />
+          <${AllLink} onGo=${() => close(() => { if (!(onLeave && onLeave('#/conversations'))) goToAll(); })} />`}
       </div>
     </div>`;
 }

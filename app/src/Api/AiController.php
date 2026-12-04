@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Foliore\Api;
 
+use Foliore\Ai\AboutHtml;
 use Foliore\Ai\AiFailure;
 use Foliore\Ai\AiModels;
 use Foliore\Ai\AiService;
@@ -17,6 +18,7 @@ use Foliore\Ai\CoverDesign;
 use Foliore\Ai\CoverDownload;
 use Foliore\Ai\CoverPrompts;
 use Foliore\Ai\ImageSizes;
+use Foliore\Ai\LibraryCatalog;
 use Foliore\Ai\MetadataStandard;
 use Foliore\Ai\OpenAi;
 use Foliore\Ai\VoiceSamples;
@@ -33,6 +35,7 @@ use Foliore\Security\LibraryKey;
 use Foliore\Storage\BlobStore;
 use Foliore\Epub\CoverImage;
 use Foliore\Epub\EpubArchive;
+use Foliore\Epub\EpubParser;
 use Foliore\Epub\TextSample;
 use Foliore\Storage\TempFiles;
 
@@ -621,6 +624,167 @@ final class AiController
     }
 
     /**
+     * One answer of the conversation about the whole library (LibraryWork):
+     * the library as one line per book, the books' whole details only where
+     * the AI asked for them, and the conversation so far. What the AI would
+     * change comes back checked and in the app's shape, each change with
+     * what the field is now; nothing is saved until the person applies it.
+     *
+     * @return array{answer: array{reply: string, bookIds: list<string>, changes: list<array{bookId: string, field: string, from: mixed, to: mixed}>, lookup: list<string>}, numbers: array<string, int>}
+     */
+    private function libraryChatAnswer(array $data, array $session): array
+    {
+        $numbers = [];
+        foreach (is_array($data['numbers'] ?? null) ? $data['numbers'] : [] as $id => $number) {
+            if (is_string($id) && is_int($number) && $number > 0) {
+                $numbers[$id] = $number;
+            }
+        }
+        $entries = $data['log'] ?? null;
+        if (!is_array($entries) || $entries === [] || !array_is_list($entries)) {
+            throw new HttpError(400, 'invalid_field', 'log must list the conversation.', ['field' => 'log']);
+        }
+        $catalog = LibraryCatalog::load($this->app, $numbers);
+        $numbers = $catalog->numbers();
+        $numbered = static function (mixed $ids) use ($numbers): array {
+            $list = [];
+            foreach (is_array($ids) ? $ids : [] as $id) {
+                if (is_string($id) && isset($numbers[$id])) {
+                    $list[] = $numbers[$id];
+                }
+            }
+            return array_values(array_unique($list));
+        };
+        $text = static fn (mixed $value): string => is_string($value) ? trim(mb_substr($value, 0, 8000)) : '';
+        $log = [];
+        foreach ($entries as $entry) {
+            $kind = is_array($entry) ? ($entry['kind'] ?? null) : null;
+            if ($kind === 'user' && $text($entry['text'] ?? null) !== '') {
+                $log[] = ['kind' => 'user', 'text' => $text($entry['text'])];
+            } elseif ($kind === 'look') {
+                $ids = array_values(array_filter(is_array($entry['bookIds'] ?? null) ? $entry['bookIds'] : [], 'is_string'));
+                $log[] = ['kind' => 'look', 'books' => $numbered($ids), 'details' => $catalog->details($ids)];
+            } elseif ($kind === 'assistant') {
+                $changes = [];
+                foreach (is_array($entry['changes'] ?? null) ? $entry['changes'] : [] as $change) {
+                    if (is_array($change) && is_string($change['bookId'] ?? null) && isset($numbers[$change['bookId']])) {
+                        $changes[] = ['book' => $numbers[$change['bookId']], 'field' => (string) ($change['field'] ?? ''), 'value' => $change['to'] ?? null];
+                    }
+                }
+                $log[] = ['kind' => 'assistant', 'text' => $text($entry['text'] ?? null), 'books' => $numbered($entry['bookIds'] ?? null),
+                    'changes' => $changes, 'applied' => $changes === [] ? null : self::appliedNote($entry, count($changes))];
+            }
+        }
+        if ($log === [] || $log[0]['kind'] !== 'user' || !in_array(end($log)['kind'], ['user', 'look'], true)) {
+            throw new HttpError(400, 'invalid_field', 'The conversation must end with a message.', ['field' => 'log']);
+        }
+        $key = Guard::libraryKey($this->app, $session);
+        $service = $this->service($key, 'metadata');
+        $books = new Books($this->app->pdo());
+        $tags = MetadataStandard::libraryTags($books);
+        $shown = $this->uiLanguage($data);
+        $language = $this->textLanguage($data);
+        $final = ($data['final'] ?? false) === true;
+        $answer = $this->call(static fn (): array => $service->libraryChat($catalog->text(), $catalog->count(), $log, $shown, $language, $tags, $final));
+        $ids = static function (array $list) use ($catalog): array {
+            $found = [];
+            foreach ($list as $number) {
+                $id = $catalog->idOf($number);
+                if ($id !== null && !in_array($id, $found, true)) {
+                    $found[] = $id;
+                }
+            }
+            return $found;
+        };
+        $changes = [];
+        foreach ($answer['changes'] as $change) {
+            $id = $catalog->idOf($change['book']);
+            $checked = $id === null ? null : self::libraryChange($catalog->book($id)['metadata'], $change['field'], $change['value'], $tags);
+            if ($checked !== null) {
+                // The last word on a book's field is the one that counts.
+                $changes[$id . "\n" . $change['field']] = ['bookId' => $id, 'field' => $change['field']] + $checked;
+            }
+        }
+        return ['answer' => ['reply' => $answer['reply'], 'bookIds' => $ids($answer['books']), 'changes' => array_values($changes), 'lookup' => $ids($answer['lookup'])],
+            'numbers' => $numbers];
+    }
+
+    /** What the person did with the changes of an answer, for the AI to know whether the library shows them. */
+    private static function appliedNote(array $entry, int $count): string
+    {
+        $applied = is_array($entry['applied'] ?? null) ? count($entry['applied']) : 0;
+        return match (true) {
+            ($entry['undone'] ?? false) === true && $applied === 0 => 'The reader applied these changes, then undid them.',
+            $applied === 0 => 'The reader has not applied these changes.',
+            $applied >= $count => 'The reader applied these changes; the library above shows them.',
+            default => "The reader applied $applied of these $count changes; the library above shows them.",
+        };
+    }
+
+    /**
+     * A change the AI proposed, in the app's shape: from what the field is
+     * now to the standard value. Null when it changes nothing or can't be
+     * a value of that field.
+     *
+     * @param list<string> $libraryTags
+     * @return array{from: mixed, to: mixed}|null
+     */
+    private static function libraryChange(array $metadata, string $field, mixed $value, array $libraryTags): ?array
+    {
+        $from = $metadata[$field] ?? null;
+        $text = static fn (mixed $one, int $max = 1000): ?string => is_string($one) && trim($one) !== '' ? mb_substr(trim($one), 0, $max) : null;
+        $list = static function (mixed $items) use ($text): array {
+            $clean = [];
+            foreach (is_array($items) ? $items : [] as $item) {
+                $item = $text($item, 500);
+                if ($item !== null && !in_array($item, $clean, true)) {
+                    $clean[] = $item;
+                }
+            }
+            return $clean;
+        };
+        switch ($field) {
+            case 'authors':
+                $to = $list($value);
+                return $to === ($from ?? []) ? null : ['from' => $from ?? [], 'to' => $to];
+            case 'tags':
+                $to = MetadataStandard::standardize(['tags' => $list($value), 'language' => null], $libraryTags)['tags'];
+                return $to === ($from ?? []) ? null : ['from' => $from ?? [], 'to' => $to];
+            case 'title':
+                $to = $text($value);
+                return $to === null || $to === $from ? null : ['from' => $from, 'to' => $to];
+            case 'seriesIndex':
+                $to = $value === null || trim((string) $value) === '' ? null : (is_numeric(trim((string) $value)) ? (float) trim((string) $value) : false);
+                if ($to === false || $to !== null && ($to < 0 || $to > 9999)) {
+                    return null;
+                }
+                return $to === ($from === null ? null : (float) $from) ? null : ['from' => $from, 'to' => $to];
+            case 'publishedDate':
+                $to = $value === null ? null : EpubParser::publicationYearOrNull((string) $value);
+                if ($to === null && $text($value) !== null) {
+                    return null;
+                }
+                // Only the year is kept: a date of the same year is already right.
+                $now = $from === null ? null : EpubParser::publicationYearOrNull((string) $from);
+                return $to === $now ? null : ['from' => $from, 'to' => $to];
+            case 'description':
+                $to = AboutHtml::clean($text($value, 20000));
+                return $to === $from ? null : ['from' => $from, 'to' => $to];
+            case 'language':
+                $to = $text($value, 64);
+                $to = $to === null ? null : (Languages::code($to) ?? $to);
+                return $to === $from ? null : ['from' => $from, 'to' => $to];
+            case 'isbn':
+                $to = $text($value, 64);
+                $to = $to === null ? null : ((string) preg_replace('/[^0-9Xx]/', '', $to) ?: $to);
+                return $to === $from ? null : ['from' => $from, 'to' => $to];
+            default:
+                $to = $text($value);
+                return $to === $from ? null : ['from' => $from, 'to' => $to];
+        }
+    }
+
+    /**
      * What the AI learned about the book on the web for its covers, and a
      * sentence or two about it for the person in the page's language; the
      * page asks once per book and sends the research with each cover it
@@ -779,6 +943,7 @@ final class AiController
             'ai/metadata-chat' => $this->metadataChatAnswer($data, $session),
             'ai/metadata-batch' => $this->metadataBatchAnswer($data, $session),
             'ai/metadata-batch-chat' => $this->metadataBatchChatAnswer($data, $session),
+            'ai/library-chat' => $this->libraryChatAnswer($data, $session),
             'ai/cover-brief' => $this->coverBriefAnswer($data, $session),
             'ai/cover-chat' => $this->coverChatAnswer($data, $session),
             'ai/series-cover-chat' => $this->seriesCoverChatAnswer($data, $session),

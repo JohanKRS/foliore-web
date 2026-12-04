@@ -17,6 +17,7 @@ import {
 } from './library.js';
 import { DuplicatesDialog, UploadPanel } from './import.js';
 import { useShortcutsList } from './shortcuts.js';
+import { LibraryChatHost } from './library-chat.js';
 
 const PAGES = ['library', 'stats', 'settings', 'trash', 'covers', 'conversations'];
 
@@ -371,6 +372,7 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
           </div>
         <//>`}
       ${shortcutsList}
+      <${LibraryChatHost} books=${books} onChanged=${changed} />
       <${UploadPanel} uploads=${uploads} onReview=${() => setReviewing(true)} />
       ${reviewing && uploads.reviews.length > 0 && html`
         <${DuplicatesDialog} reviews=${uploads.reviews} onResolve=${uploads.resolve} onClose=${() => setReviewing(false)} />`}
