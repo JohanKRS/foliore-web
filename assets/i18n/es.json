@@ -633,7 +633,6 @@
   "conversations.deleteBody": "Las portadas que dibujó siguen en Todas las portadas.",
   "conversations.deleteConfirm": "Eliminar",
   "conversations.deleteTitle": "¿Eliminar esta conversación?",
-  "conversations.dismiss": "Descartar",
   "conversations.drawing": "Dibujando {done} de {total}",
   "conversations.drawingStart": "Dibujando",
   "conversations.drawn.one": "{count} versión lista",

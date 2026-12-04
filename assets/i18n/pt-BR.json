@@ -633,7 +633,6 @@
   "conversations.deleteBody": "As capas que ela desenhou continuam em Todas as capas.",
   "conversations.deleteConfirm": "Apagar",
   "conversations.deleteTitle": "Apagar esta conversa?",
-  "conversations.dismiss": "Dispensar",
   "conversations.drawing": "Desenhando {done} de {total}",
   "conversations.drawingStart": "Desenhando",
   "conversations.drawn.one": "{count} versão pronta",

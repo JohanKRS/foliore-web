@@ -633,7 +633,6 @@
   "conversations.deleteBody": "Die gezeichneten Cover bleiben unter Alle Cover.",
   "conversations.deleteConfirm": "Löschen",
   "conversations.deleteTitle": "Dieses Gespräch löschen?",
-  "conversations.dismiss": "Ausblenden",
   "conversations.drawing": "Zeichnet {done} von {total}",
   "conversations.drawingStart": "Zeichnet",
   "conversations.drawn.one": "{count} Version fertig",

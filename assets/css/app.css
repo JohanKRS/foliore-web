@@ -829,6 +829,21 @@ button.ghost:hover {
   text-overflow: ellipsis;
 }
 
+/* The library's title on a phone: tapped, the list goes back to its top, as an app's title bar does. */
+.chrome-title-button {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
 .chrome-title.compact {
   font-weight: 600;
   font-size: 24px;
@@ -933,6 +948,8 @@ button.ghost:hover {
 
 .chrome-balance {
   flex: 0 0 96px;
+  display: flex;
+  justify-content: flex-end;
 }
 
 /* A series' screen on a phone: Back as an arrow, its icon on the covers' edge, then the series' name. */
@@ -10210,8 +10227,8 @@ a.tile.away .tile-text {
 
 /*
  * The AI's work while its dialogs are closed (ai-activity.js): the header's ✦
- * with its ring and its list on a computer; the small bar over the bottom bar
- * and its sheet on a phone; and the Conversations page.
+ * with its ring, and its list on a computer or its sheet on a phone; and the
+ * Conversations page.
  */
 /* The last of the header's actions, as far from them as they are from each other. */
 .ai-activity-menu {
@@ -10396,8 +10413,7 @@ a.tile.away .tile-text {
 }
 
 .ai-work .status.failed,
-.conv-row .last.failed,
-.ai-mini .status.failed {
+.conv-row .last.failed {
   color: var(--danger);
 }
 
@@ -10564,145 +10580,7 @@ a.tile.away .tile-text {
   to { transform: rotate(360deg); }
 }
 
-/* A phone: the small bar over the bottom bar, and its sheet. */
-.ai-mini {
-  position: fixed;
-  left: 12px;
-  right: 12px;
-  bottom: calc(var(--bottom-bar) + env(safe-area-inset-bottom) + 26px);
-  z-index: 22;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  max-width: 560px;
-  margin: 0 auto;
-  padding: 0 10px 0 0;
-  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
-  border-radius: 14px;
-  background: var(--surface);
-  box-shadow: var(--shadow);
-  animation: sheet-rise 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-
-.ai-mini-open {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 0 8px 10px;
-  border: 0;
-  background: none;
-  color: var(--ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.ai-mini .conv-thumbs {
-  width: 34px;
-  height: 51px;
-}
-
-.ai-mini .conv-thumbs img {
-  display: none;
-}
-
-.ai-mini .conv-thumbs img:last-child,
-.ai-mini .conv-thumbs .conv-blank {
-  display: block;
-  top: 0;
-  left: 0;
-  width: 34px;
-  transform: none;
-}
-
-.ai-mini-text {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  gap: 2px;
-}
-
-.ai-mini .title {
-  font-size: 14px;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.ai-mini .status {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  color: var(--muted);
-  font-size: 12.5px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.ai-mini .status.busy {
-  color: var(--brass-ink);
-}
-
-.ai-mini .more {
-  flex: none;
-  display: inline-grid;
-  place-items: center;
-  min-width: 26px;
-  height: 22px;
-  padding: 0 6px;
-  border-radius: 11px;
-  background: var(--surface-variant);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.ai-mini-ring {
-  position: relative;
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  color: var(--brass);
-}
-
-.ai-mini-ring .ai-ring {
-  inset: 0;
-}
-
-.ai-mini-ring .icon {
-  width: 17px;
-  height: 17px;
-}
-
-.ai-mini-dismiss {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border: 0;
-  border-radius: 50%;
-  background: none;
-  color: var(--muted);
-  cursor: pointer;
-}
-
-.ai-mini-dismiss .icon {
-  width: 20px;
-  height: 20px;
-}
-
-/* Room under the screen's end for the bar, so that the last books can come out from under it. */
-.with-ai-mini .page-body {
-  padding-bottom: calc(var(--bottom-bar) + 44px + 84px + env(safe-area-inset-bottom));
-}
-
+/* A phone or an upright tablet: the sheet from the header's ✦. */
 .ai-sheet {
   max-width: 560px;
   margin: 0 auto;

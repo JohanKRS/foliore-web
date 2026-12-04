@@ -633,7 +633,6 @@
   "conversations.deleteBody": "描いた表紙は「すべての表紙」に残ります。",
   "conversations.deleteConfirm": "削除",
   "conversations.deleteTitle": "この会話を削除しますか？",
-  "conversations.dismiss": "閉じる",
   "conversations.drawing": "描画中 {done} / {total}",
   "conversations.drawingStart": "描画中",
   "conversations.drawn.one": "{count} つのバージョンが完成",

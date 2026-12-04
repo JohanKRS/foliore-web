@@ -7,7 +7,7 @@ import { EditDialog } from './edit-books.js';
 import { AiBatchFillDialog, AiSeriesCoversDialog } from './ai-batch.js';
 import { useOpening } from '../conversations.js';
 import { useAiStatus } from './ai.js';
-import { BottomBar, ChromeButton, TopChrome, openSettingsAt, useWide } from './chrome.js';
+import { BottomBar, ChromeButton, LIBRARY_HOME, TopChrome, openSettingsAt, useWide } from './chrome.js';
 import { useInstall } from '../pwa.js';
 import { useKeptIds, useOnline } from '../offline.js';
 import { sendToKindle } from '../kindle.js';
@@ -1033,6 +1033,25 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
+  }, []);
+
+  // Library or Foliore clicked on the library itself, or its title tapped on a phone: the search is
+  // cleared and the whole library shown from its top; with no search, the list just goes up.
+  useEffect(() => {
+    if (!shelf) return undefined;
+    const home = () => {
+      if (latest.current.batch) return;
+      if (latest.current.searching) {
+        setSearching(false);
+        setQuery('');
+        window.scrollTo(0, 0);
+        return;
+      }
+      const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: still ? 'auto' : 'smooth' });
+    };
+    window.addEventListener(LIBRARY_HOME, home);
+    return () => window.removeEventListener(LIBRARY_HOME, home);
   }, []);
 
   // A book chosen from the keyboard keeps the focus when its link becomes a toggle, or back.

@@ -633,7 +633,6 @@
   "conversations.deleteBody": "它画的封面仍保留在“所有封面”中。",
   "conversations.deleteConfirm": "删除",
   "conversations.deleteTitle": "删除这个对话？",
-  "conversations.dismiss": "忽略",
   "conversations.drawing": "正在绘制 {done}/{total}",
   "conversations.drawingStart": "正在绘制",
   "conversations.drawn.one": "{count} 个版本已完成",

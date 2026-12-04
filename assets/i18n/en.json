@@ -633,7 +633,6 @@
   "conversations.deleteBody": "The covers it drew stay in All covers.",
   "conversations.deleteConfirm": "Delete",
   "conversations.deleteTitle": "Delete this conversation?",
-  "conversations.dismiss": "Dismiss",
   "conversations.drawing": "Drawing {done} of {total}",
   "conversations.drawingStart": "Drawing",
   "conversations.drawn.one": "{count} version ready",
