@@ -508,6 +508,14 @@ final class AiTest extends TestCase
         $this->assertTrue(str_contains($prompt, 'Avoid the commonplace and lazy templates at all costs'));
         $this->assertTrue(str_contains($prompt, "Research brief about the book:\nGothic novel on a foggy coast.\n"));
         $this->assertTrue(str_contains($prompt, 'Style asked for, mixed into one coherent look: retro, mid-century print look with period typefaces and a few flat ink colours; typographic, the lettering itself is the main image.'));
+        $this->assertTrue(str_contains($prompt, 'Fuse ALL of these styles visibly and intentionally'));
+        $single = implode("\n", CoverDesign::direction(null, CoverDesign::tags(['editorial']), null));
+        $this->assertFalse(str_contains($single, 'Fuse ALL of these styles'), 'single tag does not repeat fusion guidance');
+        $this->assertFalse(str_contains($single, 'never '), 'editorial tag stays purely additive so it mixes cleanly with vintage or textured tags');
+        $mixed = implode("\n", CoverDesign::direction(null, CoverDesign::tags(['editorial', 'pulp', 'painterly', 'neon']), null));
+        foreach (['contemporary literary editorial design', 'vintage pulp paperback', 'visible brushwork', 'neon glow', 'Fuse ALL of these styles visibly and intentionally'] as $part) {
+            $this->assertTrue(str_contains($mixed, $part), 'mixed tags include: ' . $part);
+        }
         $this->assertTrue(str_contains($prompt, "Notes from the reader, which come first: Use deep green.\n"));
         $this->assertTrue(str_contains($prompt, "Theme of this version: Minimalist, quiet editorial style.\n"));
         $this->assertTrue(str_contains($prompt, CoverDesign::VOLUME_NUMBERS_ON), 'a book of a series');
