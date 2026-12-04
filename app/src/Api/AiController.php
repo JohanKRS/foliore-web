@@ -1276,10 +1276,11 @@ final class AiController
         $changes = CoverDesign::changes($data['changes'] ?? null);
         $pasted = $this->pasted($data['images'] ?? null, $key);
         $service = $this->service($key);
+        $ratio = CoverDesign::ratio($data['ratio'] ?? null);
         $draw = static fn (?string $corrections = null): array => $service->generateCover($draft, $prompt, $style, $reference, $model, $set, $brief, $tags, $notes,
-            $planLines, $references, $corrections, $changes, $pasted, $cohesion, $volumeNumbers);
+            $planLines, $references, $corrections, $changes, $pasted, $cohesion, $volumeNumbers, $ratio);
         $cover = $this->call(static fn (): array => $draw());
-        if (!AiService::usableCover($cover['bytes'])) {
+        if (!AiService::usableCover($cover['bytes'], true)) {
             throw new HttpError(502, 'ai_request_failed', 'The image is not a usable cover.');
         }
         $review = null;
@@ -1554,7 +1555,7 @@ final class AiController
         $image = $this->coverOf($bookId, $key);
         $service = $this->service($key);
         $cover = $this->call(static fn (): array => $service->enhanceCover($image, $notes, $scale));
-        if (!AiService::usableCover($cover['bytes'])) {
+        if (!AiService::usableCover($cover['bytes'], true)) {
             throw new HttpError(502, 'ai_request_failed', 'The image is not a usable cover.');
         }
         $kept = $this->history()->keep($bookId, 'enhanced', $cover['bytes'], $key->publicKey, $this->app->now(), Importer::timestamp($this->app->now()), ['scale' => $scale]);

@@ -63,7 +63,7 @@ final class AiSettings
      * models chosen (null for the newest) and the ones in use as last
      * listed, for each use.
      *
-     * @return array{hasApiKey: bool, textLanguage: string, textModel: ?string, textEffort: string, imageModel: ?string, imageQuality: string,
+     * @return array{hasApiKey: bool, imageAnySize: ?bool, textLanguage: string, textModel: ?string, textEffort: string, imageModel: ?string, imageQuality: string,
      *   metadataModel: ?string, metadataEffort: string, chatModel: ?string, chatEffort: string, voiceModel: ?string, voiceLanguage: string, voice: string,
      *   inUse: array{text: ?string, image: ?string, reasoning: bool, metadata: ?string, metadataReasoning: bool, chat: ?string, chatReasoning: bool, voice: ?string}}
      */
@@ -77,16 +77,19 @@ final class AiSettings
         $chat = $models['chatModel'] ?? $newest('text');
         $openAi = $this->hasKey('openai');
         $anthropic = $this->hasKey('anthropic');
+        $image = $models['imageModel'] ?? $newest('image');
         return [
             'hasApiKey' => $openAi || $anthropic,
             'hasOpenAiKey' => $openAi,
             'hasAnthropicKey' => $anthropic,
+            // Whether the image model in use draws covers in any proportions (AiModels::anySize); null while no list says which it is.
+            'imageAnySize' => $image === null ? null : AiModels::anySize($image),
             'textLanguage' => $this->textLanguage(),
         ] + $models + [
             'inUse' => [
                 'text' => $covers['model'],
                 'textProvider' => $covers['provider'],
-                'image' => $models['imageModel'] ?? $newest('image'),
+                'image' => $image,
                 'reasoning' => $covers['reasoning'],
                 'metadata' => $metadata['model'],
                 'metadataProvider' => $metadata['provider'],

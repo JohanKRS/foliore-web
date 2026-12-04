@@ -62,6 +62,25 @@ final class ImageSizes
         return $options;
     }
 
+    /**
+     * The size a new cover is drawn at in these proportions (CoverDesign::RATIOS):
+     * about as many pixels as the standard portrait, which is 2:3 itself. The
+     * models before GPT Image 2 draw only their fixed sizes, so the others
+     * fall back to 2:3. Answers the proportions drawn too.
+     *
+     * @return array{0: int, 1: int, 2: string}
+     */
+    public static function cover(string $ratio, bool $flexible): array
+    {
+        [$width, $height] = CoverDesign::RATIOS[$ratio] ?? CoverDesign::RATIOS[CoverDesign::DEFAULT_RATIO];
+        if (!isset(CoverDesign::RATIOS[$ratio]) || (!$flexible && !in_array($ratio, CoverDesign::FIXED_RATIOS, true))) {
+            $ratio = CoverDesign::DEFAULT_RATIO;
+            [$width, $height] = CoverDesign::RATIOS[$ratio];
+        }
+        [$drawWidth, $drawHeight] = $flexible ? self::fit($width / $height, self::STANDARD_PIXELS) : self::fixed($width / $height);
+        return [$drawWidth, $drawHeight, $ratio];
+    }
+
     /** The size a scale makes, or the largest one available below it when it can't be had. @return array{0: int, 1: int} */
     public static function chosen(array $options, string $scale): array
     {

@@ -41,6 +41,28 @@ final class CoverDesign
         return is_string($value) && in_array($value, self::COHESIONS, true) ? $value : $default;
     }
 
+    /**
+     * The proportions a new cover can be drawn in, width to height: an
+     * ebook (5:8), a printed book (2:3, the usual one), an e-reader's
+     * screen (3:4) and a square.
+     */
+    public const RATIOS = ['5:8' => [5, 8], '2:3' => [2, 3], '3:4' => [3, 4], '1:1' => [1, 1]];
+    public const DEFAULT_RATIO = '2:3';
+    /** The ones the image models before GPT Image 2 draw, in their fixed sizes (ImageSizes::FIXED). */
+    public const FIXED_RATIOS = ['2:3', '1:1'];
+
+    public static function ratio(mixed $value): string
+    {
+        return is_string($value) && isset(self::RATIOS[$value]) ? $value : self::DEFAULT_RATIO;
+    }
+
+    /** The cover's proportions, as the image model reads them. */
+    public static function ratioLine(string $ratio): string
+    {
+        return $ratio === '1:1' ? 'A square 1:1 format, the cover filling the whole image.'
+            : 'A strict ' . $ratio . ' vertical ratio, the cover filling the whole image.';
+    }
+
     /** The style tags the person can mix, as the image model reads them. */
     public const TAGS = [
         'classic' => 'classic, timeless literary design with refined serif typography',
