@@ -303,11 +303,10 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
   const ai = useDataAi({ shared: dataPart, ordered, draftsNow, notes, setNotes, styles, setDraft: setMessage });
 
   // What the AI brings goes into the fields: the first time a book comes, every field it changes; then only what
-  // it changes from what it brought before, so what was typed by hand since stays. A conversation found again
-  // (not opened by name) leaves its earlier previews out of the fields (passed), and the next one of such a book
-  // comes in whole.
+  // it changes from what it brought before, so what was typed by hand since stays. Edit closed while the AI works,
+  // or before its fields were saved, keeps them in the conversation: opened again, by name or on the same books,
+  // they come back into the fields; only what was saved stays out.
   const seen = useRef(null);
-  const passed = useRef(new Map());
   const results = ai.view ? ai.view.results : null;
   useEffect(() => {
     if (!ready || shared.loading) return;
@@ -317,18 +316,16 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
       const applied = new Set(ai.view ? ai.view.applied || [] : []);
       for (const [id, result] of now) {
         if (applied.has(id)) seen.current.set(id, result.preview);
-        else if (!conversationId) passed.current.set(id, result.preview);
       }
     }
     const fresh = now.filter(([id, result]) => drafts.has(id)
-      && JSON.stringify(seen.current.get(id) ?? passed.current.get(id)) !== JSON.stringify(result.preview));
+      && JSON.stringify(seen.current.get(id)) !== JSON.stringify(result.preview));
     if (!fresh.length) return;
     const nextDrafts = new Map(drafts);
     const nextMarks = new Map(marks);
     for (const [id, result] of fresh) {
       const before = seen.current.get(id);
       seen.current.set(id, result.preview);
-      passed.current.delete(id);
       const draft = drafts.get(id);
       const brought = applyPreview(draft, result.preview);
       const earlier = before ? applyPreview(draft, before) : null;
@@ -411,8 +408,12 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
     setMarks((current) => new Map([...current].map(([id, set]) => [id, new Set([...set].filter((name) => name !== field))])));
   }
 
-  const dirty = ready && ordered.some((book) => !sameMetadata(metadataOfDraft(drafts.get(book.id), details.get(book.id)),
-    metadataOfDraft(bases.get(book.id), details.get(book.id))));
+  // Changed by hand (typed, set on every book or found in the catalogues) and not saved. What the AI brought is not
+  // asked about: it stays in the conversation, and comes back with it.
+  const byHand = ready && ordered.some((book) => {
+    const fromAi = marks.get(book.id) || new Set();
+    return NAMES.some((name) => !fromAi.has(name) && shownValue(drafts.get(book.id), name) !== shownValue(bases.get(book.id), name));
+  });
   const toSave = ready ? ordered.filter((book) => !sameMetadata(metadataOfDraft(drafts.get(book.id), details.get(book.id)),
     metadataOfDraft(bases.get(book.id), details.get(book.id)))) : [];
 
@@ -471,18 +472,19 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
     onChanged(book);
   }
 
+  // Closing, while the AI works too, only puts Edit away: the work goes on in Conversations.
   const close = () => {
     if (saving) return;
-    if (dirty) {
+    if (byHand) {
       setLeaving({ close: true });
       return;
     }
     onClose(changed.current);
   };
-  /** A cover's history, a screen of its own: changes not saved are asked about first. */
+  /** A cover's history, a screen of its own: changes typed and not saved are asked about first. */
   const history = (id) => {
     const href = `#/covers/${encodeURIComponent(id)}`;
-    if (dirty) setLeaving({ href });
+    if (byHand) setLeaving({ href });
     else onLeave(href);
   };
   const leave = (target) => (target.href ? onLeave(target.href) : onClose(changed.current));
@@ -530,7 +532,7 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
       messages: dataMessages, sending: ai.asking, canSend: ready && !saving && (ai.chat !== null || !ai.working),
       placeholder: t('ai.chatMetaPlaceholder'), error: ai.sendError || asError(ai.view && ai.view.chatError), onSend: ai.ask,
       busy: Boolean(ai.running || ai.asking), started: ai.chat !== null || Boolean(results && Object.keys(results).length), working: ai.working,
-      reset: () => { ai.reset(); seen.current = new Map(); passed.current = new Map(); },
+      reset: () => { ai.reset(); seen.current = new Map(); },
     };
     hub.notify();
   });
@@ -563,8 +565,8 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
     <${SharedChat} hub=${hub} part=${main} beside=${beside} draft=${message} setDraft=${setMessage} head=${fresh}
       onClose=${close} onStop=${() => shared.act('stop').catch(() => {})} />`;
 
-  // The books whose fields have what the AI brought (a found-again conversation's earlier answers do not count).
-  const filled = results ? Object.entries(results).filter(([id, result]) => result.preview && !passed.current.has(id)).length : 0;
+  // The books whose fields have what the AI brought.
+  const filled = results ? Object.entries(results).filter(([, result]) => result.preview).length : 0;
   const fillSummary = ai.running ? t('aiBatch.progress', { done: ai.running.done, total: ai.running.total })
     : filled ? t('edit.fillSummary', { count: filled }) : '';
   const missing = results ? ordered.filter((book) => results[book.id] && !results[book.id].preview).map((book) => book.id) : [];

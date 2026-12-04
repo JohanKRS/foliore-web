@@ -2,6 +2,12 @@
 
 All notable changes to Foliore Web are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- **Closing Edit while the AI fills in the details only puts it away.** It asked to save or discard what the AI had brought, even before it was done; now the work goes on in Conversations, and Edit, opened again from there or on the same books, has what the AI brought in its fields. Closing asks only about what was changed by hand.
+
 ## [0.19.1] - 2026-12-04
 
 ### Changed
