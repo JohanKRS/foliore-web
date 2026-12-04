@@ -1757,6 +1757,64 @@ final class AiTest extends TestCase
         $this->assertSame('conversation_not_found', self::errorCode($call('POST', 'ai/conversations/get', ['id' => $conversation['id']])));
     }
 
+    public function testCoversStartedOverResearchTheBookAgainAndKeepTheConversationBefore(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
+        $image = static fn (array $color): array => ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(1024, 1536, $color))]]])];
+        $ok = ['status' => 200, 'body' => self::answer(['verdict' => 'ok', 'problems' => [], 'fix' => '', 'note' => 'Certo.'])];
+        $themes = static fn (string $name): array => ['status' => 200, 'body' => self::answer(['themes' => [['name' => $name, 'idea' => 'An idea.']]])];
+        $worker = new App($this->root, fn (): int => $this->now);
+        $worker->openAiPost = $app->openAiPost;
+        $worker->jobProcess = static fn (string $id, string $token): bool => false;
+        $app->jobProcess = fn (string $id, string $token): bool => (new Jobs($worker))->work($id, $token);
+        $metadata = ['title' => 'O Mapa Secreto', 'authors' => ['Ada Lovelace'], 'seriesName' => 'Mapas', 'seriesIndex' => 1];
+        $generate = fn (array $more = []): array => self::body($call('POST', 'ai/conversations/act', ['kind' => 'covers', 'bookIds' => [$bookId],
+            'action' => 'generate', 'metadata' => $metadata, 'uiLanguage' => 'pt-BR', 'versions' => 1] + $more))['conversation'];
+
+        array_push($this->answers, ['status' => 200, 'body' => self::answer(['brief' => 'First research.', 'summary' => 'Primeira pesquisa.'])],
+            $themes('A bússola'), $image([10, 60, 40]), $ok);
+        $first = $generate();
+        $this->assertSame('Primeira pesquisa.', $first['view']['chat']['research']['summary']);
+
+        // Started over: the research is asked for again, and the conversation before stays, with its covers.
+        $this->now += 10;
+        array_push($this->answers, ['status' => 200, 'body' => self::answer(['brief' => 'Second research.', 'summary' => 'Segunda pesquisa.'])],
+            $themes('O farol'), $image([10, 40, 60]), $ok);
+        $second = $generate(['anew' => true]);
+        $this->assertSame([], $this->answers, 'research, themes and a cover looked at');
+        $this->assertTrue($first['id'] !== $second['id']);
+        $this->assertSame(['Segunda pesquisa.', 'O farol', 1], [$second['view']['chat']['research']['summary'], $second['view']['options'][0]['theme']['name'], count($second['view']['options'])]);
+        $listed = self::body($call('GET', 'ai/conversations'))['conversations'];
+        $this->assertSame([$second['id'], $first['id']], array_column($listed, 'id'));
+        $this->assertSame('A bússola', self::body($call('POST', 'ai/conversations/get', ['id' => $first['id']]))['conversation']['view']['options'][0]['theme']['name']);
+        $this->assertSame($second['id'], self::body($call('POST', 'ai/conversations/find', ['kind' => 'covers', 'bookIds' => [$bookId]]))['conversation']['id']);
+
+        // More covers in it start from its own research, which is now the one kept for the book.
+        array_push($this->answers, $themes('A ilha'), $image([60, 40, 10]), $ok);
+        $more = self::body($call('POST', 'ai/conversations/act', ['id' => $second['id'], 'action' => 'generate', 'metadata' => $metadata, 'versions' => 1]))['conversation'];
+        $this->assertSame([[], 2], [$this->answers, count($more['view']['options'])]);
+        $this->assertTrue(str_contains($this->sent[array_key_last($this->sent) - 2]['body']['input'][0]['content'][0]['text'], 'Research brief: Second research.'));
+
+        // A series started over researches every book again; one that is not takes what was kept.
+        $plan = ['concept' => 'Maps.', 'typography' => 'Serif.', 'layout' => 'Top.', 'palette' => 'Blue.', 'technique' => 'Ink.', 'recurringElement' => 'A compass.', 'volumeMark' => 'Roman numerals.',
+            'covers' => [['bookId' => $bookId, 'titleText' => 'O Mapa Secreto', 'subtitleText' => '', 'authorText' => 'Ada', 'volumeText' => 'I', 'motif' => 'A map.']]];
+        $series = fn (array $more = []): array => self::body($call('POST', 'ai/conversations/act', ['kind' => 'series-covers', 'bookIds' => [$bookId], 'action' => 'generate',
+            'books' => [['id' => $bookId, 'metadata' => $metadata]], 'titles' => ['O Mapa Secreto'], 'sets' => 1, 'uiLanguage' => 'pt-BR'] + $more))['conversation'];
+        array_push($this->answers, $themes('Ilhas'), ['status' => 200, 'body' => self::answer($plan)], $image([10, 60, 40]), $ok);
+        $this->sent = [];
+        $kept = $series();
+        $this->assertSame([[], 'done'], [$this->answers, $kept['view']['sets'][0]['tiles'][$bookId]['state']]);
+        $this->assertTrue(str_contains($this->sent[0]['body']['input'][0]['content'][0]['text'], 'Second research.'), 'the research kept for the book');
+        array_push($this->answers, ['status' => 200, 'body' => self::answer(['brief' => 'Third research.', 'summary' => 'Terceira.'])],
+            $themes('Faróis'), ['status' => 200, 'body' => self::answer($plan)], $image([10, 40, 60]), $ok);
+        $this->sent = [];
+        $again = $series(['anew' => true]);
+        $this->assertSame([[], 'done'], [$this->answers, $again['view']['sets'][0]['tiles'][$bookId]['state']]);
+        $this->assertTrue(str_contains($this->sent[1]['body']['input'][0]['content'][0]['text'], 'Third research.'), 'the series starts from the new research');
+        $this->assertSame(4, count(self::body($call('GET', 'ai/conversations'))['conversations']));
+    }
+
     public function testASeriesCoversAreDrawnOnTheServerSetBySet(): void
     {
         [$app, $cookies, $csrf, $call] = $this->withKey();
