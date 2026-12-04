@@ -7969,10 +7969,11 @@ a.tile.away .tile-text {
   gap: 0.5rem;
 }
 
+/* Every cover of a set as wide as its column, whatever its title or note, and while its picture loads. */
 .series-cover {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
-  justify-items: start;
 }
 
 .series-cover .cover-option {
@@ -7986,6 +7987,7 @@ a.tile.away .tile-text {
 }
 
 .link-button.series-cover-redo {
+  justify-self: start;
   display: inline-flex;
   align-items: center;
   gap: 4px;

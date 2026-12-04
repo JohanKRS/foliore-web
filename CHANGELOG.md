@@ -2,6 +2,12 @@
 
 All notable changes to Foliore Web are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- **Every cover of a series' set is the same size again.** A cover with a short title, or one whose picture was still loading, could show smaller than the others in its set.
+
 ## [0.17.1] - 2026-12-03
 
 ### Changed
