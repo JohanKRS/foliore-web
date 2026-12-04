@@ -38,6 +38,7 @@ $types = [
     'woff2' => 'font/woff2',
     'wasm' => 'application/wasm',
     'png' => 'image/png',
+    'ico' => 'image/x-icon',
     'txt' => 'text/plain; charset=utf-8',
 ];
 $file = $root . $path;

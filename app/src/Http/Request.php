@@ -13,6 +13,8 @@ final class Request
      * @param array<string, mixed> $query
      * @param array<string, mixed> $server
      * @param array<string, string> $cookies
+     * @param bool $internal made by the server itself (a background job, an assistant's tool), never by a browser:
+     *   only such a request may use an assistant's access (see Api\Guard::currentSession)
      */
     public function __construct(
         public readonly string $method,
@@ -21,6 +23,7 @@ final class Request
         public readonly array $cookies,
         private readonly string $body = '',
         private readonly bool $oversized = false,
+        public readonly bool $internal = false,
     ) {
     }
 

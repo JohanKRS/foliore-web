@@ -11,6 +11,7 @@ use Foliore\Http\HttpError;
 use Foliore\Http\Request;
 use Foliore\Http\Response;
 use Foliore\Install\PhpEnvironment;
+use Foliore\Mcp\Server as McpServer;
 use Foliore\Metadata\Fetcher;
 use Foliore\Security\Headers;
 use Foliore\Sharing\SharePage;
@@ -61,6 +62,8 @@ final class App
      * @var (\Closure(string $id, string $token): bool)|null
      */
     public ?\Closure $jobProcess = null;
+    /** Tests: how many seconds an assistant's call waits for the AI before it answers with a request id (see Mcp\Tools). */
+    public ?int $mcpWait = null;
 
     /** @param (\Closure(): int)|null $clock */
     public function __construct(public readonly string $root, ?\Closure $clock = null)
@@ -235,6 +238,8 @@ final class App
         try {
             $response = match (true) {
                 $route !== null => (new Router($this))->dispatch($request, $route),
+                // index.php?mcp: an assistant's access to one account's library (see Mcp\Server).
+                array_key_exists('mcp', $request->query) => (new McpServer($this))->handle($request),
                 is_string($share) => (new SharePage($this))->handle($request, $share),
                 default => (new Shell($this))->render($request),
             };

@@ -1,0 +1,80 @@
+# MCP connector
+
+Foliore is also an [MCP](https://modelcontextprotocol.io) server, so an
+assistant such as Claude can work on a library. It finds and reads the books,
+changes their details and covers, and asks Foliore's own AI to fill in a
+book's details or draw new covers, as the app's buttons do.
+
+## Connect an assistant
+
+Each account has its own token, made in **Settings → MCP connector** with
+**Make a token**. It is shown once, in two forms:
+
+- **Connector address**: `https://<your server>/<folder>/index.php?mcp=<token>`.
+  In Claude (claude.ai, the desktop and mobile apps), add it under
+  **Settings → Connectors → Add custom connector**, leaving the OAuth fields
+  empty. Any client that takes only an address works the same way.
+- **Claude Code**: a ready command, which sends the token in the
+  `Authorization` header instead of the address:
+
+  ```
+  claude mcp add --transport http foliore https://<your server>/<folder>/index.php?mcp --header "Authorization: Bearer <token>"
+  ```
+
+The connector shows Foliore's icon: the server gives it to the client
+(`serverInfo.icons`), and the site has a `favicon.ico` for clients that look
+for one.
+
+**Make a new token** replaces the token (the one before stops working at
+once), and **Revoke** ends it. The settings show when it was made and when it
+was last used.
+
+## What it can do
+
+| Tool | What it does |
+| --- | --- |
+| `list_books` | Finds books by title, author or series, or the ones missing a field (an About, a cover, tags…), sorted and in pages. |
+| `get_book` | A book's details, with its cover and, if asked, a passage from the middle of the book. |
+| `update_book` | Changes the fields given (title, authors, series, language, tags, About…); `null` clears one. |
+| `update_books` | Gives several books the same author, publisher, tags or language, or numbers them in a series. |
+| `metadata_standard` | Foliore's rules for details (Thema tags, BCP 47 languages, the About's HTML) and the tags the library already uses. |
+| `fill_details` | Foliore's AI researches a book and fills in every field to that standard; it shows a preview, or saves it with `apply`. |
+| `generate_covers` | Foliore's cover designer draws one to four covers, with the style tags and notes given, or in the look of other books of the series. |
+| `find_covers` | Looks for the published covers of a book on the web. |
+| `check_request` | Brings a request that went on after its call ended. |
+| `list_covers` | The book's cover history, with previews. |
+| `use_cover` | Uses a cover drawn, found or from the history. |
+| `set_cover` | Sets a cover from a public `https` address or from the image itself. |
+
+The AI tools use the account's AI key from **Settings → Artificial
+intelligence**, and the usage is billed to that account, as in the app. Covers
+drawn this way are in the book's covers conversation (on the Conversations
+page) and in its cover history, where they can be worked on in the app.
+
+A call that waits for the AI is answered as a stream that says something every
+few seconds, so proxies keep it open. It answers before the web server's own
+time limit (on Hostinger, 120 seconds); when the work is not done by then, it
+goes on on the server and the answer gives a `request_id` for `check_request`.
+
+## Security
+
+- The token is 256 random bits. The server keeps only its SHA-256, and the
+  account's library key sealed with the token, as it does for a signed-in
+  browser. Making a new token, revoking it, an administrator resetting the
+  account's password or deleting the account ends it. Changing your own
+  password or signing out other devices keeps it.
+- The token works only at `index.php?mcp`, never as a browser's session, and
+  that address never reads cookies: another site can neither call it with
+  your session nor read its answers.
+- Anyone with the token can read and change the account's books and spend its
+  AI credits, as you can. Keep it like a password, and revoke it if it leaks.
+
+## Hosting notes
+
+- On Apache with PHP as CGI or FastCGI, Apache drops the `Authorization`
+  header unless told otherwise; Foliore's `.htaccess` passes it on. Clients
+  that use the address with the token don't need it.
+- On LiteSpeed (Hostinger and others), the `.htaccess` keeps an MCP call
+  running when its client leaves, as it does for the app's AI requests.
+- Behind Nginx with PHP-FPM, the header reaches PHP as `HTTP_AUTHORIZATION`
+  with the usual `fastcgi_params`.
