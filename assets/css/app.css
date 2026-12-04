@@ -9124,6 +9124,69 @@ a.tile.away .tile-text {
   gap: 0.5rem;
 }
 
+/* Search metadata on several books (lookup.js): the fields taken, the same for every book, then each book's result. */
+.dialog.batch-lookup {
+  width: min(46rem, calc(100vw - 2rem));
+}
+
+.batch-lookup-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
+}
+
+.batch-lookup-fields .check-row {
+  margin: 0;
+  padding: 0.35rem 0;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.lookup-book-source {
+  margin-top: 0.15rem !important;
+  font-weight: 600;
+  color: var(--primary);
+}
+
+.lookup-book-source a {
+  color: inherit;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 3px;
+}
+
+.lookup-book-busy {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-top: 0.3rem !important;
+}
+
+.lookup-diff {
+  grid-column: 2 / -1;
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 0.35rem;
+}
+
+.lookup-diff .lookup-choice {
+  margin: 0;
+}
+
+.lookup-diff .batch-diff {
+  grid-column: auto;
+  margin: 0;
+}
+
+.lookup-diff .lookup-cover {
+  max-height: 8rem;
+}
+
+@media (max-width: 600px) {
+  .lookup-diff {
+    grid-column: 1 / -1;
+  }
+}
+
 /* Every cover of a set as wide as its column, whatever its title or note, and while its picture loads. */
 .series-cover {
   display: grid;

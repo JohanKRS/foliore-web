@@ -18,7 +18,7 @@ import { LanguageList, MetaRow, coverForUpload, draftFrom, fieldOf, metadataFrom
 import { AiChat, NewChatButton, useChatBeside } from './ai-chat.js';
 import { AiDataNotice, AiError, AiWorking, MetadataNotes, SourceSwitch, StylePicks, applyPreview, useLibraryPicks } from './ai.js';
 import { AiCoverDialog } from './ai-covers.js';
-import { MetadataLookupDialog, applyLookup } from './lookup.js';
+import { BatchLookupDialog, MetadataLookupDialog, applyLookup } from './lookup.js';
 import { AiSeriesCoversDialog, BookThumb, changedFields, fillOrder, inSets, setKey, sharesSet } from './ai-batch.js';
 import { asError, conversationPart, useConversation } from '../conversations.js';
 
@@ -372,10 +372,17 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
   }
 
   /** What the catalogues found, in the fields ticked: those fields are the person's choice now, not the AI's. */
-  function found(id, metadata, chosen) {
+  /** A book's fields with what the catalogues found in the fields chosen. */
+  function lookedUp(id, metadata, chosen) {
     const draft = drafts.get(id);
     const next = applyLookup(draft, metadata, chosen);
     if (next.description !== draft.description) delete next.aboutText;
+    return next;
+  }
+
+  function found(id, metadata, chosen) {
+    const draft = drafts.get(id);
+    const next = lookedUp(id, metadata, chosen);
     const touched = NAMES.filter((name) => shownValue(next, name) !== shownValue(draft, name));
     setDrafts((current) => new Map(current).set(id, next));
     setMarks((current) => new Map(current).set(id, new Set([...(current.get(id) || [])].filter((name) => !touched.includes(name)))));
@@ -600,10 +607,10 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
         <${LanguageList} id="edit-all-languages" />
       </div>
     <//>`;
-  // One book's details from the open catalogues (Open Library, Google Books): without an AI key, first in Data, where
-  // Fill in with AI would be; with one, in the buttons' line.
-  const canLookup = !working && ready && Boolean(drafts.get(ids[0])?.title.trim());
-  const lookupFirst = one && !aiReady && html`
+  // The books' details from the open catalogues (Open Library, Internet Archive, BnF): without an AI key, first in Data,
+  // where Fill in with AI would be; with one, in the buttons' line.
+  const canLookup = !working && ready && ordered.some((book) => drafts.get(book.id)?.title.trim());
+  const lookupFirst = !aiReady && html`
     <section class="cover-style edit-card lookup-first">
       <button type="button" class="cover-style-toggle" disabled=${!canLookup} onClick=${() => setLookup(true)}>
         <span class="icon icon-search" aria-hidden="true"></span>
@@ -635,7 +642,7 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
     ${saving && html`<${AiWorking} label=${t('aiBatch.applying', { done: saving.done, total: saving.total })} />`}
     ${saveError && html`<${Notice} tone="danger">${errorText(saveError)}<//>`}
     <div class="actions end">
-      ${one && aiReady && html`
+      ${aiReady && html`
         <button type="button" class="button quiet lookup-start" disabled=${!canLookup} onClick=${() => setLookup(true)}>
           <span class="icon icon-search" aria-hidden="true"></span>${t('lookup.button')}
         </button>`}
@@ -705,9 +712,13 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
       ${!onChatTab && main === 'data' && dataScreen}
       ${!onChatTab && main === 'covers' && coversScreen}
       ${coversAi}
-      ${lookup && html`
+      ${lookup && one && html`
         <${MetadataLookupDialog} bookId=${ids[0]} draft=${metadataOf(ids[0])} onClose=${() => setLookup(false)}
           onCoverChanged=${coverChanged} onApply=${(metadata, chosen) => found(ids[0], metadata, chosen)} onApplyPreview=${() => {}} />`}
+      ${lookup && !one && html`
+        <${BatchLookupDialog} books=${ordered.map((book) => ({ ...book, cover: covers.get(book.id) }))} metadataOf=${metadataOf}
+          previewOf=${(id, metadata, chosen) => metadataOfDraft(lookedUp(id, metadata, chosen), details.get(id))}
+          onApply=${found} onCoverChanged=${coverChanged} onClose=${() => setLookup(false)} />`}
       ${leaving && html`
         <${Dialog} title=${t('book.unsavedTitle')} onClose=${() => setLeaving(null)} className="small">
           <p>${t('edit.unsavedBody')}</p>

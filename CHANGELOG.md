@@ -4,6 +4,14 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Added
+
+- **Search metadata on several books at once.** Edit on several books has **Search metadata** too (first in Data without an AI key, in the buttons' line with one): each book is searched in the open catalogues, two at a time, with its best result ready, another result to choose and the fields it changes on request. The fields ticked at the top, the same for every book, go into the fields of the books ticked; a ticked cover replaces the book's cover right away, as with one book.
+
+### Changed
+
+- **The AI's year is the year a book was first published,** in its original language, never this edition's, a reprint's or a translation's (Dom Casmurro is 1899): on one book, on several, in their conversation and in the MCP connector's metadata standard.
+
 ### Fixed
 
 - **A series' stack, closed, stays inside the gap between books.** Its covers behind showed more the larger the covers, so stacks side by side ran into each other; they now show the same few pixels at any size, and open out under the mouse as before.
