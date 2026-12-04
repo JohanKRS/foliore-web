@@ -1,7 +1,7 @@
 import { html, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from '../lib.js';
 import { api } from '../api.js';
 import { errorText, language, t } from '../i18n.js';
-import { authorsLabel, coverUrl, placeholderTone, seriesLabel } from '../format.js';
+import { authorsLabel, coverUrl, formatSeriesIndex, placeholderTone, seriesLabel } from '../format.js';
 import { Notice } from './common.js';
 import { EditDialog } from './edit-books.js';
 import { AiBatchFillDialog, AiSeriesCoversDialog } from './ai-batch.js';
@@ -34,7 +34,9 @@ const PHONE = Math.min(window.screen.width, window.screen.height) < 600;
 const COLUMNS = PHONE ? ['auto', '1', '2', '3', '4'] : ['small', 'medium', 'large', 'xlarge'];
 const COLUMNS_KEY = PHONE ? 'columnsPhone' : 'coverSize';
 const COVER_WIDTHS = { small: 110, medium: 150, large: 200, xlarge: 260 };
-const DEFAULTS = { reading: 'all', series: 'all', sort: 'importedNewest', columns: PHONE ? '2' : 'medium', showTitle: true, showAuthor: true, showSeries: true };
+const DEFAULTS = {
+  reading: 'all', series: 'all', stacks: false, sort: 'importedNewest', columns: PHONE ? '2' : 'medium', showTitle: true, showAuthor: true, showSeries: true,
+};
 
 function savedOptions() {
   try {
@@ -51,6 +53,7 @@ function loadOptions() {
   return {
     reading: pick('reading', READING),
     series: pick('series', SERIES),
+    stacks: flag('stacks'),
     sort: pick('sort', SORTS),
     columns: COLUMNS.includes(saved[COLUMNS_KEY]) ? saved[COLUMNS_KEY] : DEFAULTS.columns,
     showTitle: flag('showTitle'),
@@ -103,6 +106,8 @@ function savePlace(place) {
 export function forgetLibraryPlace() {
   rememberedQuery = '';
   rememberedScroll = 0;
+  seriesPlace = { series: null, scroll: 0 };
+  homeSeries = null;
   placeEpoch += 1;
   savePlace(0);
 }
@@ -265,15 +270,100 @@ function shownBooks(books, options, words, held = null) {
 
 const searchWords = (query) => fold(query).split(/\s+/).filter(Boolean);
 
+// Series in stacks, when chosen in Organize (off by default): the books of a
+// series that the grid shows are one stack, which opens the series' own screen
+// (#/series/<name>), its books in their order.
+const foldSeries = (name) => fold(name).trim().replace(/\s+/g, ' ');
+const seriesKey = (book) => foldSeries(book.seriesName);
+export const seriesHref = (name) => `#/series/${encodeURIComponent(name)}`;
+
+/** A series' books in their order: by number, those without one last, then by title. */
+function byVolume(books) {
+  const collator = getCollator(language());
+  return [...books].sort((a, b) => ((a.seriesIndex ?? null) === null) - ((b.seriesIndex ?? null) === null)
+    || (a.seriesIndex ?? 0) - (b.seriesIndex ?? 0)
+    || collator.compare(a.title || '', b.title || ''));
+}
+
+/**
+ * The grid with the series in stacks: a book ({ key, book }) or a stack of two
+ * books or more ({ key, series: { name, books } }). A stack stands where its
+ * first book would; in an order by title, where its name would.
+ */
+function stacked(books, sort) {
+  const groups = new Map();
+  for (const book of books) {
+    if (!hasSeries(book)) continue;
+    const key = seriesKey(book);
+    if (groups.has(key)) groups.get(key).push(book);
+    else groups.set(key, [book]);
+  }
+  const entries = [];
+  const placed = new Set();
+  for (const book of books) {
+    const key = hasSeries(book) ? seriesKey(book) : null;
+    const group = key === null ? null : groups.get(key);
+    if (!group || group.length < 2) {
+      entries.push({ key: book.id, book });
+    } else if (!placed.has(key)) {
+      placed.add(key);
+      const ordered = byVolume(group);
+      entries.push({ key: `series:${key}`, series: { name: ordered[0].seriesName.trim(), books: ordered } });
+    }
+  }
+  if (sort === 'titleAsc' || sort === 'titleDesc') {
+    const collator = getCollator(language());
+    const label = (entry) => (entry.book ? entry.book.title : entry.series.name) || '';
+    const dir = sort === 'titleAsc' ? 1 : -1;
+    entries.sort((a, b) => dir * collator.compare(label(a), label(b)));
+  }
+  return entries;
+}
+
+/**
+ * What the grid shows: the books as shownBooks gives them, with the series in
+ * stacks when chosen (not while searching: a search finds books); or, on a
+ * series' screen, its books in their order, with the reading filter only.
+ */
+function libraryEntries(books, options, words, held = null, series = null) {
+  if (series !== null) {
+    const key = foldSeries(series);
+    const own = books.filter((book) => hasSeries(book) && seriesKey(book) === key
+      && (matchesReading(book, options.reading) || Boolean(held && held.has(book.id))));
+    return byVolume(own).map((book) => ({ key: book.id, book }));
+  }
+  const shown = shownBooks(books, options, words, held);
+  if (options.stacks && !words.length) return stacked(shown, options.sort);
+  return shown.map((book) => ({ key: book.id, book }));
+}
+
+/** The books of the grid in its order, a stack's books where the stack is. */
+const booksOf = (entries) => entries.flatMap((entry) => (entry.book ? [entry.book] : entry.series.books));
+const idsOf = (entry) => (entry.book ? [entry.book.id] : entry.series.books.map((book) => book.id));
+
+// Where a book's page goes back to: the library, or the series whose screen it was opened from.
+let homeSeries = null;
+
+export function libraryHome() {
+  return homeSeries === null ? '#/library' : seriesHref(homeSeries);
+}
+
+/** Leaving the library for another screen: a book opened from there goes back to the library. */
+export function forgetSeriesHome() {
+  homeSeries = null;
+}
+
 /**
  * The library's order around a book, for a book's page (its arrow keys): the
- * books as the library shows them, or, for a book its filters or search leave
- * out, every book in the library's sort. { previous, next }, each an id or null.
+ * books as the library (or the series' screen it came from) shows them, or, for
+ * a book its filters or search leave out, every book in the library's sort.
+ * { previous, next }, each an id or null.
  */
 export function libraryNeighbours(books, id) {
   if (!books || !books.length) return { previous: null, next: null };
   const options = loadOptions();
-  let order = shownBooks(books, options, searchWords(rememberedQuery));
+  const words = homeSeries === null ? searchWords(rememberedQuery) : [];
+  let order = booksOf(libraryEntries(books, options, words, null, homeSeries));
   if (!order.some((book) => book.id === id)) order = sortBooks(books, options.sort);
   const at = order.findIndex((book) => book.id === id);
   if (at < 0) return { previous: null, next: null };
@@ -481,16 +571,15 @@ function observeTile(title) {
  * is read. A title cut at two lines would cut its ✓ too: the ✓ then stands
  * after the two lines instead (the class cut, set as the tile's width changes).
  */
-function TileTitle({ book }) {
+function TileTitle({ text, done }) {
   const ref = useRef(null);
-  const done = isFinished(book);
   useLayoutEffect(() => {
     const title = ref.current;
     if (!done || !title) return undefined;
     return observeTile(title);
-  }, [done, book.title]);
-  if (!done) return html`<span class="tile-title">${book.title}</span>`;
-  const title = String(book.title || '').trim();
+  }, [done, text]);
+  if (!done) return html`<span class="tile-title">${text}</span>`;
+  const title = String(text || '').trim();
   const at = title.lastIndexOf(' ');
   const mark = html`<span class="icon icon-done tile-done" aria-hidden="true"></span>`;
   return html`
@@ -506,10 +595,12 @@ function TileTitle({ book }) {
  * book with Ctrl, Cmd or Shift, starts selecting. While selecting, the book is a
  * toggle button and the marker shows whether it is chosen.
  */
-const BookTile = memo(function BookTile({ book, showTitle, showAuthor, showSeries, batch, selected, away, onPick }) {
+const BookTile = memo(function BookTile({ book, showTitle, showAuthor, showSeries, inSeries = false, batch, selected, away, onPick }) {
   const badge = gridBadge(book);
   const percent = readPercent(book);
-  const series = showSeries ? seriesLabel(book) : null;
+  // On a series' screen its name is the title: the number is enough.
+  const number = inSeries ? formatSeriesIndex(book.seriesIndex) : null;
+  const series = !showSeries ? null : inSeries ? number && t('library.seriesNumber', { number }) : seriesLabel(book);
   const showText = showTitle || showAuthor || series;
   const inner = html`
     <span class="tile-cover">
@@ -522,29 +613,86 @@ const BookTile = memo(function BookTile({ book, showTitle, showAuthor, showSerie
       <span class="tile-check" aria-hidden="true" title=${batch ? undefined : t('library.selectBook')}></span>
     </span>
     <span class=${`tile-text ${showText ? '' : 'bare'}`}>
-      ${showTitle && html`<${TileTitle} book=${book} />`}
+      ${showTitle && html`<${TileTitle} text=${book.title} done=${isFinished(book)} />`}
       ${showAuthor && html`<span class="tile-author">${authorsLabel(book.authors)}</span>`}
       ${series && html`<span class="tile-series">${series}</span>`}
     </span>`;
-  const link = (event) => {
-    // The marker, or a click with Ctrl, Cmd or Shift, chooses the book instead of opening it.
-    if (event.button !== 0 || !(event.target.closest('.tile-check') || event.ctrlKey || event.metaKey || event.shiftKey)) return;
-    event.preventDefault();
-    onPick(book.id, event.shiftKey);
-  };
-  const key = (event) => {
-    // Space chooses the book under the keyboard, as it does once choosing has started.
-    if (event.key !== ' ' || event.ctrlKey || event.metaKey || event.altKey) return;
-    event.preventDefault();
-    onPick(book.id, event.shiftKey);
-  };
+  const ids = [book.id];
+  const { link, key } = pickHandlers(book.id, ids, onPick);
   return html`
-    <li class="tile-item" data-book=${book.id}>
+    <li class="tile-item" data-key=${book.id}>
       ${batch
         ? html`<button type="button" class=${`tile ${selected ? 'selected' : ''}`} aria-pressed=${selected}
-            onClick=${(event) => onPick(book.id, event.shiftKey)}>${inner}</button>`
+            onClick=${(event) => onPick(book.id, ids, event.shiftKey)}>${inner}</button>`
         : html`<a class=${`tile ${away ? 'away' : ''}`} href=${`#/book/${encodeURIComponent(book.id)}`} onClick=${link} onKeyDown=${key}
             onPointerDown=${(event) => { if (event.button === 0) prefetchDetails(book.id); }}
+            title=${away ? t('offline.notKept') : undefined}>${inner}</a>`}
+    </li>`;
+});
+
+/**
+ * Outside selection a tile is a link. Its marker, or a click with Ctrl, Cmd or
+ * Shift, chooses it instead of opening it; Space chooses the tile under the
+ * keyboard, as it does once choosing has started.
+ */
+function pickHandlers(entryKey, ids, onPick) {
+  return {
+    link(event) {
+      if (event.button !== 0 || !(event.target.closest('.tile-check') || event.ctrlKey || event.metaKey || event.shiftKey)) return;
+      event.preventDefault();
+      onPick(entryKey, ids, event.shiftKey);
+    },
+    key(event) {
+      if (event.key !== ' ' || event.ctrlKey || event.metaKey || event.altKey) return;
+      event.preventDefault();
+      onPick(entryKey, ids, event.shiftKey);
+    },
+  };
+}
+
+/** The worst state among a stack's books, for its badge. */
+function stackBadge(books) {
+  const badges = books.map(gridBadge).filter(Boolean);
+  return badges.find((badge) => badge.tone === 'danger') || badges[0] || null;
+}
+
+/**
+ * A series in a stack: its first book in front and the next two behind it,
+ * then the series' name (with the ✓ when every book is read), the author and
+ * how many books. It opens the series; choosing it chooses all its books.
+ */
+const StackTile = memo(function StackTile({ entry, showTitle, showAuthor, showSeries, batch, selected, away, onPick }) {
+  const { name, books } = entry.series;
+  const [front, ...rest] = books;
+  const ids = books.map((book) => book.id);
+  const badge = stackBadge(books);
+  const count = t('library.stackCount', { count: books.length });
+  const showText = showTitle || showAuthor || showSeries;
+  const inner = html`
+    <span class="tile-cover stack-cover">
+      ${rest.slice(0, 2).map((book, at) => html`
+        <span key=${book.id} class=${`stack-back back-${at + 1}`} aria-hidden="true">
+          <${Cover} title=${book.title} authors=${book.authors} src=${coverUrl(book.id, book.cover)} toneKey=${book.id} shapeKey=${book.cover} />
+        </span>`).reverse()}
+      <span class="stack-front">
+        <${Cover} title=${front.title} authors=${front.authors} src=${coverUrl(front.id, front.cover)} toneKey=${front.id}
+          shapeKey=${front.cover} alt=${showTitle ? '' : `${name} · ${count}`} />
+        ${badge && html`<span class=${`badge ${badge.tone}`}>${badge.label}</span>`}
+        <span class="tile-check" aria-hidden="true" title=${batch ? undefined : t('library.selectBook')}></span>
+      </span>
+    </span>
+    <span class=${`tile-text ${showText ? '' : 'bare'}`}>
+      ${showTitle && html`<${TileTitle} text=${name} done=${books.every(isFinished)} />`}
+      ${showAuthor && html`<span class="tile-author">${authorsLabel(front.authors)}</span>`}
+      ${showSeries && html`<span class="tile-series">${count}</span>`}
+    </span>`;
+  const { link, key } = pickHandlers(entry.key, ids, onPick);
+  return html`
+    <li class="tile-item stack" data-key=${entry.key}>
+      ${batch
+        ? html`<button type="button" class=${`tile ${selected ? 'selected' : ''}`} aria-pressed=${selected}
+            onClick=${(event) => onPick(entry.key, ids, event.shiftKey)}>${inner}</button>`
+        : html`<a class=${`tile ${away ? 'away' : ''}`} href=${seriesHref(name)} onClick=${link} onKeyDown=${key}
             title=${away ? t('offline.notKept') : undefined}>${inner}</a>`}
     </li>`;
 });
@@ -553,7 +701,7 @@ const BookTile = memo(function BookTile({ book, showTitle, showAuthor, showSerie
  * One choice of the library's look. pairs: the values in pairs that keep to
  * one row (an order and its reverse), the rows filled with as many as fit.
  */
-function Choices({ name, legend, values, labelKey, value, onChange, pairs = false }) {
+function Choices({ name, legend, values, labelKey, value, onChange, pairs = false, children = null }) {
   const chip = (option) => html`
     <label key=${option} class=${option === value ? 'selected' : ''}>
       <input type="radio" name=${name} checked=${option === value} onChange=${() => onChange(option)} />
@@ -567,6 +715,7 @@ function Choices({ name, legend, values, labelKey, value, onChange, pairs = fals
       <div class="option-chips">
         ${pairs ? groups.map((group) => html`<span key=${group[0]} class="chip-pair">${group.map(chip)}</span>`) : values.map(chip)}
       </div>
+      ${children}
     </fieldset>`;
 }
 
@@ -664,7 +813,14 @@ function OrganizeMenu({ options, onChange, wide }) {
           <${Choices} name="reading" legend=${t('organize.reading')} values=${READING} value=${options.reading}
             labelKey=${(value) => t(`readingFilter.${value}`)} onChange=${set('reading')} />
           <${Choices} name="series" legend=${t('organize.series')} values=${SERIES} value=${options.series}
-            labelKey=${(value) => t(`seriesFilter.${value}`)} onChange=${set('series')} />
+            labelKey=${(value) => t(`seriesFilter.${value}`)} onChange=${set('series')}>
+            <div class="option-chips option-toggle">
+              <label class=${options.stacks ? 'selected' : ''}>
+                <input type="checkbox" checked=${options.stacks} onChange=${(event) => onChange({ ...options, stacks: event.currentTarget.checked })} />
+                <span>${t('organize.stacks')}</span>
+              </label>
+            </div>
+          <//>
           <${Choices} name="sort" legend=${t('organize.sort')} values=${SORTS} value=${options.sort} pairs
             labelKey=${(value) => t(`sort.${value}`)} onChange=${set('sort')} />
           <${Choices} name="columns" legend=${t(PHONE ? 'organize.grid' : 'organize.coverSize')} values=${COLUMNS} value=${options.columns}
@@ -713,10 +869,18 @@ function EmptyLibrary({ onPick }) {
     </div>`;
 }
 
-export function LibraryView({ books, error, onReload, onImport, onTrash, banner }) {
+// A series' screen keeps its place while the person goes into its books and back.
+let seriesPlace = { series: null, scroll: 0 };
+
+/**
+ * The library, or with series (a series' name) the screen of that series,
+ * opened from its stack: its books in their order, with Back to the library.
+ */
+export function LibraryView({ books, error, onReload, onImport, onTrash, banner, series = null }) {
+  const shelf = series === null;
   const [options, setOptions] = useState(loadOptions);
-  const [query, setQuery] = useState(rememberedQuery);
-  const [searching, setSearching] = useState(rememberedQuery !== '');
+  const [query, setQuery] = useState(shelf ? rememberedQuery : '');
+  const [searching, setSearching] = useState(shelf && rememberedQuery !== '');
   const [batch, setBatch] = useState(false);
   const [selected, setSelected] = useState(() => new Set());
   // The books marked read or not read while choosing books: shown until the choosing ends (see shownBooks).
@@ -745,25 +909,37 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
   const refocus = useRef(null);
 
   const words = useMemo(() => searchWords(query), [query]);
-  const visible = useMemo(() => (books ? shownBooks(books, options, words, held) : []),
-    [books, options.reading, options.series, options.sort, words, held]);
+  // The grid's books and stacks, and its books in its order (a stack's where the stack is).
+  const entries = useMemo(() => (books ? libraryEntries(books, options, words, held, series) : []),
+    [books, options.reading, options.series, options.stacks, options.sort, words, held, series]);
+  const visible = useMemo(() => booksOf(entries), [entries]);
+  const entriesRef = useRef(entries);
+  entriesRef.current = entries;
+
+  // A book opened from here comes back here.
+  useLayoutEffect(() => {
+    homeSeries = series;
+  }, [series]);
 
   // The list goes back where it was left, once: as the screen opens with the books or, when they arrive
-  // later (the page was loaded here), only if the person has not moved it yet.
+  // later (the page was loaded here), only if the person has not moved it yet. A series' screen opens at its top.
   const late = useRef(!books);
   const placed = useRef(false);
   useLayoutEffect(() => {
     if (!books || placed.current) return;
     placed.current = true;
-    if (!late.current || window.scrollY === 0) window.scrollTo(0, rememberedScroll);
+    const place = shelf ? rememberedScroll : seriesPlace.series === series ? seriesPlace.scroll : 0;
+    if (!late.current || window.scrollY === 0) window.scrollTo(0, place);
   }, [Boolean(books)]);
 
-  // Back from a book's page: that book in view, and under the keyboard if the keyboard brought the library back.
+  // Back from a book's page: that book in view (or the stack it is in), and under the keyboard if the
+  // keyboard brought the library back.
   useLayoutEffect(() => {
     if (!books) return;
     const id = leftBook;
     leftBook = null;
-    const item = id && [...document.querySelectorAll('.book-grid .tile-item')].find((tile) => tile.dataset.book === id);
+    const entry = id && entries.find((one) => idsOf(one).includes(id));
+    const item = entry && [...document.querySelectorAll('.book-grid .tile-item')].find((tile) => tile.dataset.key === entry.key);
     if (!item) return;
     bringIntoView(item, true);
     if (usingKeyboard()) item.querySelector('.tile')?.focus({ preventScroll: true });
@@ -779,6 +955,10 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
       // By now the address is the next screen's: its entry gets the browser's restoring back.
       if (restoring) history.scrollRestoration = restoring;
       if (!placed.current || epoch !== placeEpoch) return;
+      if (!shelf) {
+        seriesPlace = { series, scroll: window.scrollY };
+        return;
+      }
       rememberedScroll = window.scrollY;
       savePlace(rememberedQuery === '' ? rememberedScroll : 0);
     };
@@ -794,7 +974,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
   }, [Boolean(books || error)]);
 
   useEffect(() => {
-    rememberedQuery = query;
+    if (shelf) rememberedQuery = query;
   }, [query]);
 
   useEffect(() => {
@@ -820,14 +1000,14 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
         return;
       }
       if (!shortcut(event)) return;
-      // "/" jumps to the search box, as on many sites.
-      if (event.key === '/') {
+      // "/" jumps to the search box, as on many sites; a series' screen has none.
+      if (event.key === '/' && shelf) {
         event.preventDefault();
         if (!latest.current.wide) setSearching(true);
         requestAnimationFrame(() => searchInput.current?.select());
         return;
       }
-      // Esc stops choosing books, then closes the search.
+      // Esc stops choosing books, then closes the search; on a series' screen, goes back to the library.
       if (event.key === 'Escape') {
         if (latest.current.batch) {
           event.preventDefault();
@@ -836,6 +1016,9 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
           event.preventDefault();
           setSearching(false);
           setQuery('');
+        } else if (!shelf) {
+          event.preventDefault();
+          location.hash = '#/library';
         }
         return;
       }
@@ -852,7 +1035,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
     const id = refocus.current;
     refocus.current = null;
     if (!id) return;
-    const tile = [...document.querySelectorAll('.book-grid .tile-item')].find((item) => item.dataset.book === id);
+    const tile = [...document.querySelectorAll('.book-grid .tile-item')].find((item) => item.dataset.key === id);
     tile?.querySelector('.tile')?.focus({ preventScroll: true });
   });
 
@@ -892,26 +1075,30 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
   visibleRef.current = visible;
 
   /**
-   * Chooses a book, or unchooses it, and starts choosing books if that had not
-   * started. With Shift, every book shown from the last one chosen up to this
-   * one is chosen too, as in file managers.
+   * Chooses a book, or a stack's books, or unchooses them, and starts choosing
+   * books if that had not started. With Shift, every book shown from the last
+   * one chosen up to these is chosen too, as in file managers.
    */
-  const pick = useCallback((id, range = false) => {
-    if (document.activeElement?.closest?.('.tile-item')?.dataset.book === id) refocus.current = id;
+  const pick = useCallback((key, picked, range = false) => {
+    if (document.activeElement?.closest?.('.tile-item')?.dataset.key === key) refocus.current = key;
     setBatch(true);
     const ids = visibleRef.current.map((book) => book.id);
     const from = range ? ids.indexOf(anchor.current) : -1;
-    const to = ids.indexOf(id);
-    if (from >= 0 && to >= 0) {
-      const [first, last] = from < to ? [from, to] : [to, from];
+    const at = picked.map((id) => ids.indexOf(id)).filter((index) => index >= 0);
+    if (from >= 0 && at.length) {
+      const first = Math.min(from, ...at);
+      const last = Math.max(from, ...at);
       setSelected((current) => new Set([...current, ...ids.slice(first, last + 1)]));
       return;
     }
-    anchor.current = id;
+    anchor.current = picked[0];
     setSelected((current) => {
       const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      const all = picked.every((id) => next.has(id));
+      for (const id of picked) {
+        if (all) next.delete(id);
+        else next.add(id);
+      }
       return next;
     });
   }, []);
@@ -927,17 +1114,19 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
       press.current = null;
       return;
     }
-    const id = event.target.closest('.tile-item')?.dataset.book;
-    if (!id) return;
+    const id = event.target.closest('.tile-item')?.dataset.key;
+    const entry = id && entriesRef.current.find((one) => one.key === id);
+    if (!entry) return;
     clearTimeout(press.current?.timer);
     clearTimeout(press.current?.clear);
     const current = { id, x: event.clientX, y: event.clientY, fired: false };
     current.timer = setTimeout(() => {
       current.fired = true;
       navigator.vibrate?.(15);
-      anchor.current = id;
+      const ids = idsOf(entry);
+      anchor.current = ids[0];
       setBatch(true);
-      setSelected((selection) => new Set([...selection, id]));
+      setSelected((selection) => new Set([...selection, ...ids]));
     }, LONG_PRESS_MS);
     press.current = current;
   }
@@ -999,7 +1188,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
   }
 
   function endBatch() {
-    const focused = document.activeElement?.closest?.('.tile-item')?.dataset.book;
+    const focused = document.activeElement?.closest?.('.tile-item')?.dataset.key;
     if (focused) refocus.current = focused;
     setBatch(false);
     setSelected(new Set());
@@ -1082,7 +1271,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
   // The filters on, by name: "Showing only: Reading, With series".
   const filters = [
     options.reading !== 'all' && t(`readingFilter.${options.reading}`),
-    options.series !== 'all' && t(`seriesFilter.${options.series}`),
+    shelf && options.series !== 'all' && t(`seriesFilter.${options.series}`),
   ].filter(Boolean);
   const showAll = () => changeOptions({ ...options, reading: 'all', series: 'all' });
 
@@ -1149,9 +1338,14 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
     ],
   };
 
+  // A series' screen: its name, and Back to the library (on a computer, the header's Library).
+  const seriesName = shelf ? null
+    : (books || []).find((book) => hasSeries(book) && seriesKey(book) === foldSeries(series))?.seriesName.trim() || series;
+
   return html`
-    <${TopChrome} title="Foliore" page="library" actions=${headerActions} lead=${wide ? searchField : null}
-      selection=${selection || null} search=${search || null} />
+    <${TopChrome} title=${shelf ? 'Foliore' : seriesName} page=${shelf ? 'library' : 'series'} actions=${shelf ? headerActions : null}
+      lead=${wide && shelf ? searchField : null} selection=${selection || null} search=${(shelf && search) || null}
+      backHref=${shelf ? null : '#/library'} />
     <section class="page-body library">
       <input ref=${fileInput} type="file" multiple accept=".epub,.mobi,.azw3,application/epub+zip,application/x-mobipocket-ebook,application/vnd.amazon.ebook" class="visually-hidden"
         tabindex="-1" aria-hidden="true" onChange=${filesChosen} />
@@ -1166,7 +1360,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
       ${books && books.length === 0 && html`<${EmptyLibrary} onPick=${pickFiles} />`}
 
       ${hasBooks && html`
-        ${wide && !batch && !searchOpen && html`<${ContinueShelf} books=${books} />`}
+        ${wide && shelf && !batch && !searchOpen && html`<${ContinueShelf} books=${books} />`}
         ${filters.length > 0 && html`
           <p class="filters-line">
             ${t('library.filteredBy', { filters: filters.join(', ') })}
@@ -1177,7 +1371,12 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
         ${visible.length === 0
           ? html`<div class="no-results">
               <p>${t('library.noResults')}</p>
-              <button type="button" class="button" onClick=${() => { setQuery(''); showAll(); }}>
+              <button type="button" class="button" onClick=${() => {
+                setQuery('');
+                showAll();
+                // A series none of whose books are left: back to the library.
+                if (!shelf && !(books || []).some((book) => hasSeries(book) && seriesKey(book) === foldSeries(series))) location.hash = '#/library';
+              }}>
                 ${t('library.showAll')}
               </button>
             </div>`
@@ -1186,10 +1385,15 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
               onPointerDown=${pressStart} onPointerMove=${pressMove} onPointerUp=${pressEnd} onPointerCancel=${pressEnd}
               onClickCapture=${pressClick} onContextMenu=${pressMenu}
               onMouseDown=${(event) => { if (event.shiftKey && event.target.closest('.tile')) event.preventDefault(); }}>
-              ${visible.map((book) => html`
-                <${BookTile} key=${book.id} book=${book} showTitle=${options.showTitle} showAuthor=${options.showAuthor}
-                  showSeries=${options.showSeries} batch=${batch} selected=${selected.has(book.id)}
-                  away=${kept !== null && !kept.has(book.id)} onPick=${pick} />`)}
+              ${entries.map((entry) => (entry.book
+                ? html`
+                  <${BookTile} key=${entry.key} book=${entry.book} showTitle=${options.showTitle} showAuthor=${options.showAuthor}
+                    showSeries=${options.showSeries} inSeries=${!shelf} batch=${batch} selected=${selected.has(entry.book.id)}
+                    away=${kept !== null && !kept.has(entry.book.id)} onPick=${pick} />`
+                : html`
+                  <${StackTile} key=${entry.key} entry=${entry} showTitle=${options.showTitle} showAuthor=${options.showAuthor}
+                    showSeries=${options.showSeries} batch=${batch} selected=${entry.series.books.every((book) => selected.has(book.id))}
+                    away=${kept !== null && entry.series.books.every((book) => !kept.has(book.id))} onPick=${pick} />`))}
             </ul>`}`}
 
       ${kindle && kindle.progress && html`<${KindleProgress} progress=${kindle.progress} />`}

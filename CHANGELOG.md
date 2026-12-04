@@ -8,6 +8,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 - **Edit: a book's details and covers in one dialog, with one conversation.** Edit, on one book or several, from the library or from a book's page, has two screens. **Data** has every field of each book, typed by hand or filled in by the AI in the same fields: what the AI set is marked ✦ until it is changed by hand, and with several books the fields to set on all of them at once are there too. **Covers** has each book's cover, to change by hand or see its history, and the covers the AI finds, draws or improves (**Find**, **Generate** and **Improve** on one book, sets on a series). With an OpenAI key, one conversation runs beside both screens (a tab on a phone), and a message goes to the screen in sight. On one book, **Search metadata** looks in the open catalogues, as on its page before.
 - **Each book is researched on the web once.** The research the AI does to fill in a book's details is the one its covers are drawn from, and the other way round, in the same conversation and in the next ones.
+- **Series in stacks,** a choice in **Organize**, under Series, off by default. The books of a series that the library shows become one stack, with the series' name (and its ✓ once every book is read), the author and how many books. A series with a single book shown stays a book, and a search shows the books themselves. A stack opens the series' own screen, its books in their order, where a book's **Back** returns to; choosing a stack chooses all its books.
 - **Start a conversation about covers over.** The new-conversation button beside the conversation's close button (beside the dialog's own on a phone), in a book's AI covers and in a series' covers from Edit, goes back to empty options: the next covers start from a new research of the book, or of every book of the series, new themes and new sets. The conversation before stays on the Conversations page, with its covers and sets.
 
 ### Changed
@@ -16,6 +17,11 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 - **AI covers open with the style tags, the notes and the library's covers unchosen** each time, and again after starting over; the number of versions or sets, the visual unity and the volume numbering stay as chosen.
 - **A book's page shows its details, and Edit changes them.** **Edit** beside the metadata, and the pencil beside **About this book**, open the Edit dialog on the book; its conversations open on the book's page. With one book chosen the library says **Edit** instead of **Edit together**.
 - **The AI's About is longer:** two paragraphs, three at most when the book has that much to say, instead of a single short one.
+
+### Fixed
+
+- **Pictures in a book take on the reading theme again,** in pages mode too, where the page turns showed them as white boxes on the paper page and black boxes on the dark one. On **Paper**, every picture but the cover is printed on the page, so a white background disappears, colours and photographs included. On **Dark**, drawings in one ink (line art, engravings, ornaments, decorated initials, in black or in one colour) turn light on the dark page and keep their hue, while photographs and coloured pictures keep their colours. Scans on cream or grey paper and dense decorated initials are now recognised too, and on **Light** their paper becomes white. **Adapt illustrations to theme** in the reading options still turns it all off.
+- **A series shows as a pile of its books' covers in Conversations,** from its newest set, the first book on top. With one set, the list showed a single cover; with several, the first book's versions. Conversations listed before are updated once, keeping their place.
 
 ## [0.18.0] - 2026-12-04
 

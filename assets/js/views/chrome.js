@@ -74,7 +74,7 @@ export function Ornament({ className = '' }) {
  * closeLabel, inputRef, onInput, onClose }. lead is what comes before Library
  * in the wide header (the library's search field).
  */
-export function TopChrome({ title, actions, lead = null, children, page, selection = null, search = null }) {
+export function TopChrome({ title, actions, lead = null, children, page, selection = null, search = null, backHref = null }) {
   const wide = useWide();
   const chrome = useContext(ChromeContext);
   // Coming back from a selection or a search, the header's own row fades in instead of popping.
@@ -85,7 +85,7 @@ export function TopChrome({ title, actions, lead = null, children, page, selecti
     return html`<${WideChrome} page=${page} title=${title} actions=${actions} lead=${lead} selection=${selection} back=${back}>${children}<//>`;
   }
   return html`
-    <header class=${`top-chrome ${page === 'library' ? 'on-library' : ''} ${selection ? 'selecting' : search ? 'searching' : ''}`}>
+    <header class=${`top-chrome ${page === 'library' || page === 'series' ? 'on-library' : ''} ${selection ? 'selecting' : search ? 'searching' : ''}`}>
       ${selection
         ? html`
           <div class="top-chrome-row selection-row" key="selection">
@@ -100,7 +100,11 @@ export function TopChrome({ title, actions, lead = null, children, page, selecti
           ? html`<${SearchRow} title=${title} search=${search} />`
           : html`
           <div class=${`top-chrome-row ${back}`} key="title">
-            <h1 class="chrome-title">${title}</h1>
+            ${backHref && html`
+              <a class="chrome-button chrome-up" href=${backHref} aria-label=${t('action.back')} title=${t('action.back')}>
+                <span class="icon icon-back" aria-hidden="true"></span>
+              </a>`}
+            <h1 class=${`chrome-title ${backHref ? 'compact after-up' : ''}`}>${title}</h1>
             ${actions && html`<div class="chrome-actions">${actions}</div>`}
           </div>`}
       ${children}
@@ -130,14 +134,14 @@ function SearchRow({ title, search }) {
  * middle (lead) and the book's actions on the right; onLeave may stop a move
  * away (unsaved changes ask first).
  */
-export function BackChrome({ title, onBack, actions, lead = null, onLeave }) {
+export function BackChrome({ title, onBack, actions, lead = null, onLeave, backHref = '#/library' }) {
   const wide = useWide();
   const chrome = useContext(ChromeContext);
   if (wide && chrome) return html`<${WideChrome} page="book" title=${title} actions=${actions} lead=${lead} onLeave=${onLeave} />`;
   return html`
     <header class="top-chrome back">
       <div class="top-chrome-row">
-        <a class="chrome-back" href="#/library" onClick=${onBack}>
+        <a class="chrome-back" href=${backHref} onClick=${onBack}>
           <span class="icon icon-back" aria-hidden="true"></span><span>${t('action.back')}</span>
         </a>
         <h1 class="chrome-title compact">${title}</h1>
@@ -159,6 +163,8 @@ function WideChrome({ page, title, actions, lead = null, children, onLeave, sele
     if (onLeave && onLeave(href)) event.preventDefault();
   };
   const library = page === 'library';
+  // A series' screen is part of the library.
+  const shelf = library || page === 'series';
   if (selection) {
     // The selection's own header: stop, how many, and what to do with them.
     return html`
@@ -190,7 +196,7 @@ function WideChrome({ page, title, actions, lead = null, children, onLeave, sele
         <span class="chrome-spacer"></span>
         ${lead && html`<div class="chrome-actions chrome-lead">${lead}</div>`}
         <nav class="app-tabs" aria-label=${t('nav.label')}>
-          <a href="#/library" class=${`app-tab ${library ? 'active' : ''}`} aria-current=${library ? 'page' : undefined}
+          <a href="#/library" class=${`app-tab ${shelf ? 'active' : ''}`} aria-current=${library ? 'page' : undefined}
             onClick=${(event) => go(event, '#/library')}>
             <span class="icon icon-collection" aria-hidden="true"></span><${SteadyLabel} text=${t('nav.library')} />
           </a>

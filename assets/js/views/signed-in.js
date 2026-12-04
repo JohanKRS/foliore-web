@@ -12,7 +12,7 @@ import { resetCoverChoices } from './ai-covers.js';
 import { Notice, PhpMissingNotice, Snackbar } from './common.js';
 import { ChromeContext, openSettingsAt } from './chrome.js';
 import { BookView } from './book.js';
-import { LibraryView, booksBeingRead, forgetLibraryPlace, libraryNeighbours, returningFrom } from './library.js';
+import { LibraryView, booksBeingRead, forgetLibraryPlace, forgetSeriesHome, libraryNeighbours, returningFrom } from './library.js';
 import { DuplicatesDialog, UploadPanel } from './import.js';
 import { useShortcutsList } from './shortcuts.js';
 
@@ -40,9 +40,13 @@ function safeDecode(value) {
   }
 }
 
-/** #/library, #/settings, #/trash, #/covers, #/covers/<id>, #/conversations and #/book/<id>. */
+/** #/library, #/series/<name>, #/settings, #/trash, #/covers, #/covers/<id>, #/conversations and #/book/<id>. */
 function routeFromHash() {
   const path = location.hash.replace(/^#\/?/, '');
+  if (path.startsWith('series/')) {
+    const name = safeDecode(path.slice(7));
+    return name && name.trim() ? { page: 'series', id: name } : { page: 'library' };
+  }
   if (path.startsWith('book/')) {
     const id = safeDecode(path.slice(5));
     return id ? { page: 'book', id } : { page: 'library' };
@@ -207,7 +211,9 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
   useEffect(() => {
     const update = () => {
       const next = routeFromHash();
-      if (shown.current.page === 'book' && next.page === 'library') returningFrom(shown.current.id);
+      if (shown.current.page === 'book' && (next.page === 'library' || next.page === 'series')) returningFrom(shown.current.id);
+      // A book opened from another screen goes back to the library, not to a series seen before.
+      if (next.page !== 'book' && next.page !== 'library' && next.page !== 'series') forgetSeriesHome();
       navigate(routeDirection(shown.current, next), () => setRoute(next));
     };
     window.addEventListener('hashchange', update);
@@ -241,8 +247,9 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
 
   const lang = language();
   useEffect(() => {
-    if (route.page !== 'book') document.title = `${t(`nav.${route.page}`)} · Foliore`;
-  }, [route.page, lang]);
+    if (route.page === 'series') document.title = `${route.id} · Foliore`;
+    else if (route.page !== 'book') document.title = `${t(`nav.${route.page}`)} · Foliore`;
+  }, [route.page, route.id, lang]);
 
   useEffect(() => {
     let depth = 0;
@@ -320,8 +327,9 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
   return html`
     <${ChromeContext.Provider} value=${chrome}>
     <div class="layout">
-      ${route.page === 'library' && html`
-        <${LibraryView} books=${books} error=${booksError} onReload=${changed} onImport=${uploads.add} banner=${banner}
+      ${(route.page === 'library' || route.page === 'series') && html`
+        <${LibraryView} key=${route.page === 'series' ? `series:${route.id}` : 'library'} series=${route.page === 'series' ? route.id : null}
+          books=${books} error=${booksError} onReload=${changed} onImport=${uploads.add} banner=${banner}
           trashCount=${trashCount} onTrash=${moveToTrash} />`}
       ${route.page === 'book' && html`
         <${BookView} key=${route.id} id=${route.id} neighbours=${neighbours} onChanged=${changed} onTrash=${moveToTrash} banner=${banner} />`}

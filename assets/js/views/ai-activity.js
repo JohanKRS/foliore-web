@@ -89,14 +89,17 @@ export function Line({ conversation, className = 'last' }) {
     </span>`;
 }
 
-/** Up to three covers: the ones the AI drew, else the books' own; fanned when there are several. */
+/**
+ * Up to three covers: the ones the AI drew (a series' books, a book's
+ * versions), else the books' own; fanned when there are several, the first on top.
+ */
 export function Thumbs({ conversation, byId }) {
   const drawn = (conversation.summary?.covers || []).map((id) => apiUrl('covers/image', { id }));
   const books = booksOf(conversation, byId);
   const own = books.slice(0, 3).map((book) => coverUrl(book.id, book.cover)).filter(Boolean);
   const covers = drawn.length ? drawn : own;
   if (covers.length > 1) {
-    return html`<span class="conv-thumbs fan" aria-hidden="true">${covers.slice(0, 3).map((src) => html`<img key=${src} src=${src} alt="" loading="lazy" />`)}</span>`;
+    return html`<span class="conv-thumbs fan" aria-hidden="true">${covers.slice(0, 3).reverse().map((src) => html`<img key=${src} src=${src} alt="" loading="lazy" />`)}</span>`;
   }
   if (covers.length === 1) return html`<span class="conv-thumbs one" aria-hidden="true"><img src=${covers[0]} alt="" loading="lazy" /></span>`;
   // A book without a cover: the library's placeholder, in the book's own colour.
