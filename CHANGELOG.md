@@ -6,7 +6,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ### Added
 
-- **Mark a book read or unread from the library, under the mouse.** On a computer, a ✓ at the end of the cover's foot, with the stars when Show › Rating is on and on its own otherwise, marks the book read with a click, and a read book's green ✓ marks it unread (its progress and place go, as on its page). The book stays in view until the reading filter changes.
+- **Mark a book read or unread from the library, under the mouse.** On a computer, a hollow ✓ shows after the title of a book not read while the mouse is on the book, and a click on it marks the book read; a click on a read book's green ✓ marks it unread (its progress and place go, as on its page). The book stays in view until the reading filter changes.
 
 ### Changed
 

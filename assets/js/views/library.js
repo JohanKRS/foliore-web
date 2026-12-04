@@ -32,6 +32,8 @@ const SORTS = ['importedNewest', 'recentlyRead', 'titleAsc', 'titleDesc', 'autho
 // usually do on desktops, and the number of books per row follows the window:
 // on a full HD screen about 13, 10, 8 or 6. Each kind of screen keeps its own choice.
 const PHONE = Math.min(window.screen.width, window.screen.height) < 600;
+// Under a mouse a book can be marked read, or not read, from the ✓ after its title (see TileTitle).
+const MOUSE = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
 const COLUMNS = PHONE ? ['auto', '1', '2', '3', '4'] : ['small', 'medium', 'large', 'xlarge'];
 const COLUMNS_KEY = PHONE ? 'columnsPhone' : 'coverSize';
 const COVER_WIDTHS = { small: 110, medium: 150, large: 200, xlarge: 260 };
@@ -544,22 +546,29 @@ function observeTile(title) {
  * The title, and a ✓ in a full circle right after its last word when the book
  * is read. A title cut at two lines would cut its ✓ too: the ✓ then stands
  * after the two lines instead (the class cut, set as the tile's width changes).
+ * With toggle (under a mouse), the ✓ marks the book read or not read: a book
+ * not read has it too, hollow and showing only under the mouse, in the same
+ * place, so that the title does not move when it shows or when it is clicked.
+ * While books are being chosen it stays in place but does nothing.
  */
-function TileTitle({ text, done }) {
+function TileTitle({ text, done, toggle = false, choosing = false }) {
   const ref = useRef(null);
+  const marked = done || toggle;
   useLayoutEffect(() => {
     const title = ref.current;
-    if (!done || !title) return undefined;
+    if (!marked || !title) return undefined;
     return observeTile(title);
-  }, [done, text]);
-  if (!done) return html`<span class="tile-title">${text}</span>`;
+  }, [marked, text]);
+  if (!marked) return html`<span class="tile-title">${text}</span>`;
   const title = String(text || '').trim();
   const at = title.lastIndexOf(' ');
-  const mark = html`<span class="icon icon-done tile-done" aria-hidden="true"></span>`;
+  const label = toggle && !choosing ? t(done ? 'book.markUnread' : 'book.markRead') : undefined;
+  const mark = html`<span class=${`icon ${done ? 'icon-done' : 'icon-done-outline unread'} tile-done ${toggle ? 'toggle' : ''}`}
+    aria-hidden="true" title=${label}></span>`;
   return html`
-    <span ref=${ref} class="tile-title done">
+    <span ref=${ref} class="tile-title marked">
       <span>${at > 0 ? title.slice(0, at + 1) : ''}<span class="tile-title-end">${at > 0 ? title.slice(at + 1) : title}${mark}</span></span>${mark}
-      <span class="visually-hidden">${t('book.finished')}</span>
+      ${done && html`<span class="visually-hidden">${t('book.finished')}</span>`}
     </span>`;
 }
 
@@ -568,9 +577,10 @@ function TileTitle({ text, done }) {
  * marker on its cover that appears under the mouse; clicking the marker, or the
  * book with Ctrl, Cmd or Shift, starts selecting. While selecting, the book is a
  * toggle button and the marker shows whether it is chosen. With Show › Rating,
- * its rating is at the end of the author's line. Under a mouse, the cover's
- * foot gives the rating from here (with Show › Rating) and marks the book read
- * or not read, beside the link, not inside it. done: read, as the tile shows it.
+ * its rating is at the end of the author's line and, under a mouse, five stars
+ * on the cover's foot give it from here (beside the link, not inside it).
+ * Under a mouse, the ✓ after the title marks the book read, or not read (see
+ * TileTitle). done: read, as the tile shows it.
  */
 const BookTile = memo(function BookTile({
   book, showTitle, showAuthor, showSeries, showRating, rating, done, inSeries = false, batch, selected, away, onPick, onRate, onFinish,
@@ -594,7 +604,7 @@ const BookTile = memo(function BookTile({
       <span class="tile-check" aria-hidden="true" title=${batch ? undefined : t('library.selectBook')}></span>
     </span>
     <span class=${`tile-text ${showText ? '' : 'bare'}`}>
-      ${showTitle && html`<${TileTitle} text=${book.title} done=${done} />`}
+      ${showTitle && html`<${TileTitle} text=${book.title} done=${done} toggle=${MOUSE} choosing=${batch} />`}
       ${stars
         ? html`<span class="tile-author-row">
             <span class="tile-author">${showAuthor ? authorsLabel(book.authors) : ''}</span>${stars}
@@ -603,7 +613,16 @@ const BookTile = memo(function BookTile({
       ${series && html`<span class="tile-series">${series}</span>`}
     </span>`;
   const ids = [book.id];
-  const { link, key } = pickHandlers(book.id, ids, onPick);
+  const { link: pickLink, key } = pickHandlers(book.id, ids, onPick);
+  // The ✓ after the title marks the book read or not read instead of opening it.
+  const link = (event) => {
+    if (event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.target.closest('.tile-done.toggle')) {
+      event.preventDefault();
+      onFinish(book.id, !done);
+      return;
+    }
+    pickLink(event);
+  };
   return html`
     <li class="tile-item" data-key=${book.id}>
       ${batch
@@ -612,16 +631,8 @@ const BookTile = memo(function BookTile({
         : html`<a class=${`tile ${away ? 'away' : ''}`} href=${`#/book/${encodeURIComponent(book.id)}`} onClick=${link} onKeyDown=${key}
             onPointerDown=${(event) => { if (event.button === 0) prefetchDetails(book.id); }}
             title=${away ? t('offline.notKept') : undefined}>${inner}</a>`}
-      ${!batch && html`
-        <div class=${`tile-hover ${showRating ? '' : 'read-only'}`}>
-          ${showRating && html`
-            <${RatingInput} className="tile-rate" value=${rating || null} focusable=${false} onChange=${(value) => onRate(book.id, value)} />`}
-          <button type="button" class=${`tile-read ${done ? 'on' : ''}`} tabIndex="-1" aria-pressed=${done}
-            aria-label=${t(done ? 'book.markUnread' : 'book.markRead')} title=${t(done ? 'book.markUnread' : 'book.markRead')}
-            onClick=${(event) => { event.preventDefault(); event.stopPropagation(); onFinish(book.id, !done); }}>
-            <span class=${`icon ${done ? 'icon-done' : 'icon-done-outline'}`} aria-hidden="true"></span>
-          </button>
-        </div>`}
+      ${showRating && !batch && html`
+        <${RatingInput} className="tile-rate" value=${rating || null} focusable=${false} onChange=${(value) => onRate(book.id, value)} />`}
     </li>`;
 });
 
@@ -913,8 +924,8 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
     }
   }, []);
   /**
-   * Marks one book read, or not read (its progress and place go), from its
-   * cover's foot. It stays in the grid, as books marked while choosing do,
+   * Marks one book read, or not read (its progress and place go), from the ✓
+   * after its title. It stays in the grid, as books marked while choosing do,
    * even if the reading filter would now leave it out.
    */
   const finish = useCallback(async (id, finished) => {

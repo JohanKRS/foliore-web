@@ -5097,11 +5097,11 @@ a.tile.away .tile-text {
  * A book read: a ✓ in a full circle right after the title's last word. When
  * the title is cut at two lines (cut), the ✓ stands after the two lines.
  */
-.tile-title.done {
+.tile-title.marked {
   display: block;
 }
 
-.tile-title.done > span:first-child {
+.tile-title.marked > span:first-child {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -5122,23 +5122,51 @@ a.tile.away .tile-text {
   color: var(--moss);
 }
 
-.tile-title.done > .tile-done,
-.tile-title.done.cut .tile-title-end > .tile-done {
+.tile-title.marked > .tile-done,
+.tile-title.marked.cut .tile-title-end > .tile-done {
   display: none;
 }
 
-.tile-title.done.cut {
+.tile-title.marked.cut {
   display: flex;
   align-items: flex-end;
 }
 
-.tile-title.done.cut > span:first-child {
+.tile-title.marked.cut > span:first-child {
   min-width: 0;
 }
 
-.tile-title.done.cut > .tile-done {
+.tile-title.marked.cut > .tile-done {
   display: block;
   margin-bottom: 2px;
+}
+
+/*
+ * Under a mouse the ✓ marks the book read, or not read. A book not read has it
+ * hollow, in the same place, showing only while the mouse is on the book.
+ */
+.tile-done.unread {
+  color: var(--muted);
+  opacity: 0;
+}
+
+.tile-done.toggle {
+  cursor: pointer;
+  transition: opacity 120ms var(--fast-out-slow-in), color 120ms var(--fast-out-slow-in), transform 120ms var(--fast-out-slow-in);
+}
+
+.book-grid:not(.selecting) .tile:hover .tile-done.unread {
+  opacity: 0.7;
+}
+
+.book-grid:not(.selecting) .tile-done.toggle:hover {
+  opacity: 1;
+  color: var(--moss);
+  transform: scale(1.2);
+}
+
+.book-grid.selecting .tile-done.toggle {
+  cursor: inherit;
 }
 
 .tile-author,
@@ -5187,60 +5215,41 @@ a.tile.away .tile-text {
 }
 
 /*
- * Under a mouse, the cover's foot gives the rating from the library (five
- * stars, with Show › Rating) and marks the book read or not read (the ✓ at its
- * end). It sits beside the book's link, over its cover, in the same cell.
+ * Under a mouse, five stars on the cover's foot give the rating from the
+ * library. They sit beside the book's link, over its cover, in the same cell.
  */
 .tile-item > .tile {
   grid-column: 1;
   grid-row: 1 / span 2;
 }
 
-.tile-item > .tile-hover {
+.tile-item > .tile-rate {
   display: none;
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .tile-item > .tile-hover {
+  .tile-item > .tile-rate {
     grid-column: 1;
     grid-row: 1;
     align-self: end;
     z-index: 1;
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 2px;
-    min-width: 0;
-    padding: 18px 4px 4px;
+    justify-content: center;
+    padding: 18px 4px 6px;
     border-radius: 0 0 6px 6px;
     background: linear-gradient(to top, rgba(17, 20, 17, 0.62), rgba(17, 20, 17, 0));
     opacity: 0;
     transition: opacity 140ms var(--fast-out-slow-in);
   }
 
-  /* Without the stars, only the ✓ in the corner, on a round shade of its own. */
-  .tile-item > .tile-hover.read-only {
-    justify-content: flex-end;
-    padding: 0 6px 6px;
-    background: none;
-    pointer-events: none;
-  }
-
-  .tile-item:hover > .tile-hover,
-  .tile-hover:focus-within {
+  .tile-item:hover > .tile-rate,
+  .tile-rate:focus-within {
     opacity: 1;
   }
 
-  .tile-rate {
-    display: flex;
-    min-width: 0;
-  }
-
   .tile-rate .rating-star {
-    flex: 0 1 24px;
-    min-width: 0;
     width: 24px;
-    height: 28px;
+    height: 24px;
     color: rgba(255, 251, 244, 0.5);
   }
 
@@ -5252,45 +5261,6 @@ a.tile.away .tile-text {
     width: 18px;
     height: 18px;
     filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35));
-  }
-
-  .tile-read {
-    flex: none;
-    display: grid;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: none;
-    color: rgba(255, 251, 244, 0.6);
-    cursor: pointer;
-    pointer-events: auto;
-    transition: color 120ms var(--fast-out-slow-in), background-color 120ms var(--fast-out-slow-in);
-  }
-
-  .tile-hover.read-only .tile-read {
-    background: rgba(17, 20, 17, 0.45);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-  }
-
-  .tile-read .icon {
-    width: 21px;
-    height: 21px;
-    filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35));
-  }
-
-  .tile-read:hover {
-    color: #fffbf4;
-  }
-
-  .tile-read.on {
-    color: #9fd3a8;
-  }
-
-  .tile-read.on:hover {
-    color: #c4e6ca;
   }
 }
 
