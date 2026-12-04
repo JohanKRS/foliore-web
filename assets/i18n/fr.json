@@ -380,7 +380,6 @@
   "book.markUnread": "Marquer comme non lu",
   "book.finished": "Lu",
   "book.readOn": "Lu le {date}",
-  "book.readNoDate": "Lu, sans date",
   "book.readOnField": "Date de lecture",
   "book.noDate": "Sans date",
   "book.unfinished": "Non lu",

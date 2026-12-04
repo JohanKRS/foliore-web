@@ -17,7 +17,7 @@ import { KindleProgress, KindleResult, kindleFailure } from './kindle.js';
 import { ShareFlow } from './share.js';
 import { isFinished, isReread, knownBook, loadDetails, markFinished, prefetchDetails, rateBooks, rememberDetails, setReadOn } from '../books.js';
 import { RatingInput } from './rating.js';
-import { ReadOn } from './read-on.js';
+import { ReadMark } from './read-on.js';
 import { dialogOpen, nothingFocused, shortcut, typing, usingKeyboard } from '../keys.js';
 
 /** Goes to a screen of this page (#/...) or to the reader, a page of its own; replace keeps the history as it is. */
@@ -377,7 +377,6 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     const reading = await markFinished([book.id], !finished);
     updated({ ...book, reading: reading[book.id] || null });
   });
-  const finishedLabel = t(finished ? 'book.markUnread' : 'book.markRead');
   // When the reading ended: the day the person gives, or no known date.
   const changeReadOn = (readOn) => run('readOn', async () => {
     const reading = await setReadOn(book.id, readOn);
@@ -414,10 +413,11 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
 
   // On a computer Read stands in the middle of the header, where the library's search is, and the rest
   // are icons after Library: Read or not, then sending it out, from Kindle to the file itself.
+  // Read, wherever it stands: a book read opens its day there.
+  const readMark = { finished, value: book.reading?.readOn ?? null, disabled: working, onToggle: toggleFinished, onChange: changeReadOn };
   const headerRead = html`<${ChromeTextButton} icon="read" label=${readLabel} href=${readHref} pill />`;
   const headerActions = html`
-    <${ChromeButton} icon=${finished ? 'done' : 'done-outline'} label=${finishedLabel} pressed=${finished}
-      disabled=${working} onClick=${toggleFinished} />
+    <${ReadMark} variant="header" ...${readMark} />
     <${ChromeButton} icon="mail" label=${t('kindle.button')} disabled=${working} onClick=${sendKindle} />
     <${ChromeButton} icon="share" label=${t('share.button')} disabled=${working} onClick=${share} />
     <${ChromeButton} icon="download" label=${exportLabel} disabled=${working} onClick=${downloadEpub} />`;
@@ -431,7 +431,7 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
           <${Cover} title=${book.title} authors=${book.authors} src=${coverSrc}
             toneKey=${book.id} large=${true} alt=${t('book.coverOf', { title: book.title })} />
         </a>
-        <div class=${wide ? 'book-headline' : 'book-headline-row'}>
+        <div class=${wide ? 'book-headline' : 'book-headline-row'} style=${wide ? undefined : { '--rows': series ? 4 : 3 }}>
           <div class=${wide ? undefined : 'book-headline'}>
             <h2 class="headline-title">${draft.title.trim() || book.title}</h2>
             <p class="headline-author">${firstAuthor || t('book.unknownAuthor')}</p>
@@ -440,13 +440,9 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
                 <span class="icon icon-bookmark" aria-label=${t('edit.field.series')}></span><span>${series}</span>
               </p>`}
             <${RatingInput} className="headline-rating" value=${book.rating ?? null} onChange=${rate} />
-            ${finished && html`<${ReadOn} value=${book.reading?.readOn ?? null} disabled=${working} onChange=${changeReadOn} />`}
+            ${wide && finished && html`<${ReadMark} variant="line" ...${readMark} />`}
           </div>
-          ${!wide && html`
-            <button type="button" class="done-toggle" aria-pressed=${finished} title=${finishedLabel}
-              disabled=${working} onClick=${toggleFinished}>
-              <span class=${`icon icon-${finished ? 'done' : 'done-outline'}`} aria-hidden="true"></span>${t('book.finished')}
-            </button>`}
+          ${!wide && html`<${ReadMark} variant="toggle" ...${readMark} />`}
         </div>
       </div>
 

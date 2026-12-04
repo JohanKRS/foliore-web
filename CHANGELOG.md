@@ -6,7 +6,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ### Added
 
-- **The day a book was read, on its page.** Under the stars of a book read, **Read on …** says when its reading ended, or **Read, no date**; a tap gives the day, or **No date** takes it away. Statistics count the book on that day.
+- **The day a book was read, on its page.** Read (✓) on a book already read opens the day its reading ended, to give or take away (**No date**), and **Mark as unread**; on a book not read, one tap still marks it read. The day shows under Read on a phone or a tablet, on the stars' line, and on a computer under the stars (**Read on …**, or **Read**), which opens it too. Statistics count the book on that day.
 
 ### Changed
 
