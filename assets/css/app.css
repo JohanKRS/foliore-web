@@ -5094,18 +5094,33 @@ a.tile.away .tile-text {
 }
 
 /*
- * A book read: a ✓ in a full circle right after the title's last word. When
- * the title is cut at two lines (cut), the ✓ stands after the two lines.
+ * A book read: a ✓ in a full circle right after the title's last word. A title
+ * that would push the ✓ past its two lines ends in "…" with the ✓ right after
+ * it (fitted): the shortened title lies over the full one, which keeps its
+ * place, hidden, to be measured again.
  */
 .tile-title.marked {
   display: block;
+  position: relative;
 }
 
-.tile-title.marked > span:first-child {
+.tile-title-full,
+.tile-title-fit {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+.tile-title.fitted > .tile-title-full {
+  visibility: hidden;
+}
+
+.tile-title-fit {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
 }
 
 .tile-title-end {
@@ -5114,31 +5129,11 @@ a.tile.away .tile-text {
 
 .tile-done {
   display: inline-block;
-  flex: none;
   width: 14px;
   height: 14px;
   margin-left: 5px;
   vertical-align: -2px;
   color: var(--moss);
-}
-
-.tile-title.marked > .tile-done,
-.tile-title.marked.cut .tile-title-end > .tile-done {
-  display: none;
-}
-
-.tile-title.marked.cut {
-  display: flex;
-  align-items: flex-end;
-}
-
-.tile-title.marked.cut > span:first-child {
-  min-width: 0;
-}
-
-.tile-title.marked.cut > .tile-done {
-  display: block;
-  margin-bottom: 2px;
 }
 
 /*
