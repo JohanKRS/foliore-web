@@ -2,7 +2,7 @@
 
 All notable changes to Foliore Web are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.21.0] - 2026-12-04
 
 ### Added
 
