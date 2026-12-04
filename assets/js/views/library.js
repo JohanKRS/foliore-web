@@ -1363,7 +1363,12 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
         ${visible.length === 0
           ? html`<div class="no-results">
               <p>${t('library.noResults')}</p>
-              <button type="button" class="button" onClick=${() => { setQuery(''); showAll(); }}>
+              <button type="button" class="button" onClick=${() => {
+                setQuery('');
+                showAll();
+                // A series none of whose books are left: back to the library.
+                if (!shelf && !(books || []).some((book) => hasSeries(book) && seriesKey(book) === foldSeries(series))) location.hash = '#/library';
+              }}>
                 ${t('library.showAll')}
               </button>
             </div>`
