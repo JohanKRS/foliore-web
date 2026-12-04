@@ -310,6 +310,8 @@ final class UpdatesController
             ], $backups->list()),
             'job' => $job === null ? null : Updater::public($job),
             'last' => $updater->last(),
+            // The server's clock, so the page can tell how old the last result is whatever its own says.
+            'now' => $this->app->now(),
             'inspection' => $checked,
             'php' => $php,
             'quarantine' => array_map(static fn (array $entry): array => [

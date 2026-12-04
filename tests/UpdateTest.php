@@ -350,6 +350,8 @@ final class UpdateTest extends TestCase
         $this->assertSame(self::NEW, $status['version']);
         $this->assertSame(['update', Version::VERSION, self::NEW, 2, ['.htaccess']],
             [$status['last']['kind'], $status['last']['from'], $status['last']['to'], $status['last']['accounts'], $status['last']['kept']]);
+        // The server's clock comes along, so the page can tell how old the result is.
+        $this->assertTrue(is_int($status['now']) && $status['now'] >= $status['last']['at'], 'the server time comes with the result');
         $this->assertSame([['update', Version::VERSION]], array_map(static fn (array $b): array => [$b['reason'], $b['version']], $status['backups']));
         $this->assertSame([], $status['releases'][0]['newer'] ? ['still newer'] : []);
         $this->assertSame(null, $status['ready'], 'nothing newer to get ready for');

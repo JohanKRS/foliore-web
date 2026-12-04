@@ -5220,6 +5220,19 @@ a.tile.away .tile-text {
   isolation: isolate;
 }
 
+/* Over the books on both sides, while it opens out and until it has closed. */
+.tile-item.stack {
+  position: relative;
+  z-index: 1;
+  transition: z-index 0s linear 240ms;
+}
+
+.tile-item.stack:hover,
+.tile-item.stack:focus-within {
+  z-index: 2;
+  transition-delay: 0s;
+}
+
 .stack-front {
   position: relative;
   z-index: 1;
