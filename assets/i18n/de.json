@@ -1417,5 +1417,6 @@
   "ai.tagHint.playful": "Geistreiche, beschwingte Bildsprache mit verspieltem Charme.",
   "ai.tagHint.pastel": "Sanfte, luftige Pastellpalette mit mildem Licht und ruhiger Wärme.",
   "ai.tagHint.monochrome": "Einzelne Farbe oder reines Schwarz-Weiß, getragen von Licht, Kontrast und Form.",
-  "ai.tagHint.neon": "Leuchtende elektrische Akzente und Synthwave-Glühen vor tiefer Nacht."
+  "ai.tagHint.neon": "Leuchtende elektrische Akzente und Synthwave-Glühen vor tiefer Nacht.",
+  "aiBatch.volumeNumbers": "Bände auf den Covern nummerieren"
 }

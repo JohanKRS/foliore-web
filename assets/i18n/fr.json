@@ -1417,5 +1417,6 @@
   "ai.tagHint.playful": "Narration visuelle légère, malicieuse et pleine de fantaisie.",
   "ai.tagHint.pastel": "Palette douce et aérienne aux teintes pastel lumineuses et apaisantes.",
   "ai.tagHint.monochrome": "Une seule teinte ou noir et blanc pur porté par la lumière, le contraste et la forme.",
-  "ai.tagHint.neon": "Éclats électriques lumineux et lueurs synthwave sur des ombres nocturnes."
+  "ai.tagHint.neon": "Éclats électriques lumineux et lueurs synthwave sur des ombres nocturnes.",
+  "aiBatch.volumeNumbers": "Numéroter les volumes sur les couvertures"
 }

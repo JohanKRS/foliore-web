@@ -1417,5 +1417,6 @@
   "ai.tagHint.playful": "Witty, lighthearted visual storytelling with whimsical charm.",
   "ai.tagHint.pastel": "Soft, airy palette of muted tones with gentle light and calm warmth.",
   "ai.tagHint.monochrome": "Single-hue or stark black-and-white palette relying on tone, contrast and form.",
-  "ai.tagHint.neon": "Luminous electric accents and synthwave glow against deep nocturnal shadows."
+  "ai.tagHint.neon": "Luminous electric accents and synthwave glow against deep nocturnal shadows.",
+  "aiBatch.volumeNumbers": "Number the volumes on the covers"
 }

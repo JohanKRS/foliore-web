@@ -78,16 +78,17 @@ final class SeriesWork extends Work
         $style = self::style($data);
         $picked = self::ids($data['picked'] ?? null, CoverDesign::MAX_REFERENCES);
         $cohesion = CoverDesign::cohesion($data['cohesion'] ?? null);
+        $volumeNumbers = ($data['volumeNumbers'] ?? false) === true;
         $keys = [];
         $fresh = [];
         for ($count = self::count($data['sets'] ?? null, CoverDesign::MAX_VERSIONS); $count > 0; $count--) {
-            $fresh[] = $this->newSet($state, ['picked' => $picked, 'style' => $style, 'cohesion' => $cohesion]);
+            $fresh[] = $this->newSet($state, ['picked' => $picked, 'style' => $style, 'cohesion' => $cohesion, 'volumeNumbers' => $volumeNumbers]);
             $keys[] = end($fresh)['key'];
         }
         $state['sets'] = [...$fresh, ...$state['sets']];
         $round = ['kind' => 'sets', 'key' => 'r' . $state['counters']['set'], 'keys' => $keys];
         if ($state['chat'] === null) {
-            $state['chat'] = ['context' => ['tags' => $style['tags'], 'notes' => $style['notes'], 'references' => $picked, 'images' => $style['images'], 'cohesion' => $cohesion],
+            $state['chat'] = ['context' => ['tags' => $style['tags'], 'notes' => $style['notes'], 'references' => $picked, 'images' => $style['images'], 'cohesion' => $cohesion, 'volumeNumbers' => $volumeNumbers],
                 'log' => [$round + ['first' => true]]];
         } else {
             $state['chat']['log'][] = $round;
@@ -130,8 +131,9 @@ final class SeriesWork extends Work
         $state['chatError'] = null;
         $state['returned'] = null;
         $cohesion = CoverDesign::cohesion($data['cohesion'] ?? null, $state['chat']['context']['cohesion'] ?? CoverDesign::COHESION_COLLECTION);
+        $volumeNumbers = array_key_exists('volumeNumbers', $data) ? ($data['volumeNumbers'] === true) : ($state['chat']['context']['volumeNumbers'] ?? false);
         $this->add($state, ['type' => 'chat', 'message' => $key, 'style' => self::style(is_array($data['style'] ?? null) ? $data['style'] : []),
-            'picked' => self::ids($data['picked'] ?? null, CoverDesign::MAX_REFERENCES), 'cohesion' => $cohesion]);
+            'picked' => self::ids($data['picked'] ?? null, CoverDesign::MAX_REFERENCES), 'cohesion' => $cohesion, 'volumeNumbers' => $volumeNumbers]);
         return $state;
     }
 
@@ -233,6 +235,7 @@ final class SeriesWork extends Work
                     return $ask('ai/cover-plan', self::compact([
                         'books' => self::researched($state), 'theme' => $set['theme'], 'changes' => $set['changes'],
                         'cohesion' => $set['cohesion'] ?? CoverDesign::COHESION_COLLECTION,
+                        'volumeNumbers' => ($set['volumeNumbers'] ?? false) === true,
                         'tags' => $set['style']['tags'], 'notes' => $set['style']['notes'], 'images' => $set['style']['images'],
                         'references' => $set['picked'] === [] ? null : $set['picked'],
                     ]));
@@ -248,11 +251,13 @@ final class SeriesWork extends Work
                 $first = $state['books'][0]['id'];
                 $style = $item['style'] ?? $set['style'];
                 $model = $item['book'] === $first || $set['picked'] !== [] ? null : ($state['models'][$set['key']] ?? null);
+                $volumeNumbers = array_key_exists('volumeNumbers', $set) ? ($set['volumeNumbers'] === true) : null;
                 return $ask('ai/generate-cover', self::compact([
                     'id' => $book['id'], 'metadata' => $book['metadata'], 'theme' => $set['theme'], 'brief' => $state['research'][$book['id']] ?? null,
                     'tags' => $style['tags'], 'notes' => $style['notes'], 'images' => $style['images'],
                     'set' => $state['titles'] === [] ? null : $state['titles'], 'review' => true, 'uiLanguage' => $state['language'],
                     'cohesion' => $set['cohesion'] ?? CoverDesign::COHESION_UNIFORM,
+                    'volumeNumbers' => $volumeNumbers,
                     'plan' => $state['plans'][$set['key']] ?? null,
                     'model' => $model === null ? null : ['book' => $first] + $model,
                     'references' => $set['picked'] === [] ? null : $set['picked'],
@@ -264,6 +269,7 @@ final class SeriesWork extends Work
                     'books' => array_map(static fn (array $book): array => ['id' => $book['id'], 'metadata' => $book['metadata']], $state['books']),
                     'tags' => $chat['context']['tags'], 'notes' => $chat['context']['notes'],
                     'cohesion' => $chat['context']['cohesion'] ?? CoverDesign::COHESION_UNIFORM,
+                    'volumeNumbers' => array_key_exists('volumeNumbers', $chat['context']) ? ($chat['context']['volumeNumbers'] === true) : null,
                     'references' => $chat['context']['references'] === [] ? null : $chat['context']['references'],
                     'images' => $chat['context']['images'], 'uiLanguage' => $state['language'],
                     'log' => $this->sent($state, $item['message']),
@@ -385,6 +391,7 @@ final class SeriesWork extends Work
                 $set = $this->newSet($state, [
                     'theme' => $base['theme'] ?? null, 'picked' => $base['picked'] ?? $item['picked'],
                     'cohesion' => $base['cohesion'] ?? ($item['cohesion'] ?? CoverDesign::COHESION_COLLECTION),
+                    'volumeNumbers' => $base['volumeNumbers'] ?? ($item['volumeNumbers'] ?? false),
                     'style' => self::withImages($base['style'] ?? $item['style'], $given), 'from' => $base['number'] ?? 0, 'label' => (string) ($asked['label'] ?? ''), 'changes' => $changes,
                 ]);
                 // A set drawn again keeps the plan of the one it comes from; the change comes first.
@@ -570,7 +577,7 @@ final class SeriesWork extends Work
     {
         $number = ++$state['counters']['set'];
         return $fields + [
-            'key' => 's' . $number, 'number' => $number, 'theme' => null, 'picked' => [], 'cohesion' => CoverDesign::COHESION_COLLECTION,
+            'key' => 's' . $number, 'number' => $number, 'theme' => null, 'picked' => [], 'cohesion' => CoverDesign::COHESION_COLLECTION, 'volumeNumbers' => false,
             'style' => ['tags' => [], 'notes' => null, 'images' => null],
             'from' => 0, 'label' => '', 'changes' => null,
             'tiles' => array_fill_keys(array_column($state['books'], 'id'), ['state' => 'pending']),

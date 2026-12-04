@@ -550,7 +550,7 @@ export function AiSeriesCoversDialog({ books, conversationId = null, onDone, onC
   // What the AI is doing on the server, or the covers being saved here.
   const busy = saving || (view ? view.busy : null);
 
-  const titles = ordered.map((book) => [book.title, seriesLabel(book) ? `(${seriesLabel(book)})` : null].filter(Boolean).join(' '));
+  const titles = ordered.map((book) => [book.title, choices.volumeNumbers && seriesLabel(book) ? `(${seriesLabel(book)})` : null].filter(Boolean).join(' '));
   const draftOf = (book) => {
     if (!drafts.current.has(book.id)) drafts.current.set(book.id, coverDraft(book));
     return drafts.current.get(book.id);
@@ -614,7 +614,8 @@ export function AiSeriesCoversDialog({ books, conversationId = null, onDone, onC
   /** New sets from the options, before the ones drawn; the conversation shows them too. */
   async function generate() {
     await send('generate', {
-      books: await details(), titles, sets: choices.sets, cohesion: choices.cohesion, ...styleOf(choices, pasted), picked: references.chosen,
+      books: await details(), titles, sets: choices.sets, cohesion: choices.cohesion, volumeNumbers: choices.volumeNumbers,
+      ...styleOf(choices, pasted), picked: references.chosen,
     });
   }
 
@@ -632,7 +633,10 @@ export function AiSeriesCoversDialog({ books, conversationId = null, onDone, onC
     setMessage('');
     setSendError(null);
     try {
-      await act('ask', { text, images, titles, cohesion: choices.cohesion, style: styleOf(choices, pasted), picked: references.chosen });
+      await act('ask', {
+        text, images, titles, cohesion: choices.cohesion, volumeNumbers: choices.volumeNumbers,
+        style: styleOf(choices, pasted), picked: references.chosen,
+      });
     } catch (failure) {
       if (!alive.current) return;
       setMessage(text);
@@ -757,6 +761,11 @@ export function AiSeriesCoversDialog({ books, conversationId = null, onDone, onC
       </div>
       <${CountPicker} name="cover-sets" label=${t('aiBatch.setsLabel')} value=${choices.sets} disabled=${working}
         onChange=${(count) => change({ sets: count })} />
+      <label class="check-row cover-follow">
+        <input type="checkbox" checked=${choices.volumeNumbers} disabled=${working}
+          onChange=${(event) => change({ volumeNumbers: event.currentTarget.checked })} />
+        <span>${t('aiBatch.volumeNumbers')}</span>
+      </label>
 
       ${sets.length > 0 && html`
         <div class="cover-sets" role="radiogroup" aria-label=${t('aiBatch.setsLabel')}>

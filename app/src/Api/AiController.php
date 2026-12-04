@@ -752,9 +752,10 @@ final class AiController
         [$log, $sets] = $this->seriesChatLog($data['log'] ?? null, $ids, $key);
         $pasted = $this->pasted($data['images'] ?? null, $key);
         $cohesion = is_string($data['cohesion'] ?? null) ? CoverDesign::cohesion($data['cohesion']) : null;
+        $volumeNumbers = array_key_exists('volumeNumbers', $data) ? ($data['volumeNumbers'] === true) : null;
         $context = CoverDesign::seriesChatContext($lines, CoverDesign::tags($data['tags'] ?? null),
             is_string($data['notes'] ?? null) ? mb_substr($data['notes'], 0, CoverDesign::MAX_NOTES) : null,
-            $this->referenceTitles($data['references'] ?? null), $this->uiLanguage($data), $cohesion);
+            $this->referenceTitles($data['references'] ?? null), $this->uiLanguage($data), $cohesion, $volumeNumbers);
         $service = $this->service($key);
         $count = count($ids);
         return (['answer' => $this->call(static fn (): array => $service->seriesCoverChat($context, $log, $sets, $count, $pasted))]);
@@ -870,9 +871,10 @@ final class AiController
         $key = Guard::libraryKey($this->app, $session);
         $references = $this->references($data['references'] ?? null, $key);
         $cohesion = CoverDesign::cohesion($data['cohesion'] ?? null, $references !== [] ? CoverDesign::COHESION_UNIFORM : CoverDesign::COHESION_COLLECTION);
+        $volumeNumbers = array_key_exists('volumeNumbers', $data) ? ($data['volumeNumbers'] === true) : ($references !== []);
         $pasted = $this->pasted($data['images'] ?? null, $key);
         $service = $this->service($key);
-        return (['plan' => $this->call(static fn (): array => $service->coverPlan($books, $direction, $tags, $notes, $references, $pasted, $changes, $cohesion))]);
+        return (['plan' => $this->call(static fn (): array => $service->coverPlan($books, $direction, $tags, $notes, $references, $pasted, $changes, $cohesion, $volumeNumbers))]);
     }
 
     /**
@@ -992,7 +994,8 @@ final class AiController
         $notes = is_string($data['notes'] ?? null) ? mb_substr($data['notes'], 0, CoverDesign::MAX_NOTES) : null;
         $plan = CoverDesign::plan($data['plan'] ?? null);
         $cohesion = CoverDesign::cohesion($data['cohesion'] ?? null, CoverDesign::COHESION_UNIFORM);
-        $planLines = $plan === null ? [] : CoverDesign::planLines($plan, $bookId, $cohesion);
+        $volumeNumbers = array_key_exists('volumeNumbers', $data) ? ($data['volumeNumbers'] === true) : ($plan !== null ? CoverDesign::planHasVolumeNumbers($plan) : true);
+        $planLines = $plan === null ? [] : CoverDesign::planLines($plan, $bookId, $cohesion, $volumeNumbers);
         // New covers are new: an earlier cover of the series is followed only when the person asks.
         $reference = ($data['followReference'] ?? false) === true ? $this->prompts()->referenceFor($bookId, $draft['seriesName']) : null;
         $model = null;
@@ -1012,7 +1015,7 @@ final class AiController
         $pasted = $this->pasted($data['images'] ?? null, $key);
         $service = $this->service($key);
         $draw = static fn (?string $corrections = null): array => $service->generateCover($draft, $prompt, $style, $reference, $model, $set, $brief, $tags, $notes,
-            $planLines, $references, $corrections, $changes, $pasted, $cohesion);
+            $planLines, $references, $corrections, $changes, $pasted, $cohesion, $volumeNumbers);
         $cover = $this->call(static fn (): array => $draw());
         if (!AiService::usableCover($cover['bytes'])) {
             throw new HttpError(502, 'ai_request_failed', 'The image is not a usable cover.');
@@ -1027,10 +1030,10 @@ final class AiController
             }
             if ($compare === [] && $model !== null) {
                 $compare[] = ['label' => $cohesion === CoverDesign::COHESION_COLLECTION
-                    ? 'the first cover of this collection, for typographic voice, medium and editorial finish'
+                    ? 'the first cover of this collection, for typographic voice, medium and visual finish'
                     : 'the first cover of this set, the model every other cover of the set follows', 'bytes' => $model];
             }
-            $cover = $service->reviewed($cover, $draw, $draft, $plan, $bookId, $compare, $this->uiLanguage($data), $changes['change'] ?? null, $cohesion);
+            $cover = $service->reviewed($cover, $draw, $draft, $plan, $bookId, $compare, $this->uiLanguage($data), $changes['change'] ?? null, $cohesion, $volumeNumbers);
             $review = $cover['review'];
         }
         // Every cover drawn is kept in the book's cover history, used or not.

@@ -28,11 +28,11 @@ const TAGS = [
 ];
 const COUNTS = [1, 2, 3, 4];
 
-// The tags, notes, cohesion and counts stay as chosen while the page is open, for one book and for a series.
-const kept = { tags: [], notes: '', versions: 2, sets: 1, cohesion: 'collection' };
+// The tags, notes, cohesion, numbering and counts stay as chosen while the page is open, for one book and for a series.
+const kept = { tags: [], notes: '', versions: 2, sets: 1, cohesion: 'collection', volumeNumbers: false };
 
 export function resetCoverChoices() {
-  Object.assign(kept, { tags: [], notes: '', versions: 2, sets: 1, cohesion: 'collection' });
+  Object.assign(kept, { tags: [], notes: '', versions: 2, sets: 1, cohesion: 'collection', volumeNumbers: false });
   briefs.clear();
   keptScale = '1';
 }

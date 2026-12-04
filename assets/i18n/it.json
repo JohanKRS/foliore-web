@@ -1417,5 +1417,6 @@
   "ai.tagHint.playful": "Racconto visivo spiritoso, leggero e pieno di grazia giocosa.",
   "ai.tagHint.pastel": "Palette morbida e luminosa dai toni pastello, ariosa e distesa.",
   "ai.tagHint.monochrome": "Un solo colore o bianco e nero puro retto da luce, contrasto e forma.",
-  "ai.tagHint.neon": "Bagliori elettrici luminosi e tinte synthwave su ombre notturne profonde."
+  "ai.tagHint.neon": "Bagliori elettrici luminosi e tinte synthwave su ombre notturne profonde.",
+  "aiBatch.volumeNumbers": "Numerare i volumi sulle copertine"
 }

@@ -1417,5 +1417,6 @@
   "ai.tagHint.playful": "机智轻快、富有想象力与童趣魅力的视觉叙事。",
   "ai.tagHint.pastel": "柔和清透的粉彩色调，轻盈明亮而富于温润气息。",
   "ai.tagHint.monochrome": "单一色相或纯粹黑白，依靠光影、反差与造型取胜。",
-  "ai.tagHint.neon": "深邃夜色中跃动的霓虹电光与合成波迷幻色调。"
+  "ai.tagHint.neon": "深邃夜色中跃动的霓虹电光与合成波迷幻色调。",
+  "aiBatch.volumeNumbers": "在封面上标出卷号"
 }

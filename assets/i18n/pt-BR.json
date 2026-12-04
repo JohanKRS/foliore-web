@@ -1417,5 +1417,6 @@
   "ai.tagHint.playful": "Narrativa visual leve, espirituosa e cheia de charme lúdico.",
   "ai.tagHint.pastel": "Paleta suave e luminosa em tons pastel, leve e acolhedora.",
   "ai.tagHint.monochrome": "Uma única cor ou preto e branco puro, apoiado em contraste, luz e forma.",
-  "ai.tagHint.neon": "Brilho elétrico luminoso e acentos synthwave sobre fundos noturnos profundos."
+  "ai.tagHint.neon": "Brilho elétrico luminoso e acentos synthwave sobre fundos noturnos profundos.",
+  "aiBatch.volumeNumbers": "Numerar os volumes nas capas"
 }

@@ -510,7 +510,7 @@ final class AiTest extends TestCase
         $this->assertTrue(str_contains($prompt, 'Style asked for, mixed into one coherent look: retro, mid-century print look with period typefaces and a few flat ink colours; typographic, the lettering itself is the main image.'));
         $this->assertTrue(str_contains($prompt, "Notes from the reader, which come first: Use deep green.\n"));
         $this->assertTrue(str_contains($prompt, "Theme of this version: Minimalist, quiet editorial style.\n"));
-        $this->assertTrue(str_contains($prompt, 'The volume can be identified by its number or by a graphic element'), 'a book of a series');
+        $this->assertTrue(str_contains($prompt, CoverDesign::VOLUME_NUMBERS_ON), 'a book of a series');
         $this->assertFalse(str_contains($prompt, 'Series visual reference'));
 
         $this->now += 5;
@@ -695,13 +695,13 @@ final class AiTest extends TestCase
                     'motif' => 'The slab before Jupiter.'],
             ],
         ];
-        // Default cohesion for cover-plan is collection (same editorial family, distinct compositions & palettes).
+        // Default cohesion for cover-plan is collection and volume numbering is off (volumeMark/volumeText cleared even if model sets them).
         $this->answers[] = ['status' => 200, 'body' => self::answer($planned)];
         $plan = self::body($call('POST', 'ai/cover-plan', ['theme' => ['name' => 'O monólito', 'idea' => 'The black slab in each book\'s sky.'], 'tags' => ['retro', 'editorial'], 'notes' => 'Orange and black.', 'books' => [
             ['id' => $first, 'metadata' => ['title' => '2001: A Space Odyssey', 'authors' => ['Arthur C. Clarke'], 'seriesName' => 'Space Odyssey', 'seriesIndex' => 1], 'brief' => 'Hard SF, 1968.'],
             ['id' => $second, 'metadata' => ['title' => '2010: Odyssey Two', 'authors' => ['Arthur C. Clarke'], 'seriesName' => 'Space Odyssey', 'seriesIndex' => 2]],
         ]]))['plan'];
-        $this->assertSame($planned, $plan);
+        $this->assertSame(array_merge($planned, ['volumeMark' => 'none']), $plan);
         // With the text model chosen for the text, and nothing to search: the books were researched already.
         $request = $this->sent[0];
         $this->assertSame('https://api.openai.com/v1/responses', $request['url']);
@@ -710,16 +710,18 @@ final class AiTest extends TestCase
         $this->assertFalse(isset($request['body']['tools']));
         $this->assertTrue(str_starts_with($request['body']['instructions'], 'You are an acclaimed literary art director planning a curated collection'));
         $input = $request['body']['input'][0]['content'][0]['text'];
-        $this->assertTrue(str_contains($input, "Plan the covers of this set of 2 books, in this order.\nTheme of this set: The black slab in each book's sky.\n"));
+        $this->assertTrue(str_contains($input, "Plan the covers of this set of 2 books, in this order.\nTheme of this set: The black slab in each book's sky.\nVolume numbering: OFF."));
         $this->assertTrue(str_contains($input, "Book 1 (bookId: $first)\nTitle: 2001: A Space Odyssey\n"));
         $this->assertTrue(str_contains($input, "Research brief: Hard SF, 1968.\n\nBook 2 (bookId: $second)"));
         $this->assertTrue(str_contains($input, 'Notes from the reader, which come first: Orange and black.'));
 
         // Collection mode draws the second cover with low input fidelity so composition and palette stay fresh.
         $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(512, 768, [20, 20, 20]))]]])];
-        $model = self::body($call('POST', 'ai/generate-cover', ['id' => $first, 'metadata' => ['title' => '2001: A Space Odyssey', 'seriesName' => 'Space Odyssey'],
-            'theme' => ['name' => 'Um símbolo', 'idea' => 'One central symbol.'], 'tags' => ['retro'], 'plan' => $plan, 'cohesion' => 'collection']))['candidate'];
+        $model = self::body($call('POST', 'ai/generate-cover', ['id' => $first, 'metadata' => ['title' => '2001: A Space Odyssey', 'seriesName' => 'Space Odyssey', 'seriesIndex' => 1],
+            'theme' => ['name' => 'Um símbolo', 'idea' => 'One central symbol.'], 'tags' => ['retro'], 'plan' => $plan, 'cohesion' => 'collection', 'volumeNumbers' => false]))['candidate'];
         $prompt = $this->sent[1]['body']['prompt'];
+        $this->assertTrue(str_contains($prompt, "Series: Space Odyssey\n"), 'no #1 leaked when volume numbering is off');
+        $this->assertTrue(str_contains($prompt, CoverDesign::VOLUME_NUMBERS_OFF));
         $this->assertTrue(str_contains($prompt, "Shelf rhythm across the collection: Moves from cold lunar bone to warm Jovian ochre across the shelf.\n"));
         $this->assertTrue(str_contains($prompt, "Typography, same family and editorial craft on every cover: Title numerals in Futura Bold, 30% of the width, top left; subtitle in Futura Medium.\n"));
         $this->assertTrue(str_contains($prompt, "This cover, exactly as planned:\nTitle as set: 2001:\nSubtitle line: A Space Odyssey\nAuthor line: Arthur C. Clarke\nVolume mark: (none)\nPalette for this cover: #0E1116 deep space, #E8DCC4 lunar bone, #D98A3A signal orange.\nComposition for this cover: Tall vertical slab cropping off the right edge with vast negative space.\nMotif: The slab on the Moon.\n"));
@@ -727,22 +729,25 @@ final class AiTest extends TestCase
         $this->assertFalse(str_contains($prompt, 'Theme of this version'));
         $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(512, 768, [90, 50, 20]))]]])];
         $call('POST', 'ai/generate-cover', ['id' => $second, 'metadata' => ['title' => '2010: Odyssey Two', 'seriesName' => 'Space Odyssey'],
-            'theme' => ['name' => 'Um símbolo', 'idea' => 'One central symbol.'], 'plan' => $plan, 'cohesion' => 'collection', 'model' => ['book' => $first, 'candidate' => $model['id']]]);
+            'theme' => ['name' => 'Um símbolo', 'idea' => 'One central symbol.'], 'plan' => $plan, 'cohesion' => 'collection', 'volumeNumbers' => false, 'model' => ['book' => $first, 'candidate' => $model['id']]]);
         $this->assertSame('https://api.openai.com/v1/images/edits', $this->sent[2]['url']);
         $this->assertSame('low', $this->sent[2]['body']['input_fidelity']);
         $this->assertTrue(str_contains($this->sent[2]['body']['prompt'], "Title as set: 2010:\nSubtitle line: Odyssey Two\n"));
         $this->assertTrue(str_contains($this->sent[2]['body']['prompt'], 'Do NOT copy its composition, framing, silhouette, layout or background colour.'));
         $this->assertFalse(str_contains($this->sent[2]['body']['prompt'], 'Series visual reference'), 'the plan holds what the covers share');
 
-        // Uniform mode uses the locked-layout plan instructions and high input fidelity.
+        // Uniform mode with volume numbering enabled uses locked-layout plan instructions, keeps volumeMark and high input fidelity.
         $this->answers[] = ['status' => 200, 'body' => self::answer($planned)];
-        $call('POST', 'ai/cover-plan', ['cohesion' => 'uniform', 'theme' => ['name' => 'O monólito', 'idea' => 'The black slab.'],
-            'books' => [['id' => $first, 'metadata' => ['title' => '2001: A Space Odyssey', 'authors' => ['Arthur C. Clarke']]]]]);
+        $numberedPlan = self::body($call('POST', 'ai/cover-plan', ['cohesion' => 'uniform', 'volumeNumbers' => true, 'theme' => ['name' => 'O monólito', 'idea' => 'The black slab.'],
+            'books' => [['id' => $first, 'metadata' => ['title' => '2001: A Space Odyssey', 'authors' => ['Arthur C. Clarke']]]]]))['plan'];
+        $this->assertSame('The year in the title.', $numberedPlan['volumeMark']);
         $this->assertTrue(str_starts_with($this->sent[3]['body']['instructions'], 'You are the art director of a book series\' covers.'));
+        $this->assertTrue(str_contains($this->sent[3]['body']['input'][0]['content'][0]['text'], 'Volume numbering: ON.'));
         $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(512, 768, [90, 50, 20]))]]])];
-        $call('POST', 'ai/generate-cover', ['id' => $second, 'metadata' => ['title' => '2010: Odyssey Two', 'seriesName' => 'Space Odyssey'],
-            'theme' => ['name' => 'Um símbolo', 'idea' => 'One central symbol.'], 'plan' => $plan, 'cohesion' => 'uniform', 'model' => ['book' => $first, 'candidate' => $model['id']]]);
+        $call('POST', 'ai/generate-cover', ['id' => $second, 'metadata' => ['title' => '2010: Odyssey Two', 'seriesName' => 'Space Odyssey', 'seriesIndex' => 2],
+            'theme' => ['name' => 'Um símbolo', 'idea' => 'One central symbol.'], 'plan' => $numberedPlan, 'cohesion' => 'uniform', 'volumeNumbers' => true, 'model' => ['book' => $first, 'candidate' => $model['id']]]);
         $this->assertSame('high', $this->sent[4]['body']['input_fidelity']);
+        $this->assertTrue(str_contains($this->sent[4]['body']['prompt'], "Series: Space Odyssey #2\n"));
         $this->assertTrue(str_contains($this->sent[4]['body']['prompt'], 'Typography, identical on every cover:'));
         $this->assertTrue(str_contains($this->sent[4]['body']['prompt'], 'in exactly the same typefaces, weights, sizes, case, letter-spacing, colours and places'));
 
@@ -1768,12 +1773,14 @@ final class AiTest extends TestCase
         $conversation = self::body($call('POST', 'ai/conversations/act', ['kind' => 'series-covers', 'bookIds' => [$first, $second], 'action' => 'generate',
             'books' => $books, 'titles' => ['O Mapa (Mapas #1)', 'O Mar (Mapas #2)'], 'sets' => 1, 'uiLanguage' => 'pt-BR']))['conversation'];
         $set = $conversation['view']['sets'][0];
-        $this->assertSame(['idle', 1, 'collection', 'Ilhas', 'done', 'done'], [$conversation['status'], $set['number'], $set['cohesion'], $set['theme']['name'], $set['tiles'][$first]['state'], $set['tiles'][$second]['state']]);
+        $this->assertSame(['idle', 1, 'collection', false, 'Ilhas', 'done', 'done'], [$conversation['status'], $set['number'], $set['cohesion'], $set['volumeNumbers'], $set['theme']['name'], $set['tiles'][$first]['state'], $set['tiles'][$second]['state']]);
         $this->assertSame([], $this->answers);
         $this->assertSame('https://api.openai.com/v1/images/edits', $this->sent[6]['url'], 'the second cover is drawn from the first');
         $this->assertSame('low', $this->sent[6]['body']['input_fidelity'], 'collection mode keeps typographic voice without cloning layout');
         $this->assertTrue(str_contains($this->sent[6]['body']['prompt'], 'The sea.'), 'with the set\'s plan');
+        $this->assertTrue(str_contains($this->sent[6]['body']['prompt'], "Volume mark: (none)\n"), 'volume marks are stripped when volumeNumbers is off');
         $this->assertTrue(str_contains($this->sent[7]['body']['input'][0]['content'][0]['text'], 'Cohesion mode: collection'), 'review respects collection cohesion');
+        $this->assertTrue(str_contains($this->sent[7]['body']['input'][0]['content'][2]['text'], 'No volume numbers, Roman numerals'), 'review checks against unrequested volume numbers');
         $this->assertSame([['kind' => 'sets', 'key' => 'r1', 'keys' => ['s1'], 'first' => true]], $conversation['view']['chat']['log']);
 
         // The covers used are kept as applied, book by book; a cover not of the conversation is not.
