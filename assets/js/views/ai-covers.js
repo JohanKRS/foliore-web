@@ -30,7 +30,7 @@ const COUNTS = [1, 2, 3, 4];
 
 // The counts, cohesion and numbering stay as chosen while the page is open, for one book and for a series. The tags
 // and the notes start empty each time covers are opened, and again when a conversation is started over.
-const DEFAULT_CHOICES = { versions: 2, sets: 1, cohesion: 'collection', volumeNumbers: false };
+const DEFAULT_CHOICES = { versions: 1, sets: 1, cohesion: 'collection', volumeNumbers: false };
 const kept = { ...DEFAULT_CHOICES };
 export const NO_STYLE = { tags: [], notes: '' };
 
@@ -193,7 +193,8 @@ function useBalancedRows(row, key) {
 }
 
 export function CoverStyle({ id, choices, onChange, disabled, pasted = null }) {
-  const [open, setOpen] = useState(true);
+  // Folded at first: the AI chooses the look until tags or notes are given.
+  const [open, setOpen] = useState(false);
   const [tip, setTip] = useState(null);
   const [lastTag, setLastTag] = useState(null);
   const bodyRef = useRef(null);
@@ -267,11 +268,11 @@ export function CoverStyle({ id, choices, onChange, disabled, pasted = null }) {
     </section>`;
 }
 
-/** How many versions, or series sets, to draw at once. */
-export function CountPicker({ name, label, value, onChange, disabled }) {
+/** How many versions, or series sets, to draw at once; after, a choice on their line. */
+export function CountPicker({ name, label, value, onChange, disabled, after = null }) {
   return html`
     <div class="cover-count">
-      <${ChoiceGroup} name=${name} label=${label} value=${value} disabled=${disabled} onChange=${onChange}
+      <${ChoiceGroup} name=${name} label=${label} value=${value} disabled=${disabled} onChange=${onChange} after=${after}
         options=${COUNTS.map((count) => ({ value: count, label: String(count) }))} />
       <span class="ai-ratio">${t('ai.aspectRatio')}</span>
     </div>`;
@@ -290,7 +291,7 @@ export function useSeriesReferences(ids, seriesName) {
 export function SeriesReferences({ references, disabled }) {
   return html`
     <${LibraryPicks} picks=${references} max=${MAX_REFERENCES} disabled=${disabled} title=${t('ai.referencesHeading')}
-      chosenText=${t('ai.referencesChosen', { count: references.chosen.length })} />`;
+      hint=${t('ai.referencesHint')} chosenText=${t('ai.referencesChosen', { count: references.chosen.length })} />`;
 }
 
 // The resolution an improved cover is drawn at stays as chosen while the page is open.
@@ -819,8 +820,8 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
               selected=${selected.find === candidate.id} onSelect=${() => choose('find', candidate.id)} onZoom=${() => openZoom(candidate.id)} />`)}
         </div>`}
 
-      <${AiDataNotice} kind=${mode === 'find' ? 'find' : mode === 'enhance' ? 'image' : 'cover'} />
       <div class="actions">
+        <${AiDataNotice} compact kind=${mode === 'find' ? 'find' : mode === 'enhance' ? 'image' : 'cover'} />
         ${mode === 'find' && html`
           <button type="button" class="button" disabled=${working} onClick=${find}>
             <span class="icon icon-auto-awesome" aria-hidden="true"></span>

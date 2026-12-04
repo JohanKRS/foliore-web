@@ -927,16 +927,16 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
           options=${[
             { value: 'collection', label: t('aiBatch.cohesionCollection') },
             { value: 'uniform', label: t('aiBatch.cohesionUniform') },
-          ]} />
-        <p class="hint">${t(choices.cohesion === 'uniform' ? 'aiBatch.cohesionUniformHint' : 'aiBatch.cohesionCollectionHint')}</p>
+          ]}
+          after=${html`<p class="hint">${t(choices.cohesion === 'uniform' ? 'aiBatch.cohesionUniformHint' : 'aiBatch.cohesionCollectionHint')}</p>`} />
       </div>
       <${CountPicker} name="cover-sets" label=${t('aiBatch.setsLabel')} value=${choices.sets} disabled=${working}
-        onChange=${(count) => change({ sets: count })} />
-      <label class="check-row cover-follow">
-        <input type="checkbox" checked=${choices.volumeNumbers} disabled=${working}
-          onChange=${(event) => change({ volumeNumbers: event.currentTarget.checked })} />
-        <span>${t('aiBatch.volumeNumbers')}</span>
-      </label>
+        onChange=${(count) => change({ sets: count })} after=${html`
+          <label class="check-row cover-follow cover-numbers">
+            <input type="checkbox" checked=${choices.volumeNumbers} disabled=${working}
+              onChange=${(event) => change({ volumeNumbers: event.currentTarget.checked })} />
+            <span>${t('aiBatch.volumeNumbers')}</span>
+          </label>`} />
 
       ${sets.length > 0 && html`
         <div class="cover-sets" role="radiogroup" aria-label=${t('aiBatch.setsLabel')}>
@@ -974,8 +974,8 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
           })}
         </div>`}
 
-      <${AiDataNotice} kind="cover" />
       <div class="actions">
+        <${AiDataNotice} compact kind="cover" />
         ${sets.length > 0 && !working && failed && html`
           <button type="button" class="button" onClick=${retryFailed}>${t('aiBatch.retryFailed')}</button>`}
         <button type="button" class="button" disabled=${working || pasted.working} onClick=${generate}>

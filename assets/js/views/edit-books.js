@@ -575,7 +575,6 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
       ${ai.error && html`<${AiError} error=${ai.error} />`}
       <${StylePicks} picks=${styles} disabled=${ai.working || working} />
       <${MetadataNotes} id="edit-ai-notes" value=${notes} onChange=${setNotes} disabled=${ai.working || working} />
-      <${AiDataNotice} />
       <div class="actions">
         ${!ai.working && missing.length > 0 && html`
           <button type="button" class="button" disabled=${working} onClick=${() => ai.generate(missing)}>${t('aiBatch.retryMissing')}</button>`}
@@ -627,6 +626,7 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
           onClick=${() => setLookup(true)}>
           <span class="icon icon-search" aria-hidden="true"></span>${t('lookup.button')}
         </button>`}
+      ${aiReady && html`<${AiDataNotice} compact />`}
       <button type="button" class="button" disabled=${working} onClick=${close}>${t('action.cancel')}</button>
       <button type="button" class="button primary" disabled=${working || !ready || toSave.length === 0}
         onClick=${async () => { const count = toSave.length; if (await save()) onSaved(count); }}>
