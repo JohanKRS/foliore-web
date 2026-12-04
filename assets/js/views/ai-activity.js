@@ -16,6 +16,7 @@ export const KIND_LABELS = {
   metadata: 'conversations.kindMetadata',
   batch: 'conversations.kindBatch',
   reader: 'conversations.kindReader',
+  edit: 'conversations.kindEdit',
 };
 
 /** The books of a conversation that are still in the library. */
@@ -24,7 +25,7 @@ export const booksOf = (conversation, byId) => conversation.bookIds.map((id) => 
 /** What a conversation is about: the book's title, or the series and how many books. */
 export function titleOf(conversation, byId) {
   const books = booksOf(conversation, byId);
-  if (conversation.kind === 'covers' || conversation.kind === 'metadata' || conversation.kind === 'reader') {
+  if (conversation.kind === 'covers' || conversation.kind === 'metadata' || conversation.kind === 'reader' || conversation.bookIds.length === 1) {
     return books[0] ? books[0].title : t('conversations.bookGone');
   }
   const count = t('conversations.books', { count: conversation.bookIds.length });

@@ -6,14 +6,16 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ### Added
 
+- **Edit: a book's details and covers in one dialog, with one conversation.** Edit, on one book or several, from the library or from a book's page, has two screens. **Data** has every field of each book, typed by hand or filled in by the AI in the same fields: what the AI set is marked ✦ until it is changed by hand, and with several books the fields to set on all of them at once are there too. **Covers** has each book's cover, to change by hand or see its history, and the covers the AI finds, draws or improves (**Find**, **Generate** and **Improve** on one book, sets on a series). With an OpenAI key, one conversation runs beside both screens (a tab on a phone), and a message goes to the screen in sight. On one book, **Search metadata** looks in the open catalogues, as on its page before.
+- **Each book is researched on the web once.** The research the AI does to fill in a book's details is the one its covers are drawn from, and the other way round, in the same conversation and in the next ones.
 - **Start a conversation about covers over.** The new-conversation button beside the conversation's close button (beside the dialog's own on a phone), in a book's AI covers and in a series' covers from Edit, goes back to empty options: the next covers start from a new research of the book, or of every book of the series, new themes and new sets. The conversation before stays on the Conversations page, with its covers and sets.
 
 ### Changed
 
 - **Edit, Kindle and Share end the selection.** Once one of them is used on the books chosen in the library, the books are no longer selected. **Read** and **Not read** still keep them chosen, so they can be marked back. Books Kindle could not send are listed in its report instead of staying selected.
 - **AI covers open with the style tags, the notes and the library's covers unchosen** each time, and again after starting over; the number of versions or sets, the visual unity and the volume numbering stay as chosen.
-- **Edit on several books is one dialog.** A switch at its top goes between **Manual** (the fields typed by hand), **Fill in** and **Covers** with the AI, without the screen in between; what is typed or chosen in one stays while another is in sight, and the next Edit opens where the last one was left. On a computer the fields have the books chosen beside them, with the series and number each one gets.
-- **Edit on one book opens its page, editing.** With one book chosen the library says **Edit** instead of **Edit together**, and it opens the book's own editing, with **Find**, **Generate** and **Improve** for its covers.
+- **A book's page shows its details, and Edit changes them.** **Edit** beside the metadata, and the pencil beside **About this book**, open the Edit dialog on the book; its conversations open on the book's page. With one book chosen the library says **Edit** instead of **Edit together**.
+- **The AI's About is longer:** two paragraphs, three at most when the book has that much to say, instead of a single short one.
 
 ## [0.18.0] - 2026-12-04
 

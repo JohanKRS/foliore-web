@@ -11,8 +11,8 @@ import { KIND_LABELS, Line, Thumbs, canOpen, openFrom, timeOf, titleOf } from '.
 
 const FILTERS = [
   { key: 'all', label: 'conversations.filterAll', kinds: null },
-  { key: 'covers', label: 'conversations.filterCovers', kinds: ['covers', 'series-covers'] },
-  { key: 'metadata', label: 'conversations.filterMetadata', kinds: ['metadata', 'batch'] },
+  { key: 'covers', label: 'conversations.filterCovers', kinds: ['covers', 'series-covers', 'edit'] },
+  { key: 'metadata', label: 'conversations.filterMetadata', kinds: ['metadata', 'batch', 'edit'] },
   { key: 'reader', label: 'conversations.filterReader', kinds: ['reader'] },
 ];
 

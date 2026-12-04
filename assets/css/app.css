@@ -5583,11 +5583,6 @@ a.tile.away .tile-text {
   gap: 0.5rem 1rem;
 }
 
-/* Opened to edit from the library: in sight below the bar on top. */
-.book-section.metadata {
-  scroll-margin-top: calc(72px + var(--safe-top));
-}
-
 .book-section.metadata .section-head {
   min-height: 60px;
 }
@@ -8020,43 +8015,310 @@ a.tile.away .tile-text {
   }
 }
 
-/* Edit on many books (batch.js): the switch between the fields and the AI's two ways, on top. */
+/* Edit (edit-books.js): the books' data and covers in one dialog, the conversation beside. */
 
-.batch-ways .source-switch {
-  margin-bottom: 1.25rem;
+.edit-tabs .source-switch {
+  margin-bottom: 1.1rem;
 }
 
-.batch-ways .button .icon {
+.edit-tabs .button .icon {
   width: 18px;
   height: 18px;
 }
 
-/* On a computer, with the AI there: the fields in two columns, the books chosen where the conversation is in the other ways. */
-@media (min-width: 1024px) {
-  .dialog.batch-fields form {
-    display: grid;
+.chat-tabs.three {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.edit-card .cover-style-toggle .icon-auto-awesome,
+.edit-card .cover-style-toggle .icon-select-all {
+  color: var(--primary);
+}
+
+.edit-card-body {
+  padding: 0 0 0.85rem;
+}
+
+.edit-card-body .series-references {
+  margin-top: 0.25rem;
+}
+
+.edit-card-body .actions {
+  margin-top: 0.75rem;
+}
+
+/* On every book: three fields a row, two on a phone. */
+.edit-all {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.25rem 1rem;
+}
+
+.edit-all .field {
+  margin-bottom: 0.5rem;
+}
+
+@media (max-width: 1023px) {
+  .edit-all {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: start;
-    column-gap: 1.25rem;
   }
 
-  .dialog.batch-fields form > :not(.field) {
-    grid-column: 1 / -1;
-  }
-
-  .dialog.batch-fields form > .field.wide {
+  .edit-all .field.wide {
     grid-column: 1 / -1;
   }
 }
 
-.batch-aside-books {
-  flex: 1;
-  min-height: 0;
+/* Each book: a card that opens to its fields. */
+.edit-books {
+  display: grid;
+  gap: 10px;
   margin: 0;
-  padding: 10px 18px 16px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  padding: 0;
   list-style: none;
+}
+
+.edit-book {
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  border-radius: 10px;
+  scroll-margin-top: 64px;
+}
+
+.edit-book.invalid {
+  border-color: var(--danger);
+}
+
+.edit-book-head {
+  display: grid;
+  grid-template-columns: 2.6rem minmax(0, 1fr) auto auto;
+  gap: 0.85rem;
+  align-items: center;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.edit-book-head .batch-book-cover .cover {
+  display: block;
+  width: 2.6rem;
+}
+
+.edit-book-text {
+  display: grid;
+  min-width: 0;
+}
+
+.edit-book-title {
+  font-family: var(--serif);
+  font-size: 1.2rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.edit-book-line {
+  margin-top: 2px;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.edit-book-ai {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--warning-bg);
+  color: var(--brass-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.edit-book-ai .icon,
+.ai-mark .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.edit-book-head > .icon:last-child {
+  width: 22px;
+  height: 22px;
+  color: var(--muted);
+}
+
+.edit-book-error {
+  margin: -4px 12px 10px;
+}
+
+.edit-book-body {
+  padding: 4px 14px 14px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+}
+
+.edit-book-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 22px;
+  padding-top: 12px;
+}
+
+.edit-one .edit-book-grid {
+  grid-template-columns: minmax(0, 1fr);
+  padding-top: 4px;
+}
+
+.edit-field.full {
+  grid-column: 1 / -1;
+}
+
+/* One book's catalogue lookup stands apart from Cancel and Save: at the start of their row, or over it on a phone. */
+.edit-dialog .actions .lookup-start {
+  margin-inline-end: auto;
+}
+
+@media (max-width: 640px) {
+  .edit-dialog .actions.end > .button.lookup-start {
+    flex: 1 0 100%;
+    margin-inline-end: 0;
+  }
+
+  .edit-dialog .actions.end > .button.lookup-start ~ .button {
+    flex: 1 1 0;
+  }
+}
+
+.edit-book-grid .meta-row {
+  grid-template-columns: 28px 92px minmax(0, 1fr);
+}
+
+.edit-one .meta-row {
+  grid-template-columns: 36px 120px minmax(0, 1fr);
+}
+
+.edit-book-grid .meta-row:has(textarea) {
+  align-items: start;
+}
+
+.edit-book-grid .meta-row:has(textarea) > .icon,
+.edit-book-grid .meta-row:has(textarea) > label {
+  margin-top: 12px;
+}
+
+.edit-field .meta-input {
+  position: relative;
+}
+
+.edit-field .meta-input input,
+.edit-field .meta-input textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* What the AI set, until it is changed by hand: a warm field with a ✦. */
+.edit-field.ai-filled input,
+.edit-field.ai-filled textarea {
+  padding-right: 34px;
+  border-color: color-mix(in srgb, var(--brass) 55%, transparent);
+  background: color-mix(in srgb, var(--warning-bg) 75%, var(--bg));
+}
+
+.ai-mark {
+  position: absolute;
+  top: 16px;
+  right: 11px;
+  display: inline-flex;
+  color: var(--brass-ink);
+  pointer-events: none;
+}
+
+@media (max-width: 1023px) {
+  .edit-book-grid,
+  .edit-one .edit-book-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .edit-book-grid .meta-row,
+  .edit-one .meta-row {
+    grid-template-columns: 28px 84px minmax(0, 1fr);
+  }
+
+  .edit-book-head {
+    grid-template-columns: 2.6rem minmax(0, 1fr) auto;
+  }
+
+  .edit-book-head .edit-book-ai {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: start;
+    margin-top: -4px;
+  }
+
+  .edit-book-head > .icon:last-child {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+  }
+}
+
+/* The covers as they are, each changed by hand or gone back to in its history. */
+.lookup-label.first {
+  margin-top: 0;
+}
+
+.current-covers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin: 0 0 0.75rem;
+}
+
+.current-cover {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  width: 120px;
+}
+
+.current-cover .cover {
+  display: block;
+  width: 120px;
+  border-radius: 4px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+}
+
+.current-cover .cover.placeholder {
+  aspect-ratio: 2 / 3;
+  padding: 10%;
+}
+
+.current-cover-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.current-cover-actions {
+  display: flex;
+  gap: 2px;
+  margin-left: -8px;
+}
+
+.one-cover {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+  margin-bottom: 1rem;
+}
+
+.one-cover .current-cover-actions {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
 }
 
 /* Editar em lote with the AI (ai-batch.js) */

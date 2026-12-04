@@ -23,21 +23,6 @@ const loading = new Map();
 let earlyList = null;
 let earlyRead = null;
 
-// The book whose page opens next with its details being edited: Edit in the library with one book chosen.
-let editing = null;
-
-/** The page of this book, opened next, starts editing. */
-export function editOnOpen(id) {
-  editing = id;
-}
-
-/** Whether the book's page opens editing; asked once, by the page. */
-export function opensEditing(id) {
-  const yes = editing === id;
-  editing = null;
-  return yes;
-}
-
 /** The library's list as it last arrived: each book's line, for its page to show at once. */
 export function rememberSummaries(books) {
   summaries = new Map((books || []).map((book) => [book.id, book]));

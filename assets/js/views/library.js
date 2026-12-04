@@ -3,7 +3,7 @@ import { api } from '../api.js';
 import { errorText, language, t } from '../i18n.js';
 import { authorsLabel, coverUrl, placeholderTone, seriesLabel } from '../format.js';
 import { Notice } from './common.js';
-import { BatchDialog } from './batch.js';
+import { EditDialog } from './edit-books.js';
 import { AiBatchFillDialog, AiSeriesCoversDialog } from './ai-batch.js';
 import { useOpening } from '../conversations.js';
 import { useAiStatus } from './ai.js';
@@ -15,7 +15,7 @@ import { KindleBatchDialog, KindleProgress, KindleResult, kindleFailure } from '
 import { PublicDomainLinks } from './public-domain.js';
 import { SHARE_MAX_BOOKS, ShareFlow } from './share.js';
 import { pageReady } from '../transition.js';
-import { FINISHED, editOnOpen, isFinished, isReread, markFinished, prefetchDetails } from '../books.js';
+import { FINISHED, isFinished, isReread, markFinished, prefetchDetails } from '../books.js';
 import { dialogOpen, shortcut, typing, usingKeyboard } from '../keys.js';
 
 // The library's display options are kept in this browser, like the app keeps them on the phone.
@@ -732,7 +732,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
   const [sharing, setSharing] = useState(null);
   const ai = useAiStatus();
   const wide = useWide();
-  useOpening((conversation) => conversation.kind === 'series-covers' || conversation.kind === 'batch', setReopened);
+  useOpening((conversation) => ['series-covers', 'batch', 'edit'].includes(conversation.kind), setReopened);
   // Without a connection, the books not kept in this browser are shown faded: they do not open.
   const online = useOnline();
   const kept = useKeptIds(!online);
@@ -1065,16 +1065,16 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
     endBatch();
   }
 
-  /** Edit on the books chosen; the choosing ends behind it. One book opens its page, editing. */
+  /** What the Edit dialog does as it closes: the library shows what was saved, or goes to a cover's history. */
+  const editHandlers = (close) => ({
+    onSaved: async (count) => { close(); await onReload(); setNotice(t('batch.done', { count })); },
+    onClose: async (changed) => { close(); if (changed) await onReload(); },
+    onLeave: (href) => { close(); location.hash = href; },
+  });
+
+  /** Edit on the books chosen, one or more; the choosing ends behind it. */
   function editSelected() {
-    if (selectedIds.length === 1) {
-      const id = selectedIds[0];
-      endBatch();
-      prefetchDetails(id);
-      editOnOpen(id);
-      location.hash = `#/book/${encodeURIComponent(id)}`;
-      return;
-    }
+    selectedIds.forEach(prefetchDetails);
     setDialog({ kind: 'edit', ids: selectedIds });
     endBatch();
   }
@@ -1200,8 +1200,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
       ${dialog && dialog.kind === 'edit' && (() => {
         const chosen = dialog.ids.map((id) => byId.get(id)).filter(Boolean);
         if (!chosen.length) return null;
-        const done = (message) => async (count) => { setDialog(null); await onReload(); setNotice(t(message, { count })); };
-        return html`<${BatchDialog} books=${chosen} aiReady=${Boolean(ai && ai.hasApiKey)} onClose=${() => setDialog(null)} onDone=${done} />`;
+        return html`<${EditDialog} books=${chosen} aiReady=${Boolean(ai && ai.hasApiKey)} ...${editHandlers(() => setDialog(null))} />`;
       })()}
       ${reopened && books && (() => {
         const byId = new Map(books.map((book) => [book.id, book]));
@@ -1209,6 +1208,9 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner 
         if (!chosen.length) return null;
         const close = () => setReopened(null);
         const done = (message) => async (count) => { close(); await onReload(); setNotice(t(message, { count })); };
+        if (reopened.kind === 'edit') {
+          return html`<${EditDialog} key=${reopened.id} books=${chosen} aiReady=${true} conversationId=${reopened.id} ...${editHandlers(close)} />`;
+        }
         return reopened.kind === 'batch'
           ? html`<${AiBatchFillDialog} key=${reopened.id} books=${chosen} conversationId=${reopened.id} onClose=${close} onDone=${done('batch.done')} />`
           : html`<${AiSeriesCoversDialog} key=${reopened.id} books=${chosen} conversationId=${reopened.id} onClose=${close} onDone=${done('aiBatch.coversDone')} />`;

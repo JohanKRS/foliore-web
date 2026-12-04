@@ -29,14 +29,14 @@ const fold = (text) => String(text || '').normalize('NFD').replace(/\p{M}+/gu, '
 const authorKey = (name) => fold(name).split(/[^\p{L}\p{N}]+/u).filter((word) => word.length > 1).sort().join(' ');
 
 /** Whether a book of the library chosen as the style is of this book's series, or by one of its authors. */
-function sharesSet(reference, book) {
+export function sharesSet(reference, book) {
   if (fold(reference.seriesName) && fold(reference.seriesName) === fold(book.seriesName)) return true;
   const authors = new Set((book.authors || []).map(authorKey).filter(Boolean));
   return (reference.authors || []).some((author) => authors.has(authorKey(author)));
 }
 
 /** Which set a book belongs to for the AI: its series, or else its first author. */
-function setKey(book) {
+export function setKey(book) {
   if (fold(book.seriesName)) return `series:${fold(book.seriesName)}`;
   if (fold((book.authors || [])[0])) return `author:${fold(book.authors[0])}`;
   return `book:${book.id}`;
@@ -75,7 +75,7 @@ export function fillOrder(books) {
 }
 
 /** The preview as the metadata books/update takes. */
-function metadataOf(preview) {
+export function metadataOf(preview) {
   return {
     title: preview.title,
     subtitle: preview.subtitle,
@@ -94,7 +94,7 @@ function metadataOf(preview) {
 }
 
 /** The fields whose shown value the preview changes. */
-function changedFields(current, preview) {
+export function changedFields(current, preview) {
   return PREVIEW_ROWS.filter(([, value]) => (value(current) || '') !== (value(preview) || '')).map(([field]) => field);
 }
 
@@ -636,14 +636,15 @@ function SetPrompt({ entry, books, conversationId }) {
  * drawn as a new set, a change to some of its covers draws those again in
  * their set. The person keeps one set, with the covers they leave ticked.
  */
-export function AiSeriesCoversDialog({ books, conversationId = null, title = null, switcher = null, hidden = false, onDone, onClose }) {
+export function AiSeriesCoversDialog({ books, conversationId = null, title = null, switcher = null, hidden = false, embed = null, onDone, onClose }) {
   const [choices, change] = useCoverChoices();
   const pasted = usePasted();
   const chatPasted = usePasted();
   const sorted = useMemo(() => inSets(books), []);
   const sortedById = useMemo(() => new Map(sorted.map((book) => [book.id, book])), [sorted]);
   // The sets and the conversation are kept on the server, which plans, draws and answers while the dialog is closed.
-  const { conversation: kept, view, act, restart, loading } = useConversation('series-covers', sorted.map((book) => book.id), { id: conversationId });
+  const own = useConversation('series-covers', sorted.map((book) => book.id), { id: conversationId, off: Boolean(embed) });
+  const { conversation: kept, view, act, restart, loading } = embed ? embed.conversation : own;
   // The books in the order the conversation began with: its first book is every set's model.
   const ordered = useMemo(() => (view ? view.bookIds.map((id) => sortedById.get(id)).filter(Boolean) : sorted), [view?.bookIds, sorted, sortedById]);
   const first = ordered[0];
@@ -658,7 +659,8 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
   const [left, setLeft] = useState(() => new Set());
   const [saving, setSaving] = useState(null);
   const [error, setError] = useState(null);
-  const [message, setMessage] = useState('');
+  const [ownMessage, setOwnMessage] = useState('');
+  const [message, setMessage] = embed ? [embed.draft, embed.setDraft] : [ownMessage, setOwnMessage];
   const [sendError, setSendError] = useState(null);
   const [tab, setTab] = useState('main');
   const [unread, setUnread] = useState(0);
@@ -671,12 +673,16 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
   // What the AI is doing on the server, or the covers being saved here.
   const busy = saving || (view ? view.busy : null);
 
-  const titles = ordered.map((book) => [book.title, choices.volumeNumbers && seriesLabel(book) ? `(${seriesLabel(book)})` : null].filter(Boolean).join(' '));
+  const titles = ordered.map((listed) => {
+    const book = embed ? { ...listed, ...embed.metadataOf(listed.id) } : listed;
+    return [book.title, choices.volumeNumbers && seriesLabel(book) ? `(${seriesLabel(book)})` : null].filter(Boolean).join(' ');
+  });
   const draftOf = (book) => {
     if (!drafts.current.has(book.id)) drafts.current.set(book.id, coverDraft(book));
     return drafts.current.get(book.id);
   };
-  const details = async () => Promise.all(ordered.map(async (book) => ({ id: book.id, metadata: await draftOf(book) })));
+  // In the Edit dialog, the details as they are in its fields, saved or not.
+  const details = async () => Promise.all(ordered.map(async (book) => ({ id: book.id, metadata: embed ? embed.metadataOf(book.id) : await draftOf(book) })));
   const showTab = (key) => {
     setTab(key);
     if (key === 'chat') setUnread(0);
@@ -756,10 +762,10 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
   }
 
   /** New sets from the options, before the ones drawn; the conversation shows them too. */
-  async function generate() {
+  async function generate(asked = {}) {
     await send('generate', {
       books: await details(), titles, sets: choices.sets, cohesion: choices.cohesion, volumeNumbers: choices.volumeNumbers,
-      ...styleOf(choices, pasted), picked: references.chosen,
+      ...styleOf(choices, pasted), picked: references.chosen, ...asked,
     });
   }
 
@@ -773,12 +779,19 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
 
   /** A message to the AI: what it asks to draw is drawn as new sets, or as some covers again in their set. */
   async function ask(text) {
+    // Before the first sets, in the Edit dialog's one conversation: what is written is what they are drawn with.
+    if (!chat) {
+      setMessage('');
+      change({ notes: text });
+      await generate({ notes: text });
+      return;
+    }
     const images = chatPasted.take();
     setMessage('');
     setSendError(null);
     try {
       await act('ask', {
-        text, images, titles, cohesion: choices.cohesion, volumeNumbers: choices.volumeNumbers,
+        text, images, titles, cohesion: choices.cohesion, volumeNumbers: choices.volumeNumbers, books: embed ? await details() : undefined,
         style: styleOf(choices, pasted), picked: references.chosen,
       });
     } catch (failure) {
@@ -823,6 +836,7 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
         rememberDetails(result.book);
         saved.current += 1;
         used[toUse[index].id] = candidate.id;
+        if (embed) embed.onUsed(result.book);
       } catch (failure) {
         await keep();
         if (!alive.current) return;
@@ -832,6 +846,11 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
       }
     }
     await keep();
+    // In the Edit dialog the covers stay in sight, as used.
+    if (embed) {
+      if (alive.current) setSaving(null);
+      return;
+    }
     onDone(saved.current);
   }
 
@@ -851,15 +870,15 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
   const openZoom = (id) => setZoom({ start: Math.max(0, zoomItems.findIndex((item) => item.id === id)) });
 
   // The conversation is beside the covers on a computer, and a tab on a phone once there is one.
-  const withChat = beside || chat !== null;
+  const withChat = !embed && (beside || chat !== null);
   const onChatTab = withChat && !beside && tab === 'chat';
   const byKey = new Map(sets.map((entry) => [entry.key, entry]));
   const messages = [];
   for (const entry of chat ? chat.log : []) {
     if (entry.kind === 'user') {
-      messages.push({ who: 'me', key: entry.key, content: myMessage(entry) });
+      messages.push({ who: 'me', key: entry.key, at: entry.at, content: myMessage(entry) });
     } else if (entry.kind === 'assistant') {
-      messages.push({ who: 'ai', key: entry.key, content: [html`<p>${entry.text}</p>`] });
+      messages.push({ who: 'ai', key: entry.key, at: entry.at, content: [html`<p>${entry.text}</p>`] });
     } else {
       const round = entry.keys.map((key) => byKey.get(key)).filter(Boolean);
       const cards = html`<${ChatSets} sets=${round} books=${ordered} onZoom=${openZoom} />`;
@@ -867,7 +886,7 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
         const last = messages[messages.length - 1];
         last.content = [...last.content, cards];
       } else {
-        messages.push({ who: 'ai', key: entry.key,
+        messages.push({ who: 'ai', key: entry.key, at: entry.at,
           content: [html`<p>${t(entry.first ? 'aiBatch.chatDrewSets' : 'aiBatch.chatDrewMoreSets', { count: round.length })}</p>`, cards] });
       }
     }
@@ -880,15 +899,18 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
       draft=${message} onDraft=${setMessage} onSend=${ask} onClose=${saving ? null : close} pasted=${chatPasted} open=${chat !== null}
       busy=${stoppable} onStop=${stop} />`;
 
-  if (hidden) return null;
-  return html`
-    <${Dialog} title=${title || t('aiBatch.coversTitle', { count: books.length })} onClose=${saving ? () => {} : close} dismissable=${false}
-      actions=${beside ? null : fresh}
-      className=${`wide ai-cover-dialog ai-batch-dialog ${withChat && beside ? 'with-chat' : ''} ${onChatTab ? 'chat-open' : ''}`}
-      aside=${withChat && beside ? conversation : null}>
-      ${switcher && switcher(Boolean(saving))}
-      ${withChat && !beside && html`<${ChatTabs} value=${tab} onChange=${showTab} firstLabel=${t('ai.chatTabCovers')} unread=${unread} />`}
-      ${onChatTab ? conversation : html`
+  // In the Edit dialog, the one conversation there shows this one's messages, and its box writes here.
+  useEffect(() => {
+    if (!embed) return;
+    embed.hub.parts.covers = {
+      messages, sending: busy === 'chat', canSend: chat !== null ? !working || stoppable : !working && !pasted.working,
+      placeholder: t('ai.chatPlaceholder'), error: sendError || asError(view && view.chatError), onSend: ask, pasted: chatPasted,
+      busy: stoppable, started: sets.length > 0 || chat !== null, working, reset: startOver,
+    };
+    embed.hub.notify();
+  });
+
+  const body = html`
       ${busy?.research !== undefined && html`
         <${AiWorking} label=${t('aiBatch.researching', { done: busy.research, total: busy.total })} />`}
       ${busy?.themes && html`<${AiWorking} label=${t('ai.choosingThemes')} />`}
@@ -964,7 +986,8 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
           ${toUse.length ? t('aiBatch.useCovers', { count: toUse.length })
             : setApplied ? html`<span class="icon icon-check" aria-hidden="true"></span>${t('aiBatch.coversApplied')}` : t('ai.useCover')}
         </button>
-      </div>`}
+      </div>`;
+  const zoomed = html`
       ${zoom && zoomItems.length > 0 && html`
         <${Lightbox} items=${zoomItems} start=${zoom.start} selected=${null} onClose=${() => setZoom(null)}
           onPick=${working ? undefined : (id) => {
@@ -976,5 +999,17 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
             // Chosen from the conversation on a phone: the covers, with Use covers, come back in sight.
             if (onChatTab) showTab('main');
           }} />`}
+`;
+  if (embed) return embed.hidden ? null : html`${body}${zoomed}`;
+  if (hidden) return null;
+  return html`
+    <${Dialog} title=${title || t('aiBatch.coversTitle', { count: books.length })} onClose=${saving ? () => {} : close} dismissable=${false}
+      actions=${beside ? null : fresh}
+      className=${`wide ai-cover-dialog ai-batch-dialog ${withChat && beside ? 'with-chat' : ''} ${onChatTab ? 'chat-open' : ''}`}
+      aside=${withChat && beside ? conversation : null}>
+      ${switcher && switcher(Boolean(saving))}
+      ${withChat && !beside && html`<${ChatTabs} value=${tab} onChange=${showTab} firstLabel=${t('ai.chatTabCovers')} unread=${unread} />`}
+      ${onChatTab ? conversation : body}
+      ${zoomed}
     <//>`;
 }
