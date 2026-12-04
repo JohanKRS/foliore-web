@@ -231,8 +231,11 @@ export function forgetPlaces(account, ids) {
   write(PENDING_KEY, pending);
 }
 
-/** Remembers where the book is in this browser; offline, the place also waits for the server. */
-export function rememberPlace(account, id, { locator, fraction }, offline) {
+/**
+ * Remembers where the book is in this browser; offline, the place also waits
+ * for the server, with the seconds read meanwhile (for the statistics).
+ */
+export function rememberPlace(account, id, { locator, fraction, seconds = 0 }, offline) {
   if (!account) return;
   const at = Date.now();
   if (locator) write(`${PLACE_KEY}${account}.${id}`, { locator, at, waiting: Boolean(offline) });
@@ -246,6 +249,7 @@ export function rememberPlace(account, id, { locator, fraction }, offline) {
     locator: locator || before.locator || null,
     fraction: fraction ?? before.fraction ?? null,
     at: locator ? at : (before.at || at),
+    seconds: Math.min(3600, (before.seconds || 0) + (seconds || 0)),
   };
   write(PENDING_KEY, pending);
 }
@@ -273,16 +277,20 @@ export function sendPending(account, knownState = null) {
       try {
         await api('reading/position', {
           id: item.id,
-          ...(item.locator && { locator: item.locator, at: item.at }),
+          ...(item.locator && { locator: item.locator }),
+          // When it was read: for the place, and for the hour its seconds count in.
+          ...((item.locator || item.seconds > 0) && { at: item.at }),
           ...(item.fraction !== null && { fraction: item.fraction }),
+          ...(item.seconds > 0 && { seconds: Math.min(3600, item.seconds) }),
         });
       } catch (error) {
         // Without a connection, signed out, refused for now or a server problem: try again later.
         if (error.status === 0 || error.status === 401 || error.status === 403 || error.status === 429 || error.status >= 500) break;
       }
       const now = read(PENDING_KEY) || {};
-      // A newer place read meanwhile stays for the next time.
-      if (now[key] && now[key].at === item.at && now[key].fraction === item.fraction) delete now[key];
+      // A newer place read meanwhile stays for the next time, with only the seconds not sent yet.
+      if (now[key] && now[key].at === item.at && now[key].fraction === item.fraction && (now[key].seconds || 0) === (item.seconds || 0)) delete now[key];
+      else if (now[key] && item.seconds > 0) now[key] = { ...now[key], seconds: Math.max(0, (now[key].seconds || 0) - item.seconds) };
       write(PENDING_KEY, now);
       // The place kept here reached the server: from now on the server's place, maybe newer from elsewhere, counts.
       const placeKey = `${PLACE_KEY}${account}.${item.id}`;

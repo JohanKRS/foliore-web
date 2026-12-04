@@ -1,0 +1,684 @@
+// #/stats: the library in numbers. What is in it (books, authors, series,
+// languages, genres, when the books were published), what was read and when
+// (books read to their end by month, as piles of spines in their covers'
+// colours), how the reading goes (the days read, the streak, the hours of the
+// day) and the ratings. Everything comes from the library's list but the time
+// spent reading, which the reader counts and GET stats returns.
+
+import { html, useEffect, useLayoutEffect, useMemo, useRef, useState } from '../lib.js';
+import { api } from '../api.js';
+import { errorText, language, t } from '../i18n.js';
+import { authorsLabel, coverUrl, placeholderTone } from '../format.js';
+import { languageName } from '../languages.js';
+import { DAY_MS, dayKey, libraryStats, shiftDay } from '../stats-model.js';
+import { Notice } from './common.js';
+import { BottomBar, Ornament, TopChrome, useWide } from './chrome.js';
+import { Cover, seriesHref } from './library.js';
+
+// The placeholder covers' colours (app.css, .cover.placeholder.tone-N), for books with no cover of their own.
+const TONES = ['#a87335', '#4f6b58', '#9a5b43', '#4d5f78', '#6f5470'];
+const TONES_KEY = 'foliore.stats.tones';
+
+// ---- Numbers, dates and durations in the interface language ----
+
+const formatters = new Map();
+function formatter(key, build) {
+  const id = `${language()}:${key}`;
+  if (!formatters.has(id)) formatters.set(id, build(language()));
+  return formatters.get(id);
+}
+const number = (value, digits = 0) => formatter(`n${digits}`, (locale) => new Intl.NumberFormat(locale, { maximumFractionDigits: digits })).format(value);
+const monthName = (month, style = 'long') => formatter(`m${style}`, (locale) => new Intl.DateTimeFormat(locale, { month: style, timeZone: 'UTC' }))
+  .format(new Date(Date.UTC(2000, month, 1)));
+const dayLabel = (ms) => formatter('day', (locale) => new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long' })).format(new Date(ms));
+const dayYearLabel = (ms) => formatter('dayYear', (locale) => new Intl.DateTimeFormat(locale, { dateStyle: 'medium' })).format(new Date(ms));
+const weekdayLabel = (ms) => formatter('weekday', (locale) => new Intl.DateTimeFormat(locale, { weekday: 'short' })).format(new Date(ms));
+const unit = (value, name) => formatter(`u${name}`, (locale) => new Intl.NumberFormat(locale, { style: 'unit', unit: name, unitDisplay: 'short', maximumFractionDigits: 0 })).format(value);
+
+/** 3725 → "1 h 2 min"; under a minute, "1 min". */
+export function duration(seconds) {
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (!hours) return unit(rest, 'minute');
+  return rest ? `${unit(hours, 'hour')} ${unit(rest, 'minute')}` : unit(hours, 'hour');
+}
+
+/** The first day of the week where the interface's language is spoken: 0 Sunday, 1 Monday. */
+function weekStart() {
+  try {
+    const locale = new Intl.Locale(language());
+    const info = locale.getWeekInfo ? locale.getWeekInfo() : locale.weekInfo;
+    if (info && info.firstDay) return info.firstDay % 7;
+  } catch {
+    // Older browsers: Monday, but where Sunday is usual.
+  }
+  return /^(en|pt|ja|zh)/.test(language()) ? 0 : 1;
+}
+
+// ---- The colour of each cover, for spines and dots ----
+
+const tones = new Map(Object.entries(savedTones()));
+let saveTimer = 0;
+
+function savedTones() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(TONES_KEY) || '{}');
+    return saved && typeof saved === 'object' ? saved : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveTones() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    // Only the covers still in some library: a few hundred short strings at most.
+    const entries = [...tones.entries()].slice(-2000);
+    try { localStorage.setItem(TONES_KEY, JSON.stringify(Object.fromEntries(entries))); } catch { /* full: not kept */ }
+  }, 400);
+}
+
+/** The colour that covers most of a picture: the fullest bucket of a small copy, averaged. */
+function dominant(image) {
+  const width = 24;
+  const height = 36;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  context.drawImage(image, 0, 0, width, height);
+  const { data } = context.getImageData(0, 0, width, height);
+  const buckets = new Map();
+  for (let i = 0; i < data.length; i += 4) {
+    const key = ((data[i] >> 4) << 8) | ((data[i + 1] >> 4) << 4) | (data[i + 2] >> 4);
+    const bucket = buckets.get(key) || [0, 0, 0, 0];
+    bucket[0] += data[i];
+    bucket[1] += data[i + 1];
+    bucket[2] += data[i + 2];
+    bucket[3] += 1;
+    buckets.set(key, bucket);
+  }
+  let best = null;
+  for (const bucket of buckets.values()) if (!best || bucket[3] > best[3]) best = bucket;
+  const hex = (value) => Math.round(value / best[3]).toString(16).padStart(2, '0');
+  return `#${hex(best[0])}${hex(best[1])}${hex(best[2])}`;
+}
+
+/** Each book's colour: its cover's, once measured (kept in this browser), else its placeholder's. */
+function useTones(books) {
+  const [, setVersion] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    const missing = books.filter((book) => book.cover && !tones.has(book.cover));
+    let next = 0;
+    // A few at a time: the covers are small and usually in the browser's cache already.
+    const work = () => {
+      if (!alive || next >= missing.length) return;
+      const book = missing[next++];
+      const image = new Image();
+      image.decoding = 'async';
+      image.onload = () => {
+        try {
+          tones.set(book.cover, dominant(image));
+          saveTones();
+          if (alive) setVersion((value) => value + 1);
+        } catch {
+          // A picture the canvas cannot read keeps the placeholder's colour.
+        }
+        work();
+      };
+      image.onerror = work;
+      image.src = coverUrl(book.id, book.cover);
+    };
+    for (let i = 0; i < 4; i++) work();
+    return () => { alive = false; };
+  }, [books]);
+  return (book) => (book.cover && tones.get(book.cover)) || TONES[placeholderTone(book.id)];
+}
+
+// ---- The tip that names what is under the pointer ----
+
+function useTip() {
+  const [tip, setTip] = useState(null);
+  const area = useRef(null);
+  const show = (event, content) => {
+    const box = area.current?.getBoundingClientRect();
+    const target = event.currentTarget.getBoundingClientRect();
+    if (!box) return;
+    const below = target.top < 150;
+    setTip({ content, x: target.left + target.width / 2 - box.left, y: (below ? target.bottom : target.top) - box.top, below });
+  };
+  const hide = () => setTip(null);
+  const props = (content) => ({
+    onMouseEnter: (event) => show(event, content),
+    onMouseLeave: hide,
+    onFocus: (event) => show(event, content),
+    onBlur: hide,
+  });
+  return { tip, area, props, show, hide };
+}
+
+function Tip({ tip, area }) {
+  const ref = useRef(null);
+  const [shift, setShift] = useState(0);
+  useLayoutEffect(() => {
+    if (!tip || !ref.current || !area.current) return;
+    const own = ref.current.getBoundingClientRect();
+    const box = area.current.getBoundingClientRect();
+    const left = box.left + tip.x - own.width / 2;
+    const room = document.documentElement.clientWidth - 12;
+    setShift(left < 12 ? 12 - left : left + own.width > room ? room - (left + own.width) : 0);
+  }, [tip]);
+  if (!tip) return null;
+  return html`
+    <div ref=${ref} class=${`stats-tip ${tip.below ? 'below' : ''}`} role="tooltip"
+      style=${{ left: `${tip.x + shift}px`, top: `${tip.y}px` }}>${tip.content}</div>`;
+}
+
+function BookTip({ book, lines }) {
+  return html`
+    <div class="stats-tip-book">
+      <span class="stats-tip-cover">
+        <${Cover} title=${book.title} authors=${book.authors} src=${coverUrl(book.id, book.cover)} toneKey=${book.id} />
+      </span>
+      <span class="stats-tip-text">
+        <strong>${book.title}</strong>
+        ${authorsLabel(book.authors) && html`<span>${authorsLabel(book.authors)}</span>`}
+        ${lines.filter(Boolean).map((line) => html`<span class="muted">${line}</span>`)}
+      </span>
+    </div>`;
+}
+
+// ---- Pieces ----
+
+const FIVE = [1, 2, 3, 4, 5];
+
+/** A rating, or an average of them, in the stars of the book's page. */
+function Stars({ value, size = 'small' }) {
+  const row = FIVE.map((n) => html`<span key=${n} class="icon icon-star"></span>`);
+  // The whole stars and their gaps, then the part of the next one.
+  const whole = Math.floor(value);
+  const width = `calc(${whole} * (var(--star) + 1px) + ${(value - whole).toFixed(3)} * var(--star))`;
+  return html`
+    <span class=${`stars ${size}`} role="img" aria-label=${t('rating.value', { count: number(value, 1) })}>
+      <span class="stars-track" aria-hidden="true">${row}</span>
+      <span class="stars-fill" aria-hidden="true" style=${{ width }}>${row}</span>
+    </span>`;
+}
+
+/** Up to three covers in a fan, the first in front. */
+function Fan({ books }) {
+  const shown = books.slice(0, 3);
+  return html`
+    <span class=${`stats-fan n${shown.length}`} aria-hidden="true">
+      ${shown.slice().reverse().map((book) => html`
+        <span class="stats-fan-cover" key=${book.id}>
+          <${Cover} title=${book.title} authors=${book.authors} src=${coverUrl(book.id, book.cover)} toneKey=${book.id} />
+        </span>`)}
+    </span>`;
+}
+
+function Section({ title, aside = null, className = '', children }) {
+  return html`
+    <section class=${`stats-section ${className}`}>
+      <${Ornament} className="stats-ornament" />
+      <header class="stats-head">
+        <h2>${title}</h2>
+        ${aside}
+      </header>
+      ${children}
+    </section>`;
+}
+
+/** Ranked bars: one per part, largest first, a figure at each end. */
+function Bars({ rows, tipFor = null, tip }) {
+  const max = Math.max(1, ...rows.map((row) => row.count));
+  return html`
+    <ol class="stats-bars">
+      ${rows.map((row) => html`
+        <li key=${row.key} class="stats-bar-row" ...${tipFor ? tip.props(tipFor(row)) : {}} tabindex=${tipFor ? 0 : undefined}>
+          <span class="stats-bar-label">${row.label}</span>
+          <span class="stats-bar-track"><span class="stats-bar" style=${{ width: `${Math.max(2, (row.count / max) * 100)}%` }}></span></span>
+          <span class="stats-bar-value">${number(row.count)}</span>
+        </li>`)}
+    </ol>`;
+}
+
+// ---- Sections ----
+
+function Figures({ stats }) {
+  const figures = [
+    { key: 'books', value: stats.total },
+    { key: 'read', value: stats.finished },
+    { key: 'reading', value: stats.reading.length },
+    { key: 'authors', value: stats.authors.length },
+    { key: 'series', value: stats.series.length },
+  ];
+  if (stats.time.total > 0) figures.push({ key: 'hours', value: Math.round(stats.time.total / 3600) });
+  return html`
+    <dl class="stats-figures">
+      ${figures.map((figure) => html`
+        <div class="stats-figure" key=${figure.key}>
+          <dt>${t(`stats.figure.${figure.key}`, { count: figure.value })}</dt>
+          <dd>${number(figure.value)}</dd>
+        </div>`)}
+    </dl>`;
+}
+
+function ReadingNow({ books }) {
+  return html`
+    <${Section} title=${t('stats.readingNow')} className="stats-now">
+      <ul class="stats-now-list">
+        ${books.slice(0, 6).map((book) => {
+          const percent = Math.floor((book.reading.fraction || 0) * 100);
+          return html`
+            <li key=${book.id}>
+              <a class="stats-now-book" href=${`#/book/${encodeURIComponent(book.id)}`}>
+                <span class="stats-now-cover">
+                  <${Cover} title=${book.title} authors=${book.authors} src=${coverUrl(book.id, book.cover)} toneKey=${book.id} />
+                </span>
+                <span class="stats-now-progress" aria-hidden="true"><span style=${{ width: `${percent}%` }}></span></span>
+                <span class="stats-now-title">${book.title}</span>
+                <span class="stats-now-meta">${t('stats.percent', { percent })}</span>
+              </a>
+            </li>`;
+        })}
+      </ul>
+    <//>`;
+}
+
+/** A stable small number from a text, for each spine's own width and lean. */
+function wobble(text, range) {
+  let hash = 7;
+  for (const char of String(text)) hash = (hash * 33 + char.codePointAt(0)) >>> 0;
+  return (hash % 1000) / 1000 * range;
+}
+
+function YearShelf({ stats, tone, tip, now }) {
+  const years = [...stats.years.keys()].sort((a, b) => a - b);
+  const thisYear = new Date(now).getFullYear();
+  if (!years.includes(thisYear) && years.length) years.push(thisYear);
+  const [year, setYear] = useState(years[years.length - 1]);
+  const months = stats.years.get(year) || Array.from({ length: 12 }, () => []);
+  const count = months.reduce((sum, month) => sum + month.length, 0);
+  const max = Math.max(3, ...months.map((month) => month.length));
+  // Spines get thinner when a month holds many books; the shelf is as tall as its tallest pile.
+  const spine = Math.max(5, Math.min(14, Math.floor((176 - (max - 1) * 2) / max)));
+  const shelf = max * (spine + 2) + 26;
+  const index = years.indexOf(year);
+  const elapsed = year === thisYear ? new Date(now).getMonth() + 1 : 12;
+  const busiest = months.reduce((best, month, i) => (month.length > (best ? months[best].length : 0) ? i : best), null);
+  const spans = months.flat().map(({ book, at }) => {
+    const counted = stats.time.perBook.get(book.id);
+    return counted && counted.first <= at ? Math.round((shiftDay(at, 0) - shiftDay(counted.first, 0)) / DAY_MS) + 1 : null;
+  }).filter((value) => value !== null);
+  const facts = [
+    { value: number(count / elapsed, 1), label: t('stats.perMonth') },
+    busiest !== null && { value: monthName(busiest), label: t('stats.busiestMonth', { count: months[busiest].length }) },
+    spans.length > 0 && { value: t('stats.days', { count: Math.round(spans.reduce((a, b) => a + b, 0) / spans.length) }), label: t('stats.perBook') },
+  ].filter(Boolean);
+
+  const aside = years.length > 1 && html`
+    <div class="stats-year-switch">
+      <button type="button" class="stats-step" aria-label=${t('stats.previousYear')} disabled=${index <= 0} onClick=${() => setYear(years[index - 1])}>
+        <span class="icon icon-chevron-left" aria-hidden="true"></span>
+      </button>
+      <button type="button" class="stats-step" aria-label=${t('stats.nextYear')} disabled=${index >= years.length - 1} onClick=${() => setYear(years[index + 1])}>
+        <span class="icon icon-chevron-right" aria-hidden="true"></span>
+      </button>
+    </div>`;
+
+  return html`
+    <${Section} title=${t('stats.readIn', { year })} aside=${aside} className="stats-year">
+      <div class="stats-year-body">
+        <div class="stats-year-total">
+          <strong>${number(count)}</strong>
+          <span>${t('stats.booksRead', { count })}</span>
+        </div>
+        <div class="stats-shelf" role="list" style=${{ '--spine': `${spine}px`, height: `${shelf}px` }}>
+          ${months.map((month, i) => {
+            const future = year === thisYear && i > new Date(now).getMonth();
+            return html`
+              <div class=${`stats-month ${future ? 'future' : ''} ${year === thisYear && i === new Date(now).getMonth() ? 'current' : ''}`} role="listitem" key=${i}>
+                <span class="stats-pile">
+                  ${month.length > 0 && html`<span class="stats-pile-count">${number(month.length)}</span>`}
+                  ${month.slice().reverse().map(({ book, at }) => {
+                    const counted = stats.time.perBook.get(book.id);
+                    const lines = [
+                      t('stats.finishedOn', { date: dayLabel(at) }),
+                      counted && t('stats.readFor', { time: duration(counted.seconds) }),
+                    ];
+                    return html`
+                      <a key=${book.id} class="stats-spine" href=${`#/book/${encodeURIComponent(book.id)}`}
+                        aria-label=${`${book.title}, ${t('stats.finishedOn', { date: dayLabel(at) })}`}
+                        style=${{ '--tone': tone(book), width: `${70 + wobble(book.id, 24)}%`, marginLeft: `${wobble(book.title, 12) - 6}%` }}
+                        ...${tip.props(html`<${BookTip} book=${book} lines=${[...lines, Number.isInteger(book.rating) && html`<${Stars} value=${book.rating} />`]} />`)}></a>`;
+                  })}
+                </span>
+                <span class="stats-month-name" title=${monthName(i)}>
+                  <span class="wide-only">${monthName(i, 'short').replace('.', '')}</span><span class="narrow-only">${monthName(i, 'narrow')}</span>
+                </span>
+              </div>`;
+          })}
+        </div>
+        ${facts.length > 0 && html`
+          <dl class="stats-facts">
+            ${facts.map((fact) => html`<div key=${fact.label}><dt>${fact.label}</dt><dd>${fact.value}</dd></div>`)}
+          </dl>`}
+      </div>
+    <//>`;
+}
+
+const LEVELS = [15 * 60, 30 * 60, 60 * 60];
+function level(seconds, known) {
+  if (seconds > 0) return 1 + LEVELS.filter((limit) => seconds >= limit).length;
+  return known ? 1 : 0;
+}
+
+function Rhythm({ stats, books, tip, now, wide }) {
+  const scroller = useRef(null);
+  const first = weekStart();
+  const today = shiftDay(now, 0);
+  const offset = (new Date(today).getDay() - first + 7) % 7;
+  const weeks = 53;
+  const start = shiftDay(today, -(offset + (weeks - 1) * 7));
+  const columns = [];
+  for (let w = 0; w < weeks; w++) {
+    const days = [];
+    for (let d = 0; d < 7; d++) {
+      const at = shiftDay(start, w * 7 + d);
+      days.push(at > today ? null : at);
+    }
+    columns.push(days);
+  }
+  useLayoutEffect(() => {
+    if (scroller.current) scroller.current.scrollLeft = scroller.current.scrollWidth;
+  }, [wide]);
+
+  const tiles = [
+    { key: 'streak', value: t('stats.days', { count: stats.time.current }), label: t('stats.currentStreak') },
+    { key: 'longest', value: t('stats.days', { count: stats.time.longest }), label: t('stats.longestStreak') },
+    stats.time.total > 0 && { key: 'week', value: duration(stats.time.lastWeek), label: t('stats.lastWeek') },
+    stats.time.year > 0 && { key: 'year', value: duration(stats.time.year), label: t('stats.thisYear', { year: new Date(now).getFullYear() }) },
+  ].filter(Boolean);
+
+  const peakHour = stats.time.hours.reduce((best, value, hour) => (value > stats.time.hours[best] ? hour : best), 0);
+  const peak = stats.time.hours[peakHour];
+  const weekOrder = [0, 1, 2, 3, 4, 5, 6].map((d) => (first + d) % 7);
+  const peakDay = weekOrder.reduce((best, day) => (stats.time.weekdays[day] > stats.time.weekdays[best] ? day : best), weekOrder[0]);
+  // A Sunday, a Monday... to name the days of the week.
+  const sunday = new Date(2023, 0, 1).getTime();
+  // "22h" where the language writes the hour as a bare number (pt, es, it); "10 PM", "22 Uhr" elsewhere.
+  const hourLabel = (hour) => {
+    const text = formatter('hour', (locale) => new Intl.DateTimeFormat(locale, { hour: 'numeric' })).format(new Date(2000, 0, 1, hour));
+    return /^\d+$/.test(text) ? `${Number(text)}h` : text;
+  };
+
+  const cellTip = (at) => {
+    const day = stats.time.days.get(dayKey(at));
+    if (!day) {
+      return html`<div class="stats-tip-line"><strong>${dayYearLabel(at)}</strong>
+        <span class="muted">${stats.time.readDays.has(dayKey(at)) ? t('stats.readThatDay') : t('stats.noReading')}</span></div>`;
+    }
+    const titles = [...day.books.entries()].sort((a, b) => b[1] - a[1])
+      .map(([id]) => stats.byId.get(id)?.title).filter(Boolean);
+    return html`<div class="stats-tip-line"><strong>${dayYearLabel(at)}</strong>
+      <span>${duration(day.seconds)}</span>
+      ${titles.length > 0 && html`<span class="muted">${titles.join(' · ')}</span>`}</div>`;
+  };
+
+  return html`
+    <${Section} title=${t('stats.rhythm')} className="stats-rhythm">
+      <dl class="stats-tiles">
+        ${tiles.map((tile) => html`<div key=${tile.key}><dt>${tile.label}</dt><dd>${tile.value}</dd></div>`)}
+      </dl>
+      <div class="stats-calendar-wrap" ref=${scroller}>
+        <div class="stats-calendar" style=${{ '--weeks': weeks }}>
+          <div class="stats-calendar-months" aria-hidden="true">
+            ${columns.map((days, w) => {
+              // A month's name over the week of its first day.
+              const first = days.find((at) => at !== null && new Date(at).getDate() === 1);
+              return html`<span key=${w}>${first !== undefined && w < weeks - 1 ? monthName(new Date(first).getMonth(), 'short').replace('.', '') : ''}</span>`;
+            })}
+          </div>
+          <div class="stats-calendar-days" aria-hidden="true">
+            ${[1, 3, 5].map((row) => html`<span key=${row} style=${{ gridRow: row + 1 }}>${weekdayLabel(shiftDay(start, row)).replace('.', '')}</span>`)}
+          </div>
+          <div class="stats-calendar-grid" role="grid" aria-label=${t('stats.rhythm')}>
+            ${columns.map((days, w) => days.map((at, d) => (at === null ? null : html`
+              <span key=${`${w}-${d}`} class=${`stats-day l${level(stats.time.days.get(dayKey(at))?.seconds || 0, stats.time.readDays.has(dayKey(at)))}`}
+                style=${{ gridColumn: w + 1, gridRow: d + 1 }} tabindex="-1"
+                onClick=${(event) => tip.show(event, cellTip(at))} ...${tip.props(cellTip(at))}></span>`)))}
+          </div>
+        </div>
+      </div>
+      <div class="stats-legend" aria-hidden="true">
+        <span>${t('stats.less')}</span>
+        ${[0, 1, 2, 3, 4].map((value) => html`<span key=${value} class=${`stats-day l${value}`}></span>`)}
+        <span>${t('stats.more')}</span>
+      </div>
+      ${peak > 0 && html`
+        <div class="stats-when">
+          <div class="stats-hours">
+            <h3>${t('stats.hours')}</h3>
+            <div class="stats-columns hours">
+              ${stats.time.hours.map((value, hour) => html`
+                <span key=${hour} class=${`stats-column ${hour === peakHour ? 'peak' : ''}`} tabindex="0"
+                  ...${tip.props(html`<div class="stats-tip-line"><strong>${hourLabel(hour)}</strong><span>${duration(value)}</span></div>`)}>
+                  <span style=${{ height: `${Math.max(value > 0 ? 4 : 0, (value / peak) * 100)}%` }}></span>
+                  ${hour === peakHour && html`<em>${hourLabel(hour)}</em>`}
+                </span>`)}
+            </div>
+            <div class="stats-columns-axis" aria-hidden="true">
+              ${[0, 6, 12, 18].map((hour) => html`<span key=${hour} style=${{ left: `${(hour / 24) * 100}%` }}>${hourLabel(hour)}</span>`)}
+            </div>
+          </div>
+          <div class="stats-weekdays">
+            <h3>${t('stats.weekdays')}</h3>
+            <div class="stats-columns days">
+              ${weekOrder.map((day) => {
+                const value = stats.time.weekdays[day];
+                const name = weekdayLabel(shiftDay(sunday, day)).replace('.', '');
+                return html`
+                  <span key=${day} class=${`stats-column ${day === peakDay ? 'peak' : ''}`} tabindex="0"
+                    ...${tip.props(html`<div class="stats-tip-line"><strong>${name}</strong><span>${duration(value)}</span></div>`)}>
+                    <span style=${{ height: `${Math.max(value > 0 ? 4 : 0, (value / Math.max(1, stats.time.weekdays[peakDay])) * 100)}%` }}></span>
+                  </span>`;
+              })}
+            </div>
+            <div class="stats-columns-names" aria-hidden="true">
+              ${weekOrder.map((day) => html`<span key=${day} class=${day === peakDay ? 'peak' : ''}>${weekdayLabel(shiftDay(sunday, day)).replace('.', '')}</span>`)}
+            </div>
+          </div>
+        </div>`}
+    <//>`;
+}
+
+function Ratings({ stats }) {
+  const { ratings } = stats;
+  const max = Math.max(1, ...ratings.counts);
+  return html`
+    <${Section} title=${t('stats.ratings')} className="stats-ratings">
+      <div class="stats-ratings-body">
+        <div class="stats-average">
+          <strong>${number(ratings.average, 1)}</strong>
+          <${Stars} value=${ratings.average} size="large" />
+          <span class="muted">${t('stats.rated', { count: ratings.count })}</span>
+        </div>
+        <ol class="stats-bars stats-rating-bars">
+          ${[5, 4, 3, 2, 1].map((value) => html`
+            <li key=${value} class="stats-bar-row">
+              <span class="stats-bar-label">${value} <span class="star" aria-hidden="true">★</span></span>
+              <span class="stats-bar-track"><span class="stats-bar" style=${{ width: `${(ratings.counts[value - 1] / max) * 100}%` }}></span></span>
+              <span class="stats-bar-value">${number(ratings.counts[value - 1])}</span>
+            </li>`)}
+        </ol>
+        ${ratings.best.length > 0 && html`
+          <div class="stats-best">
+            <h3>${t('stats.favourites')}</h3>
+            <ul>
+              ${ratings.best.slice(0, 6).map((book) => html`
+                <li key=${book.id}>
+                  <a href=${`#/book/${encodeURIComponent(book.id)}`} title=${book.title}>
+                    <${Cover} title=${book.title} authors=${book.authors} src=${coverUrl(book.id, book.cover)} toneKey=${book.id} />
+                  </a>
+                </li>`)}
+            </ul>
+          </div>`}
+      </div>
+    <//>`;
+}
+
+function People({ stats }) {
+  const [allSeries, setAllSeries] = useState(false);
+  const authors = stats.authors.slice(0, 6);
+  const series = allSeries ? stats.series : stats.series.slice(0, 6);
+  return html`
+    <div class="stats-pair">
+      ${authors.length > 0 && html`
+        <${Section} title=${t('stats.authors')} className="stats-authors">
+          <ol class="stats-people">
+            ${authors.map((author) => html`
+              <li key=${author.key} class="stats-person">
+                <${Fan} books=${author.books} />
+                <span class="stats-person-text">
+                  <strong>${author.label}</strong>
+                  <span class="muted">${t('stats.bookCount', { count: author.count })}${author.read > 0 ? ` · ${t('stats.readCount', { count: author.read })}` : ''}</span>
+                </span>
+                <span class="stats-meter" aria-hidden="true"><span style=${{ width: `${(author.read / author.count) * 100}%` }}></span></span>
+              </li>`)}
+          </ol>
+        <//>`}
+      ${stats.series.length > 0 && html`
+        <${Section} title=${t('stats.series')} className="stats-series">
+          <ol class="stats-people">
+            ${series.map((entry) => html`
+              <li key=${entry.key}>
+                <a class="stats-person" href=${seriesHref(entry.label)}>
+                  <${Fan} books=${entry.books} />
+                  <span class="stats-person-text">
+                    <strong>${entry.label}${entry.read === entry.count && html`<span class="icon icon-done stats-done" role="img" aria-label=${t('stats.seriesDone')}></span>`}</strong>
+                    <span class="muted">${t('stats.ofRead', { read: entry.read, count: entry.count })}</span>
+                  </span>
+                  <span class="stats-volumes" aria-hidden="true">
+                    ${entry.books.map((book) => {
+                      const done = book.reading && book.reading.finishedAt && !(book.reading.lastReadAt > book.reading.finishedAt && book.reading.fraction < 0.995);
+                      const part = !done && book.reading && book.reading.lastReadAt ? book.reading.fraction || 0 : 0;
+                      return html`<span key=${book.id} class=${done ? 'done' : ''}>${part > 0 && html`<span style=${{ width: `${part * 100}%` }}></span>`}</span>`;
+                    })}
+                  </span>
+                </a>
+              </li>`)}
+          </ol>
+          ${stats.series.length > 6 && html`
+            <button type="button" class="link-button stats-more" onClick=${() => setAllSeries(!allSeries)}>
+              ${allSeries ? t('stats.showFewer') : t('stats.showAll', { count: stats.series.length })}
+            </button>`}
+        <//>`}
+    </div>`;
+}
+
+function Collection({ stats, tone, tip }) {
+  const languages = stats.languages.map((row) => ({ ...row, label: languageName(row.label) }));
+  const shownLanguages = languages.length > 6
+    ? [...languages.slice(0, 5), { key: 'other', label: t('stats.other'), count: languages.slice(5).reduce((sum, row) => sum + row.count, 0) }]
+    : languages;
+  const tags = stats.tags.slice(0, 8);
+  const published = stats.published;
+  return html`
+    <div class="stats-pair">
+      ${shownLanguages.length > 0 && html`
+        <${Section} title=${t('stats.languages')} className="stats-languages">
+          <${Bars} rows=${shownLanguages} tip=${tip} />
+        <//>`}
+      ${tags.length > 0 && html`
+        <${Section} title=${t('stats.genres')} className="stats-genres">
+          <${Bars} rows=${tags} tip=${tip} />
+        <//>`}
+    </div>
+    ${published.length > 1 && html`<${Timeline} entries=${published} tone=${tone} tip=${tip} />`}`;
+}
+
+/** When the books came out: one dot per book, piled by decade along the years. */
+function Timeline({ entries, tone, tip }) {
+  const from = Math.floor(entries[0].year / 10) * 10;
+  const to = Math.floor(entries[entries.length - 1].year / 10) * 10 + 10;
+  const decades = new Map();
+  for (const entry of entries) {
+    const decade = Math.floor(entry.year / 10) * 10;
+    if (!decades.has(decade)) decades.set(decade, []);
+    decades.get(decade).push(entry);
+  }
+  const span = Math.max(10, to - from);
+  const position = (year) => `${((year - from) / span) * 100}%`;
+  const step = span > 300 ? 100 : span > 120 ? 50 : span > 50 ? 20 : 10;
+  const ticks = [];
+  for (let year = Math.ceil(from / step) * step; year <= to; year += step) ticks.push(year);
+  const oldest = entries[0];
+  const newest = entries[entries.length - 1];
+  const tallest = Math.max(...[...decades.values()].map((list) => list.length));
+  return html`
+    <${Section} title=${t('stats.published')} className="stats-timeline">
+      <div class="stats-timeline-chart" style=${{ '--rows': Math.max(4, tallest) }}>
+        ${[...decades.entries()].map(([decade, list]) => html`
+          <span key=${decade} class="stats-decade" style=${{ left: position(decade + 5) }}>
+            ${list.map(({ book, year }) => html`
+              <a key=${book.id} class="stats-dot" href=${`#/book/${encodeURIComponent(book.id)}`} style=${{ '--tone': tone(book) }}
+                aria-label=${`${book.title}, ${year}`} ...${tip.props(html`<${BookTip} book=${book} lines=${[String(year)]} />`)}></a>`)}
+          </span>`)}
+      </div>
+      <div class="stats-timeline-axis" aria-hidden="true">
+        ${ticks.map((year) => html`<span key=${year} style=${{ left: position(year) }}>${year}</span>`)}
+      </div>
+      <p class="stats-ends">
+        <span><strong>${oldest.book.title}</strong> <span class="muted">${oldest.year}</span></span>
+        <span><strong>${newest.book.title}</strong> <span class="muted">${newest.year}</span></span>
+      </p>
+    <//>`;
+}
+
+// ---- The page ----
+
+export function StatsView({ books, banner }) {
+  const wide = useWide();
+  const [time, setTime] = useState(null);
+  const [error, setError] = useState(null);
+  const tip = useTip();
+  const [now] = useState(() => Date.now());
+
+  useEffect(() => {
+    let alive = true;
+    api('stats').then((result) => { if (alive) setTime(result.time || []); }, (failure) => { if (alive) setError(failure); });
+    return () => { alive = false; };
+  }, [books]);
+
+  const list = books || [];
+  const tone = useTones(list);
+  const stats = useMemo(() => libraryStats(list, time || [], now, language()), [books, time, now]);
+  const ready = books !== null && (time !== null || error);
+
+  return html`
+    <${TopChrome} title=${t('nav.stats')} page="stats" />
+    <section class="page-body stats" ref=${tip.area} onScroll=${tip.hide}>
+      ${banner}
+      ${error && html`<${Notice} tone="danger">${errorText(error)}<//>`}
+      ${!ready && !error && html`<p class="muted">${t('status.loading')}</p>`}
+      ${ready && list.length === 0 && html`
+        <div class="empty">
+          <span class="icon icon-insights empty-icon" aria-hidden="true"></span>
+          <h2>${t('stats.emptyTitle')}</h2>
+          <p><a class="button" href="#/library">${t('trash.backToLibrary')}</a></p>
+        </div>`}
+      ${ready && list.length > 0 && html`
+        <${Figures} stats=${stats} />
+        ${stats.reading.length > 0 && html`<${ReadingNow} books=${stats.reading} />`}
+        ${(stats.years.size > 0 || stats.finished > 0) && html`<${YearShelf} stats=${stats} tone=${tone} tip=${tip} now=${now} />`}
+        ${stats.time.readDays.size > 0 && html`<${Rhythm} stats=${stats} books=${list} tip=${tip} now=${now} wide=${wide} />`}
+        ${stats.ratings.count > 0 && html`<${Ratings} stats=${stats} />`}
+        <${People} stats=${stats} />
+        <${Collection} stats=${stats} tone=${tone} tip=${tip} />`}
+      <${Tip} tip=${tip.tip} area=${tip.area} />
+    </section>
+    <${BottomBar} active="stats" />`;
+}

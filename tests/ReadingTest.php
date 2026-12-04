@@ -110,6 +110,29 @@ final class ReadingTest extends TestCase
         $this->assertSame(null, $reading->activityOf('book-1', self::HASH));
     }
 
+    public function testTheTimeReadIsKeptByHour(): void
+    {
+        $pdo = Database::open($this->temporaryDir() . '/foliore.sqlite');
+        (new Migrator($pdo, dirname(__DIR__) . '/app/migrations'))->migrate();
+        $now = 1_800_000_000_000;
+        $reading = new Reading($pdo, 'web-a', static fn (): int => $now);
+        $hour = intdiv($now, 3_600_000);
+
+        $this->assertSame([], $reading->time());
+        $reading->addTime('book-1', 300);
+        $reading->addTime('book-1', 200);
+        $reading->addTime('book-2', 60, $now - 3_600_000);
+        $reading->addTime('book-2', 0);
+        $reading->addTime('book-1', 120, $now + 86_400_000);
+        $this->assertSame([[$hour - 1, 'book-2', 60], [$hour, 'book-1', 620]], $reading->time(), 'by hour and book, a clock ahead counting now');
+        $reading->addTime('book-1', 50_000);
+        $this->assertSame([[$hour - 1, 'book-2', 60], [$hour, 'book-1', 3600]], $reading->time(), 'an hour holds an hour at most');
+
+        // The hours stay when the book is marked not read: they were read.
+        $reading->markUnread('book-1');
+        $this->assertSame(2, count($reading->time()));
+    }
+
     public function testTheReaderApi(): void
     {
         [$app, $cookies, $csrf] = $this->installedWithBook();
@@ -187,6 +210,27 @@ final class ReadingTest extends TestCase
         // Only the reader may ask for the microphone, to talk about the book.
         $this->assertTrue(str_contains($page->headers['Permissions-Policy'], 'microphone=(self)'), $page->headers['Permissions-Policy']);
         $this->assertTrue(str_contains($library->headers['Permissions-Policy'], 'microphone=()'), $library->headers['Permissions-Policy']);
+    }
+
+    public function testTheTimeReadForTheStatistics(): void
+    {
+        [$app, $cookies, $csrf] = $this->installedWithBook();
+        $id = self::body($this->request($app, 'GET', 'books', null, $cookies))['books'][0]['id'];
+        $hour = intdiv(1_800_000_000_000, 3_600_000);
+        $this->assertSame(['time' => []], self::body($this->request($app, 'GET', 'stats', null, $cookies)));
+
+        // The reader sends the time with its place, or alone; a place read offline brings its own hour.
+        $locator = ['href' => 'OEBPS/text/chapter.xhtml', 'progression' => 0.5, 'textOffset' => 33, 'quote' => 'Hello'];
+        $this->assertTrue(self::body($this->request($app, 'POST', 'reading/position', ['id' => $id, 'locator' => $locator, 'seconds' => 95], $cookies, $csrf))['saved']);
+        $this->request($app, 'POST', 'reading/position', ['id' => $id, 'fraction' => 0.5, 'seconds' => 30], $cookies, $csrf);
+        $this->request($app, 'POST', 'reading/position', ['id' => $id, 'seconds' => 40, 'at' => 1_800_000_000_000 - 7_200_000], $cookies, $csrf);
+        $this->request($app, 'POST', 'reading/position', ['id' => $id, 'seconds' => 0], $cookies, $csrf);
+        $this->assertSame(['time' => [[$hour - 2, $id, 40], [$hour, $id, 125]]], self::body($this->request($app, 'GET', 'stats', null, $cookies)));
+
+        foreach ([3601, -1, '5', 1.5, true] as $bad) {
+            $this->assertSame('invalid_field', self::errorCode($this->request($app, 'POST', 'reading/position', ['id' => $id, 'seconds' => $bad], $cookies, $csrf)), json_encode($bad));
+        }
+        $this->assertSame('not_signed_in', self::errorCode($this->request($app, 'GET', 'stats')));
     }
 
     /** @return array{0: \Foliore\App, 1: array<string, string>, 2: array<string, string>} */

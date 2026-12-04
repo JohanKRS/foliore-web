@@ -284,7 +284,7 @@ function AccountMenu({ chrome, page, onLeave }) {
 
   return html`
     <div class="account-menu" ref=${root}>
-      <button type="button" class=${`account-button ${page === 'settings' || page === 'covers' || page === 'conversations' ? 'current' : ''}`} aria-haspopup="menu" aria-expanded=${open}
+      <button type="button" class=${`account-button ${page === 'stats' || page === 'settings' || page === 'covers' || page === 'conversations' ? 'current' : ''}`} aria-haspopup="menu" aria-expanded=${open}
         title=${t('nav.account', { name })} onClick=${() => setOpen(!open)}>
         <${Avatar} account=${account} />
         <span class="account-name">${name}</span>
@@ -299,6 +299,10 @@ function AccountMenu({ chrome, page, onLeave }) {
               <span>${account.role ? roleLabel(account.role) : ''}</span>
             </span>
           </div>
+          <a role="menuitem" class=${`menu-item ${page === 'stats' ? 'current' : ''}`} href="#/stats"
+            onClick=${(event) => { event.preventDefault(); go('#/stats'); }}>
+            <span class="icon icon-insights" aria-hidden="true"></span>${t('nav.stats')}
+          </a>
           <a role="menuitem" class=${`menu-item ${page === 'covers' ? 'current' : ''}`} href="#/covers"
             onClick=${(event) => { event.preventDefault(); go('#/covers'); }}>
             <span class="icon icon-image" aria-hidden="true"></span>${t('nav.covers')}
@@ -423,7 +427,7 @@ export function BottomBar({ active, actions = null, selection = null, onLeave })
   const name = account.username || '';
   const library = active === 'library' && !actions;
   // Settings, the Trash and the covers are the account's own screens.
-  const mine = active === 'settings' || active === 'trash' || active === 'covers' || active === 'conversations';
+  const mine = active === 'stats' || active === 'settings' || active === 'trash' || active === 'covers' || active === 'conversations';
   const status = !online && html`
     <p class="bar-status" role="status"><span class="icon icon-cloud-off" aria-hidden="true"></span>${t('offline.bar')}</p>`;
 
@@ -568,6 +572,7 @@ function AccountSheet({ chrome, active, from, onClose, onLeave }) {
             <span>${account.role ? roleLabel(account.role) : ''}</span>
           </span>
         </div>
+        ${link('stats', 'insights', t('nav.stats'))}
         ${link('covers', 'image', t('nav.covers'))}
         ${link('conversations', 'forum', t('nav.conversations'))}
         ${link('settings', 'settings', t('nav.settings'))}

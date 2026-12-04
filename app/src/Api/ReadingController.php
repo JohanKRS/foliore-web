@@ -99,6 +99,16 @@ final class ReadingController
         return Response::json(['reading' => $out]);
     }
 
+    /**
+     * GET stats: what the statistics page needs besides the library's list,
+     * the hours spent reading: [epoch hour (UTC), book id, seconds], oldest first.
+     */
+    public function stats(Request $request): Response
+    {
+        Guard::session($this->app, $request);
+        return Response::json(['time' => $this->reading()->time()]);
+    }
+
     public function addBookmark(Request $request): Response
     {
         Guard::session($this->app, $request);
@@ -142,9 +152,16 @@ final class ReadingController
         if ($at !== null && (!is_int($at) || $at <= 0)) {
             throw new HttpError(400, 'invalid_field', 'The time of the reading position is not valid.', ['field' => 'at']);
         }
+        $seconds = $data['seconds'] ?? null;
+        if ($seconds !== null && (!is_int($seconds) || $seconds < 0 || $seconds > Reading::MAX_REPORTED_SECONDS)) {
+            throw new HttpError(400, 'invalid_field', 'The reading time is not valid.', ['field' => 'seconds']);
+        }
         $saved = $locator !== null && $reading->savePosition($book['id'], $book['originalHashSha256'], $locator, $at);
         if ($fraction !== null) {
             $reading->saveProgress($book['id'], $book['originalHashSha256'], (float) $fraction);
+        }
+        if ($seconds !== null) {
+            $reading->addTime($book['id'], $seconds, $at);
         }
         return $saved;
     }

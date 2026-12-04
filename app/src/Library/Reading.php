@@ -184,6 +184,42 @@ final class Reading
             ->execute([$bookId, $contentHash, $fraction, $now, $finished]);
     }
 
+    /** The most a single report of reading time may add: the reader sends it at every page turn and as it closes. */
+    public const MAX_REPORTED_SECONDS = 3600;
+
+    /**
+     * Adds time spent reading a book to the hour it was read in: now, or
+     * $atMillis for time read without a connection. An hour holds an hour of
+     * one book at most.
+     */
+    public function addTime(string $bookId, int $seconds, ?int $atMillis = null): void
+    {
+        $seconds = max(0, min(self::MAX_REPORTED_SECONDS, $seconds));
+        if ($seconds === 0) {
+            return;
+        }
+        // A browser's clock ahead of the server's does not put reading in the future.
+        $now = ($this->nowMillis)();
+        $hour = intdiv(min($atMillis ?? $now, $now), 3_600_000);
+        $this->pdo->prepare('INSERT INTO reading_time (hour, book_id, seconds) VALUES (?, ?, ?)
+            ON CONFLICT (hour, book_id) DO UPDATE SET seconds = min(3600, reading_time.seconds + excluded.seconds)')
+            ->execute([$hour, $bookId, $seconds]);
+    }
+
+    /**
+     * Every hour with reading in it, oldest first, as [epoch hour, book id, seconds].
+     *
+     * @return list<array{0: int, 1: string, 2: int}>
+     */
+    public function time(): array
+    {
+        $rows = [];
+        foreach ($this->pdo->query('SELECT hour, book_id, seconds FROM reading_time ORDER BY hour, book_id') as $row) {
+            $rows[] = [(int) $row['hour'], (string) $row['book_id'], (int) $row['seconds']];
+        }
+        return $rows;
+    }
+
     /**
      * Marks the book read by hand: its progress is full, and when it was last
      * read stays as it was (0 for a book never opened here).
