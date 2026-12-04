@@ -649,7 +649,7 @@ final class AiService
     {
         $this->openAi->lastImage = null;
         $cover = $this->drawCover($draft, $prompt, $style, $reference, $model, $set, $brief, $tags, $notes, $planLines, $references, $corrections,
-            $changes, $pasted, $cohesion);
+            $changes, $pasted, $cohesion, $volumeNumbers);
         return $cover + ['sent' => self::sent($this->openAi->lastImage, $references !== [] ? 'references' : ($model !== null ? 'model' : null), count($references))];
     }
 
@@ -681,7 +681,7 @@ final class AiService
     /** @return array{bytes: string, prompt: string, fromModel: bool} */
     private function drawCover(array $draft, string $prompt, string $style, ?array $reference, ?string $model, array $set,
         ?string $brief, array $tags, ?string $notes, array $planLines, array $references, ?string $corrections,
-        ?array $changes, array $pasted, string $cohesion): array
+        ?array $changes, array $pasted, string $cohesion, bool $volumeNumbers = true): array
     {
         $series = trim((string) ($draft['seriesName'] ?? ''));
         $collection = $cohesion === CoverDesign::COHESION_COLLECTION;
