@@ -380,7 +380,6 @@
   "book.markUnread": "Als ungelesen markieren",
   "book.finished": "Gelesen",
   "book.readOn": "Gelesen am {date}",
-  "book.readNoDate": "Gelesen, ohne Datum",
   "book.readOnField": "Lesedatum",
   "book.noDate": "Ohne Datum",
   "book.unfinished": "Ungelesen",
