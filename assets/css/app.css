@@ -1063,90 +1063,191 @@ button.ghost:hover {
   scroll-margin-top: calc(80px + var(--safe-top));
 }
 
-/*
- * Settings on a computer: the groups listed on the left, one shown at a time.
- * On a phone the list is hidden and the groups follow one another, as in the app.
- */
-.settings-nav {
+/* Settings shows one section at a time: beside the list on a computer, as a page of its own on a phone. */
+.settings-group:not(.current) {
   display: none;
 }
 
-@media (min-width: 960px) {
-  .page-body.settings.with-nav {
-    max-width: 66rem;
-  }
+/*
+ * Settings on a phone: the account on top, then a row for each section with
+ * its icon, its name and an arrow. A section's page has its name in the header,
+ * so its first title, under the same name, is not shown again.
+ */
+.settings-list ul {
+  list-style: none;
+  margin: 0 -12px;
+  padding: 0;
+}
 
-  .settings-layout {
-    display: grid;
-    grid-template-columns: 14rem minmax(0, 44rem);
-    gap: 56px;
-    align-items: start;
-  }
+.settings-list-account,
+.settings-list-item {
+  display: flex;
+  align-items: center;
+  color: var(--ink);
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
 
+.settings-list-account {
+  gap: 16px;
+  margin: 0 -12px;
+  padding: 4px 12px;
+  border-radius: 14px;
+}
+
+.settings-list-account .account-who strong {
+  font-size: 18px;
+  line-height: 24px;
+}
+
+.settings-list-account .account-who span {
+  font-size: 14px;
+}
+
+.settings-list-account > .icon-chevron-right {
+  margin-inline-start: auto;
+}
+
+.settings-list-item {
+  gap: 16px;
+  min-height: 54px;
+  padding: 0 12px;
+  border-radius: 12px;
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.settings-list-item > .icon:first-child {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  color: var(--primary);
+}
+
+.settings-list-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-list-item .nav-dot {
+  flex: none;
+}
+
+.settings-list-count {
+  color: var(--muted);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-list .icon-chevron-right {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-inline-end: -4px;
+  color: var(--muted);
+}
+
+.settings-list-account:active,
+.settings-list-item:active,
+.settings-list-account:focus-visible,
+.settings-list-item:focus-visible {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  outline: none;
+}
+
+@media (hover: hover) {
+  .settings-list-account:hover,
+  .settings-list-item:hover {
+    background: color-mix(in srgb, var(--ink) 5%, transparent);
+  }
+}
+
+.account-avatar.list {
+  width: 56px;
+  height: 56px;
+  font-size: 24px;
+}
+
+.settings-layout.paged .settings-group.repeats > :first-child > .section-title:first-child {
+  display: none;
+}
+
+/* Settings on a computer: the sections listed on the left, one shown at a time. */
+.page-body.settings.with-nav {
+  max-width: 66rem;
+}
+
+.settings-layout.split {
+  display: grid;
+  grid-template-columns: 14rem minmax(0, 44rem);
+  gap: 56px;
+  align-items: start;
+}
+
+.settings-nav {
+  position: sticky;
+  top: calc(84px + var(--safe-top));
+}
+
+/* A short window: the list scrolls with the page, so its foot is never out of reach. */
+@media (max-height: 760px) {
   .settings-nav {
-    display: block;
-    position: sticky;
-    top: calc(84px + var(--safe-top));
+    position: static;
   }
+}
 
-  .settings-nav ul {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: grid;
-    gap: 2px;
-  }
+.settings-nav ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
 
-  .settings-nav-item {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    width: 100%;
-    min-height: 44px;
-    padding: 0 16px;
-    border: 0;
-    border-radius: 22px;
-    background: none;
-    color: var(--nav-muted);
-    font: inherit;
-    font-size: 15px;
-    line-height: 20px;
-    font-weight: 500;
-    text-align: start;
-    cursor: pointer;
-  }
+.settings-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 22px;
+  background: none;
+  color: var(--nav-muted);
+  font: inherit;
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 500;
+  text-align: start;
+  cursor: pointer;
+}
 
-  .settings-nav-item .icon {
-    flex: none;
-    width: 20px;
-    height: 20px;
-  }
+.settings-nav-item .icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
 
-  .settings-nav-item:hover {
-    color: var(--ink);
-    background: color-mix(in srgb, var(--ink) 6%, transparent);
-  }
+.settings-nav-item:hover {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
 
-  .settings-nav-item[aria-current='true'] {
-    color: var(--accent);
-    background: color-mix(in srgb, var(--primary) 13%, transparent);
-    font-weight: 700;
-  }
+.settings-nav-item[aria-current='true'] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--primary) 13%, transparent);
+  font-weight: 700;
+}
 
-  .settings-nav-account {
-    margin: 20px 16px 0;
-    padding-top: 16px;
-    border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
-    color: var(--muted);
-    font-size: 13px;
-    line-height: 18px;
-    overflow-wrap: anywhere;
-  }
-
-  .settings-groups > .between-groups,
-  .settings-group:not(.current) {
-    display: none;
-  }
+.settings-nav-account {
+  margin: 20px 16px 0;
+  padding-top: 16px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
 }
 
 /*

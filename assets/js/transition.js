@@ -32,6 +32,7 @@ export function slideTo(direction) {
 /**
  * 'forward' from the library to a book, 'back' from a book to the library,
  * 'next' or 'previous' from a book to another (see slideTo), otherwise null.
+ * On a phone Settings' list and each of its sections move the same way.
  */
 export function routeDirection(from, to) {
   const side = sideways;
@@ -43,6 +44,9 @@ export function routeDirection(from, to) {
   if (shelf(from) && to.page === 'book') return 'forward';
   if (from.page === 'book' && shelf(to)) return 'back';
   if (from.page === 'book' && to.page === 'book' && from.id !== to.id) return side;
+  // Only where Settings is a list of pages (a phone): on a computer a section changes beside the list, in place.
+  if (from.page === 'settings' && to.page === 'settings' && !from.id !== !to.id
+    && document.querySelector('.settings-layout.paged')) return to.id ? 'forward' : 'back';
   return null;
 }
 

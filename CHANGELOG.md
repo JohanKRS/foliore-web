@@ -7,6 +7,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 ### Changed
 
 - **The statistics keep their place.** A book or a series opened from the statistics goes back there (Back, Esc, the browser's or the phone's back), and the page is where it was left, with the same year on the shelf and the series as they were shown. Opened from the menu, the statistics start at their top.
+- **Settings on a phone is a list with a page for each section.** The account comes first, then a row for each section with its icon and name (the Trash with how many books are in it, Updates with its dot for a new version); a row opens the section as a page of its own, with its name and Back at the top, and Back goes back to the list. The Trash's row opens the Trash itself. On a computer, a tablet turned sideways or a big tablet, the list beside the sections now shows from 840 px, and each section has its own address (#/settings/kindle, #/settings/updates…), so a reload keeps it.
 - **Choosing books ends when the last one is unchosen.** The selection's bars (its header on a computer, the bottom bar on a phone) are there only while at least one book is chosen; unchoosing the last one, or clearing the selection with its button, goes back to the library as Esc does.
 
 ## [0.22.0] - 2026-12-04

@@ -865,7 +865,7 @@ function EmptyLibrary({ onPick }) {
         <button type="button" class="assist-chip" onClick=${onPick}>
           <span class="icon icon-add" aria-hidden="true"></span>${t('library.import')}
         </button>
-        <button type="button" class="assist-chip" onClick=${() => openSettingsAt('kindle-settings')}>
+        <button type="button" class="assist-chip" onClick=${() => openSettingsAt('kindle')}>
           <span class="icon icon-mail" aria-hidden="true"></span>${t('library.emptyKindleSetup')}
         </button>
         ${install.canPrompt && !install.installed && html`

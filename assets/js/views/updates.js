@@ -49,6 +49,8 @@ function reloadIntoUpdates() {
   } catch {
     // It opens at the first section instead.
   }
+  // Settings itself, not #/settings/updates: a version put back from before its sections had their own address knows only
+  // this one. The flag above opens Updates.
   if (window.location.hash !== '#/settings') window.location.hash = '#/settings';
   window.location.reload();
 }
