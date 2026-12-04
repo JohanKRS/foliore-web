@@ -9,7 +9,7 @@ import { html, useEffect, useLayoutEffect, useRef, useState } from '../lib.js';
 import { api, apiUrl } from '../api.js';
 import { language, t } from '../i18n.js';
 import { ChoiceGroup, Dialog } from './common.js';
-import { AiDataNotice, AiError, AiWorking, FINAL_FAILURES, LibraryPicks, SourceSwitch, useLibraryPicks } from './ai.js';
+import { AiDataNotice, AiError, AiWorking, FINAL_FAILURES, LibraryPicks, useAiStatus, useLibraryPicks } from './ai.js';
 import { AiChat, ChatTabs, NewChatButton, useChatBeside } from './ai-chat.js';
 import { asError, useConversation } from '../conversations.js';
 import { Lightbox, ZoomButton } from './lightbox.js';
@@ -28,9 +28,9 @@ const TAGS = [
 ];
 const COUNTS = [1, 2, 3, 4];
 
-// The counts, cohesion and numbering stay as chosen while the page is open, for one book and for a series. The tags
+// The counts, proportions, cohesion and numbering stay as chosen while the page is open, for one book and for a series. The tags
 // and the notes start empty each time covers are opened, and again when a conversation is started over.
-const DEFAULT_CHOICES = { versions: 1, sets: 1, cohesion: 'collection', volumeNumbers: false };
+const DEFAULT_CHOICES = { versions: 1, sets: 1, cohesion: 'collection', volumeNumbers: false, ratio: '2:3' };
 const kept = { ...DEFAULT_CHOICES };
 export const NO_STYLE = { tags: [], notes: '' };
 
@@ -54,7 +54,7 @@ export function useCoverChoices() {
 
 /** What a cover request sends of the person's choices, and of the images pasted as references (usePasted). */
 export const styleOf = (choices, pasted = null) => ({
-  tags: choices.tags, notes: choices.notes.trim() || undefined, images: pasted && pasted.ids.length ? pasted.ids : undefined,
+  tags: choices.tags, notes: choices.notes.trim() || undefined, images: pasted && pasted.ids.length ? pasted.ids : undefined, ratio: choices.ratio,
 });
 
 // What the AI learned about each book on the web, asked once per book while the page is open.
@@ -124,7 +124,6 @@ export async function inTurns(items, limit, work) {
   return queue;
 }
 
-/** The style tags to mix and the person's notes, with images pasted as references (usePasted), open until they close it. */
 /**
  * Where the rows of chips break, so that every row is about as full as the
  * others: the chips then grow a little to fill their rows, and no row is
@@ -192,90 +191,130 @@ function useBalancedRows(row, key) {
   return breaks;
 }
 
-export function CoverStyle({ id, choices, onChange, disabled, pasted = null }) {
-  // Folded at first: the AI chooses the look until tags or notes are given.
-  const [open, setOpen] = useState(false);
-  const [tip, setTip] = useState(null);
+/**
+ * The style tags to mix, in rows that fill evenly (a band that slides on a
+ * phone). Each says what it is in its tooltip, and on a phone under the
+ * band; one chosen only changes colour, so nothing moves.
+ */
+function StyleTags({ id, choices, onChange, disabled }) {
   const [lastTag, setLastTag] = useState(null);
-  const bodyRef = useRef(null);
   const tagRow = useRef(null);
-  const breaks = useBalancedRows(tagRow, `${open}/${choices.tags.join()}`);
+  const breaks = useBalancedRows(tagRow, 'tags');
   const toggle = (key) => {
     setLastTag(key);
     onChange({ tags: choices.tags.includes(key) ? choices.tags.filter((tag) => tag !== key) : [...choices.tags, key] });
   };
-  const showTip = (key, element) => {
-    const body = bodyRef.current;
-    if (!body || !element) return;
-    const bodyRect = body.getBoundingClientRect();
-    const rect = element.getBoundingClientRect();
-    const center = rect.left - bodyRect.left + rect.width / 2;
-    const half = Math.min(136, Math.max(80, bodyRect.width / 2 - 8));
-    const left = Math.max(half, Math.min(bodyRect.width - half, center));
-    const top = rect.top - bodyRect.top;
-    const below = top < 72;
-    setTip({ key, left, y: below ? rect.bottom - bodyRect.top + 8 : top - 8, below });
-  };
-  const hideTip = (key) => setTip((current) => (current && current.key === key ? null : current));
-  const summary = [...choices.tags.map((key) => t(`ai.tag.${key}`)), choices.notes.trim() ? t('ai.withNotes') : null,
-    pasted && pasted.images.length ? t('ai.withImages', { count: pasted.images.length }) : null].filter(Boolean).join(', ');
   const captionKey = lastTag && choices.tags.includes(lastTag) ? lastTag : choices.tags[choices.tags.length - 1] || null;
   return html`
-    <section class="cover-style">
-      <button type="button" class="cover-style-toggle" aria-expanded=${open} aria-controls=${`${id}-style`} onClick=${() => setOpen(!open)}>
-        <span class="icon icon-palette" aria-hidden="true"></span>
-        <span class="cover-style-title">${t('ai.styleHeading')}</span>
-        ${!open && html`<span class="cover-style-summary">${summary || t('ai.styleFree')}</span>`}
-        <span class=${`icon ${open ? 'icon-expand-less' : 'icon-expand-more'}`} aria-hidden="true"></span>
-      </button>
-      ${open && html`
-        <div id=${`${id}-style`} class="cover-style-body" ref=${bodyRef} onMouseLeave=${() => setTip(null)}>
-          <div class="style-tags" role="group" aria-label=${t('ai.styleHeading')} ref=${tagRow}>
-            ${TAGS.map((key, index) => {
-              const on = choices.tags.includes(key);
-              const activeTip = tip && tip.key === key;
-              return html`
-                ${breaks.has(index) && html`<span key=${`break-${key}`} class="style-break" aria-hidden="true"></span>`}
-                <button type="button" key=${key} class="style-tag" aria-pressed=${on} disabled=${disabled}
-                  aria-describedby=${activeTip ? `${id}-tag-tip` : undefined}
-                  onMouseEnter=${(event) => showTip(key, event.currentTarget)}
-                  onMouseLeave=${() => hideTip(key)}
-                  onFocus=${(event) => showTip(key, event.currentTarget)}
-                  onBlur=${() => hideTip(key)}
-                  onClick=${() => toggle(key)}>
-                  ${on && html`<span class="icon icon-check" aria-hidden="true"></span>`}${t(`ai.tag.${key}`)}
-                </button>`;
-            })}
-          </div>
-          ${tip && html`
-            <div id=${`${id}-tag-tip`} role="tooltip" class=${`style-tooltip ${tip.below ? 'below' : ''}`}
-              style=${{ left: `${tip.left}px`, top: `${tip.y}px` }}>
-              <strong>${t(`ai.tag.${tip.key}`)}</strong>
-              <span>${t(`ai.tagHint.${tip.key}`)}</span>
-            </div>`}
-          ${captionKey && html`
-            <p class="style-tag-caption"><strong>${t(`ai.tag.${captionKey}`)}:</strong> ${t(`ai.tagHint.${captionKey}`)}</p>`}
-          <div class="field">
-            <label for=${`${id}-notes`}>${t('ai.notesLabel')}</label>
-            <div class=${pasted ? 'notes-box' : ''} ...${pasted ? pasteHandlers(pasted, disabled) : {}}>
-              <textarea id=${`${id}-notes`} rows="3" maxlength="1000" placeholder=${t(pasted ? 'ai.notesImagesPlaceholder' : 'ai.notesPlaceholder')} value=${choices.notes}
-                disabled=${disabled} onInput=${(event) => onChange({ notes: event.currentTarget.value })}></textarea>
-              ${pasted && html`<${AddImageButton} pasted=${pasted} disabled=${disabled} />`}
-            </div>
-            ${pasted && html`<${PastedImages} images=${pasted.images} onRemove=${pasted.remove} disabled=${disabled} />`}
-          </div>
-        </div>`}
-    </section>`;
+    <div id=${id} class="cover-style-tags">
+      <div class="style-tags" role="group" aria-label=${t('ai.styleHeading')} ref=${tagRow}>
+        ${TAGS.map((key, index) => html`
+          ${breaks.has(index) && html`<span key=${`break-${key}`} class="style-break" aria-hidden="true"></span>`}
+          <button type="button" key=${key} class="style-tag" aria-pressed=${choices.tags.includes(key)} disabled=${disabled}
+            data-tip=${t(`ai.tagHint.${key}`)} data-tip-title=${t(`ai.tag.${key}`)} onClick=${() => toggle(key)}>
+            ${t(`ai.tag.${key}`)}
+          </button>`)}
+      </div>
+      ${captionKey && html`
+        <p class="style-tag-caption"><strong>${t(`ai.tag.${captionKey}`)}:</strong> ${t(`ai.tagHint.${captionKey}`)}</p>`}
+    </div>`;
 }
 
-/** How many versions, or series sets, to draw at once; after, a choice on their line. */
-export function CountPicker({ name, label, value, onChange, disabled, after = null }) {
+/**
+ * What new covers are asked with, on one line as the details' are: the
+ * style (its tags open under the line, and the button says how many are
+ * chosen), the person's own words with images to go with them, pasted,
+ * dropped or added, and the button that draws (children).
+ */
+export function CoverAsk({ id, choices, onChange, disabled, pasted, placeholder, children }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef(null);
+  // The box grows with what is written, up to a few lines.
+  useLayoutEffect(() => {
+    const area = box.current;
+    if (!area) return;
+    area.style.height = 'auto';
+    area.style.height = `${Math.min(area.scrollHeight + area.offsetHeight - area.clientHeight, 160)}px`;
+  }, [choices.notes]);
+  const count = choices.tags.length;
+  const styleLabel = count ? `${t('ai.styleHeading')}: ${choices.tags.map((key) => t(`ai.tag.${key}`)).join(', ')}` : t('ai.styleHeading');
   return html`
-    <div class="cover-count">
-      <${ChoiceGroup} name=${name} label=${label} value=${value} disabled=${disabled} onChange=${onChange} after=${after}
-        options=${COUNTS.map((count) => ({ value: count, label: String(count) }))} />
-      <span class="ai-ratio">${t('ai.aspectRatio')}</span>
+    <div class="cover-ask-box">
+    <div class="cover-ask">
+      <button type="button" class=${`button quiet cover-ask-style ${open ? 'open' : ''} ${count ? 'chosen' : ''}`} aria-expanded=${open}
+        aria-controls=${`${id}-tags`} aria-label=${styleLabel} data-tip=${t('ai.styleHeading')} onClick=${() => setOpen(!open)}>
+        <span class="icon icon-palette" aria-hidden="true"></span>
+        ${count > 0 && html`<span class="cover-ask-count" aria-hidden="true">${count}</span>`}
+      </button>
+      <div class="cover-ask-field notes-box" ...${pasteHandlers(pasted, disabled)}>
+        <textarea id=${`${id}-notes`} ref=${box} rows="1" maxlength="1000" aria-label=${t('ai.notesLabel')} placeholder=${placeholder}
+          value=${choices.notes} disabled=${disabled} onInput=${(event) => onChange({ notes: event.currentTarget.value })}></textarea>
+        <${AddImageButton} pasted=${pasted} disabled=${disabled} />
+      </div>
+      ${children}
+    </div>
+    <${PastedImages} images=${pasted.images} onRemove=${pasted.remove} disabled=${disabled} />
+    ${open && html`<${StyleTags} id=${`${id}-tags`} choices=${choices} onChange=${onChange} disabled=${disabled} />`}
     </div>`;
+}
+
+/** The button of the line new covers are asked on: its words, or its icon alone on a phone. */
+export function AskButton({ label, disabled, onClick }) {
+  return html`
+    <button type="button" class="button cover-ask-go" aria-label=${label} disabled=${disabled} onClick=${() => onClick()}>
+      <span class="icon icon-auto-awesome" aria-hidden="true"></span><span class="cover-ask-go-label" aria-hidden="true">${label}</span>
+    </button>`;
+}
+
+/**
+ * The choices of new covers, each its name and its options in a row: two to
+ * a line on a computer, one on a phone. An option says more in its tooltip
+ * (tip); a choice whose options need words (hint) has them under it on a
+ * phone, where there is no pointer to rest on them.
+ */
+export function CoverChoices({ items, disabled }) {
+  return html`
+    <div class="cover-choices-box"><div class="cover-choices">
+      ${items.map((item, index) => html`
+        <span key=${`${item.name}-label`} id=${`${item.name}-label`} class=${`cover-choice-label ${index % 2 ? 'second' : ''}`}>${item.label}</span>
+        <div key=${item.name} class="segmented" role="radiogroup" aria-labelledby=${`${item.name}-label`}>
+          ${item.options.map((option) => html`
+            <label key=${option.value} class=${[option.value === item.value ? 'selected' : '', option.disabled ? 'unavailable' : ''].filter(Boolean).join(' ')}
+              data-tip=${option.tip || undefined} data-tip-title=${option.tipTitle || undefined}>
+              <input type="radio" name=${item.name} value=${option.value} checked=${option.value === item.value}
+                disabled=${disabled || Boolean(option.disabled)} onChange=${() => item.onChange(option.value)} />
+              ${option.icon}<span>${option.label}</span>
+            </label>`)}
+        </div>
+        ${item.hint && html`<p key=${`${item.name}-hint`} class="cover-choice-hint">${item.hint}</p>`}`)}
+    </div></div>`;
+}
+
+/** How many versions, or series sets, to draw at once. */
+export const countChoice = (name, label, value, onChange) => ({
+  name, label, value, onChange, options: COUNTS.map((count) => ({ value: count, label: String(count) })),
+});
+
+// The cover proportions (CoverDesign::RATIOS), width over height. The image models before GPT Image 2 draw only 2:3 and 1:1.
+const RATIOS = [['5:8', 5 / 8, 'ai.ratio58'], ['2:3', 2 / 3, 'ai.ratio23'], ['3:4', 3 / 4, 'ai.ratio34'], ['1:1', 1, 'ai.ratio11']];
+const FIXED_RATIOS = new Set(['2:3', '1:1']);
+
+/** Whether the image model in use draws any size (null while not known). */
+export function useAnySize() {
+  const status = useAiStatus();
+  return status ? status.imageAnySize ?? null : null;
+}
+
+/** The proportions to draw in, each option with an icon in its shape; those the image model can't draw are turned off. */
+export function ratioChoice(name, choices, onChange, anySize) {
+  const drawable = (value) => anySize !== false || FIXED_RATIOS.has(value);
+  return {
+    name, label: t('ai.ratioLabel'), value: drawable(choices.ratio) ? choices.ratio : '2:3', onChange: (ratio) => onChange({ ratio }),
+    options: RATIOS.map(([value, shape, tip]) => ({
+      value, label: value, disabled: !drawable(value), tip: drawable(value) ? t(tip) : t('ai.ratioModel'),
+      icon: html`<span class="ratio-icon" style=${{ '--ratio': shape }} aria-hidden="true"></span>`,
+    })),
+  };
 }
 
 // Covers of a series' other books chosen as its look: the only covers from the library the AI is shown.
@@ -287,10 +326,10 @@ export function useSeriesReferences(ids, seriesName) {
   return { ...picks, covers: picks.books };
 }
 
-/** The covers of the series' other books, to tick the ones whose look the new covers keep. */
+/** The covers of the series' other books, to tick the ones whose look the new covers keep: one small line above the request. */
 export function SeriesReferences({ references, disabled }) {
   return html`
-    <${LibraryPicks} picks=${references} max=${MAX_REFERENCES} disabled=${disabled} title=${t('ai.referencesHeading')}
+    <${LibraryPicks} picks=${references} max=${MAX_REFERENCES} disabled=${disabled} title=${t('ai.referencesHeading')} compact
       hint=${t('ai.referencesHint')} chosenText=${t('ai.referencesChosen', { count: references.chosen.length })} />`;
 }
 
@@ -335,7 +374,7 @@ export function ReviewLine({ review }) {
   const { verdict, note } = review;
   const label = reviewLabel(review);
   return html`
-    <span class=${`cover-review ${verdict === 'ok' ? 'ok' : 'issue'}`} title=${note || label}>
+    <span class=${`cover-review ${verdict === 'ok' ? 'ok' : 'issue'}`} data-tip=${note || label}>
       <span class=${`icon ${verdict === 'ok' ? 'icon-check' : 'icon-info'}`} aria-hidden="true"></span>
       <span><strong>${label}</strong>${note ? html`<span class="cover-review-note"> · ${note}</span>` : ''}</span>
     </span>`;
@@ -348,14 +387,15 @@ export function reviewLabel({ verdict, corrections }) {
       : corrections ? t('ai.reviewCorrected', { count: corrections }) : t('ai.reviewOk');
 }
 
-/** A cover to choose, which also opens large (onZoom). */
-function CoverOption({ bookId, label, note, candidate, src, selected, applied = false, onSelect, onZoom }) {
+/** A cover to choose, in its own proportions (shape, width over height, until it is drawn), which also opens large (onZoom). */
+function CoverOption({ bookId, label, note, candidate, src, shape = null, selected, applied = false, onSelect, onZoom }) {
   const image = candidate ? candidateUrl(bookId, candidate) : src;
+  const proportions = candidate && candidate.width && candidate.height ? `${candidate.width} / ${candidate.height}` : shape ? String(shape) : null;
   return html`
     <div class="cover-option-item">
       <button type="button" class=${`cover-option ${selected ? 'selected' : ''}`} aria-pressed=${onSelect ? selected : undefined}
         disabled=${!candidate || !onSelect} onClick=${onSelect}>
-        <span class="cover-option-frame">
+        <span class="cover-option-frame" style=${proportions ? { aspectRatio: proportions } : undefined}>
           ${image
             ? html`<img src=${image} alt=${label} />`
             : html`<span class="cover-option-empty"><strong>${label}</strong><span>${note}</span></span>`}
@@ -431,16 +471,27 @@ export const myMessage = (entry) => (entry.images && entry.images.length
   ? [html`<span class="chat-images">${entry.images.map((image) => html`<img key=${image.id} src=${image.shown} alt="" />`)}</span>`, entry.text]
   : entry.text);
 
+/** A ratio's shape, width over height ('5:8' is 0.625). */
+export const shapeOf = (ratio) => {
+  const [width, height] = String(ratio || '2:3').split(':').map(Number);
+  return width > 0 && height > 0 ? width / height : 2 / 3;
+};
+
 /**
- * New covers for one book: found on the web, drawn by the AI (with the
- * conversation beside them) or the cover improved. With embed it is the
- * Covers screen of the Edit dialog (edit-books.js): it takes that dialog's
- * conversation (embed.conversation) and puts its messages and its box into
- * the one conversation there (embed.hub); a cover used keeps it open.
+ * New covers for one book, drawn by the AI with the conversation beside
+ * them; from the row of covers, the cover as it is can also be improved,
+ * and covers already published can be found on the web (each in a dialog
+ * of its own). With embed it is the Covers screen of the Edit dialog
+ * (edit-books.js): it takes that dialog's conversation (embed.conversation)
+ * and puts its messages and its box into the one conversation there
+ * (embed.hub); the book's cover comes first in the row with what Edit does
+ * with it (embed.current); a cover used keeps it open.
  */
 export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId = null, embed = null, onUsed, onClose }) {
-  const [mode, setMode] = useState('generate');
+  // Find and Improve open over the covers; drawing new ones is the screen itself.
+  const [panel, setPanel] = useState(null);
   const [choices, change] = useCoverChoices();
+  const anySize = useAnySize();
   const pasted = usePasted();
   const chatPasted = usePasted();
   const [reference, setReference] = useState(null);
@@ -475,6 +526,8 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
   // What the AI is doing on the server, or what this dialog is doing itself (finding, improving, using a cover).
   const working = busy !== null || Boolean(view && view.busy);
   const aiBusy = view ? view.busy : null;
+  // The covers in sight: the new ones, or those of the dialog open over them.
+  const mode = panel || 'generate';
 
   useEffect(() => {
     api('ai/reference', { id: bookId, seriesName: draft.seriesName })
@@ -483,9 +536,9 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
 
   // The cover's resolution and what each scale makes of it with the image model in use, asked once Improve is open.
   useEffect(() => {
-    if (mode !== 'enhance' || sizes) return;
+    if (panel !== 'enhance' || sizes) return;
     api('ai/enhance-sizes', { id: bookId }).then((result) => { if (alive.current) setSizes(result); }, () => {});
-  }, [mode]);
+  }, [panel]);
 
   const choose = (which, id) => setSelected((current) => ({ ...current, [which]: id }));
   const pickScale = (value) => {
@@ -497,6 +550,17 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
   const showTab = (key) => {
     setTab(key);
     if (key === 'chat') setUnread(0);
+  };
+  const openPanel = (which) => {
+    setError(null);
+    setPanel(which);
+    // Finding is what the button says: it starts, the first time.
+    if (which === 'find' && found === null) find();
+  };
+  const closePanel = () => {
+    if (busy !== null) return;
+    setError(null);
+    setPanel(null);
   };
 
   // The first cover of the newest round that is ready is selected, as is the newest one ready when the dialog opens;
@@ -595,7 +659,6 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
     // Before the first covers, in the Edit dialog's one conversation: what is written is what they are drawn with.
     if (!chat) {
       setMessage('');
-      setMode('generate');
       change({ notes: text });
       await generate({ notes: text });
       return;
@@ -675,7 +738,10 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
       if (mode === 'generate') await act('applied', { candidate }).catch(() => {});
       onUsed(book);
       if (embed) {
-        if (alive.current) setBusy(null);
+        if (alive.current) {
+          setBusy(null);
+          setPanel(null);
+        }
         return;
       }
       onClose();
@@ -689,15 +755,11 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
   // What the conversation's stop button stops: the research, the drawing and the answers of this dialog's covers.
   const stoppable = ['brief', 'themes', 'generate', 'chat'].includes(aiBusy);
   const historyOf = new Map(options.filter((option) => option.candidate).map((option) => [option.candidate.id, option.candidate.history]));
-  const shownError = error || (mode === 'generate' && view ? asError(view.error) : null);
+  // An error of Find or Improve shows in its dialog; the screen shows its own and the conversation's.
+  const shownError = (panel ? null : error) || (view ? asError(view.error) : null);
   // The version chosen is the book's cover from this conversation already: nothing to use.
   const usedAlready = mode === 'generate' && Boolean(appliedId) && selected.generate === appliedId && busy !== 'use';
   const ready = options.filter((option) => drawing.includes(option.key) && ['done', 'failed'].includes(option.state)).length;
-  const shownOptions = options.length ? options : Array.from({ length: choices.versions }, (_, index) => ({ key: `empty-${index}`, number: index + 1, state: 'pending' }));
-  const modes = [{ value: 'find', label: t('ai.modeFind') }, { value: 'generate', label: t('ai.modeGenerate') }];
-  if (coverSrc) modes.push({ value: 'enhance', label: t('ai.modeEnhance') });
-  const title = mode === 'find' ? t('ai.findTitle') : mode === 'enhance' ? t('ai.enhanceTitle') : t('ai.coverTitle');
-
   // Every cover of the list in sight, to see large and go through.
   const zoomItems = mode === 'generate'
     ? options.filter((option) => option.candidate).map((option) => ({
@@ -711,7 +773,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
   const openZoom = (id) => setZoom({ start: Math.max(0, zoomItems.findIndex((item) => item.id === id)) });
 
   // The conversation is beside the covers on a computer, and a tab on a phone once there is one.
-  const withChat = !embed && mode === 'generate' && (beside || chat !== null);
+  const withChat = !embed && (beside || chat !== null);
   const messages = [];
   const byKey = new Map(options.map((option) => [option.key, option]));
   for (const entry of chat ? chat.log : []) {
@@ -722,7 +784,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
     } else {
       const round = entry.keys.map((key) => byKey.get(key)).filter(Boolean);
       const done = round.filter((option) => option.state === 'done').length;
-      const cards = html`<${ChatCovers} bookId=${bookId} options=${round} onZoom=${openZoom} />`;
+      const cards = html`<${ChatCovers} bookId=${bookId} options=${round} onZoom=${(id) => { setPanel(null); openZoomOf(id); }} />`;
       if (entry.after && messages.length) {
         const last = messages[messages.length - 1];
         last.content = [...last.content, cards,
@@ -738,8 +800,13 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
       }
     }
   }
+  // A cover of the conversation opens large among the new ones.
+  function openZoomOf(id) {
+    const items = options.filter((option) => option.candidate);
+    setZoom({ start: Math.max(0, items.findIndex((option) => option.candidate.id === id)) });
+  }
   // A conversation with something in it can be started over, once the AI and this dialog are done.
-  const fresh = mode === 'generate' && (options.length > 0 || chat !== null) && html`
+  const fresh = (options.length > 0 || chat !== null) && html`
     <${NewChatButton} disabled=${working} onClick=${startOver} />`;
   const conversation = withChat && html`
     <${AiChat} beside=${beside} head=${fresh} empty=${t('ai.chatEmpty')} messages=${messages} sending=${aiBusy === 'chat'}
@@ -759,94 +826,127 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
     embed.hub.notify();
   });
 
+  const drawingNow = ['brief', 'themes', 'generate'].includes(aiBusy);
+  const askLabel = drawingNow ? t('ai.generating') : options.length ? t('ai.regenerate') : t('ai.generateVersions', { count: choices.versions });
+  const useButton = (which) => (which === 'generate' && usedAlready
+    ? html`
+      <button type="button" class="button primary" disabled>
+        <span class="icon icon-check" aria-hidden="true"></span>${t('ai.coverApplied')}
+      </button>`
+    : html`
+      <button type="button" class="button primary" disabled=${working || !selected[which]} onClick=${use}>
+        ${busy === 'use' ? t('status.saving') : t('ai.useCover')}
+      </button>`);
+  const tileButton = (icon, label, onClick, quiet = true) => html`
+    <button type="button" class=${`button ${quiet ? 'quiet' : ''}`} aria-label=${label} data-tip=${label} disabled=${working} onClick=${onClick}>
+      <span class=${`icon icon-${icon}`} aria-hidden="true"></span>
+    </button>`;
+
+  // The book's cover as it is, first in the row, with what can be done with it under it.
+  const current = html`
+    <div class="cover-strip-current">
+      <span class="cover-strip-frame">${embed && embed.current ? embed.current.cover : coverSrc && html`<img src=${coverSrc} alt=${t('ai.currentCover')} />`}</span>
+      <span class="cover-tile-actions">
+        ${embed && embed.current && embed.current.actions}
+        ${coverSrc && tileButton('auto-fix', t('ai.enhanceTitle'), () => openPanel('enhance'))}
+      </span>
+    </div>`;
+
   const body = html`
-      <${SourceSwitch} value=${mode} disabled=${working} onChange=${setMode} options=${modes} />
+      <${CoverChoices} disabled=${working} items=${[
+        countChoice(`${bookId}-versions`, t('ai.versionsLabel'), choices.versions, (versions) => change({ versions })),
+        ratioChoice(`${bookId}-ratio`, choices, change, anySize),
+      ]} />
+      <${SeriesReferences} references=${references} disabled=${working} />
+      <${CoverAsk} id=${`${bookId}-cover`} choices=${choices} onChange=${change} disabled=${working} pasted=${pasted}
+        placeholder=${t('ai.requestPlaceholder')}>
+        <${AskButton} label=${askLabel} disabled=${working || pasted.working || loading} onClick=${generate} />
+      <//>
+      ${reference && !references.chosen.length && html`
+        <label class="check-row cover-follow">
+          <input type="checkbox" checked=${follow} disabled=${working} onChange=${(event) => setFollow(event.currentTarget.checked)} />
+          <span>${t('ai.followReference', { title: reference.title })}</span>
+        </label>`}
 
-      ${mode === 'generate' && aiBusy === 'brief' && html`<${AiWorking} label=${t('ai.researching')} />`}
-      ${mode === 'generate' && aiBusy === 'themes' && html`<${AiWorking} label=${t('ai.choosingThemes')} />`}
-      ${mode === 'generate' && aiBusy === 'generate' && html`
-        <${AiWorking} label=${t('aiBatch.progressSeries', { done: ready, total: drawing.length })} />`}
-      ${busy === 'enhance' && html`<${AiWorking} label=${t('ai.enhancing')} />`}
-      ${busy === 'find' && html`
-        <${AiWorking} label=${checking ? t('ai.checkingCovers', { done: checking.done, total: checking.total }) : t('ai.progressFinding')} />`}
-
-      ${mode === 'find' && html`<p class="muted">${t('ai.findDescription')}</p>`}
-      ${mode === 'generate' && html`
-        <${SeriesReferences} references=${references} disabled=${working} />
-        <${CoverStyle} id=${`${bookId}-cover`} choices=${choices} onChange=${change} disabled=${working} pasted=${pasted} />
-        <${CountPicker} name="cover-versions" label=${t('ai.versionsLabel')} value=${choices.versions} disabled=${working}
-          onChange=${(versions) => change({ versions })} />
-        ${reference && !references.chosen.length && html`
-          <label class="check-row cover-follow">
-            <input type="checkbox" checked=${follow} disabled=${working} onChange=${(event) => setFollow(event.currentTarget.checked)} />
-            <span>${t('ai.followReference', { title: reference.title })}</span>
-          </label>`}`}
-      ${mode === 'enhance' && html`
-        <p class="muted">${t('ai.enhanceDescription')}</p>
-        <div class="field cover-changes">
-          <label for=${`${bookId}-cover-changes`}>${t('ai.enhanceChangesLabel')}</label>
-          <textarea id=${`${bookId}-cover-changes`} rows="2" maxlength="1000" placeholder=${t('ai.enhanceChangesPlaceholder')}
-            value=${changes} disabled=${working} onInput=${(event) => setChanges(event.currentTarget.value)}></textarea>
-          <p class="hint">${t('ai.enhanceChangesHint')}</p>
-        </div>
-        <${EnhanceSize} name=${`${bookId}-cover-scale`} cover=${sizes && sizes.cover} sizes=${sizes && sizes.sizes} value=${chosenScale}
-          disabled=${working} onChange=${pickScale} />`}
-
+      ${aiBusy === 'brief' && html`<${AiWorking} label=${t('ai.researching')} />`}
+      ${aiBusy === 'themes' && html`<${AiWorking} label=${t('ai.choosingThemes')} />`}
+      ${aiBusy === 'generate' && html`<${AiWorking} label=${t('aiBatch.progressSeries', { done: ready, total: drawing.length })} />`}
       ${shownError && html`<${AiError} error=${shownError} />`}
 
-      ${mode === 'generate' && html`
-        <div class=${`cover-options count-${shownOptions.length}`}>
-          ${shownOptions.map((option) => html`
-            <${CoverOption} key=${option.key} bookId=${bookId} label=${t('ai.versionNumber', { number: option.number })} note=${optionNote(option)}
-              candidate=${option.candidate} selected=${Boolean(option.candidate) && selected.generate === option.candidate.id}
-              applied=${Boolean(option.candidate) && option.candidate.id === appliedId}
-              onSelect=${() => choose('generate', option.candidate.id)} onZoom=${option.candidate && (() => openZoom(option.candidate.id))} />`)}
-        </div>`}
-      ${mode === 'enhance' && html`
-        <div class="cover-options count-2">
-          <${CoverOption} bookId=${bookId} label=${t('ai.currentCover')} src=${coverSrc}
-            note=${sizes ? t('lookup.coverResolution', sizes.cover) : null} onZoom=${() => setZoom({ start: 0 })} />
-          <${CoverOption} bookId=${bookId} label=${t('ai.enhancedCover')} candidate=${enhanced}
-            note=${busy === 'enhance' ? t('ai.optionGenerating') : enhanced ? t('lookup.coverResolution', { width: enhanced.width, height: enhanced.height }) : t('ai.optionPending')}
-            selected=${Boolean(enhanced) && selected.enhance === enhanced.id} onSelect=${() => choose('enhance', enhanced.id)}
-            onZoom=${enhanced && (() => setZoom({ start: 1 }))} />
-        </div>`}
-      ${mode === 'find' && found !== null && found.length === 0 && busy !== 'find' && html`<p class="muted">${t('ai.findEmpty')}</p>`}
-      ${mode === 'find' && found && found.length > 0 && html`
+      <div class="cover-strip-box"><div class="cover-strip">
+        ${current}
+        ${options.map((option) => html`
+          <${CoverOption} key=${option.key} bookId=${bookId} label=${t('ai.versionNumber', { number: option.number })} note=${optionNote(option)}
+            candidate=${option.candidate} shape=${shapeOf(option.style?.ratio)} selected=${Boolean(option.candidate) && selected.generate === option.candidate.id}
+            applied=${Boolean(option.candidate) && option.candidate.id === appliedId}
+            onSelect=${() => choose('generate', option.candidate.id)} onZoom=${option.candidate && (() => openZoom(option.candidate.id))} />`)}
+      </div></div>
+
+      <div class="actions">
+        <button type="button" class="button quiet lookup-start" disabled=${working} onClick=${() => openPanel('find')}>
+          <span class="icon icon-image-search" aria-hidden="true"></span>${t('ai.findTitle')}
+        </button>
+        <${AiDataNotice} compact kind="cover" />
+        ${useButton('generate')}
+      </div>`;
+
+  // Covers already published, found on the web: the search starts as it opens.
+  const findPanel = panel === 'find' && html`
+    <${Dialog} title=${t('ai.findTitle')} onClose=${closePanel} className="wide ai-cover-panel">
+      <p class="muted">${t('ai.findDescription')}</p>
+      ${busy === 'find' && html`
+        <${AiWorking} label=${checking ? t('ai.checkingCovers', { done: checking.done, total: checking.total }) : t('ai.progressFinding')} />`}
+      ${error && html`<${AiError} error=${error} />`}
+      ${found !== null && found.length === 0 && busy !== 'find' && html`<p class="muted">${t('ai.findEmpty')}</p>`}
+      ${found && found.length > 0 && html`
         <div class="cover-options">
           ${found.map((candidate) => html`
             <${CoverOption} key=${candidate.id} bookId=${bookId} label=${candidate.label}
               note=${t('lookup.coverResolution', { width: candidate.width, height: candidate.height })} candidate=${candidate}
               selected=${selected.find === candidate.id} onSelect=${() => choose('find', candidate.id)} onZoom=${() => openZoom(candidate.id)} />`)}
         </div>`}
-
       <div class="actions">
-        <${AiDataNotice} compact kind=${mode === 'find' ? 'find' : mode === 'enhance' ? 'image' : 'cover'} />
-        ${mode === 'find' && html`
-          <button type="button" class="button" disabled=${working} onClick=${find}>
-            <span class="icon icon-auto-awesome" aria-hidden="true"></span>
-            ${busy === 'find' ? t('ai.finding') : found && found.length ? t('ai.findAgain') : t('ai.find')}
-          </button>`}
-        ${mode === 'generate' && html`
-          <button type="button" class="button" disabled=${working || pasted.working || loading} onClick=${generate}>
-            <span class="icon icon-auto-awesome" aria-hidden="true"></span>
-            ${['brief', 'themes', 'generate'].includes(aiBusy) ? t('ai.generating') : options.length ? t('ai.regenerate') : t('ai.generateVersions', { count: choices.versions })}
-          </button>`}
-        ${mode === 'enhance' && html`
-          <button type="button" class="button" disabled=${working} onClick=${enhance}>
-            <span class="icon icon-auto-awesome" aria-hidden="true"></span>
-            ${busy === 'enhance' ? t('ai.enhancing') : enhanced ? t('ai.enhanceAgain') : t('ai.enhance')}
-          </button>`}
-        ${usedAlready
-          ? html`
-            <button type="button" class="button primary" disabled>
-              <span class="icon icon-check" aria-hidden="true"></span>${t('ai.coverApplied')}
-            </button>`
-          : html`
-            <button type="button" class="button primary" disabled=${working || !selected[mode]} onClick=${use}>
-              ${busy === 'use' ? t('status.saving') : t('ai.useCover')}
-            </button>`}
-      </div>`;
+        <${AiDataNotice} compact kind="find" />
+        <button type="button" class="button" disabled=${working} onClick=${find}>
+          <span class="icon icon-image-search" aria-hidden="true"></span>
+          ${busy === 'find' ? t('ai.finding') : found && found.length ? t('ai.findAgain') : t('ai.find')}
+        </button>
+        ${useButton('find')}
+      </div>
+    <//>`;
+
+  // The cover as it is, drawn again at a better quality, with only the changes asked for.
+  const enhancePanel = panel === 'enhance' && html`
+    <${Dialog} title=${t('ai.enhanceTitle')} onClose=${closePanel} className="wide ai-cover-panel">
+      <p class="muted">${t('ai.enhanceDescription')}</p>
+      <div class="field cover-changes">
+        <label for=${`${bookId}-cover-changes`}>${t('ai.enhanceChangesLabel')}</label>
+        <textarea id=${`${bookId}-cover-changes`} rows="2" maxlength="1000" placeholder=${t('ai.enhanceChangesPlaceholder')}
+          value=${changes} disabled=${working} onInput=${(event) => setChanges(event.currentTarget.value)}></textarea>
+      </div>
+      <${EnhanceSize} name=${`${bookId}-cover-scale`} cover=${sizes && sizes.cover} sizes=${sizes && sizes.sizes} value=${chosenScale}
+        disabled=${working} onChange=${pickScale} />
+      ${busy === 'enhance' && html`<${AiWorking} label=${t('ai.enhancing')} />`}
+      ${error && html`<${AiError} error=${error} />`}
+      <div class="cover-options count-2">
+        <${CoverOption} bookId=${bookId} label=${t('ai.currentCover')} src=${coverSrc}
+          note=${sizes ? t('lookup.coverResolution', sizes.cover) : null} onZoom=${() => setZoom({ start: 0 })} />
+        <${CoverOption} bookId=${bookId} label=${t('ai.enhancedCover')} candidate=${enhanced}
+          shape=${sizes ? sizes.cover.width / sizes.cover.height : null}
+          note=${busy === 'enhance' ? t('ai.optionGenerating') : enhanced ? t('lookup.coverResolution', { width: enhanced.width, height: enhanced.height }) : t('ai.optionPending')}
+          selected=${Boolean(enhanced) && selected.enhance === enhanced.id} onSelect=${() => choose('enhance', enhanced.id)}
+          onZoom=${enhanced && (() => setZoom({ start: 1 }))} />
+      </div>
+      <div class="actions">
+        <${AiDataNotice} compact kind="image" />
+        <button type="button" class="button" disabled=${working} onClick=${enhance}>
+          <span class="icon icon-auto-fix" aria-hidden="true"></span>
+          ${busy === 'enhance' ? t('ai.enhancing') : enhanced ? t('ai.enhanceAgain') : t('ai.enhance')}
+        </button>
+        ${useButton('enhance')}
+      </div>
+    <//>`;
+
   const zoomed = html`
       ${zoom && zoomItems.length > 0 && html`
         <${Lightbox} items=${zoomItems} start=${zoom.start} selected=${selected[mode]} onClose=${() => setZoom(null)}
@@ -857,15 +957,17 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
           }} />`}
 `;
   if (embed) {
-    return embed.hidden ? null : html`${body}${zoomed}`;
+    return embed.hidden ? null : html`${body}${findPanel}${enhancePanel}${zoomed}`;
   }
 
   return html`
-    <${Dialog} title=${title} onClose=${onClose} actions=${beside ? null : fresh}
+    <${Dialog} title=${t('ai.coverTitle')} onClose=${onClose} actions=${beside ? null : fresh}
       className=${`wide ai-cover-dialog ${withChat && beside ? 'with-chat' : ''} ${onChatTab ? 'chat-open' : ''}`}
       aside=${withChat && beside ? conversation : null}>
       ${withChat && !beside && html`<${ChatTabs} value=${tab} onChange=${showTab} firstLabel=${t('ai.chatTabCovers')} unread=${unread} />`}
       ${onChatTab ? conversation : body}
+      ${findPanel}
+      ${enhancePanel}
       ${zoomed}
     <//>`;
 }

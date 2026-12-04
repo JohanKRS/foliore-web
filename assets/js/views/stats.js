@@ -151,17 +151,37 @@ function useTones(books) {
 
 // ---- The tip that names what is under the pointer ----
 
+// A tip waits a little before it shows (TIP_WAIT), as every tooltip does; once one is in sight, the next shows at once.
+const TIP_WAIT = 500;
+const TIP_WARM = 300;
+
 function useTip() {
   const [tip, setTip] = useState(null);
   const area = useRef(null);
+  const timer = useRef(0);
+  const hidden = useRef(0);
+  const shown = useRef(false);
+  useEffect(() => () => clearTimeout(timer.current), []);
   const show = (event, content) => {
     const box = area.current?.getBoundingClientRect();
     const target = event.currentTarget.getBoundingClientRect();
     if (!box) return;
     const below = target.top < 150;
-    setTip({ content, x: target.left + target.width / 2 - box.left, y: (below ? target.bottom : target.top) - box.top, below });
+    const next = { content, x: target.left + target.width / 2 - box.left, y: (below ? target.bottom : target.top) - box.top, below };
+    clearTimeout(timer.current);
+    const put = () => {
+      shown.current = true;
+      setTip(next);
+    };
+    if (shown.current || performance.now() - hidden.current < TIP_WARM) put();
+    else timer.current = setTimeout(put, TIP_WAIT);
   };
-  const hide = () => setTip(null);
+  const hide = () => {
+    clearTimeout(timer.current);
+    if (shown.current) hidden.current = performance.now();
+    shown.current = false;
+    setTip(null);
+  };
   const props = (content) => ({
     onMouseEnter: (event) => show(event, content),
     onMouseLeave: hide,

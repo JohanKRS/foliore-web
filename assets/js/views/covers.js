@@ -23,7 +23,7 @@ const fold = (text) => String(text || '').normalize('NFD').replace(/\p{M}/gu, ''
 const shortDateFormats = new Map();
 
 /** A day under a cover: "2 Dec", with the year only when it is not this one. */
-function shortDate(value) {
+export function shortDate(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   const thisYear = date.getFullYear() === new Date().getFullYear();

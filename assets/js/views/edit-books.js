@@ -8,7 +8,7 @@
 // book is researched on the web once for its details and its covers alike.
 
 import { html, useEffect, useLayoutEffect, useMemo, useRef, useState } from '../lib.js';
-import { api, apiBinary } from '../api.js';
+import { api, apiBinary, apiUrl } from '../api.js';
 import { errorText, t } from '../i18n.js';
 import { authorsLabel, coverUrl, displayDescription, seriesLabel, splitList } from '../format.js';
 import { loadDetails, rememberDetails } from '../books.js';
@@ -18,6 +18,7 @@ import { LanguageList, MetaRow, coverForUpload, draftFrom, fieldOf, metadataFrom
 import { AiChat, NewChatButton, useChatBeside } from './ai-chat.js';
 import { AiDataNotice, AiError, AiWorking, SourceSwitch, StylePicks, applyPreview, useLibraryPicks } from './ai.js';
 import { AiCoverDialog } from './ai-covers.js';
+import { shortDate } from './covers.js';
 import { BatchLookupDialog, MetadataLookupDialog, applyLookup } from './lookup.js';
 import { AiSeriesCoversDialog, BookThumb, changedFields, fillOrder, inSets, setKey, sharesSet } from './ai-batch.js';
 import { asError, conversationPart, useConversation } from '../conversations.js';
@@ -245,6 +246,69 @@ function useDataAi({ shared, ordered, draftsNow, notes, setNotes, styles, setDra
     setSendError(null);
   };
   return { view, chat, running, asking, working, error: error || (view ? asError(view.error) : null), sendError, generate, ask, reset, act };
+}
+
+// The covers of a book's history shown beside the one it has, newest first; the rest are on its history's page.
+const OWN_COVERS = 9;
+
+/**
+ * Without the AI, a book's own covers to choose from: the one it has, then
+ * the newest of its history (each with where it came from and its day),
+ * and what is done by hand: an image sent, the whole history, the cover
+ * chosen used.
+ */
+function OwnCovers({ book, cover, current, busy, onUpload, onHistory, onUsed }) {
+  const [list, setList] = useState(null);
+  const [picked, setPicked] = useState(null);
+  const [using, setUsing] = useState(false);
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    api('covers', undefined, { book: book.id })
+      .then((result) => { if (alive) setList(result.covers.filter((one) => one.bookId === book.id)); }, (failure) => { if (alive) setError(failure); });
+    return () => { alive = false; };
+  }, [book.id, cover]);
+  const others = (list || []).filter((one) => !one.current).slice(0, OWN_COVERS);
+  async function use() {
+    setUsing(true);
+    setError(null);
+    try {
+      const result = await api('covers/use', { id: picked });
+      setPicked(null);
+      onUsed(result.book);
+    } catch (failure) {
+      setError(failure);
+    }
+    setUsing(false);
+  }
+  const tile = (key, image, label, selected, onSelect) => html`
+    <div key=${key} class="cover-option-item">
+      <button type="button" class=${`cover-option ${selected ? 'selected' : ''}`} aria-pressed=${onSelect ? selected : undefined}
+        disabled=${!onSelect || using} onClick=${onSelect}>
+        <span class="cover-option-frame own">${image}</span>
+        <span class="cover-option-label">${label}</span>
+      </button>
+    </div>`;
+  return html`
+    <div class="cover-strip-box"><div class="cover-strip own-covers">
+      ${tile('current', current, html`<strong>${t('ai.currentCover')}</strong>`, picked === null, null)}
+      ${others.map((one) => tile(one.id, html`<img src=${apiUrl('covers/image', { id: one.id })} alt="" loading="lazy" decoding="async" />`,
+        `${t(`covers.short.${one.source}`)} · ${shortDate(one.createdAt)}`, picked === one.id, () => setPicked(picked === one.id ? null : one.id)))}
+    </div></div>
+    ${error && html`<${Notice} tone="danger">${errorText(error)}<//>`}
+    <div class="actions end own-covers-actions">
+      <button type="button" class="button" disabled=${busy || using} onClick=${onUpload}>
+        <span class="icon icon-upload" aria-hidden="true"></span>
+        <span class="label-long">${t('edit.coverUpload')}</span><span class="label-short">${t('edit.coverUploadShort')}</span>
+      </button>
+      <button type="button" class="button" onClick=${onHistory}>
+        <span class="icon icon-restore" aria-hidden="true"></span>
+        <span class="label-long">${t('book.coverHistory')}</span><span class="label-short">${t('edit.coverHistoryShort')}</span>
+      </button>
+      <button type="button" class="button primary" disabled=${!picked || using || busy} onClick=${use}>
+        ${using ? t('status.saving') : t('ai.useCover')}
+      </button>
+    </div>`;
 }
 
 /** The phone's three tabs: the data, the covers and the conversation, with how many answers came since it was seen. */
@@ -700,34 +764,43 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
       </button>
     </div>`;
 
-  const coverActions = (book, labelled) => html`
-    <span class="current-cover-actions">
-      <button type="button" class=${labelled ? 'button' : 'icon-button'} disabled=${coverBusy !== null}
-        aria-label=${t('book.replaceCover')} title=${t('book.replaceCover')} onClick=${() => { coverFor.current = book.id; fileInput.current?.click(); }}>
-        <span class="icon icon-image" aria-hidden="true"></span>${labelled && (coverBusy === book.id ? t('status.saving') : t('book.replaceCover'))}
-      </button>
-      <button type="button" class=${labelled ? 'button quiet' : 'icon-button'} aria-label=${t('book.coverHistory')} title=${t('book.coverHistory')}
-        onClick=${() => history(book.id)}>
-        <span class="icon icon-restore" aria-hidden="true"></span>${labelled && t('book.coverHistory')}
-      </button>
-    </span>`;
+  // What can be done with a book's cover by hand, under it: send an image, see its history.
+  const tileAction = (icon, label, onClick, disabled = false) => html`
+    <button type="button" class="button quiet" aria-label=${label} data-tip=${label} disabled=${disabled} onClick=${onClick}>
+      <span class=${`icon icon-${icon}`} aria-hidden="true"></span>
+    </button>`;
+  const upload = (id) => {
+    coverFor.current = id;
+    fileInput.current?.click();
+  };
+  const coverActions = (book) => html`
+    ${tileAction('upload', coverBusy === book.id ? t('status.saving') : t('book.replaceCover'), () => upload(book.id), coverBusy !== null)}
+    ${tileAction('restore', t('book.coverHistory'), () => history(book.id))}`;
   const coverOf = (book) => html`
     <${Cover} title=${drafts.get(book.id)?.title || book.title} authors=${book.authors} src=${coverUrl(book.id, covers.get(book.id))} toneKey=${book.id} />`;
+  // Each book's cover with its name, and what can be done with it under it.
+  const currentCovers = !one && html`
+    <div class="current-covers">
+      ${ordered.map((book) => html`
+        <div key=${book.id} class="current-cover">
+          ${coverOf(book)}
+          <span class="current-cover-name">${drafts.get(book.id)?.title || book.title}</span>
+          <span class="cover-tile-actions">${coverActions(book)}</span>
+        </div>`)}
+    </div>`;
+  // With the AI, the cover (or the covers) come first in its screen, before the new ones.
+  coversEmbed.current = one ? { cover: coverOf(ordered[0]), actions: coverActions(ordered[0]) } : currentCovers;
+  // The covers are drawn by OpenAI, whoever writes their prompts: without its key, the books' own covers only.
+  const aiCovers = aiReady && coversReady;
   const coversScreen = html`
     <input ref=${fileInput} type="file" accept="image/*" class="visually-hidden" tabindex="-1" aria-hidden="true"
       onChange=${(event) => { const file = event.currentTarget.files[0]; event.currentTarget.value = ''; if (file && coverFor.current) replaceCover(coverFor.current, file); }} />
-    <h3 class="lookup-label first">${t(one ? 'edit.currentCover' : 'edit.currentCovers')}</h3>
-    ${one
-      ? html`<div class="one-cover"><div class="current-cover">${coverOf(ordered[0])}</div>${coverActions(ordered[0], true)}</div>`
-      : html`
-        <div class="current-covers">
-          ${ordered.map((book) => html`
-            <div key=${book.id} class="current-cover">
-              ${coverOf(book)}
-              <span class="current-cover-name">${drafts.get(book.id)?.title || book.title}</span>
-              ${coverActions(book, false)}
-            </div>`)}
-        </div>`}
+    ${aiCovers && !ready && !loadError && html`<${AiWorking} label=${t('status.loading')} />`}
+    ${!aiCovers && (one
+      ? html`
+        <${OwnCovers} book=${ordered[0]} cover=${covers.get(ordered[0].id)} current=${coverOf(ordered[0])} busy=${coverBusy !== null}
+          onUpload=${() => upload(ordered[0].id)} onHistory=${() => history(ordered[0].id)} onUsed=${coverChanged} />`
+      : currentCovers)}
     ${coverError && html`<${Notice} tone="danger">${errorText(coverError)}<//>`}`;
 
   const withChat = aiReady && beside;
@@ -742,8 +815,8 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
         ]} />
       </div>`
     : html`<${EditTabs} value=${tab} onChange=${showTab} unread=${unread} chat=${aiReady} />`;
-  // The covers are drawn by OpenAI, whoever writes their prompts: without its key, the conversation is the data's.
-  const coversAi = aiReady && coversReady && ready && (one
+  // Without OpenAI's key, the conversation is the data's.
+  const coversAi = aiCovers && ready && (one
     ? html`
       <${AiCoverDialog} bookId=${ordered[0].id} draft=${metadataOf(ordered[0].id)} coverSrc=${coverUrl(ordered[0].id, covers.get(ordered[0].id), true)}
         embed=${coversEmbed} onUsed=${coverChanged} onClose=${() => {}} />`

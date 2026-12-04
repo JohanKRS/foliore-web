@@ -3425,6 +3425,14 @@ html:has(.sheet-layer) {
   --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M21 10.12h-6.78l2.74-2.82c-2.73-2.7-7.15-2.8-9.88-.1a6.875 6.875 0 0 0 0 9.79 7.02 7.02 0 0 0 9.88 0C18.32 15.65 19 14.08 19 12.1h2c0 1.98-.88 4.55-2.64 6.29-3.51 3.48-9.21 3.48-12.72 0-3.5-3.47-3.53-9.11-.02-12.58a8.987 8.987 0 0 1 12.65 0L21 3v7.12zM12.5 8v4.25l3.5 2.08-.72 1.21L11 13V8h1.5z'/%3E%3C/svg%3E");
 }
 
+.icon-auto-fix {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M7.5 5.6 10 7 8.6 4.5 10 2 7.5 3.4 5 2l1.4 2.5L5 7zm12 9.8L17 14l1.4 2.5L17 19l2.5-1.4L22 19l-1.4-2.5L22 14zM22 2l-2.5 1.4L17 2l1.4 2.5L17 7l2.5-1.4L22 7l-1.4-2.5zm-7.63 5.29a.996.996 0 0 0-1.41 0L1.29 18.96a.996.996 0 0 0 0 1.41l2.34 2.34c.39.39 1.02.39 1.41 0L16.7 11.05a.996.996 0 0 0 0-1.41l-2.33-2.35zm-1.03 5.49-2.12-2.12 2.44-2.44 2.12 2.12-2.44 2.44z'/%3E%3C/svg%3E");
+}
+
+.icon-image-search {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M18 13v7H4V6h5.02c.05-.71.22-1.38.48-2H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-5l-2-2zm-1.5 5h-11l2.75-3.53 1.96 2.36 2.75-3.54zm2.8-9.11c.44-.7.7-1.51.7-2.39C20 4.01 17.99 2 15.5 2S11 4.01 11 6.5s2.01 4.5 4.49 4.5c.88 0 1.7-.26 2.39-.7L21 13.42 22.42 12 19.3 8.89zM15.5 9C14.12 9 13 7.88 13 6.5S14.12 4 15.5 4 18 5.12 18 6.5 16.88 9 15.5 9z'/%3E%3C/svg%3E");
+}
+
 .icon-restore {
   --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M13 3a9 9 0 0 0-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42A8.95 8.95 0 0 0 13 21a9 9 0 0 0 0-18zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z'/%3E%3C/svg%3E");
 }
@@ -7159,15 +7167,6 @@ a.tile.away .tile-text {
   margin-left: auto;
 }
 
-.cover-style-body {
-  position: relative;
-  padding-bottom: 0.85rem;
-}
-
-.cover-style-body .hint {
-  margin: 0 0 0.6rem;
-}
-
 .style-tags {
   display: flex;
   flex-wrap: wrap;
@@ -7244,12 +7243,6 @@ a.tile.away .tile-text {
   color: var(--primary);
 }
 
-.style-tag .icon {
-  width: 0.95rem;
-  height: 0.95rem;
-  margin-left: -3px;
-}
-
 .style-tag:disabled {
   opacity: 0.55;
   cursor: default;
@@ -7260,38 +7253,43 @@ a.tile.away .tile-text {
   outline-offset: 1px;
 }
 
-.style-tooltip {
-  position: absolute;
-  z-index: 20;
+/* A tooltip (tooltips.js): over the element, or under it at the top of the screen. */
+.tooltip {
+  position: fixed;
+  z-index: 1000;
   width: max-content;
-  max-width: min(272px, calc(100% - 16px));
-  padding: 0.5rem 0.7rem;
+  max-width: min(272px, calc(100vw - 16px));
+  padding: 0.45rem 0.7rem;
   border: 1px solid color-mix(in srgb, var(--line) 90%, transparent);
   border-radius: 7px;
   background: var(--surface);
   color: var(--ink);
   box-shadow: var(--shadow);
   font-size: 13px;
+  font-weight: 400;
   line-height: 1.4;
+  text-align: start;
   pointer-events: none;
-  transform: translate(-50%, -100%);
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
+  animation: tooltip-in 120ms ease-out;
 }
 
-.style-tooltip.below {
-  transform: translate(-50%, 0);
-}
-
-.style-tooltip strong {
+.tooltip strong {
   font-size: 12.5px;
   font-weight: 600;
   color: var(--primary);
 }
 
-.style-tooltip span {
-  color: var(--ink);
+@keyframes tooltip-in {
+  from { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tooltip {
+    animation: none;
+  }
 }
 
 .style-tag-caption {
@@ -7308,10 +7306,6 @@ a.tile.away .tile-text {
 }
 
 @media (hover: none) {
-  .style-tooltip {
-    display: none;
-  }
-
   .style-tag-caption {
     display: block;
   }
@@ -9168,23 +9162,323 @@ a.tile.away .tile-text {
   margin-top: 0;
 }
 
-.current-covers {
+/*
+ * Edit's Covers (ai-covers.js, edit-books.js): the choices, two to a line, then the request on one line as the
+ * details' is, then the covers in a row, the book's own first with what can be done with it under it. The screen's
+ * own width decides, as the conversation beside it takes some of the dialog's.
+ */
+.cover-choices-box,
+.cover-strip-box,
+.cover-ask-box {
+  container-type: inline-size;
+}
+
+.cover-choices {
+  display: grid;
+  grid-template-columns: max-content max-content max-content minmax(0, 1fr);
+  gap: 12px 14px;
+  align-items: center;
+  margin: 0.25rem 0 0.9rem;
+}
+
+.cover-choice-label {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.cover-choice-label.second {
+  margin-left: 14px;
+}
+
+.cover-choices .segmented {
   display: flex;
-  flex-wrap: wrap;
-  gap: 18px;
-  margin: 0 0 0.75rem;
+  flex-wrap: nowrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cover-choices .segmented label {
+  flex: 1 1 0;
+  justify-content: center;
+  gap: 7px;
+  padding: 0.4rem 0.8rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.cover-choices .segmented .icon {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+
+/* What a choice's options mean is in their tooltips; under them only where there is no pointer to rest on them. */
+.cover-choice-hint {
+  display: none;
+}
+
+/* An icon in the shape of the proportions it stands for. */
+.ratio-icon {
+  display: inline-block;
+  flex: none;
+  width: calc(15px * var(--ratio));
+  height: 15px;
+  border: 1.7px solid currentColor;
+  border-radius: 2px;
+}
+
+@container (max-width: 700px) {
+  .cover-choices {
+    grid-template-columns: 5.6rem minmax(0, 1fr);
+    gap: 10px 12px;
+  }
+
+  .cover-choice-label {
+    white-space: normal;
+    line-height: 1.2;
+  }
+
+  .cover-choice-label.second {
+    margin-left: 0;
+  }
+
+  .cover-choices .segmented label {
+    padding: 0.4rem;
+  }
+
+  .cover-choice-hint {
+    display: block;
+    grid-column: 1 / -1;
+    margin: -4px 0 0;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--muted);
+  }
+}
+
+.cover-ask {
+  display: grid;
+  grid-template-columns: 2.5rem minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  align-items: end;
+}
+
+.cover-ask .button {
+  min-height: 2.5rem;
+}
+
+.cover-ask-style {
+  position: relative;
+  padding: 0;
+}
+
+.cover-ask-style.open,
+.cover-ask-style.chosen {
+  border-color: color-mix(in srgb, var(--primary) 45%, transparent);
+  color: var(--primary);
+}
+
+.cover-ask-count {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--primary);
+  color: var(--on-primary, var(--on-accent));
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+
+.cover-ask-field textarea {
+  display: block;
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.55rem 2.75rem 0.55rem 0.85rem;
+  font-size: 14px;
+  line-height: 1.45;
+  resize: none;
+}
+
+.cover-ask-field .add-image {
+  right: 2px;
+  bottom: 2px;
+}
+
+.cover-ask-go {
+  white-space: nowrap;
+}
+
+/* Little room: the button that draws is its icon. */
+@container (max-width: 520px) {
+  .cover-ask {
+    grid-template-columns: 2.5rem minmax(0, 1fr) 2.5rem;
+  }
+
+  .cover-ask-go {
+    padding: 0;
+  }
+
+  .cover-ask-go-label {
+    display: none;
+  }
+}
+
+.cover-ask-box .pasted-images {
+  margin: 0.6rem 0 0;
+}
+
+.cover-style-tags {
+  margin: 0.75rem 0 0;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  border-radius: 8px;
+}
+
+.cover-ask-box + .check-row,
+.cover-ask-box ~ .ai-working,
+.cover-ask-box ~ .notice {
+  margin-top: 0.75rem;
+}
+
+.cover-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  gap: 16px;
+  align-items: start;
+  margin: 1.1rem 0 0.75rem;
+}
+
+@container (max-width: 520px) {
+  .cover-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+}
+
+/* Narrow covers in a row: the outline says which is chosen, the applied mark goes under the zoom, the captions small. */
+.cover-strip .cover-option-badge:not(.applied) {
+  display: none;
+}
+
+.cover-strip .cover-option-badge.applied {
+  top: auto;
+  right: auto;
+  bottom: 6px;
+  left: 6px;
+}
+
+.cover-strip .cover-option-label {
+  font-size: 14px;
+}
+
+.cover-strip .cover-option-note {
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+.cover-strip .cover-review.ok .cover-review-note {
+  display: none;
+}
+
+.cover-strip-current {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+
+.cover-strip-frame img,
+.cover-strip-frame .cover,
+.cover-option-frame.own img,
+.cover-option-frame.own .cover {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+
+.cover-option-frame.own {
+  aspect-ratio: auto;
+  border: 0;
+}
+
+/* The book's own covers, of any shape: they stand on one line, as on a shelf, so the captions line up. */
+.own-covers {
+  align-items: end;
+}
+
+/* A ring around the chosen one, so it keeps its size. */
+.cover-option.selected .cover-option-frame.own {
+  border: 0;
+  box-shadow: 0 0 0 2px var(--primary);
+}
+
+.own-covers .cover-option-label {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.own-covers .cover-option-label strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.own-covers-actions .label-short {
+  display: none;
+}
+
+@media (max-width: 560px) {
+  .own-covers-actions {
+    flex-wrap: nowrap;
+  }
+
+  .own-covers-actions .button {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-inline: 0.6rem;
+  }
+
+  .own-covers-actions .label-long {
+    display: none;
+  }
+
+  .own-covers-actions .label-short {
+    display: inline;
+  }
+}
+
+.cover-tile-actions {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.cover-tile-actions .button {
+  min-height: 34px;
+  padding: 0;
+}
+
+.current-covers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7rem, 9.5rem));
+  gap: 16px;
+  margin: 1.1rem 0 0.75rem;
 }
 
 .current-cover {
   display: grid;
   align-content: start;
   gap: 6px;
-  width: 120px;
 }
 
 .current-cover .cover {
   display: block;
-  width: 120px;
+  width: 100%;
   border-radius: 4px;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
 }
@@ -9200,25 +9494,15 @@ a.tile.away .tile-text {
   line-height: 1.25;
 }
 
-.current-cover-actions {
-  display: flex;
-  gap: 2px;
-  margin-left: -8px;
+.current-cover .cover-tile-actions {
+  margin-top: 2px;
 }
 
-.one-cover {
-  display: grid;
-  grid-template-columns: 120px minmax(0, 1fr);
-  gap: 18px;
-  align-items: start;
-  margin-bottom: 1rem;
-}
-
-.one-cover .current-cover-actions {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  margin: 0;
+@media (max-width: 560px) {
+  .current-covers {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
 }
 
 /* Editar em lote with the AI (ai-batch.js) */

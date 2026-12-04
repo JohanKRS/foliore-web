@@ -207,8 +207,10 @@ final class McpTest extends TestCase
             ['status' => 200, 'body' => self::answer(['brief' => 'Sea fantasy.', 'summary' => 'Fantasia marítima.'])],
             ['status' => 200, 'body' => self::answer(['themes' => [['name' => 'A bússola', 'idea' => 'A compass rose.'], ['name' => 'O fim do mar', 'idea' => 'The edge of the sea.']]])],
             $image([10, 60, 40]), $ok, $image([10, 40, 60]), $ok);
-        $drawn = $this->tool($app, $token, 'generate_covers', ['book_id' => $bookId, 'versions' => 2, 'style_tags' => ['retro'], 'notes' => 'Azul.']);
+        $this->assertTrue($this->tool($app, $token, 'generate_covers', ['book_id' => $bookId, 'aspect_ratio' => '16:9'])['isError']);
+        $drawn = $this->tool($app, $token, 'generate_covers', ['book_id' => $bookId, 'versions' => 2, 'style_tags' => ['retro'], 'notes' => 'Azul.', 'aspect_ratio' => '3:4']);
         $result = self::content($drawn);
+        $this->assertSame('1088x1456', $this->sent[2]['body']['size'], 'drawn in the proportions asked');
         $this->assertSame([[1, 'done', 'A bússola'], [2, 'done', 'O fim do mar']], array_map(static fn (array $version): array => [$version['number'], $version['state'], $version['theme']], $result['versions']));
         $this->assertSame('ok', $result['versions'][0]['review']['verdict']);
         $this->assertSame(1 + 2 * 2, count($drawn['content']), 'a preview after each version');

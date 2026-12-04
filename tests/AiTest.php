@@ -1498,6 +1498,37 @@ final class AiTest extends TestCase
         $this->assertFalse(AiModels::anySize('gpt-image-1.5') || AiModels::anySize('gpt-image-1-mini') || AiModels::anySize('gpt-6'));
     }
 
+    public function testCoversAreDrawnInTheProportionsChosen(): void
+    {
+        // About the standard portrait's pixels, in sizes the image API takes; the older models draw only 2:3 and 1:1.
+        $this->assertSame([[992, 1584, '5:8'], [1024, 1536, '2:3'], [1088, 1456, '3:4'], [1248, 1248, '1:1']],
+            array_map(static fn (string $ratio): array => ImageSizes::cover($ratio, true), array_keys(CoverDesign::RATIOS)));
+        $this->assertSame([[1024, 1536, '2:3'], [1024, 1536, '2:3'], [1024, 1536, '2:3'], [1024, 1024, '1:1']],
+            array_map(static fn (string $ratio): array => ImageSizes::cover($ratio, false), array_keys(CoverDesign::RATIOS)));
+        $this->assertSame(['2:3', '2:3', '3:4'], [CoverDesign::ratio('9:16'), CoverDesign::ratio(null), CoverDesign::ratio('3:4')]);
+
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
+        $draft = ['title' => 'Book', 'authors' => ['Ada Lovelace']];
+        $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(496, 792, [90, 30, 30]))]]])];
+        $this->assertTrue(self::body($call('POST', 'ai/generate-cover', ['id' => $bookId, 'metadata' => $draft, 'style' => 'Quiet.', 'ratio' => '5:8']))['candidate'] !== null);
+        $this->assertSame('992x1584', $this->sent[0]['body']['size']);
+        $this->assertTrue(str_contains($this->sent[0]['body']['prompt'], "\nA strict 5:8 vertical ratio, the cover filling the whole image."));
+
+        // A square cover is a cover too when it is drawn.
+        $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(624, 624, [30, 90, 30]))]]])];
+        $this->assertTrue(self::body($call('POST', 'ai/generate-cover', ['id' => $bookId, 'metadata' => $draft, 'style' => 'Quiet.', 'ratio' => '1:1']))['candidate'] !== null);
+        $this->assertSame('1248x1248', $this->sent[1]['body']['size']);
+        $this->assertTrue(str_contains($this->sent[1]['body']['prompt'], "\nA square 1:1 format, the cover filling the whole image."));
+
+        // A model before GPT Image 2 draws 2:3 when asked for 5:8, and the page knows it can't draw any size.
+        $this->assertFalse(self::body($call('POST', 'ai/models', ['imageModel' => 'gpt-image-1.5']))['ai']['imageAnySize']);
+        $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(512, 768, [30, 30, 90]))]]])];
+        $this->assertSame(200, $call('POST', 'ai/generate-cover', ['id' => $bookId, 'metadata' => $draft, 'style' => 'Quiet.', 'ratio' => '5:8'])->status);
+        $this->assertSame('1024x1536', $this->sent[2]['body']['size']);
+        $this->assertTrue(str_contains($this->sent[2]['body']['prompt'], "\nA strict 2:3 vertical ratio, the cover filling the whole image."));
+    }
+
     public function testModelsComeFromTheKeysList(): void
     {
         [$app, $cookies, $csrf, $call] = $this->withKey();
