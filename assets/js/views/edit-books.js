@@ -326,16 +326,44 @@ function EditTabs({ value, onChange, unread, chat }) {
 }
 
 /**
+ * What the data and the covers screens tell the conversation (hub.parts),
+ * and the parts of the dialog drawn again each time either changes
+ * (hub.notify): the screens tell it after they are drawn, so what reads it
+ * while Edit is drawn would see it as it was a moment before.
+ */
+const newHub = () => {
+  const listeners = new Set();
+  return { parts: {}, listeners, notify: () => listeners.forEach((listener) => listener()) };
+};
+
+/** Draws the component again whenever a part of the conversation changes. */
+function useHub(hub) {
+  const [, setTick] = useState(0);
+  useLayoutEffect(() => {
+    const listener = () => setTick((tick) => tick + 1);
+    hub.listeners.add(listener);
+    return () => hub.listeners.delete(listener);
+  }, []);
+}
+
+/**
+ * New conversation, once there is something in this one: it waits for the
+ * AI to finish in both parts (and for the fields being saved, busy).
+ */
+function EditNewChat({ hub, kept, busy, onClick }) {
+  useHub(hub);
+  const { data, covers } = hub.parts;
+  if (!(data?.started || covers?.started || kept)) return null;
+  return html`<${NewChatButton} disabled=${busy || Boolean(data?.working || covers?.working)} onClick=${onClick} />`;
+}
+
+/**
  * The one conversation: the messages of the data and of the covers in the
  * order they came, and the box, which writes to the screen in sight. Drawn
  * when either part changes (hub.notify), apart from the screens.
  */
 function SharedChat({ hub, part, beside, draft, setDraft, head, onClose, onStop }) {
-  const [, setTick] = useState(0);
-  useLayoutEffect(() => {
-    hub.notify = () => setTick((tick) => tick + 1);
-    return () => { hub.notify = () => {}; };
-  }, []);
+  useHub(hub);
   const data = hub.parts.data;
   const covers = hub.parts.covers;
   const active = (part === 'covers' ? covers : data) || data || covers;
@@ -388,7 +416,7 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
   const changed = useRef(0);
   const fileInput = useRef(null);
   const coverFor = useRef(null);
-  const hub = useMemo(() => ({ parts: {}, notify: () => {} }), []);
+  const hub = useMemo(newHub, []);
   const named = ordered.find((book) => book.seriesName) || ordered[0];
   const styles = useLibraryPicks('books', ids, named?.seriesName, named?.authors || [], { kept: false });
 
@@ -677,9 +705,7 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
     setUnread(0);
     said.current = null;
   };
-  const started = Boolean(hub.parts.data?.started || hub.parts.covers?.started || shared.conversation);
-  const aiWorking = Boolean(hub.parts.data?.working || hub.parts.covers?.working);
-  const fresh = aiReady && started && html`<${NewChatButton} disabled=${aiWorking || working} onClick=${startOver} />`;
+  const fresh = aiReady && html`<${EditNewChat} hub=${hub} kept=${Boolean(shared.conversation)} busy=${working} onClick=${startOver} />`;
   const conversation = aiReady && html`
     <${SharedChat} hub=${hub} part=${main} beside=${beside} draft=${message} setDraft=${setMessage} head=${fresh}
       onClose=${close} onStop=${() => shared.act('stop').catch(() => {})} />`;

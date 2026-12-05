@@ -12,10 +12,14 @@ use Foliore\Http\HttpError;
  * AiCoverDialog), done on the server: the AI researches the book, chooses a
  * theme for each version, and the versions are drawn two at a time; a
  * message is answered, and what it asks to draw again is drawn as new
- * versions. The page shows the state as it was kept there before.
+ * versions. Covers asked for while others are under way wait in line after
+ * them, from the same research. The page shows the state as it was kept
+ * there before.
  */
 final class CoversWork extends Work
 {
+    protected const FIRST = ['research', 'themes'];
+
     public function fresh(array $data): array
     {
         return self::base() + [
@@ -51,32 +55,28 @@ final class CoversWork extends Work
 
     /**
      * New versions from the person's choices, after the ones drawn before;
-     * the conversation shows them too.
+     * the conversation shows them too. Asked for while the AI is at work,
+     * they wait in line: their themes are chosen from the research under
+     * way, which is not done again, and they are drawn as soon as a process
+     * is free.
      */
     private function generate(array $state, array $data): array
     {
-        if (self::active($state) !== []) {
-            throw new HttpError(409, 'ai_busy', 'The AI is still at work in this conversation.');
-        }
         $style = self::style($data);
         $picked = self::ids($data['picked'] ?? null, CoverDesign::MAX_REFERENCES);
         $follow = ($data['follow'] ?? false) === true && $picked === [];
         $count = self::count($data['versions'] ?? null, CoverDesign::MAX_VERSIONS);
         $round = 'r' . ++$state['counters']['round'];
-        $drawn = [];
-        foreach ($state['options'] as $option) {
-            if (is_array($option['theme'] ?? null)) {
-                $drawn[] = $option['theme']['name'];
-            }
-        }
         $pending = [];
         for ($index = 0; $index < $count; $index++) {
             $pending[] = self::option($round . '-' . $index, ++$state['counters']['number'], $round, $picked, $follow, $style);
         }
+        $queued = self::active($state) !== [];
         $state['options'] = [...$pending, ...$state['options']];
+        $state['drawing'] = [...($queued ? $state['drawing'] : []), ...array_column($pending, 'key')];
         $state['error'] = null;
-        $research = $this->add($state, ['type' => 'research']);
-        $themes = $this->add($state, ['type' => 'themes', 'round' => $round, 'count' => $count, 'drawn' => array_values(array_unique($drawn))], [$research]);
+        $research = self::active($state, 'research')[0]['id'] ?? $this->add($state, ['type' => 'research']);
+        $themes = $this->add($state, ['type' => 'themes', 'round' => $round, 'count' => $count], [$research]);
         foreach ($pending as $option) {
             $this->add($state, ['type' => 'draw', 'key' => $option['key']], [$themes]);
         }
@@ -119,6 +119,14 @@ final class CoversWork extends Work
                 if ($option === null) {
                     return ['themes' => null];
                 }
+                // Unlike the themes of the versions before, also those of a round chosen while this one waited in line.
+                $drawn = [];
+                foreach ($state['options'] as $other) {
+                    if ($other['round'] !== $item['round'] && is_array($other['theme'] ?? null) && is_string($other['theme']['name'] ?? null)) {
+                        $drawn[] = $other['theme']['name'];
+                    }
+                }
+                $drawn = array_values(array_unique($drawn));
                 return self::lenient(static fn (): array => $ask('ai/cover-themes', self::compact([
                     'books' => [self::compact($book + ['brief' => $state['research']['brief'] ?? null])],
                     'count' => $item['count'],
@@ -126,7 +134,7 @@ final class CoversWork extends Work
                     'notes' => $option['style']['notes'],
                     'images' => $option['style']['images'],
                     'references' => $option['picked'] === [] ? null : $option['picked'],
-                    'drawn' => $item['drawn'] === [] ? null : $item['drawn'],
+                    'drawn' => $drawn === [] ? null : $drawn,
                     'uiLanguage' => $state['language'],
                 ])), ['themes' => null]);
             case 'draw':
@@ -170,7 +178,12 @@ final class CoversWork extends Work
                 if ($current && $failure === null) {
                     $state['research'] = $result;
                 }
-                return $current && self::shown($failure) ? $this->failRound($state, self::roundOf($state, $item), $failure) : $state;
+                if ($current && self::shown($failure)) {
+                    foreach (self::roundsOf($state, $item) as $round) {
+                        $state = $this->failRound($state, $round, $failure);
+                    }
+                }
+                return $state;
             case 'themes':
                 if (!$current || $failure !== null) {
                     return $current && self::shown($failure) ? $this->failRound($state, $item['round'], $failure) : $state;
@@ -225,7 +238,6 @@ final class CoversWork extends Work
             $same = self::sameStyle(['tags' => $context['tags'], 'notes' => $context['notes'], 'images' => $context['images']], $style ?? []);
             $state['chat']['log'][] = $covers + ['fresh' => true] + ($same ? [] : ['style' => $style]);
         }
-        $state['drawing'] = $keys;
         return $state;
     }
 
@@ -261,7 +273,8 @@ final class CoversWork extends Work
         $state['chat']['log'][] = ['kind' => 'covers', 'key' => $round, 'keys' => array_column($redrawn, 'key'), 'after' => true];
         $state['error'] = null;
         $state['options'] = [...$redrawn, ...$state['options']];
-        $state['drawing'] = array_column($redrawn, 'key');
+        // Covers asked for while the AI answered are still in line: these join them.
+        $state['drawing'] = [...(self::active($state) !== [] ? $state['drawing'] : []), ...array_column($redrawn, 'key')];
         foreach ($redrawn as $option) {
             $this->add($state, ['type' => 'draw', 'key' => $option['key']]);
         }
@@ -350,9 +363,12 @@ final class CoversWork extends Work
 
     public function view(array $state): array
     {
+        // A version being drawn says so, apart from the ones that wait in line.
+        $drawing = array_column(array_filter(self::active($state, 'draw'), static fn (array $item): bool => $item['state'] === 'running'), 'key');
         return [
             'bookId' => $state['bookId'],
-            'options' => $state['options'],
+            'options' => array_map(static fn (array $option): array => $option['state'] === 'pending' && in_array($option['key'], $drawing, true)
+                ? ['state' => 'running'] + $option : $option, $state['options']),
             'applied' => $state['applied'][$state['bookId']] ?? null,
             'chat' => $state['chat'],
             'drawing' => $state['drawing'],
@@ -365,8 +381,14 @@ final class CoversWork extends Work
 
     protected function busy(array $state): mixed
     {
-        $types = array_column(self::active($state), 'type');
+        $active = self::active($state);
+        $types = array_column($active, 'type');
+        // Covers being drawn are what is shown while the ones asked for after them wait or have their themes chosen.
+        $drawing = array_filter($active, static fn (array $item): bool => $item['type'] === 'draw' && $item['state'] === 'running') !== [];
         foreach (['chat' => 'chat', 'research' => 'brief', 'themes' => 'themes', 'draw' => 'generate'] as $type => $busy) {
+            if ($drawing && $type !== 'chat') {
+                return 'generate';
+            }
             if (in_array($type, $types, true)) {
                 return $busy;
             }
@@ -437,15 +459,21 @@ final class CoversWork extends Work
         return null;
     }
 
-    /** The round an item of research was asked for: the one whose themes come after it. */
-    private static function roundOf(array $state, array $item): ?string
+    /**
+     * The rounds an item of research was asked for: those whose themes come
+     * after it, one, or more when covers were asked for while it was done.
+     *
+     * @return list<string>
+     */
+    private static function roundsOf(array $state, array $item): array
     {
+        $rounds = [];
         foreach ($state['work'] as $other) {
             if (in_array($item['id'], $other['after'], true) && isset($other['round'])) {
-                return $other['round'];
+                $rounds[] = $other['round'];
             }
         }
-        return null;
+        return $rounds;
     }
 
     private function update(array $state, string $key, array $change): array

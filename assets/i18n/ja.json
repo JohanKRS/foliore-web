@@ -200,6 +200,7 @@
   "ai.qualityLow": "低",
   "ai.qualityMedium": "中",
   "ai.regenerate": "新しく生成",
+  "ai.queueCovers": "キューに追加",
   "ai.regeneratePreview": "新しいプレビューを生成",
   "ai.researching": "本についてウェブで調べています…",
   "ai.sourceAi": "AI",

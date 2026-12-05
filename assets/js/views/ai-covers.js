@@ -258,12 +258,41 @@ export function CoverAsk({ id, choices, onChange, disabled, pasted, placeholder,
     </div>`;
 }
 
-/** The button of the line new covers are asked on: its words, or its icon alone on a phone. */
-export function AskButton({ label, disabled, onClick }) {
+/**
+ * The button of the line new covers are asked on: its words, or its icon
+ * alone on a phone. While the AI works (queue), what it asks for waits in
+ * line after what is under way.
+ */
+export function AskButton({ label, queue = false, disabled, onClick }) {
+  const words = queue ? t('ai.queueCovers') : label;
   return html`
-    <button type="button" class="button cover-ask-go" aria-label=${label} disabled=${disabled} onClick=${() => onClick()}>
-      <span class="icon icon-auto-awesome" aria-hidden="true"></span><span class="cover-ask-go-label" aria-hidden="true">${label}</span>
+    <button type="button" class="button cover-ask-go" aria-label=${words} data-tip=${queue ? words : undefined} disabled=${disabled} onClick=${() => onClick()}>
+      <span class=${`icon ${queue ? 'icon-playlist-add' : 'icon-auto-awesome'}`} aria-hidden="true"></span><span class="cover-ask-go-label" aria-hidden="true">${words}</span>
     </button>`;
+}
+
+/**
+ * Sends what the person asked for one at a time (send(task)): a second tap
+ * while the first is on its way does nothing, so a conversation is not made
+ * twice. Answers whether one is on its way.
+ */
+export function useOneAtATime() {
+  const going = useRef(false);
+  const [sending, setSending] = useState(false);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+  const send = async (task) => {
+    if (going.current) return;
+    going.current = true;
+    setSending(true);
+    try {
+      await task();
+    } finally {
+      going.current = false;
+      if (alive.current) setSending(false);
+    }
+  };
+  return [sending, send];
 }
 
 /**
@@ -387,8 +416,12 @@ export function reviewLabel({ verdict, corrections }) {
       : corrections ? t('ai.reviewCorrected', { count: corrections }) : t('ai.reviewOk');
 }
 
-/** A cover to choose, in its own proportions (shape, width over height, until it is drawn), which also opens large (onZoom). */
-function CoverOption({ bookId, label, note, candidate, src, shape = null, selected, applied = false, onSelect, onZoom }) {
+/**
+ * A cover to choose, in its own proportions (shape, width over height, until
+ * it is drawn), which also opens large (onZoom). Until it is drawn, its frame
+ * says what it waits with (waiting), when that is more than its note.
+ */
+function CoverOption({ bookId, label, note, waiting = null, candidate, src, shape = null, selected, applied = false, onSelect, onZoom }) {
   const image = candidate ? candidateUrl(bookId, candidate) : src;
   const proportions = candidate && candidate.width && candidate.height ? `${candidate.width} / ${candidate.height}` : shape ? String(shape) : null;
   return html`
@@ -398,7 +431,7 @@ function CoverOption({ bookId, label, note, candidate, src, shape = null, select
         <span class="cover-option-frame" style=${proportions ? { aspectRatio: proportions } : undefined}>
           ${image
             ? html`<img src=${image} alt=${label} />`
-            : html`<span class="cover-option-empty"><strong>${label}</strong><span>${note}</span></span>`}
+            : html`<span class="cover-option-empty"><strong>${label}</strong><span>${waiting || note}</span></span>`}
           ${applied
             ? html`<${AppliedBadge} />`
             : selected && html`<span class="cover-option-badge">${t('ai.optionSelected')}</span>`}
@@ -418,6 +451,9 @@ export const AppliedBadge = () => html`
 // A cover the AI drew is shown from the book's history, where it stays after the temporary one is gone.
 export const candidateUrl = (bookId, candidate) => (candidate.history ? apiUrl('covers/image', { id: candidate.history, size: 'full' })
   : apiUrl('ai/candidate', { book: bookId, id: candidate.id }));
+
+/** The style tags a cover still to draw waits with, for its empty frame. */
+export const waitingStyle = (style) => (style?.tags?.length ? style.tags.map((key) => t(`ai.tag.${key}`)).join(', ') : null);
 
 const optionNote = (option) => (option.state === 'pending' ? t('ai.optionPending')
   : option.state === 'running' ? t('ai.optionDrawing')
@@ -504,6 +540,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
   const [sizes, setSizes] = useState(null);
   const [selected, setSelected] = useState({ generate: null, find: null, enhance: null });
   const [busy, setBusy] = useState(null);
+  const [sending, sendOnce] = useOneAtATime();
   const [checking, setChecking] = useState(null);
   const [error, setError] = useState(null);
   const [ownMessage, setOwnMessage] = useState('');
@@ -526,6 +563,8 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
   // What the AI is doing on the server, or what this dialog is doing itself (finding, improving, using a cover).
   const working = busy !== null || Boolean(view && view.busy);
   const aiBusy = view ? view.busy : null;
+  // Only what this dialog does itself holds the choices: covers asked for while the AI works wait in line.
+  const held = busy !== null;
   // The covers in sight: the new ones, or those of the dialog open over them.
   const mode = panel || 'generate';
 
@@ -573,6 +612,8 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
     if (shownRound.current !== round) {
       const opening = shownRound.current === null;
       shownRound.current = round;
+      // More covers asked for while these were drawn: the one chosen stays chosen.
+      if (!opening && selected.generate && ready.some((option) => option.candidate.id === selected.generate)) return;
       const used = opening && appliedId ? ready.find((option) => option.candidate.id === appliedId) : null;
       const first = used || ready.find((option) => drawing.includes(option.key)) || (drawing.length ? null : ready[0]);
       choose('generate', first ? first.candidate.id : null);
@@ -633,16 +674,19 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
    * chooses a theme for each version, then they are drawn.
    */
   async function generate(asked = {}) {
-    setError(null);
-    choose('generate', null);
-    try {
-      await act('generate', {
-        metadata: draft, versions: choices.versions, ...styleOf(choices, pasted), picked: references.chosen,
-        follow: follow && !references.chosen.length, ...asked,
-      });
-    } catch (failure) {
-      if (alive.current) setError(failure);
-    }
+    await sendOnce(async () => {
+      setError(null);
+      // Asked for while the AI works, they wait in line, and the cover chosen stays chosen.
+      if (!aiBusy) choose('generate', null);
+      try {
+        await act('generate', {
+          metadata: draft, versions: choices.versions, ...styleOf(choices, pasted), picked: references.chosen,
+          follow: follow && !references.chosen.length, ...asked,
+        });
+      } catch (failure) {
+        if (alive.current) setError(failure);
+      }
+    });
   }
 
   /** Stops what the AI is doing: an answer on its way is left, covers not started yet are not drawn. */
@@ -826,19 +870,18 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
     embed.hub.notify();
   });
 
-  const drawingNow = ['brief', 'themes', 'generate'].includes(aiBusy);
-  const askLabel = drawingNow ? t('ai.generating') : options.length ? t('ai.regenerate') : t('ai.generateVersions', { count: choices.versions });
+  const askLabel = options.length ? t('ai.regenerate') : t('ai.generateVersions', { count: choices.versions });
   const useButton = (which) => (which === 'generate' && usedAlready
     ? html`
       <button type="button" class="button primary" disabled>
         <span class="icon icon-check" aria-hidden="true"></span>${t('ai.coverApplied')}
       </button>`
     : html`
-      <button type="button" class="button primary" disabled=${working || !selected[which]} onClick=${use}>
+      <button type="button" class="button primary" disabled=${held || !selected[which]} onClick=${use}>
         ${busy === 'use' ? t('status.saving') : t('ai.useCover')}
       </button>`);
   const tileButton = (icon, label, onClick, quiet = true) => html`
-    <button type="button" class=${`button ${quiet ? 'quiet' : ''}`} aria-label=${label} data-tip=${label} disabled=${working} onClick=${onClick}>
+    <button type="button" class=${`button ${quiet ? 'quiet' : ''}`} aria-label=${label} data-tip=${label} disabled=${held} onClick=${onClick}>
       <span class=${`icon icon-${icon}`} aria-hidden="true"></span>
     </button>`;
 
@@ -853,18 +896,18 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
     </div>`;
 
   const body = html`
-      <${CoverChoices} disabled=${working} items=${[
+      <${CoverChoices} disabled=${held} items=${[
         countChoice(`${bookId}-versions`, t('ai.versionsLabel'), choices.versions, (versions) => change({ versions })),
         ratioChoice(`${bookId}-ratio`, choices, change, anySize),
       ]} />
-      <${SeriesReferences} references=${references} disabled=${working} />
-      <${CoverAsk} id=${`${bookId}-cover`} choices=${choices} onChange=${change} disabled=${working} pasted=${pasted}
+      <${SeriesReferences} references=${references} disabled=${held} />
+      <${CoverAsk} id=${`${bookId}-cover`} choices=${choices} onChange=${change} disabled=${held} pasted=${pasted}
         placeholder=${t('ai.requestPlaceholder')}>
-        <${AskButton} label=${askLabel} disabled=${working || pasted.working || loading} onClick=${generate} />
+        <${AskButton} label=${askLabel} queue=${Boolean(aiBusy)} disabled=${held || sending || pasted.working || loading} onClick=${generate} />
       <//>
       ${reference && !references.chosen.length && html`
         <label class="check-row cover-follow">
-          <input type="checkbox" checked=${follow} disabled=${working} onChange=${(event) => setFollow(event.currentTarget.checked)} />
+          <input type="checkbox" checked=${follow} disabled=${held} onChange=${(event) => setFollow(event.currentTarget.checked)} />
           <span>${t('ai.followReference', { title: reference.title })}</span>
         </label>`}
 
@@ -877,13 +920,13 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
         ${current}
         ${options.map((option) => html`
           <${CoverOption} key=${option.key} bookId=${bookId} label=${t('ai.versionNumber', { number: option.number })} note=${optionNote(option)}
-            candidate=${option.candidate} shape=${shapeOf(option.style?.ratio)} selected=${Boolean(option.candidate) && selected.generate === option.candidate.id}
+            waiting=${['pending', 'running'].includes(option.state) ? waitingStyle(option.style) : null} candidate=${option.candidate} shape=${shapeOf(option.style?.ratio)} selected=${Boolean(option.candidate) && selected.generate === option.candidate.id}
             applied=${Boolean(option.candidate) && option.candidate.id === appliedId}
             onSelect=${() => choose('generate', option.candidate.id)} onZoom=${option.candidate && (() => openZoom(option.candidate.id))} />`)}
       </div></div>
 
       <div class="actions">
-        <button type="button" class="button quiet lookup-start" disabled=${working} onClick=${() => openPanel('find')}>
+        <button type="button" class="button quiet lookup-start" disabled=${held} onClick=${() => openPanel('find')}>
           <span class="icon icon-image-search" aria-hidden="true"></span>${t('ai.findTitle')}
         </button>
         <${AiDataNotice} compact kind="cover" />
@@ -907,7 +950,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
         </div>`}
       <div class="actions">
         <${AiDataNotice} compact kind="find" />
-        <button type="button" class="button" disabled=${working} onClick=${find}>
+        <button type="button" class="button" disabled=${held} onClick=${find}>
           <span class="icon icon-image-search" aria-hidden="true"></span>
           ${busy === 'find' ? t('ai.finding') : found && found.length ? t('ai.findAgain') : t('ai.find')}
         </button>
@@ -922,10 +965,10 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
       <div class="field cover-changes">
         <label for=${`${bookId}-cover-changes`}>${t('ai.enhanceChangesLabel')}</label>
         <textarea id=${`${bookId}-cover-changes`} rows="2" maxlength="1000" placeholder=${t('ai.enhanceChangesPlaceholder')}
-          value=${changes} disabled=${working} onInput=${(event) => setChanges(event.currentTarget.value)}></textarea>
+          value=${changes} disabled=${held} onInput=${(event) => setChanges(event.currentTarget.value)}></textarea>
       </div>
       <${EnhanceSize} name=${`${bookId}-cover-scale`} cover=${sizes && sizes.cover} sizes=${sizes && sizes.sizes} value=${chosenScale}
-        disabled=${working} onChange=${pickScale} />
+        disabled=${held} onChange=${pickScale} />
       ${busy === 'enhance' && html`<${AiWorking} label=${t('ai.enhancing')} />`}
       ${error && html`<${AiError} error=${error} />`}
       <div class="cover-options count-2">
@@ -939,7 +982,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
       </div>
       <div class="actions">
         <${AiDataNotice} compact kind="image" />
-        <button type="button" class="button" disabled=${working} onClick=${enhance}>
+        <button type="button" class="button" disabled=${held} onClick=${enhance}>
           <span class="icon icon-auto-fix" aria-hidden="true"></span>
           ${busy === 'enhance' ? t('ai.enhancing') : enhanced ? t('ai.enhanceAgain') : t('ai.enhance')}
         </button>
