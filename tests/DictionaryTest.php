@@ -88,6 +88,35 @@ final class DictionaryTest extends TestCase
         $this->assertFalse(is_dir("$dir/fr-en"));
     }
 
+    public function testTheDefinitionsChosenFollowWhatIsTicked(): void
+    {
+        [, $call] = $this->installed();
+        $this->publish('pt-pt', ['casa' => '<p>morada</p>']);
+        $this->publish('de-en', ['Haus' => '<p>house</p>']);
+        $this->publish('de-de', ['Haus' => '<p>Gebäude</p>']);
+        $this->publish('la-en', ['domus' => '<p>house</p>']);
+        $this->publish('ar-fr', ['bayt' => '<p>maison</p>']);
+        $this->publish('ar-it', ['bayt' => '<p>casa</p><p>dimora</p>']);
+        $this->publishCatalog();
+        $chosen = static fn ($response): array => self::body($response)['definitions'];
+
+        // German with English definitions only: Portuguese stays chosen, for the next language.
+        $this->assertSame(['pt', 'en'], $chosen($call('POST', 'dictionaries/install', ['id' => 'de-en'])));
+        // German definitions ticked too: they join, after the others.
+        $this->assertSame(['pt', 'en', 'de'], $chosen($call('POST', 'dictionaries/install', ['id' => 'de-de'])));
+        // Their last dictionary taken out: so are they.
+        $this->assertSame(['pt', 'en'], $chosen($call('POST', 'dictionaries/remove', ['id' => 'de-de'])));
+        // The last dictionary taken out: the definitions stay for the next language.
+        $this->assertSame(['pt', 'en'], $chosen($call('POST', 'dictionaries/remove', ['id' => 'de-en'])));
+
+        // The reader offers what Settings would bring: the definitions chosen it has, else English, else its biggest.
+        $this->assertSame(['pt'], $chosen($call('POST', 'dictionaries/definitions', ['definitions' => ['pt']])));
+        $missing = static fn (string $lang): array => self::body($call('GET', 'dictionary/lookup', null, ['word' => 'x', 'lang' => $lang]))['missing']['ids'];
+        $this->assertSame(['pt-pt'], $missing('pt'));
+        $this->assertSame(['la-en'], $missing('la'));
+        $this->assertSame(['ar-it'], $missing('ar'));
+    }
+
     public function testADownloadThatIsNotTheCatalogsIsRefused(): void
     {
         [$app, $call] = $this->installed();
