@@ -45,9 +45,31 @@ final class ReadingController
         Guard::session($this->app, $request);
         $data = $request->json();
         $book = $this->book($data['id'] ?? null);
-        $saved = $this->save($book, $data);
-        $kept = $this->reading()->position($book['id'], $book['originalHashSha256']);
-        return Response::json(['saved' => $saved, 'clock' => $kept === null ? null : (int) $kept->int('clock')]);
+        $save = function () use ($book, $data): array {
+            $saved = $this->save($book, $data);
+            $kept = $this->reading()->position($book['id'], $book['originalHashSha256']);
+            return ['saved' => $saved, 'clock' => $kept === null ? null : (int) $kept->int('clock')];
+        };
+        if (!array_key_exists('reportId', $data)) {
+            return Response::json($save());
+        }
+        $id = $data['reportId'];
+        if (!is_string($id) || preg_match('/^[a-f0-9]{32}$/D', $id) !== 1) {
+            throw new HttpError(400, 'invalid_field', 'Invalid reading report ID.', ['field' => 'reportId']);
+        }
+        $pdo = $this->app->pdo();
+        return Response::json(Database::transaction($pdo, static function () use ($pdo, $book, $id, $save): array {
+            $find = $pdo->prepare('SELECT saved, clock FROM reading_report WHERE book_id = ? AND report_id = ?');
+            $find->execute([$book['id'], $id]);
+            $receipt = $find->fetch();
+            if ($receipt !== false) {
+                return ['saved' => (bool) $receipt['saved'], 'clock' => $receipt['clock'] === null ? null : (int) $receipt['clock']];
+            }
+            $answer = $save();
+            $pdo->prepare('INSERT INTO reading_report (book_id, report_id, saved, clock) VALUES (?, ?, ?, ?)')
+                ->execute([$book['id'], $id, (int) $answer['saved'], $answer['clock']]);
+            return $answer;
+        }));
     }
 
     /**
