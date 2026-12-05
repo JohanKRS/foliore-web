@@ -4,10 +4,17 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-05
+
+### Changed
+
+- **Another cover can be asked for while the AI works, and it waits in line.** While the AI is still looking the book up, planning or drawing, the style, the proportion, the versions and the request stay free, and the button reads "Add to queue" instead of being blocked. The cover asked for joins the same conversation, uses the same research (the book is not looked up again) and starts as soon as the first one is being drawn; its empty frame shows the styles it waits with, and its theme is not one already drawn. A cover that is ready can be used while the others are still drawn. A series' sets wait in line the same way, each book looked up once.
+
 ### Fixed
 
 - **A list flung into its end goes on into the stretch.** Since 0.25.0, on a phone and a tablet, a list scrolled fast stopped at its end for a moment before it stretched, and only a little: the stretch now starts as the list gets there, at the speed it came with, and slows down into it before it goes back.
 - **Choosing books no longer makes the library flash, and a click chooses a book once.** On a computer, choosing the first book or unchoosing the last made every book of the library over again: all the covers went blank for a moment and came back one by one, and with many books the page stopped long enough for the next click to land on it, so a book could be chosen and unchosen at once. The books now stay as they are and only change how they work, and the second click of a double click with a mouse no longer undoes the first (a finger can still tap a book twice to choose it and unchoose it).
+- **New conversation works again in Edit.** In Edit › Covers, the button next to the conversation's X stayed greyed out once covers had been made, for one book and for a series. It starts a new conversation again, which looks the book up and plans anew, while the one before stays in Conversations to go back to.
 
 ## [0.25.0] - 2026-12-05
 
