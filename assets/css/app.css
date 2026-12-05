@@ -47,6 +47,8 @@
   --bottom-bar: 64px;
   /* The library's sides: around its grid and, on a phone or an upright tablet, its header (title and last button). */
   --library-side: 28px;
+  /* Statistics, Settings, Conversations and the Trash: one width on a computer, the same edges on every one (the library and the covers take the whole window). */
+  --page-width: 1120px;
   --fast-out-slow-in: cubic-bezier(0.4, 0, 0.2, 1);
   --chip-outline: #cac4d0;
   --serif: 'Cormorant Garamond', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
@@ -1255,14 +1257,14 @@ button.ghost:hover {
   display: none;
 }
 
-/* Settings on a computer: the sections listed on the left, one shown at a time. */
+/* Settings on a computer: the sections listed on the left, one shown at a time, out to the page's right edge. */
 .page-body.settings.with-nav {
-  max-width: 66rem;
+  max-width: var(--page-width);
 }
 
 .settings-layout.split {
   display: grid;
-  grid-template-columns: 14rem minmax(0, 44rem);
+  grid-template-columns: 14rem minmax(0, 1fr);
   gap: 56px;
   align-items: start;
 }
@@ -3712,6 +3714,18 @@ html:has(.sheet-layer) {
 }
 
 /* Trash */
+
+.page-body.trash {
+  max-width: var(--page-width);
+  margin: 0 auto;
+}
+
+@media (min-width: 840px) and (hover: hover), (min-width: 840px) and (orientation: landscape) {
+  .page-body.trash {
+    padding-left: 28px;
+    padding-right: 28px;
+  }
+}
 
 .trash-list {
   list-style: none;
@@ -12194,7 +12208,7 @@ a.tile.away .tile-text {
 
 /* The Conversations page. */
 .page-body.conversations {
-  max-width: 780px;
+  max-width: var(--page-width);
   margin: 0 auto;
   padding-left: 28px;
   padding-right: 28px;
@@ -12404,7 +12418,7 @@ a.tile.away .tile-text {
 .page-body.stats {
   position: relative;
   font-variant-numeric: lining-nums;
-  max-width: 1120px;
+  max-width: var(--page-width);
   margin: 0 auto;
   padding-left: 20px;
   padding-right: 20px;

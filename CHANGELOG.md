@@ -6,6 +6,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ### Changed
 
+- **Statistics, Settings, Conversations and the Trash have one width on a computer.** They were 1120, 1056 and 780 pixels wide, and the Trash took the whole window. All four now share the width of the statistics, with the same edges, so moving between them no longer shifts the page; a section of Settings goes out to that edge. The library and the covers still take the whole window. Phones are unchanged.
 - **The books abandoned take less room in the statistics.** The row of their covers under Reading now is gone: they are counted in the figures at the top, and on the year's shelf they stay as striped spines in the month they were left, with their number under the books read.
 - **The library's covers have the soft shadow of the statistics' covers.** In the grid each cover now sits on the same light shadow as the books in Reading now; the series' piles keep their own.
 
