@@ -46,12 +46,22 @@ everything, and *only* repacks a few, for a trial.
 
 ## On the server
 
-In **Settings › Dictionaries**, an administrator chooses the languages of the
-definitions (at first, the first account's language and English) and adds the
-languages of the words. Adding French with definitions in Portuguese and
-English downloads `fr-pt` and `fr-en`, one after the other, in the background;
-adding a language of definitions downloads it for every language already here.
-They serve every account. Members see the list.
+In **Settings › Dictionaries**, an administrator adds the languages of the
+words, and for each ticks the languages its definitions are in, with their
+size. Adding French with definitions in Portuguese and English downloads
+`fr-pt` and `fr-en`, one after the other, in the background. A language's line
+("Definitions in Portuguese and English · 20.6 MB") opens the same boxes:
+ticking one downloads that dictionary, unticking it takes it out (the last one
+stays; Remove takes out the language). They serve every account. Members see
+the list.
+
+A language added starts with the definitions "chosen": at first the first
+account's language and English. A language of definitions ticked joins them,
+and one whose last dictionary is taken out leaves them (unless nothing would
+be left), so a language added later, from Settings or from the reader's card,
+brings the same ones; when it has none of them, English, or else its biggest.
+They are also the order of the reader's tabs, after the reader's own
+language.
 
 Each goes to `data/dictionaries/<id>/` after its SHA-256 is checked against
 the catalog and its ZIP's entries are checked (only the dictionary's own files
@@ -102,7 +112,8 @@ definitions, in a few milliseconds. Signing out deletes the copy.
   administrator, `catalog` (the dictionaries that can be added) or
   `catalogError`.
 - `POST dictionaries/definitions { definitions }`, administrators: the
-  languages of the definitions, in order.
+  languages of the definitions chosen, in order (install and remove keep
+  them in step on their own).
 - `POST dictionaries/install { id }`, administrators, in the background: downloads
   one dictionary (again, for a newer version).
 - `POST dictionaries/remove { id }`, administrators.

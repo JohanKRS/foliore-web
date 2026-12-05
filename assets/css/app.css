@@ -3004,27 +3004,51 @@ html:has(.sheet-layer) {
 }
 
 /*
- * Continue reading, in the strip on a computer: the book being read at the
- * strip's left edge, in line with the grid and right under Foliore's icon.
- * Its cover is as wide as the icon (32 px) and as high as its own proportions
- * make it (--medal-height, from chrome.js), with its foot 5 px over the
- * strip's bottom, so a longer cover stands higher over the hairline. The strip
- * rises around it as the phone's bar does around its book (see .nav-medal): a
- * rim of the strip's glass 5 px around the cover, round at the top and curving
- * into the strip at its foot, with the hairline going up and over it; its
- * shapes (--rim, --rim-line, --rim-rise) are drawn in chrome.js for that
- * height. Then a quiet Continue reading and, along much of the strip, how far
- * the book was read.
+ * The strip on a computer: the version, an update, the Trash and the
+ * connection at its left, and the book being read right at the page's
+ * centre, with Continue reading after it and its progress running on to the
+ * strip's right end, in any window's width. Its cover is as wide as
+ * Foliore's icon (32 px) and as high as its own proportions make it
+ * (--medal-height, from chrome.js), its foot 5 px over the strip's bottom, so
+ * a longer cover stands higher over the hairline. The strip rises around it
+ * as the phone's bar does around its book (see .nav-medal): a rim of the
+ * strip's glass 5 px around the cover, round at the top and curving into the
+ * strip at its foot, with the hairline going up and over it. Its shapes
+ * (--rim, --rim-line, --rim-rise) are drawn in chrome.js for that height and
+ * centred on the strip, 54 px wide.
  */
-.footer-continue {
+.footer-strip .footer-row {
   position: relative;
+}
+
+.footer-info {
   display: flex;
-  flex: 1 1 auto;
   align-items: center;
   gap: 14px;
   min-width: 0;
-  max-width: var(--footer-continue, 820px);
-  height: 100%;
+}
+
+/* The left side stops short of the book in the middle. */
+.footer-strip.has-medal .footer-info {
+  max-width: calc(50% - 44px);
+}
+
+.footer-info .footer-version {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.footer-continue {
+  position: absolute;
+  top: 0;
+  right: 28px;
+  bottom: 0;
+  left: calc(50% - 16px);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
   padding-left: 44px;
   color: inherit;
   text-decoration: none;
@@ -3105,6 +3129,7 @@ html:has(.sheet-layer) {
 }
 
 .footer-percent {
+  flex: none;
   min-width: 3ch;
   font-variant-numeric: tabular-nums;
   text-align: right;
@@ -3116,7 +3141,7 @@ html:has(.sheet-layer) {
   -webkit-backdrop-filter: none;
 }
 
-/* Positions in two values: mask-position has no three-value form ("left 17px top"), and Firefox would drop the whole mask. */
+/* Positions in two values: mask-position has no three-value form ("center top"), and Firefox would drop the whole mask. 50% centres it. */
 .footer-strip.has-medal::before {
   content: '';
   position: absolute;
@@ -3126,10 +3151,10 @@ html:has(.sheet-layer) {
   backdrop-filter: blur(24px) saturate(1.1);
   -webkit-backdrop-filter: blur(24px) saturate(1.1);
   -webkit-mask:
-    var(--rim) 17px 0 / 54px calc(var(--rim-rise) + 1px) no-repeat,
+    var(--rim) 50% 0 / 54px calc(var(--rim-rise) + 1px) no-repeat,
     linear-gradient(#000, #000) left bottom / 100% calc(100% - var(--rim-rise)) no-repeat;
   mask:
-    var(--rim) 17px 0 / 54px calc(var(--rim-rise) + 1px) no-repeat,
+    var(--rim) 50% 0 / 54px calc(var(--rim-rise) + 1px) no-repeat,
     linear-gradient(#000, #000) left bottom / 100% calc(100% - var(--rim-rise)) no-repeat;
   pointer-events: none;
 }
@@ -3137,13 +3162,13 @@ html:has(.sheet-layer) {
 .footer-strip.has-medal .bar-line {
   --hairline: color-mix(in srgb, var(--line) 58%, transparent);
   position: relative;
-  background: linear-gradient(to right, var(--hairline) 17px, transparent 0, transparent 71px, var(--hairline) 0);
+  background: linear-gradient(to right, var(--hairline) calc(50% - 27px), transparent 0, transparent calc(50% + 27px), var(--hairline) 0);
 }
 
 .footer-strip.has-medal .bar-line::before {
   content: '';
   position: absolute;
-  left: 17px;
+  left: calc(50% - 27px);
   bottom: 0;
   width: 54px;
   height: calc(var(--rim-rise) + 1px);
@@ -11459,66 +11484,60 @@ a.tile.away .tile-text {
 }
 
 /* Settings › Dictionaries (views/dictionaries.js). */
-.dict-definitions {
-  position: relative;
-  display: grid;
-  gap: 8px;
-  margin-bottom: 18px;
-}
-
 .dict-label {
   font-size: 0.95rem;
   font-weight: 600;
   color: var(--muted);
 }
 
-.dict-chips {
-  position: relative;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+/* What the two languages are: the books' words, and the language they're explained in. */
+.dict-intro {
+  max-width: 62ch;
+  margin: -4px 0 14px;
+  color: var(--muted);
+  font-size: 0.92rem;
+  text-wrap: pretty;
 }
 
-.dict-chip {
-  height: 40px;
-  padding: 0 18px;
-  border: 1px solid color-mix(in srgb, var(--brass) 55%, transparent);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--brass) 16%, transparent);
-  color: var(--brass-ink);
+/* A language's definitions: the line opens a box for each language they can be in. */
+.dict-defs-line {
+  position: relative;
+}
+
+.dict-defs {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
   font: inherit;
-  font-weight: 500;
+  font-size: 0.9rem;
+  text-align: start;
   cursor: pointer;
 }
 
-.dict-chip.add {
-  width: 40px;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  border-color: var(--field-line);
-  background: transparent;
+.dict-defs:hover {
   color: var(--ink);
 }
 
-.dict-chip .icon {
-  width: 20px;
-  height: 20px;
+.dict-defs .icon {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  margin-inline-start: 2px;
+  vertical-align: -4px;
 }
 
-.dict-chip:disabled {
-  opacity: 0.6;
-  cursor: default;
+.dict-defs[aria-expanded="true"] .icon {
+  transform: rotate(180deg);
 }
 
-.dict-menu {
+.dict-pick {
   position: absolute;
   top: calc(100% + 6px);
-  left: 0;
+  left: -8px;
   z-index: 5;
   display: grid;
-  min-width: 200px;
+  width: min(360px, calc(100vw - 32px));
   padding: 6px;
   border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
   border-radius: var(--radius);
@@ -11526,21 +11545,73 @@ a.tile.away .tile-text {
   box-shadow: var(--shadow);
 }
 
-.dict-menu button {
+.dict-def {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   min-height: 40px;
-  padding: 0 12px;
-  border: 0;
+  padding: 0 10px;
   border-radius: 8px;
-  background: none;
-  color: var(--ink);
-  font: inherit;
-  text-align: start;
+  font-weight: 500;
   cursor: pointer;
 }
 
-.dict-menu button:hover,
-.dict-menu button:focus-visible {
+.dict-def:hover {
   background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+
+.dict-def input {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+.dict-def .name {
+  flex: 1;
+  min-width: 0;
+}
+
+.dict-def .size {
+  color: var(--muted);
+  font-size: 0.92rem;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.dict-def .size.working {
+  color: var(--brass-ink);
+}
+
+.dict-def:has(input:disabled) {
+  cursor: default;
+}
+
+.dict-pick hr,
+.dict-pick-list hr,
+.dict-add-open hr {
+  height: 0;
+  margin: 4px 8px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+}
+
+.dict-pick-dialog .dict-label {
+  display: block;
+  margin: 0 0 6px;
+}
+
+.dict-pick-list {
+  display: grid;
+}
+
+.dict-pick-list .dict-def {
+  min-height: 50px;
+  padding: 0 4px;
+  font-size: 1.02rem;
 }
 
 .dict-list {
@@ -11705,6 +11776,41 @@ a.tile.away .tile-text {
 
 .dict-add-dialog .dialog-body {
   min-height: min(60dvh, 520px);
+}
+
+/* A language chosen to add: its boxes under it, then the button. */
+.dict-list.choose li.open {
+  display: block;
+}
+
+.dict-list.choose li.open .dict-choice {
+  width: 100%;
+}
+
+.dict-add-open {
+  display: grid;
+  gap: 2px;
+  padding: 0 4px 14px 58px;
+}
+
+.dict-add-open .dict-def {
+  min-height: 36px;
+  padding: 0 6px;
+}
+
+.dict-add-open .button {
+  justify-self: start;
+  margin-top: 10px;
+}
+
+@media (max-width: 839px) {
+  .dict-add-open {
+    padding-inline-start: 4px;
+  }
+
+  .dict-add-open .dict-def {
+    min-height: 46px;
+  }
 }
 
 .shares-list {
