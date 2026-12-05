@@ -166,6 +166,7 @@ final class CoversWork extends Work
                     'followReference' => $option['follow'] ? true : null,
                     'changes' => $option['changes'],
                     'current' => $current ? true : null,
+                    'scale' => $current ? ($option['style']['scale'] ?? null) : null,
                 ]));
             case 'chat':
                 $chat = $state['chat'];

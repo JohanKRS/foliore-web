@@ -158,7 +158,6 @@ final class Router
         'POST ai/book-chat' => [AiController::class, 'bookChat'],
         'POST ai/voice-call' => [AiController::class, 'voiceCall'],
         'POST ai/enhance-sizes' => [AiController::class, 'enhanceSizes'],
-        'POST ai/enhance-cover' => [AiController::class, 'enhanceCover'],
         'POST ai/reference' => [AiController::class, 'reference'],
         'POST ai/series-covers' => [AiController::class, 'seriesCovers'],
         'POST ai/series-books' => [AiController::class, 'seriesBooks'],

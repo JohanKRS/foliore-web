@@ -480,6 +480,7 @@ const coverNote = (tile, isModel, book) => (offModel(tile) && tile.references ? 
     : offModel(tile) && !isModel ? t('aiBatch.offModel') : tile?.label || seriesLabel(book) || authorsLabel(book.authors));
 /** What a set is: its idea, or the change asked for in the conversation it was drawn with. */
 const setIdea = (entry) => (entry.from ? t('aiBatch.fromSet', { number: entry.from, label: entry.label })
+  : entry.current && entry.touchUp ? t('aiBatch.improvedCurrent')
   : entry.current ? (entry.label ? t('aiBatch.fromCurrentWith', { label: entry.label }) : t('aiBatch.fromCurrent'))
     : entry.label || entry.theme?.name || '');
 /** A set's number, with its idea when it has one. */
@@ -898,12 +899,14 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
       const cards = html`<${ChatSets} sets=${round} books=${ordered} onZoom=${openZoom} />`;
       // Sets of the books' own covers: nothing was researched or planned.
       const redrawn = round.length > 0 && round.every((set) => set.current);
+      // Only made better: nothing was looked at either.
+      const better = redrawn && round.every((set) => set.touchUp);
       if (entry.after && messages.length) {
         const last = messages[messages.length - 1];
         last.content = [...last.content, cards];
       } else {
         messages.push({ who: 'ai', key: entry.key, at: entry.at,
-          content: [html`<p>${t(entry.first ? (redrawn ? 'aiBatch.chatRedrewSets' : 'aiBatch.chatDrewSets')
+          content: [html`<p>${t(better ? 'aiBatch.chatImprovedSets' : entry.first ? (redrawn ? 'aiBatch.chatRedrewSets' : 'aiBatch.chatDrewSets')
             : redrawn ? 'aiBatch.chatRedrewMoreSets' : 'aiBatch.chatDrewMoreSets', { count: round.length })}</p>`, cards] });
       }
     }
@@ -1006,7 +1009,7 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
           <button type="button" class="button" onClick=${retryFailed}>${t('aiBatch.retryFailed')}</button>`}
         ${anyCover && html`
           <${RedoButton} label=${t('aiBatch.redoCurrent')} tip=${t('aiBatch.redoCurrentHint')} disabled=${held || sending || pasted.working}
-            onClick=${() => generate({ current: true })} />`}
+            series onClick=${(scale) => generate({ current: true, scale })} />`}
         <${AskButton} label=${askLabel} queue=${Boolean(view && view.busy)} disabled=${held || sending || pasted.working} onClick=${generate} />
         <button type="button" class="button primary" disabled=${held || toUse.length === 0} onClick=${use}>
           ${toUse.length ? t('aiBatch.useCovers', { count: toUse.length })

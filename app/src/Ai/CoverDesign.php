@@ -91,6 +91,13 @@ final class CoverDesign
         return is_string($value) && isset(self::RATIOS[$value]) ? $value : self::DEFAULT_RATIO;
     }
 
+    /** The proportions as a number, width over height. */
+    public static function ratioValue(string $ratio): float
+    {
+        [$width, $height] = self::RATIOS[self::ratio($ratio)];
+        return $width / $height;
+    }
+
     /** The cover's proportions, as the image model reads them. */
     public static function ratioLine(string $ratio): string
     {

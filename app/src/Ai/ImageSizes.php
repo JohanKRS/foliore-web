@@ -62,6 +62,40 @@ final class ImageSizes
         return $options;
     }
 
+    /** The resolution asked for (SCALES), or the cover's own. */
+    public static function scale(mixed $value): string
+    {
+        return is_string($value) && in_array($value, self::SCALES, true) ? $value : self::SCALES[0];
+    }
+
+    /**
+     * Whether a cover kept as it is (only made better) keeps its own
+     * proportions with these chosen (width over height): when they are
+     * within a tenth of its own, as 5:8 and 2:3 are, the person did not ask
+     * for other ones.
+     */
+    public static function keepsProportions(int $width, int $height, float $ratio): bool
+    {
+        return $width > 0 && $height > 0 && $ratio > 0 && abs(($width / $height) / $ratio - 1) <= 0.1;
+    }
+
+    /**
+     * What each scale makes of a cover of this size redrawn in other
+     * proportions (width over height; null for its own): about as many
+     * pixels as it has, or the standard size when it is smaller, as enhance()
+     * answers for its own.
+     *
+     * @return list<array{scale: string, width: ?int, height: ?int, kind: ?string, unavailable: ?string}>
+     */
+    public static function redraw(int $width, int $height, ?float $ratio, bool $flexible): array
+    {
+        if ($ratio === null || $ratio <= 0 || $width <= 0 || $height <= 0) {
+            return self::enhance($width, $height, $flexible);
+        }
+        $pixels = $width * $height;
+        return self::enhance((int) round(sqrt($pixels * $ratio)), (int) round(sqrt($pixels / $ratio)), $flexible);
+    }
+
     /**
      * The size a new cover is drawn at in these proportions (CoverDesign::RATIOS):
      * about as many pixels as the standard portrait, which is 2:3 itself. The

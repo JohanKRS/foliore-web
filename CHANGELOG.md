@@ -4,6 +4,8 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-05
+
 ### Changed
 
 - **On a computer, the book in Continue reading is as wide as Foliore's icon and keeps its cover's shape.** At the left of the bottom strip, the cover is now 32 px wide, right under the icon in the header, and as high as its own proportions make it, instead of a 30 by 44 box that cut it. A longer cover stands higher over the strip, with the strip's rim rising around it; the strip itself keeps its height. Phones and tablets are unchanged.
@@ -11,6 +13,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 - **The books abandoned take less room in the statistics.** The row of their covers under Reading now is gone: they are counted in the figures at the top, and on the year's shelf they stay as striped spines in the month they were left, with their number under the books read.
 - **The library's covers have the soft shadow of the statistics' covers.** In the grid each cover now sits on the same light shadow as the books in Reading now; the series' piles keep their own.
 - **A device disconnected in Settings › Devices is told so.** Its next request is answered `device_revoked`, and only that answer lets Foliore for Kindle erase its copy of the library; any other refused sign-in keeps the books on the device until the same account signs in again. See docs/devices.md.
+- **Improve and Redo are one button, for one book and for a series.** The Improve button under the current cover and its window are gone: "Redo the current one" (and "Redo the current ones" for a series) does both. With no style, no covers to follow and nothing in the request, it improves each cover as it is: the same art, words and colours, sharper and cleaner, in the cover's own proportions. With a style, covers to follow or a request that asks for another look ("more painterly"), it redraws the covers in that style as before. A request for a small change ("take off the price sticker", "no blurbs") keeps the cover's look and changes only that; the AI reads the request to tell which it is. The arrow beside the button chooses the resolution, as Improve did: the cover's own, 1.5× or 2×, each with its size in pixels for one book (on a phone in a sheet). Covers only improved are kept in the history as improved, are not checked by the AI, and the conversation says "I improved the current cover".
 
 ### Fixed
 
@@ -18,6 +21,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 - **The statistics no longer read "Read in undefined".** In a library whose books read all have no date (read elsewhere, and marked read without one), the year's shelf showed "Read in undefined" with 0 books. It now shows only once a book has a date it was read or left.
 - **The installation check no longer lists the dictionaries as not Foliore's.** Settings › Updates › Installation showed data/dictionaries/ as something to look at, "Foliore does not keep this in the data folder", and offered to quarantine it. The folder of the dictionaries, and the note the server leaves when a background process fails, are now known as Foliore's own, and a new installation accepts a data folder that already holds them.
 - **The figures at the top of the statistics leave no gap on a phone.** Seven figures (with the books abandoned and the hours of reading) made a row of four and a row of three, with an empty place at its end, and on a small phone a last figure alone on its row. The figures are now in rows of three, and the hours of reading, alone on the last row, take the whole row, centred, their number and their words side by side; five figures make a row of three and a row of two that fills the width.
+- **A change asked in the conversation for a set redrawn from the current covers reached its covers.** It was dropped before, and the covers came out as the set before it.
 
 ## [0.29.0] - 2026-12-05
 

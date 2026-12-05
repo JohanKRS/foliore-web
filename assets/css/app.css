@@ -9541,6 +9541,94 @@ a.tile.away .tile-text {
   }
 }
 
+/*
+ * Redo and its resolution: one button in two parts, the arrow opening the
+ * resolutions in a small menu above it, or in a sheet on a phone.
+ */
+.redo-split {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+}
+
+.redo-split > .button:first-child {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.redo-split > .redo-scale {
+  gap: 0.2rem;
+  padding-inline: 0.7rem 0.55rem;
+  border-inline-start-width: 0;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.redo-scale .icon {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+
+.redo-menu {
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: calc(100% + 8px);
+  z-index: 20;
+  display: grid;
+  gap: 2px;
+  min-width: 17rem;
+  padding: 6px;
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.redo-menu-head {
+  padding: 6px 10px 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.redo-menu .menu-item.chosen,
+.redo-sheet .menu-item.chosen {
+  background: color-mix(in srgb, var(--primary) 13%, transparent);
+  color: var(--primary);
+}
+
+.redo-menu .menu-item.chosen .icon,
+.redo-sheet .menu-item.chosen .icon {
+  color: var(--primary);
+}
+
+.redo-menu .menu-item .icon.off,
+.redo-sheet .menu-item .icon.off {
+  visibility: hidden;
+}
+
+.redo-size {
+  margin-inline-start: auto;
+  padding-inline-start: 1.5rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.redo-sheet .menu-item {
+  min-height: 52px;
+  gap: 16px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 16px;
+}
+
+.redo-sheet .menu-item .icon {
+  width: 22px;
+  height: 22px;
+}
+
 .cover-ask-box .pasted-images {
   margin: 0.6rem 0 0;
 }

@@ -35,6 +35,7 @@ final class SeriesWork extends Work
             'sets' => [],
             'plans' => [],
             'models' => [],
+            'touchUps' => [],
             'research' => [],
             // Started over by the person: every book is researched again, not taken from what was kept.
             'researchAgain' => ($data['anew'] ?? false) === true,
@@ -196,7 +197,7 @@ final class SeriesWork extends Work
         }
         $heads = [];
         foreach ($whole as $key) {
-            unset($state['models'][$key]);
+            unset($state['models'][$key], $state['touchUps'][$key]);
             $plan = match (true) {
                 self::fromCurrent(self::set($state, $key)) => [],
                 array_key_exists($key, $state['plans']) => $after,
@@ -215,8 +216,10 @@ final class SeriesWork extends Work
             }
         }
         foreach ($whole as $key) {
+            // Covers only made better, asked nothing, need not wait for the first one: none follows it.
+            $alone = self::plain(self::set($state, $key), null);
             foreach (array_slice($bookIds, 1) as $book) {
-                $this->add($state, ['type' => 'draw', 'set' => $key, 'book' => $book, 'changes' => null, 'style' => null], [$heads[$key]]);
+                $this->add($state, ['type' => 'draw', 'set' => $key, 'book' => $book, 'changes' => null, 'style' => null], $alone ? [] : [$heads[$key]]);
             }
         }
         foreach ($covers as $cover) {
@@ -274,8 +277,11 @@ final class SeriesWork extends Work
                 $first = $state['books'][0]['id'];
                 $style = $item['style'] ?? $set['style'];
                 $current = self::fromCurrent($set);
+                // Whether the set's first cover was only made better, which the others then are too, without following it.
+                $touchUp = $current && $item['book'] !== $first && $item['changes'] === null
+                    ? ($state['touchUps'][$set['key']] ?? (self::plain($set, $style) ? true : null)) : null;
                 // The covers chosen from the library are the look of a new set; one redrawn from the current covers still follows its first cover.
-                $model = $item['book'] === $first || ($set['picked'] !== [] && !$current) ? null : ($state['models'][$set['key']] ?? null);
+                $model = $item['book'] === $first || ($set['picked'] !== [] && !$current) || $touchUp === true ? null : ($state['models'][$set['key']] ?? null);
                 $volumeNumbers = array_key_exists('volumeNumbers', $set) ? ($set['volumeNumbers'] === true) : null;
                 return $ask('ai/generate-cover', self::compact([
                     'id' => $book['id'], 'metadata' => $book['metadata'], 'theme' => $set['theme'], 'brief' => $state['research'][$book['id']] ?? null,
@@ -288,8 +294,11 @@ final class SeriesWork extends Work
                     'plan' => $state['plans'][$set['key']] ?? null,
                     'model' => $model === null ? null : ['book' => $first] + $model,
                     'references' => $set['picked'] === [] ? null : $set['picked'],
-                    'changes' => $item['changes'],
+                    // A set redrawn from the current covers has no plan to carry what the conversation asked: each cover takes it.
+                    'changes' => $item['changes'] ?? ($current ? $set['changes'] : null),
                     'current' => $current ? true : null,
+                    'scale' => $current ? ($set['style']['scale'] ?? null) : null,
+                    'touchUp' => $touchUp,
                 ]));
             case 'chat':
                 $chat = $state['chat'];
@@ -385,6 +394,9 @@ final class SeriesWork extends Work
         });
         if ($item['book'] === $first) {
             $state['models'][$item['set']] = ['candidate' => $candidate['id'], 'history' => $candidate['history'] ?? null];
+            if (is_bool($result['touchUp'] ?? null)) {
+                $state['touchUps'][$item['set']] = $result['touchUp'];
+            }
         }
         return $state;
     }
@@ -535,10 +547,11 @@ final class SeriesWork extends Work
         return [
             'bookIds' => array_column($state['books'], 'id'),
             // What drew each cover stays here, and is asked for when the person opens it (sent): the page only learns it is there.
+            // A set of the books' own covers only made better says so, once its first cover is drawn, or as asked.
             'sets' => array_map(static fn (array $set): array => ['tiles' => (object) array_map(
                 static fn (array $tile): array => isset($tile['sent']) ? ['sent' => true] + $tile : $tile,
                 $set['tiles'],
-            )] + $set, $state['sets']),
+            ), 'touchUp' => $state['touchUps'][$set['key']] ?? (self::plain($set, null) ? true : null)] + $set, $state['sets']),
             'applied' => (object) ($state['applied'] ?? []),
             'chat' => $state['chat'],
             'busy' => $this->busy($state),
@@ -665,6 +678,18 @@ final class SeriesWork extends Work
             }
         }
         return null;
+    }
+
+    /**
+     * Whether a set redrawn from the books' current covers asks nothing of
+     * them (no style, words, images, covers to follow or changes), so each
+     * is only made better.
+     */
+    private static function plain(?array $set, ?array $style): bool
+    {
+        $style ??= $set['style'] ?? [];
+        return self::fromCurrent($set) && $set['picked'] === [] && $set['changes'] === null
+            && ($style['tags'] ?? []) === [] && ($style['notes'] ?? null) === null && ($style['images'] ?? null) === null;
     }
 
     /** Whether a set is redrawn from the books' current covers; a set kept before there was such a set is not. */
