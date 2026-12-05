@@ -1546,7 +1546,6 @@
   "stats.figure.hours.one": "小时阅读",
   "stats.figure.hours.other": "小时阅读",
   "stats.readingNow": "正在阅读",
-  "stats.abandoned": "弃读",
   "stats.abandonedOn": "{date}弃读",
   "stats.abandonedCount.one": "{count} 本弃读",
   "stats.abandonedCount.other": "{count} 本弃读",

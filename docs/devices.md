@@ -19,8 +19,9 @@ The device then has a token of its own. Like a browser's session, the server
 keeps only its SHA-256 and the library key sealed with it. Unlike a browser's,
 it does not run out and **Sign out other browsers** leaves it: it lasts until it
 is disconnected in **Settings → Devices**, where each device shows when it was
-last used. A device that finds its token no longer works deletes its copy of
-the books and asks to connect again.
+last used. An explicit disconnect returns HTTP 401 with the error code
+`device_revoked`. Only that response authorizes removal of the offline copy.
+Other authentication failures lock the library until the same account signs in again.
 
 The code is not kept either. The database has an HMAC of it, with the key in
 `config.php`, to find it, and the library key sealed with another HMAC of it,
@@ -66,7 +67,10 @@ site can make a browser send that header.
 - The reading: `POST reading/position { id, locator, fraction, at, seconds }`,
   where `at` is when a place read offline was taken (epoch milliseconds: a
   newer place saved since keeps its place) and `seconds` the time read since
-  the last report; `POST reading/status`, `reading/finished`,
+  the last report. A device can send a stable `reportId` (32 lowercase hex digits)
+  with a report. Retries with the same book and ID return the original answer
+  and count the time once. Clients without this field continue to work.
+  Other routes include `POST reading/status`, `reading/finished`,
   `reading/read-on`, `reading/bookmark`, `reading/bookmark-delete`,
   `GET stats`. Ratings: `POST books/rating { ids, rating }`.
 - The AI, when the account has a key (`GET ai`: `ai.hasApiKey`): the
