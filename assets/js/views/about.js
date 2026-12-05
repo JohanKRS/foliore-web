@@ -122,6 +122,8 @@ function SectionBody({ section, onComponent }) {
       <${Service} name="Internet Archive" text=${t('about.internetArchive')} url="https://archive.org" terms="https://archive.org/about/terms" />
       <${Service} name="Bibliothèque nationale de France (BnF)" text=${t('about.bnf')} url="https://catalogue.bnf.fr"
         terms="https://www.bnf.fr/fr/conditions-de-reutilisations-des-donnees-de-la-bnf" />
+      <${Service} name=${t('about.wiktionaryName')} text=${t('about.wiktionary')} url="https://github.com/xxyzz/wiktionary_stardict"
+        terms="https://creativecommons.org/licenses/by-sa/4.0/" />
       <p class="small muted">${t('about.contentRights')}</p>`;
   }
   if (section === 'libraries') {

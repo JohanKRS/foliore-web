@@ -406,6 +406,22 @@
       } else scrollTo(0, Math.max(0, Math.min(end, top + direction * innerHeight * 0.85)), true);
     }
   }
+  function describe(range, detail) {
+    const text = range.toString().replace(/\s+/g, ' ').trim();
+    const start = range.startContainer, element = start.nodeType === Node.TEXT_NODE ? start.parentElement : start;
+    const block = element?.closest?.('.foliore-chapter');
+    if (!text || !block) return null;
+    let offset = 0;
+    for (const n of nodes(block)) { if (n === start) { offset += range.startOffset; break; } if (start.nodeType !== Node.TEXT_NODE && start.contains(n)) break; offset += n.length; }
+    const lines = [...range.getClientRects()].filter(r => r.width > 1 && r.height > 1);
+    const box = range.getBoundingClientRect(), first = lines[0] || box, last = lines[lines.length - 1] || box;
+    const found = {href:block.dataset.href, offset, text:text.slice(0, 2000), first:{left:first.left, right:first.right, top:first.top}, last:{bottom:last.bottom}};
+    if (detail) {
+      found.lines = lines.slice(0, 40).map(r => ({left:r.left, top:r.top, right:r.right, bottom:r.bottom}));
+      found.lang = element.closest('[lang]')?.getAttribute('lang') || element.closest('[*|lang]')?.getAttributeNS('http://www.w3.org/XML/1998/namespace', 'lang') || '';
+    }
+    return found;
+  }
   window.FolioreReader = {configure, step, attach, report:() => report(false), position:locator,
     flush:() => {
       if (stepTimer) { clearTimeout(stepTimer); stepTimer = 0; suppress = false; report(true); }
@@ -416,16 +432,11 @@
     selection() {
       const chosen = getSelection();
       if (!ready || !chosen || chosen.isCollapsed || !chosen.rangeCount) return null;
-      const range = chosen.getRangeAt(0), text = chosen.toString().replace(/\s+/g, ' ').trim();
-      const start = range.startContainer, element = start.nodeType === Node.TEXT_NODE ? start.parentElement : start;
-      const block = element?.closest?.('.foliore-chapter');
-      if (!text || !block) return null;
-      let offset = 0;
-      for (const n of nodes(block)) { if (n === start) { offset += range.startOffset; break; } if (start.nodeType !== Node.TEXT_NODE && start.contains(n)) break; offset += n.length; }
-      const lines = [...range.getClientRects()].filter(r => r.width > 1 && r.height > 1);
-      const box = range.getBoundingClientRect(), first = lines[0] || box, last = lines[lines.length - 1] || box;
-      return {href:block.dataset.href, offset, text:text.slice(0, 2000), first:{left:first.left, right:first.right, top:first.top}, last:{bottom:last.bottom}};
+      return describe(chosen.getRangeAt(0));
     },
+    // The same for a range of the host's own (a word marked by a long touch, for the dictionary), with its lines
+    // and the language of the text there.
+    describe(range) { return ready && range ? describe(range, true) : null; },
     clearSelection() { getSelection()?.removeAllRanges(); },
     highlight(value) {
       const existing = document.querySelectorAll('mark.foliore-match');
@@ -450,7 +461,12 @@
     clearTimeout(timer); timer = setTimeout(() => { timer = 0; if (flowing()) trim(); report(true, true); }, 180);
   }, {passive:true,capture:true});
   document.addEventListener('selectionchange', resetOuterScroll);
+  // A mouse's double click opens the dictionary on a word: its first click waits to see whether a second comes before
+  // the bars come and go.
+  let chromeTimer = 0;
+  document.addEventListener('dblclick', () => { clearTimeout(chromeTimer); chromeTimer = 0; });
   document.addEventListener('click', e => {
+    if (e.detail > 1) { clearTimeout(chromeTimer); chromeTimer = 0; }
     if (!ready || e.defaultPrevented || e.button !== 0) return;
     if (!getSelection().isCollapsed) { e.preventDefault(); return; }
     // A WebView may synthesize a click after a drag, long press or interrupted gesture.
@@ -468,8 +484,9 @@
     else if (paginated() && x > .8) step(options.rtl ? -1 : 1);
     else if (x >= .25 && x <= .75 && y >= .25 && y <= .75) {
       // Flush the current passage; native chrome toggles without resizing this viewport.
-      const user = !!timer; clearTimeout(timer); timer = 0; report(user, true);
-      send({event:'chrome'});
+      const toggle = () => { chromeTimer = 0; const user = !!timer; clearTimeout(timer); timer = 0; report(user, true); send({event:'chrome'}); };
+      clearTimeout(chromeTimer);
+      if (e.detail === 1 && !recentTouch) chromeTimer = setTimeout(toggle, 300); else toggle();
     }
   });
   document.addEventListener('touchstart', e => {

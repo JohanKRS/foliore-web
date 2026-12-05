@@ -32,6 +32,9 @@ It goes to OpenAI through this server, with the passage you ask about and the pa
 Updates
 To show new versions in Settings > Updates, this server asks GitHub (api.github.com) for the list of versions when an administrator checks, and once a day while that option is on. To update, it downloads the version's ZIP from GitHub. These requests carry nothing from the library, and 'updates' => false in config.php turns all of this off.
 
+Dictionaries
+For the reader's dictionaries, this server downloads the list of dictionaries and the ones an administrator adds in Settings > Dictionaries from GitHub (github.com, the dictionaries' release of Foliore Web). These requests carry nothing from the library. The words looked up are read in the dictionaries on this server and go nowhere else.
+
 Connector for assistants (MCP)
 In Settings > MCP connector, you can make a token that lets an assistant, such as Claude, work on your library: find and read the books' details and covers, a passage from the middle of a book when it asks, change details and covers, and use Foliore's AI with your keys. What the assistant reads goes to its provider, under that provider's policy. The token is shown once, and this server keeps only its fingerprint (SHA-256), not the token itself. It works until you make a new one or revoke it, and Settings shows when it was last used.
 
