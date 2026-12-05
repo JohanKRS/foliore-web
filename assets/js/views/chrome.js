@@ -643,31 +643,32 @@ function FooterStrip({ chrome, active, online, onLeave, reading }) {
     <footer class=${`footer-strip ${reading ? 'has-medal' : ''}`} style=${reading ? medalRim(height) : undefined}>
       <div class="bar-line"></div>
       <div class="footer-row">
+        <span class="footer-info">
+          <span class="footer-version">Foliore ${chrome.version}</span>
+          ${chrome.update && html`
+            <a class="footer-update" href="#/settings/updates" onClick=${(event) => { event.preventDefault(); openSettingsAt('updates'); }}>
+              <span class="icon icon-update" aria-hidden="true"></span>${t('updates.footer', { version: chrome.update.version })}
+            </a>`}
+          <a class=${`footer-trash ${inTrash ? 'current' : ''}`} href="#/trash" aria-current=${inTrash ? 'page' : undefined}
+            aria-label=${count > 0 ? t('trash.openCount', { count }) : undefined} onClick=${openTrash}>
+            <span class="icon icon-delete" aria-hidden="true"></span>${t('nav.trash')}
+            ${count > 0 && html`<span class="footer-count" aria-hidden="true">${count}</span>`}
+          </a>
+          ${!online && html`
+            <span class="footer-offline" role="status">
+              <span class="icon icon-cloud-off" aria-hidden="true"></span>${t('offline.bar')}
+            </span>`}
+        </span>
         ${reading && html`<${FooterContinue} reading=${reading} onShape=${onShape} />`}
-        ${!online && html`
-          <span class="footer-offline" role="status">
-            <span class="icon icon-cloud-off" aria-hidden="true"></span>${t('offline.bar')}
-          </span>`}
-        <span class="chrome-spacer"></span>
-        <span class="footer-version">Foliore ${chrome.version}</span>
-        ${chrome.update && html`
-          <a class="footer-update" href="#/settings/updates" onClick=${(event) => { event.preventDefault(); openSettingsAt('updates'); }}>
-            <span class="icon icon-update" aria-hidden="true"></span>${t('updates.footer', { version: chrome.update.version })}
-          </a>`}
-        <a class=${`footer-trash ${inTrash ? 'current' : ''}`} href="#/trash" aria-current=${inTrash ? 'page' : undefined}
-          aria-label=${count > 0 ? t('trash.openCount', { count }) : undefined} onClick=${openTrash}>
-          <span class="icon icon-delete" aria-hidden="true"></span>${t('nav.trash')}
-          ${count > 0 && html`<span class="footer-count" aria-hidden="true">${count}</span>`}
-        </a>
       </div>
     </footer>`;
 }
 
 /*
- * The book in the strip is as wide as Foliore's icon in the header, right
- * above it, and as high as its cover's own proportions make it (2:3 until they
- * are known, a book without a cover 2:3 too). Its foot stays where it is: a
- * longer cover stands higher over the strip.
+ * The book in the strip is as wide as Foliore's icon in the header, and as
+ * high as its cover's own proportions make it (2:3 until they are known, a
+ * book without a cover 2:3 too). Its foot stays where it is: a longer cover
+ * stands higher over the strip.
  */
 const MEDAL_WIDTH = 32;
 const MEDAL_RIM = 5;
@@ -720,9 +721,9 @@ function medalRim(height) {
 
 /**
  * Continue reading in the wide screens' strip: the cover standing up out of
- * the strip at its left edge, with the strip's rim and hairline around it as
- * on the phone's bar, a quiet Continue reading, and how far the book was read
- * along much of the strip.
+ * the strip at the page's centre, with the strip's rim and hairline around it
+ * as on the phone's bar, then a quiet Continue reading and how far the book
+ * was read, on to the strip's right end.
  */
 function FooterContinue({ reading, onShape }) {
   const fraction = typeof reading.fraction === 'number' ? Math.min(1, Math.max(0, reading.fraction)) : null;
