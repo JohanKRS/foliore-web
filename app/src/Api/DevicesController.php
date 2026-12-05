@@ -163,6 +163,25 @@ final class DevicesController
         return Response::json($this->view($session['account'], $request));
     }
 
+    /** POST devices/rename { id, name }: the name Settings shows for a device, so two of the same model can be told apart. */
+    public function rename(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        if ($session['kind'] !== Sessions::BROWSER) {
+            throw new HttpError(403, 'not_for_devices', 'A device cannot do this.');
+        }
+        $data = $request->json();
+        $id = Guard::string($data, 'id', 64);
+        $name = self::name($data);
+        if ($name === null) {
+            throw new HttpError(400, 'invalid_field', 'Type a name.', ['field' => 'name']);
+        }
+        if (!(new Sessions($this->app->instancePdo()))->renameDevice($session['account']->id, $id, $name)) {
+            throw new HttpError(404, 'device_not_found');
+        }
+        return Response::json($this->view($session['account'], $request));
+    }
+
     /** @return array{devices: list<array>, code: ?array{expiresAt: int}, address: string} */
     private function view(Account $account, Request $request): array
     {

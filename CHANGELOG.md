@@ -4,6 +4,12 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-05
+
+### Added
+
+- **Each device in Settings › Devices can get a name of its own.** Rename, beside Disconnect, gives it a name of up to 64 characters ("Kindle da sala"), so two Kindles of the same model can be told apart. The device keeps its sign-in and its books. See docs/devices.md.
+
 ### Changed
 
 - **Settings › Dictionaries says what the two languages are, and each language has its own definitions.** The row of chips "Definitions in" at the top, which looked like dictionaries already there, is gone. For administrators, a short line under the title says what to do: download the dictionaries in the books' languages and choose the languages their definitions appear in. Each language's line now reads "Definitions in Portuguese and English · 160.7 MB" and opens a box for each language its definitions can be in, with its size: ticking one downloads that dictionary, unticking it takes it out. Add a language opens the language chosen with the same boxes, ticked as the others, and adds the ones ticked; on a phone both are sheets. A language added from the reader's card brings the same definitions, or English when it has none of them.

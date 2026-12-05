@@ -200,6 +200,22 @@ final class Sessions
         });
     }
 
+    /** Gives a device of the account another name; false when there is no such device. */
+    public function renameDevice(string $userId, string $deviceId, string $name): bool
+    {
+        if (preg_match('/^[a-f0-9]{16}$/D', $deviceId) !== 1) {
+            return false;
+        }
+        $find = $this->pdo->prepare('SELECT 1 FROM sessions WHERE user_id = ? AND kind = ? AND substr(id_hash, 1, 16) = ?');
+        $find->execute([$userId, self::DEVICE, $deviceId]);
+        if ($find->fetchColumn() === false) {
+            return false;
+        }
+        $this->pdo->prepare('UPDATE sessions SET name = ? WHERE user_id = ? AND kind = ? AND substr(id_hash, 1, 16) = ?')
+            ->execute([$name, $userId, self::DEVICE, $deviceId]);
+        return true;
+    }
+
     public function deviceWasRevoked(string $token): bool
     {
         $find = $this->pdo->prepare('SELECT 1 FROM revoked_device WHERE id_hash = ?');
