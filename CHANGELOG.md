@@ -4,18 +4,39 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
-### Added
-
-- **Reading devices, for Foliore for Kindle.** Settings has a new Devices section: Connect a device shows the server's address and a six-digit code, good once for ten minutes, to type on the device, and the page shows the device as soon as it is in. Each device is listed with when it was last used and a button to disconnect it. A device can also sign in with the user name and password, typed once: it keeps neither, only a token of its own, which lasts until it is disconnected and stays when other browsers are signed out. With it a device keeps a copy of the whole library and reads it offline: the list it syncs with, each book's prepared EPUB (downloaded again only when its text or cover changes), the covers, and the reading, ratings and statistics in step with the web. It changes no book and no setting. See docs/devices.md.
-
 ### Changed
 
 - **The books abandoned take less room in the statistics.** They are now a short list further down, after the ratings: a small cover, the title, and the author with how far each got and the month it was left, six at first and the rest with "Show all". The row of large covers under Reading now is gone.
-- **Editing several books says plainly what the shared fields do.** The section is now "Edit all at once", and its empty fields say "Change in all" instead of "Each book keeps its own", which read like a value. Where that does not fit on one line, as on most phones, they say "For all". The language field no longer keeps room for a dropdown arrow there, so its hint fits like the others'.
 
 ### Fixed
 
 - **The statistics no longer read "Read in undefined".** In a library whose books read all have no date (read elsewhere, and marked read without one), the year's shelf showed "Read in undefined" with 0 books. It now shows only once a book has a date it was read or left.
+
+## [0.29.0] - 2026-12-05
+
+### Added
+
+- **Dictionaries can be kept in the browser for offline use.** They still live on the server, and Settings › Dictionaries now says so under each language: "Only on the server", with "Keep for offline use", or, once saved, "Available offline", with "Remove". Keeping a language downloads its dictionaries into this browser with their progress (Cancel stops it), and anyone can do it, not only administrators. The reader then finds words in that copy, in a few milliseconds, whenever it holds the book's language, and with no connection at all; otherwise it asks the server as before. The copy follows the server's updates and removals, and signing out deletes it.
+- **Covers can be redrawn from the ones the books already have.** In Edit › Covers, "Redo the current ones" (at the foot, beside Generate and Use cover) draws each book's own cover again with the style tags and the request: the same composition, imagery and words, in the new style, without blurbs, quotes or award lines unless they are asked for. Nothing is researched, themed or planned, so it starts at once. In a series the first cover redrawn guides the style of the others, and Visual unity, Volumes and Sets apply as for new covers. With one book the button is "Redo the current one". In the conversation, asking to rework the existing covers ("from the originals") does the same, and a set or version redrawn from them says so.
+
+### Changed
+
+- **The covers to keep the look of are in the Style panel, and include the author's other books.** The row of library covers moved from its own line into the panel the palette button opens, under the style tags, as "In the style of these covers"; the palette's count adds the covers chosen. It lists the other books of the series first, then the author's other books, so it is no longer empty when the whole series is being edited. The AI is told which covers are of the series and which are only by the same author.
+- **The Covers screen asks on one line.** The request is a single line as high as the buttons, beside the palette, and the buttons that draw (Redo the current ones, Generate) moved to the foot beside Use cover; on a phone they are their icons.
+
+## [0.28.0] - 2026-12-05
+
+### Added
+
+- **Reading devices, for Foliore for Kindle.** Settings has a new Devices section: Connect a device shows the server's address and a six-digit code, good once for ten minutes, to type on the device, and the page shows the device as soon as it is in. Each device is listed with when it was last used and a button to disconnect it. A device can also sign in with the user name and password, typed once: it keeps neither, only a token of its own, which lasts until it is disconnected and stays when other browsers are signed out. With it a device keeps a copy of the whole library and reads it offline: the list it syncs with, each book's prepared EPUB (downloaded again only when its text or cover changes), the covers, and the reading, ratings and statistics in step with the web. It talks with the AI about the library and about the book it reads, when the account has a key, and applies nothing the AI proposes. It changes no book and no setting. See docs/devices.md.
+- **Dictionaries in the reader, in every language Wiktionary has.** On a computer, a double click on a word opens a card under it with its definitions: one tab per language of the definitions, the words linked in them open in the card (with a way back), and ✦ asks the AI about the word when the account has a key. On a phone or a tablet, a touch held on a word marks it with two handles and opens a sheet from the bottom, which grows when pulled up and goes away when pulled down; pulling the handles over a passage turns the sheet into Copy and Ask the AI. The reader marks the text itself there, so the browser's own selection menu and assistant bar no longer come up over the book. Words are found through their other forms (plurals, conjugations), in the book's language first. In Settings › Dictionaries, administrators choose the languages of the definitions and add the languages of the words; each dictionary is downloaded once, checked, and serves every account, and Foliore for Kindle takes the same files. When a book's language has none yet, an administrator can download it from the card. The dictionaries are Wiktionary's (CC BY-SA 4.0), built by xxyzz/wiktionary_stardict and repacked on this repository's dictionaries release. See docs/dictionaries.md.
+
+### Changed
+
+- **With the mouse, a click in the middle of the page shows or hides the reader's bars a moment later**, after making sure it is not the first click of a double click on a word.
+- **The reader has the whole screen in the installed app on Android.** On a phone or tablet, from the first touch in the reader until it is left, the status bar and the navigation bar are hidden, whether the reader's own bars are showing or not. The browser shows its short notice on how to leave the full screen once, as it starts. Android's Back ends it (and brings the reader's bars back if they were away), and so does leaving the app; the next touch starts it again. A browser tab, a computer, iPhone and iPad keep things as they were.
+- **Editing several books says plainly what the shared fields do.** The section is now "Edit all at once", and its empty fields say "Change in all" instead of "Each book keeps its own", which read like a value. Where that does not fit on one line, as on most phones, they say "For all". The language field no longer keeps room for a dropdown arrow there, so its hint fits like the others'.
+- **The header's search, account and Read are glass too.** On a computer and an upright tablet the search field, the account's pill and a book's Read (or Save) were solid, light or dark, over the header's glass. They are now the same glass, only more opaque: what scrolls behind shows through them half as much as through the header, so the text stays as easy to read over bright covers, in the light theme, the dark one and its darker background.
 
 ## [0.27.0] - 2026-12-05
 

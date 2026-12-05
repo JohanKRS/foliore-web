@@ -42,6 +42,13 @@ final class Router
         'POST devices/sign-out' => [DevicesController::class, 'signOut'],
         'GET device/library' => [DeviceLibraryController::class, 'library'],
         'GET device/file' => [DeviceLibraryController::class, 'file'],
+        'GET dictionaries' => [DictionariesController::class, 'show'],
+        'POST dictionaries/definitions' => [DictionariesController::class, 'definitions'],
+        'POST dictionaries/install' => [DictionariesController::class, 'install'],
+        'POST dictionaries/remove' => [DictionariesController::class, 'remove'],
+        'GET dictionary/lookup' => [DictionariesController::class, 'lookup'],
+        'GET device/dictionaries' => [DictionariesController::class, 'deviceList'],
+        'GET device/dictionary-file' => [DictionariesController::class, 'deviceFile'],
         'GET settings' => [SettingsController::class, 'show'],
         'POST settings/preferences' => [SettingsController::class, 'preferences'],
         'POST settings/password' => [SettingsController::class, 'password'],
@@ -170,14 +177,15 @@ final class Router
 
     /**
      * What a device (Foliore for Kindle) may do with its token: read the
-     * library and its covers, keep its reading in step, rate books and talk
-     * with the AI. It changes no book and no setting.
+     * library and its covers, keep its reading in step, rate books, talk
+     * with the AI and take the dictionaries. It changes no book and no setting.
      */
     private const DEVICE_ROUTES = [
         'GET state', 'POST auth/logout', 'GET device/library', 'GET device/file', 'GET books', 'GET books/get', 'GET books/cover',
         'GET profile/avatar', 'POST books/rating', 'GET reading', 'POST reading/position', 'POST reading/status', 'POST reading/finished',
         'POST reading/read-on', 'GET stats', 'POST reading/bookmark', 'POST reading/bookmark-delete', 'GET ai', 'GET ai/conversations',
-        'POST ai/conversations/get', 'POST ai/conversations/find', 'POST ai/conversations/seen', 'POST ai/conversation-run', 'POST ai/book-chat',
+        'POST ai/conversations/get', 'POST ai/conversations/find', 'POST ai/conversations/act', 'POST ai/conversations/seen', 'POST ai/conversation-run',
+        'POST ai/book-chat', 'GET device/dictionaries', 'GET device/dictionary-file', 'GET dictionary/lookup',
         'POST jobs/result',
     ];
 

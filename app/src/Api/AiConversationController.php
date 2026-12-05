@@ -19,6 +19,7 @@ use Foliore\Library\Books;
 use Foliore\Metadata\Fields;
 use Foliore\Metadata\Languages;
 use Foliore\Security\LibraryKey;
+use Foliore\Security\Sessions;
 use Foliore\Storage\Database;
 
 /**
@@ -78,6 +79,21 @@ final class AiConversationController
         return Response::json(['conversation' => $this->shown($id, $key, $found), 'kick' => (object) $kick]);
     }
 
+    /**
+     * What a device (Foliore for Kindle) may do in a conversation: it only
+     * talks, about the library (a message, or stopping the answer) and about
+     * the book it reads (the conversation kept as it has it). It applies
+     * nothing to the books and starts no other work.
+     */
+    private const DEVICE_ACTIONS = ['library' => ['ask', 'stop'], 'reader' => ['save']];
+
+    private static function allowed(array $session, string $kind, string $action): void
+    {
+        if ($session['kind'] === Sessions::DEVICE && !in_array($action, self::DEVICE_ACTIONS[$kind] ?? [], true)) {
+            throw new HttpError(403, 'not_for_devices', 'A device cannot do this.');
+        }
+    }
+
     /** The newest conversation of a kind about exactly these books, to go on with it; null when there is none. */
     public function find(Request $request): Response
     {
@@ -111,6 +127,7 @@ final class AiConversationController
                 throw new HttpError(404, 'conversation_not_found');
             }
             $kind = self::kind($data);
+            self::allowed($session, $kind, $action);
             $bookIds = self::bookIds($data, $kind);
             $hashes = (new Books($this->app->pdo()))->contentHashes($bookIds);
             foreach ($bookIds as $bookId) {
@@ -127,6 +144,7 @@ final class AiConversationController
                 throw new HttpError(404, 'conversation_not_found');
             }
             $kind = $meta['kind'];
+            self::allowed($session, $kind, $action);
         }
         $work = Work::for($kind);
         // What the person applied from it is kept with it, whatever the AI is doing.

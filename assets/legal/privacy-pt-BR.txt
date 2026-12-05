@@ -32,6 +32,9 @@ Ela vai à OpenAI por este servidor, com o trecho sobre o qual você pergunta e 
 Atualizações
 Para mostrar versões novas em Configurações > Atualizações, este servidor pergunta ao GitHub (api.github.com) a lista de versões quando um administrador confere, e uma vez por dia enquanto essa opção estiver ligada. Para atualizar, ele baixa o ZIP da versão do GitHub. Esses pedidos não levam nada da biblioteca, e 'updates' => false no config.php desliga tudo isso.
 
+Dicionários
+Para os dicionários do leitor, este servidor baixa do GitHub (github.com, o release de dicionários do Foliore Web) a lista de dicionários e os que um administrador adiciona em Configurações > Dicionários. Esses pedidos não levam nada da biblioteca. As palavras procuradas são lidas nos dicionários deste servidor e não vão para nenhum outro lugar.
+
 Conector para assistentes (MCP)
 Em Configurações > Conector MCP, você pode criar um token que deixa um assistente, como o Claude, trabalhar na sua biblioteca: encontrar e ler os dados e as capas dos livros, um trecho do meio de um livro quando ele pede, mudar dados e capas e usar a IA do Foliore com as suas chaves. O que o assistente lê vai para o provedor dele, sob a política desse provedor. O token aparece uma vez, e este servidor guarda só a impressão digital dele (SHA-256), não o próprio token. Ele vale até você criar outro ou revogá-lo, e as Configurações mostram quando foi usado pela última vez.
 

@@ -2,8 +2,10 @@
 // find covers already published for the book, draw from one to four new
 // ones, or redraw the cover the book has at a better quality. A new cover
 // starts from what the AI learns about the book on the web and from the
-// style tags and notes the person chose; it never starts from the cover in
-// the library. Using one replaces the book's cover right away, as in the app.
+// style tags and notes the person chose, not from the cover in the library;
+// "Redo the current one" draws the book's own cover again in the style asked
+// for instead, with nothing researched. Using one replaces the book's cover
+// right away, as in the app.
 
 import { html, useEffect, useLayoutEffect, useRef, useState } from '../lib.js';
 import { api, apiUrl } from '../api.js';
@@ -194,9 +196,10 @@ function useBalancedRows(row, key) {
 /**
  * The style tags to mix, in rows that fill evenly (a band that slides on a
  * phone). Each says what it is in its tooltip, and on a phone under the
- * band; one chosen only changes colour, so nothing moves.
+ * band; one chosen only changes colour, so nothing moves. Under them, the
+ * covers of the library to keep the look of (children).
  */
-function StyleTags({ id, choices, onChange, disabled }) {
+function StyleTags({ id, choices, onChange, disabled, children }) {
   const [lastTag, setLastTag] = useState(null);
   const tagRow = useRef(null);
   const breaks = useBalancedRows(tagRow, 'tags');
@@ -217,27 +220,24 @@ function StyleTags({ id, choices, onChange, disabled }) {
       </div>
       ${captionKey && html`
         <p class="style-tag-caption"><strong>${t(`ai.tag.${captionKey}`)}:</strong> ${t(`ai.tagHint.${captionKey}`)}</p>`}
+      ${children}
     </div>`;
 }
 
 /**
- * What new covers are asked with, on one line as the details' are: the
- * style (its tags open under the line, and the button says how many are
- * chosen), the person's own words with images to go with them, pasted,
- * dropped or added, and the button that draws (children).
+ * What new covers are asked with, on one line as high as a button: the
+ * style (its tags and the library's covers to keep the look of open under
+ * the line, and the button says how many are chosen), and the person's own
+ * words with images to go with them, pasted, dropped or added. The buttons
+ * that draw are at the foot, beside Use cover.
  */
-export function CoverAsk({ id, choices, onChange, disabled, pasted, placeholder, children }) {
+export function CoverAsk({ id, choices, onChange, disabled, pasted, placeholder, references = null }) {
   const [open, setOpen] = useState(false);
-  const box = useRef(null);
-  // The box grows with what is written, up to a few lines.
-  useLayoutEffect(() => {
-    const area = box.current;
-    if (!area) return;
-    area.style.height = 'auto';
-    area.style.height = `${Math.min(area.scrollHeight + area.offsetHeight - area.clientHeight, 160)}px`;
-  }, [choices.notes]);
-  const count = choices.tags.length;
-  const styleLabel = count ? `${t('ai.styleHeading')}: ${choices.tags.map((key) => t(`ai.tag.${key}`)).join(', ')}` : t('ai.styleHeading');
+  const covers = references ? references.chosen.length : 0;
+  const count = choices.tags.length + covers;
+  const styleLabel = count
+    ? `${t('ai.styleHeading')}: ${[...choices.tags.map((key) => t(`ai.tag.${key}`)), covers ? t('ai.referencesChosen', { count: covers }) : null].filter(Boolean).join(', ')}`
+    : t('ai.styleHeading');
   return html`
     <div class="cover-ask-box">
     <div class="cover-ask">
@@ -247,27 +247,41 @@ export function CoverAsk({ id, choices, onChange, disabled, pasted, placeholder,
         ${count > 0 && html`<span class="cover-ask-count" aria-hidden="true">${count}</span>`}
       </button>
       <div class="cover-ask-field notes-box" ...${pasteHandlers(pasted, disabled)}>
-        <textarea id=${`${id}-notes`} ref=${box} rows="1" maxlength="1000" aria-label=${t('ai.notesLabel')} placeholder=${placeholder}
-          value=${choices.notes} disabled=${disabled} onInput=${(event) => onChange({ notes: event.currentTarget.value })}></textarea>
+        <input type="text" id=${`${id}-notes`} maxlength="1000" aria-label=${t('ai.notesLabel')} placeholder=${placeholder} autocomplete="off"
+          value=${choices.notes} disabled=${disabled} onInput=${(event) => onChange({ notes: event.currentTarget.value })} />
         <${AddImageButton} pasted=${pasted} disabled=${disabled} />
       </div>
-      ${children}
     </div>
     <${PastedImages} images=${pasted.images} onRemove=${pasted.remove} disabled=${disabled} />
-    ${open && html`<${StyleTags} id=${`${id}-tags`} choices=${choices} onChange=${onChange} disabled=${disabled} />`}
+    ${open && html`
+      <${StyleTags} id=${`${id}-tags`} choices=${choices} onChange=${onChange} disabled=${disabled}>
+        ${references && html`<${SeriesReferences} references=${references} disabled=${disabled} />`}
+      <//>`}
     </div>`;
 }
 
 /**
- * The button of the line new covers are asked on: its words, or its icon
- * alone on a phone. While the AI works (queue), what it asks for waits in
- * line after what is under way.
+ * The button that draws new covers, at the foot beside Use cover: its
+ * words, or its icon alone on a phone. While the AI works (queue), what it
+ * asks for waits in line after what is under way.
  */
 export function AskButton({ label, queue = false, disabled, onClick }) {
   const words = queue ? t('ai.queueCovers') : label;
   return html`
     <button type="button" class="button cover-ask-go" aria-label=${words} data-tip=${queue ? words : undefined} disabled=${disabled} onClick=${() => onClick()}>
       <span class=${`icon ${queue ? 'icon-playlist-add' : 'icon-auto-awesome'}`} aria-hidden="true"></span><span class="cover-ask-go-label" aria-hidden="true">${words}</span>
+    </button>`;
+}
+
+/**
+ * The button that draws the books' covers again from the ones they have,
+ * in the style asked for, beside the one that draws new ones: its words,
+ * or its icon alone on a phone; what it does is in its tooltip.
+ */
+export function RedoButton({ label, tip, disabled, onClick }) {
+  return html`
+    <button type="button" class="button cover-ask-go" aria-label=${label} data-tip=${tip} data-tip-title=${label} disabled=${disabled} onClick=${() => onClick()}>
+      <span class="icon icon-auto-fix" aria-hidden="true"></span><span class="cover-ask-go-label" aria-hidden="true">${label}</span>
     </button>`;
 }
 
@@ -349,14 +363,14 @@ export function ratioChoice(name, choices, onChange, anySize) {
 // Covers of a series' other books chosen as its look: the only covers from the library the AI is shown.
 const MAX_REFERENCES = 4;
 
-/** The library's covers of the other books of the series these books are in, and those the person chose. */
+/** The library's covers of the other books of the series these books are in, then of their authors' other books, and those the person chose. */
 export function useSeriesReferences(ids, seriesName) {
   const picks = useLibraryPicks('covers', ids, seriesName, [], { kept: false });
   return { ...picks, covers: picks.books };
 }
 
-/** The covers of the series' other books, to tick the ones whose look the new covers keep: one small line above the request. */
-export function SeriesReferences({ references, disabled }) {
+/** The covers of the series' other books and the author's, to tick the ones whose look the new covers keep: one small line under the style tags. */
+function SeriesReferences({ references, disabled }) {
   return html`
     <${LibraryPicks} picks=${references} max=${MAX_REFERENCES} disabled=${disabled} title=${t('ai.referencesHeading')} compact
       hint=${t('ai.referencesHint')} chosenText=${t('ai.referencesChosen', { count: references.chosen.length })} />`;
@@ -459,6 +473,7 @@ const optionNote = (option) => (option.state === 'pending' ? t('ai.optionPending
   : option.state === 'running' ? t('ai.optionDrawing')
     : option.state === 'failed' ? t('aiBatch.failed')
       : option.from ? (option.label ? t('ai.fromVersion', { number: option.from, label: option.label }) : t('ai.fromVersionOnly', { number: option.from }))
+        : option.current ? (option.label ? t('ai.fromCurrentWith', { label: option.label }) : t('ai.fromCurrent'))
         : option.label ? option.label
           : option.references && option.candidate?.fromModel === false ? t('ai.offReferences') : option.theme?.name || null);
 
@@ -671,7 +686,9 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
   /**
    * New versions from the options, after the ones already drawn; the
    * conversation shows them too. On the server the AI researches the book,
-   * chooses a theme for each version, then they are drawn.
+   * chooses a theme for each version, then they are drawn; with current,
+   * each is the book's own cover drawn again in the style asked for, with
+   * nothing researched.
    */
   async function generate(asked = {}) {
     await sendOnce(async () => {
@@ -828,6 +845,8 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
     } else {
       const round = entry.keys.map((key) => byKey.get(key)).filter(Boolean);
       const done = round.filter((option) => option.state === 'done').length;
+      // Versions of the book's own cover: nothing was researched.
+      const redrawn = round.length > 0 && round.every((option) => option.current);
       const cards = html`<${ChatCovers} bookId=${bookId} options=${round} onZoom=${(id) => { setPanel(null); openZoomOf(id); }} />`;
       if (entry.after && messages.length) {
         const last = messages[messages.length - 1];
@@ -837,9 +856,9 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
         messages.push({
           who: 'ai', key: entry.key, at: entry.at,
           content: entry.first
-            ? [chat.research.summary && html`<p>${chat.research.summary}</p>`, chat.research.brief && html`<${ResearchToggle} brief=${chat.research.brief} />`,
-              html`<p>${t('ai.chatDrew', { count: round.length })}</p>`, cards]
-            : [html`<p>${t('ai.chatDrewMore', { count: round.length })}</p>`, cards],
+            ? [!redrawn && chat.research.summary && html`<p>${chat.research.summary}</p>`, !redrawn && chat.research.brief && html`<${ResearchToggle} brief=${chat.research.brief} />`,
+              html`<p>${t(redrawn ? 'ai.chatRedrew' : 'ai.chatDrew', { count: round.length })}</p>`, cards]
+            : [html`<p>${t(redrawn ? 'ai.chatRedrewMore' : 'ai.chatDrewMore', { count: round.length })}</p>`, cards],
         });
       }
     }
@@ -900,11 +919,8 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
         countChoice(`${bookId}-versions`, t('ai.versionsLabel'), choices.versions, (versions) => change({ versions })),
         ratioChoice(`${bookId}-ratio`, choices, change, anySize),
       ]} />
-      <${SeriesReferences} references=${references} disabled=${held} />
       <${CoverAsk} id=${`${bookId}-cover`} choices=${choices} onChange=${change} disabled=${held} pasted=${pasted}
-        placeholder=${t('ai.requestPlaceholder')}>
-        <${AskButton} label=${askLabel} queue=${Boolean(aiBusy)} disabled=${held || sending || pasted.working || loading} onClick=${generate} />
-      <//>
+        placeholder=${t('ai.requestPlaceholder')} references=${references} />
       ${reference && !references.chosen.length && html`
         <label class="check-row cover-follow">
           <input type="checkbox" checked=${follow} disabled=${held} onChange=${(event) => setFollow(event.currentTarget.checked)} />
@@ -925,11 +941,15 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
             onSelect=${() => choose('generate', option.candidate.id)} onZoom=${option.candidate && (() => openZoom(option.candidate.id))} />`)}
       </div></div>
 
-      <div class="actions">
-        <button type="button" class="button quiet lookup-start" disabled=${held} onClick=${() => openPanel('find')}>
-          <span class="icon icon-image-search" aria-hidden="true"></span>${t('ai.findTitle')}
+      <div class="actions covers-foot">
+        <button type="button" class="button quiet lookup-start" aria-label=${t('ai.findTitle')} disabled=${held} onClick=${() => openPanel('find')}>
+          <span class="icon icon-image-search" aria-hidden="true"></span><span class="covers-foot-label" aria-hidden="true">${t('ai.findTitle')}</span>
         </button>
         <${AiDataNotice} compact kind="cover" />
+        ${coverSrc && html`
+          <${RedoButton} label=${t('ai.redoCurrent')} tip=${t('ai.redoCurrentHint')} disabled=${held || sending || pasted.working || loading}
+            onClick=${() => generate({ current: true })} />`}
+        <${AskButton} label=${askLabel} queue=${Boolean(aiBusy)} disabled=${held || sending || pasted.working || loading} onClick=${generate} />
         ${useButton('generate')}
       </div>`;
 

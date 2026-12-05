@@ -22,6 +22,8 @@ import { useChatBeside } from './ai-chat.js';
 import { ReaderChat } from './reader-chat.js';
 import { dialogOpen, typing } from '../keys.js';
 import { useShortcutsList } from './shortcuts.js';
+import { useSystemFullscreen } from './reader-fullscreen.js';
+import { DictionaryCard, DictionarySheet, WordMark } from './dictionary.js';
 
 const PREFERENCES_KEY = 'foliore.reader.preferences';
 const SAVE_DELAY_MS = 1500;
@@ -139,6 +141,10 @@ export function ReaderView({ id, account: who }) {
   const [chatOpen, setChatOpen] = useState(openedForChat);
   const [chatKept, setChatKept] = useState(openedForChat);
   const [selection, setSelection] = useState(null);
+  // The word for the dictionary: double-clicked (a card under it) or held on a touch screen (marked, with a sheet);
+  // shown is what the sheet looks up, which follows the mark when its handles are let go.
+  const [word, setWord] = useState(null);
+  const [shownWord, setShownWord] = useState(null);
   const [asked, setAsked] = useState(null);
   const [focusChat, setFocusChat] = useState(0);
   const [bars, setBars] = useState({ top: 0, bottom: 0 });
@@ -163,7 +169,15 @@ export function ReaderView({ id, account: who }) {
   const known = useRef({ clock: 0, sent: null, asked: 0 });
   const scripts = useRef(null);
 
-  latest.current = { publication, nav, locator, prefs, highlight, pageInfo, dialog, chrome, selection, chatOpen };
+  latest.current = { publication, nav, locator, prefs, highlight, pageInfo, dialog, chrome, selection, chatOpen, word };
+
+  // In the installed app the reader has the whole screen, without Android's bars, from the first touch.
+  const enterFullscreen = useSystemFullscreen({ immersive: !chrome, onLeft: () => setChrome(true) });
+  /** The bars away, from a tap or a key, which can also start the whole screen. */
+  function hideChrome() {
+    enterFullscreen();
+    setChrome(false);
+  }
 
   useEffect(() => {
     document.documentElement.dataset.theme = prefs.theme === 'dark' ? 'dark' : 'light';
@@ -258,11 +272,19 @@ export function ReaderView({ id, account: who }) {
     const controller = new ReaderFrame(host.current, publication, scripts.current || SCRIPTS(), {
       onPosition: (value, page, pages, user, token) => position(value, page, pages, user, token),
       onChapter: (direction) => chapter(direction),
-      onToggleChrome: () => setChrome((value) => !value),
+      onToggleChrome: () => (latest.current.chrome ? hideChrome() : setChrome(true)),
+      onGesture: () => enterFullscreen(),
       onLink: (href) => openLink(href),
       onKey: (event) => readerKey(event),
       onError: (error) => setFailure(error),
       onSelection: (passage) => setSelection(passage),
+      onWord: (found) => openWord(found),
+      onWordMoved: (found) => setWord((now) => (now ? { ...now, ...found } : now)),
+      onPress: () => {
+        if (!latest.current.word) return false;
+        closeWord();
+        return true;
+      },
     }, { title: book?.title || t('reader.title') });
     frame.current = controller;
     return () => {
@@ -274,6 +296,7 @@ export function ReaderView({ id, account: who }) {
   useEffect(() => {
     if (nav && frame.current) frame.current.navigate(nav, prefs, highlight);
     setSelection(null);
+    closeWord();
   }, [nav && nav.token, publication]);
 
   // The bars' heights, so the conversation's header and box line up with them.
@@ -469,8 +492,10 @@ export function ReaderView({ id, account: who }) {
       case 'F':
         if (!now.publication) break;
         event.preventDefault();
-        setChrome(!now.chrome);
-        if (now.chrome) frame.current?.focus();
+        if (now.chrome) {
+          hideChrome();
+          frame.current?.focus();
+        } else setChrome(true);
         break;
       case '/':
         if (!now.publication) break;
@@ -483,7 +508,8 @@ export function ReaderView({ id, account: who }) {
         break;
       case 'Escape':
         event.preventDefault();
-        if (!now.chrome) setChrome(true);
+        if (now.word) closeWord();
+        else if (!now.chrome) setChrome(true);
         else if (now.selection) {
           frame.current?.clearSelection();
           setSelection(null);
@@ -509,8 +535,11 @@ export function ReaderView({ id, account: who }) {
     const reached = { section, offset: value.textOffset, fraction: latest.current.prefs.mode === 'pages' && !fixedSection && pages > 1 ? page / pages : 0 };
     const before = furthest.current;
     if (!before || section > before.section || (section === before.section && reached.offset > before.offset)) furthest.current = reached;
-    // A page turned leaves the passage selected behind.
-    if (user) setSelection(null);
+    // A page turned leaves the passage selected behind, and the word looked up.
+    if (user) {
+      setSelection(null);
+      if (latest.current.word) closeWord();
+    }
     // Every measured place counts for the library's progress, as in the app; only the person's moves are positions.
     pending.current.fraction = Math.min(1, Math.max(0, (section + value.progression) / sections.length));
     if (user || section !== current.section) {
@@ -591,6 +620,27 @@ export function ReaderView({ id, account: who }) {
     setFocusChat((n) => n + 1);
   }
 
+  /** A word double-clicked or held: the dictionary opens on it. */
+  function openWord(found) {
+    setSelection(null);
+    setWord({ ...found, touch: Boolean(frame.current?.touchWords) });
+    setShownWord({ ...found, lang: found.lang || latest.current.bookLanguage || '' });
+  }
+
+  function closeWord() {
+    if (!latest.current.word) return;
+    setWord(null);
+    setShownWord(null);
+    frame.current?.clearMark();
+    if (!frame.current?.touchWords) frame.current?.clearSelection();
+  }
+
+  /** An edge of the marked word pulled: the mark follows the finger, and the sheet the passage once it is let go. */
+  function moveWord(edge, x, y) {
+    const next = frame.current?.moveMark(edge, x, y);
+    if (next) setWord((now) => (now ? { ...now, ...next } : now));
+  }
+
   /** "Ask the AI" on a passage selected: it goes above the box, and the conversation opens. */
   function askAbout(passage) {
     const opened = latest.current.publication;
@@ -599,6 +649,11 @@ export function ReaderView({ id, account: who }) {
     if (index < 0) return;
     setAsked({ text: passage.text.slice(0, 1000), section: index, offset: passage.offset, title: sections[index].title || '' });
     setSelection(null);
+    if (latest.current.word) {
+      setWord(null);
+      setShownWord(null);
+      frame.current?.clearMark();
+    }
     // A phone's own menu for the selection would stay over the sheet.
     if (!beside) frame.current?.clearSelection();
     openChat();
@@ -657,6 +712,8 @@ export function ReaderView({ id, account: who }) {
   const ready = Boolean(publication && nav);
   const canAsk = ready && Boolean(ai?.hasOpenAiKey) && Boolean(tools);
   const chatShown = canAsk && chatOpen && chrome;
+  latest.current.bookLanguage = book?.language || '';
+  const askWord = canAsk && word ? () => askAbout(word) : null;
 
   return html`
     <div class=${`reader theme-${prefs.theme} ${chrome ? '' : 'immersive'} ${paginated ? 'paginated' : 'flowing'} ${chatShown && beside ? 'with-chat' : ''}`}
@@ -676,14 +733,20 @@ export function ReaderView({ id, account: who }) {
           </button>`}
         <${BarButton} icon="search" label=${t('reader.search')} disabled=${!ready} onClick=${() => setDialog('search')} />
         <${BarButton} icon="text" label=${t('reader.settings')} onClick=${() => setDialog('settings')} />
-        <${BarButton} icon="fullscreen" label=${t('reader.fullscreen')} disabled=${!ready} onClick=${() => { setChrome(false); frame.current?.focus(); }} />
+        <${BarButton} icon="fullscreen" label=${t('reader.fullscreen')} disabled=${!ready} onClick=${() => { hideChrome(); frame.current?.focus(); }} />
       </header>
 
       <div class="reader-page">
         <div class="reader-host" ref=${host}></div>
         ${!ready && html`<div class="reader-loading" role="status"><span class="spinner" aria-hidden="true"></span><span>${t('reader.loading')}</span></div>`}
-        ${canAsk && selection && html`<${AskButton} passage=${selection} width=${host.current?.clientWidth || 0} onAsk=${() => askAbout(selection)} />`}
+        ${canAsk && selection && !word && html`<${AskButton} passage=${selection} width=${host.current?.clientWidth || 0} onAsk=${() => askAbout(selection)} />`}
+        ${word?.touch && html`<${WordMark} word=${word} onMove=${moveWord}
+          onMoved=${() => setShownWord((now) => (now ? { ...latest.current.word, lang: now.lang } : now))} />`}
+        ${word && !word.touch && shownWord && html`
+          <${DictionaryCard} word=${shownWord} host=${host.current} admin=${who?.role === 'admin'} onAsk=${askWord} onClose=${closeWord} />`}
       </div>
+      ${word?.touch && shownWord && html`
+        <${DictionarySheet} word=${shownWord} admin=${who?.role === 'admin'} onAsk=${askWord} onClose=${closeWord} />`}
 
       <footer class="reader-bar bottom" inert=${!chrome} ref=${bottomBar}>
         ${ready && html`
