@@ -4,6 +4,8 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [0.23.1] - 2026-12-04
+
 ### Removed
 
 - **The reader no longer opens a book's images.** A tap on an image is a tap on the page, as on the text (it shows or hides the bars, or turns the page at the sides): on a phone the image's sheet opened too often by mistake.
