@@ -21,9 +21,14 @@ Each account has its own token, made in **Settings → MCP connector** with
   claude mcp add --transport http foliore https://<your server>/<folder>/index.php?mcp --header "Authorization: Bearer <token>"
   ```
 
-The connector shows Foliore's icon: the server gives it to the client
-(`serverInfo.icons`), and the site has a `favicon.ico` for clients that look
-for one.
+The connector shows Foliore's icon: the server gives it to the client in
+`serverInfo.icons`, first written into the answer itself (a 128 px PNG, the
+only kind Claude shows: it never fetches an icon from an address), then at its
+address on the site for other clients, and the site has a `favicon.ico` for
+clients that look for one. Without the inline one, Claude shows the icon of the
+address's domain, which for a Foliore on a subdomain is the main site's. Claude
+keeps the icon it got when the connector was added: if it still shows another
+one after an update, remove the connector and add it again.
 
 **Make a new token** replaces the token (the one before stops working at
 once), and **Revoke** ends it. The settings show when it was made and when it
