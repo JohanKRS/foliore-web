@@ -33,6 +33,8 @@ final class Server
 {
     public const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
     private const KEEPALIVE = 8;
+    /** The logo written into serverInfo: 128 px, 256 colours, well under 10 KB. */
+    public const INLINE_ICON = 'assets/img/icon-128.png';
 
     public function __construct(private readonly App $app)
     {
@@ -125,9 +127,14 @@ final class Server
 
     /**
      * Who the server is, with Foliore's logo for the client to show beside
-     * the connector (MCP 2025-11-25): the app's own icons at their public
-     * address on this site, stamped so a client that keeps icons gets a new
-     * one. "sizes" is a list since 2025-11-25, so only those clients get it.
+     * the connector (MCP 2025-11-25). First the logo itself, inline: Claude
+     * shows only an icon written into serverInfo (a PNG of 64 to 128 px under
+     * 10 KB, the whole serverInfo under about 16,000 characters) and never
+     * fetches one from an address, so without it Claude falls back to the
+     * favicon of the address's domain, which for a Foliore on a subdomain is
+     * the main site's. Then the app's own icons at their public address on
+     * this site, for other clients, stamped so a client that keeps icons gets
+     * a new one. "sizes" is a list since 2025-11-25, so only those clients get it.
      */
     public static function serverInfo(App $app, Request $request, string $protocol): array
     {
@@ -135,6 +142,10 @@ final class Server
         $stamp = rawurlencode((new Assets($app->root))->stamp());
         $sizes = strcmp($protocol, '2025-11-25') >= 0;
         $icons = [];
+        $inline = @file_get_contents($app->root . '/' . self::INLINE_ICON);
+        if (is_string($inline) && $inline !== '') {
+            $icons[] = ['src' => 'data:image/png;base64,' . base64_encode($inline), 'mimeType' => 'image/png'] + ($sizes ? ['sizes' => ['128x128']] : []);
+        }
         foreach ([512, 192] as $side) {
             $icons[] = ['src' => $base . "assets/img/icon-$side.png?v=$stamp", 'mimeType' => 'image/png'] + ($sizes ? ['sizes' => ["{$side}x{$side}"]] : []);
         }

@@ -6174,6 +6174,21 @@ a.tile.away .tile-text {
   }
 }
 
+/* The star just given pops, from and back to its size under the mouse. */
+.rating-star.pop .icon {
+  animation: rating-pop 240ms var(--fast-out-slow-in);
+}
+
+@keyframes rating-pop {
+  45% { transform: scale(1.38); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rating-star.pop .icon {
+    animation: none;
+  }
+}
+
 /* The first star's drawn edge on the title's line. */
 .headline-rating {
   margin: 4px 0 0 -6px;
