@@ -4,6 +4,8 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-05
+
 ### Changed
 
 - **On a computer, the book in Continue reading is as wide as Foliore's icon and keeps its cover's shape.** At the left of the bottom strip, the cover is now 32 px wide, right under the icon in the header, and as high as its own proportions make it, instead of a 30 by 44 box that cut it. A longer cover stands higher over the strip, with the strip's rim rising around it; the strip itself keeps its height. Phones and tablets are unchanged.
