@@ -794,12 +794,16 @@ final class AiService
     public function generateCover(array $draft, string $prompt, string $style, ?array $reference, ?string $model = null, array $set = [],
         ?string $brief = null, array $tags = [], ?string $notes = null, array $planLines = [], array $references = [], ?string $corrections = null,
         ?array $changes = null, array $pasted = [], string $cohesion = CoverDesign::COHESION_UNIFORM, bool $volumeNumbers = true,
-        string $ratio = CoverDesign::DEFAULT_RATIO): array
+        string $ratio = CoverDesign::DEFAULT_RATIO, ?string $current = null): array
     {
         $this->openAi()->lastImage = null;
+        if ($current !== null) {
+            $cover = $this->redrawCover($draft, $prompt, $current, $model, $set, $tags, $notes, $references, $corrections, $changes, $pasted, $cohesion, $volumeNumbers, $ratio);
+            return $cover + ['sent' => self::sent($this->openAi()->lastImage, ['current' => 1, 'model' => $model === null ? 0 : 1, 'references' => count($references)])];
+        }
         $cover = $this->drawCover($draft, $prompt, $style, $reference, $model, $set, $brief, $tags, $notes, $planLines, $references, $corrections,
             $changes, $pasted, $cohesion, $volumeNumbers, $ratio);
-        return $cover + ['sent' => self::sent($this->openAi()->lastImage, $references !== [] ? 'references' : ($model !== null ? 'model' : null), count($references))];
+        return $cover + ['sent' => self::sent($this->openAi()->lastImage, $references !== [] ? ['references' => count($references)] : ($model !== null ? ['model' => 1] : []))];
     }
 
     /**
@@ -808,23 +812,73 @@ final class AiService
      * sent none.
      *
      * @param array{prompt: string, images: int}|null $request
-     * @param ?string $first what the images start with: the set's first cover (model), the covers chosen from the library (references), or the reader's own images (null)
-     * @return array{text: string, model?: int, references?: int, pasted?: int}|null
+     * @param array<string, int> $leading how many images of each kind the images start with, in order: the book's own cover (current),
+     *     the set's first cover (model), the covers chosen from the library (references); the reader's own images come last
+     * @return array{text: string, current?: int, model?: int, references?: int, pasted?: int}|null
      */
-    private static function sent(?array $request, ?string $first, int $references): ?array
+    private static function sent(?array $request, array $leading): ?array
     {
         if ($request === null) {
             return null;
         }
-        $count = $request['images'];
-        $leading = match ($first) {
-            'model' => min(1, $count),
-            'references' => min($references, $count),
-            default => 0,
-        };
-        return array_filter(['text' => $request['prompt'], 'model' => $first === 'model' ? $leading : 0,
-            'references' => $first === 'references' ? $leading : 0, 'pasted' => $count - $leading],
-            static fn (mixed $value): bool => $value !== 0);
+        $left = $request['images'];
+        $sent = ['text' => $request['prompt']];
+        foreach ($leading as $kind => $count) {
+            $count = min($count, $left);
+            if ($count > 0) {
+                $sent[$kind] = $count;
+            }
+            $left -= $count;
+        }
+        return $sent + ($left > 0 ? ['pasted' => $left] : []);
+    }
+
+    /**
+     * The book's own cover redrawn in the style the reader asks for
+     * (CoverDesign::RESTYLE): the same composition, imagery and words, in a
+     * new treatment; beside the set's first cover already redrawn, the
+     * covers chosen from the library and the reader's own images. Nothing
+     * is researched or planned for it. Low input fidelity lets the style
+     * change: high would keep the old one.
+     *
+     * @return array{bytes: string, prompt: string, fromModel: bool}
+     * @throws AiFailure
+     */
+    private function redrawCover(array $draft, string $prompt, string $current, ?string $model, array $set, array $tags, ?string $notes, array $references,
+        ?string $corrections, ?array $changes, array $pasted, string $cohesion, bool $volumeNumbers, string $ratio): array
+    {
+        [$width, $height, $ratio] = ImageSizes::cover(CoverDesign::ratio($ratio), AiModels::anySize($this->openAi()->imageModel));
+        $series = trim((string) ($draft['seriesName'] ?? ''));
+        $lines = trim($prompt) === '' ? [] : [trim($prompt), ''];
+        array_push($lines,
+            'Book:',
+            'Title: ' . $draft['title'],
+            'Author(s): ' . implode(', ', $draft['authors']),
+            'Series: ' . $series . (!$volumeNumbers || ($draft['seriesIndex'] ?? null) === null ? '' : ' #' . self::seriesIndex($draft['seriesIndex'])),
+        );
+        array_push($lines, ...CoverDesign::direction(null, $tags, $notes));
+        if ($changes !== null) {
+            array_push($lines, ...CoverDesign::asked($changes));
+        }
+        if (count($set) > 1 || $series !== '') {
+            array_push($lines, '', $volumeNumbers ? CoverDesign::VOLUME_NUMBERS_ON : CoverDesign::VOLUME_NUMBERS_OFF);
+        }
+        array_push($lines, '', CoverDesign::ratioLine($ratio));
+        $kept = implode("\n", $lines) . "\n";
+        $final = CoverDesign::RESTYLE . "\n\n" . $kept . ($corrections === null || trim($corrections) === '' ? '' : CoverDesign::corrections($corrections))
+            . CoverDesign::drawRestyle($model !== null, count($references), count($pasted), $cohesion);
+        $images = [$current, ...($model === null ? [] : [$model]), ...array_column($references, 'bytes'), ...$pasted];
+        $size = ['size' => $width . 'x' . $height];
+        try {
+            $bytes = $this->openAi()->editImages($final, $images, ['input_fidelity' => 'low'] + $size);
+        } catch (AiFailure $failure) {
+            if ($failure->reason !== 'request_failed') {
+                throw $failure;
+            }
+            // An image model without input_fidelity refuses the parameter.
+            $bytes = $this->openAi()->editImages($final, $images, $size);
+        }
+        return ['bytes' => $bytes, 'prompt' => $kept, 'fromModel' => true];
     }
 
     /** @return array{bytes: string, prompt: string, fromModel: bool} */

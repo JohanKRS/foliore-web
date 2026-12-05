@@ -7,6 +7,11 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 ### Added
 
 - **Dictionaries can be kept in the browser for offline use.** They still live on the server, and Settings › Dictionaries now says so under each language: "Only on the server", with "Keep for offline use", or, once saved, "Available offline", with "Remove". Keeping a language downloads its dictionaries into this browser with their progress (Cancel stops it), and anyone can do it, not only administrators. The reader then finds words in that copy, in a few milliseconds, whenever it holds the book's language, and with no connection at all; otherwise it asks the server as before. The copy follows the server's updates and removals, and signing out deletes it.
+- **Covers can be redrawn from the ones the books already have.** In Edit › Covers, "Redo the current ones" (beside Generate) draws each book's own cover again with the style tags and the request: the same composition, imagery and words, in the new style, without blurbs, quotes or award lines unless they are asked for. Nothing is researched, themed or planned, so it starts at once. In a series the first cover redrawn guides the style of the others, and Visual unity, Volumes and Sets apply as for new covers. With one book the button is "Redo the current one". In the conversation, asking to rework the existing covers ("from the originals") does the same, and a set or version redrawn from them says so.
+
+### Changed
+
+- **The covers to keep the look of are in the Style panel, and include the author's other books.** The row of library covers moved from its own line into the panel the palette button opens, under the style tags, as "In the style of these covers"; the palette's count adds the covers chosen. It lists the other books of the series first, then the author's other books, so it is no longer empty when the whole series is being edited. The AI is told which covers are of the series and which are only by the same author.
 
 ## [0.28.0] - 2026-12-05
 

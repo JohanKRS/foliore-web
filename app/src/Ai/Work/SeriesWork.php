@@ -15,6 +15,8 @@ use Foliore\Http\HttpError;
  * and what it asks for is drawn as new sets, or as some covers again in
  * their set. The first book is the model of every set. Sets asked for while
  * others are under way wait in line after them, from the same research.
+ * A set redrawn from the books' current covers (current) has no research,
+ * theme or plan: each cover is its book's own, in the style asked for.
  */
 final class SeriesWork extends Work
 {
@@ -89,16 +91,18 @@ final class SeriesWork extends Work
         $picked = self::ids($data['picked'] ?? null, CoverDesign::MAX_REFERENCES);
         $cohesion = CoverDesign::cohesion($data['cohesion'] ?? null);
         $volumeNumbers = ($data['volumeNumbers'] ?? false) === true;
+        $current = ($data['current'] ?? false) === true;
         $keys = [];
         $fresh = [];
         for ($count = self::count($data['sets'] ?? null, CoverDesign::MAX_VERSIONS); $count > 0; $count--) {
-            $fresh[] = $this->newSet($state, ['picked' => $picked, 'style' => $style, 'cohesion' => $cohesion, 'volumeNumbers' => $volumeNumbers]);
+            $fresh[] = $this->newSet($state, ['picked' => $picked, 'style' => $style, 'cohesion' => $cohesion, 'volumeNumbers' => $volumeNumbers, 'current' => $current]);
             $keys[] = end($fresh)['key'];
         }
         $state['sets'] = [...$fresh, ...$state['sets']];
         $round = ['kind' => 'sets', 'key' => 'r' . $state['counters']['set'], 'keys' => $keys];
         if ($state['chat'] === null) {
-            $state['chat'] = ['context' => ['tags' => $style['tags'], 'notes' => $style['notes'], 'references' => $picked, 'images' => $style['images'], 'cohesion' => $cohesion, 'volumeNumbers' => $volumeNumbers],
+            $state['chat'] = ['context' => ['tags' => $style['tags'], 'notes' => $style['notes'], 'references' => $picked, 'images' => $style['images'], 'cohesion' => $cohesion,
+                'volumeNumbers' => $volumeNumbers, 'current' => $current],
                 'log' => [$round + ['first' => true]]];
         } else {
             $state['chat']['log'][] = $round;
@@ -175,7 +179,9 @@ final class SeriesWork extends Work
             }
         }
         $after = [];
-        if ($whole !== []) {
+        // A set redrawn from the books' current covers needs nothing researched, themed or planned.
+        $designed = array_values(array_filter($whole, static fn (string $key): bool => !self::fromCurrent(self::set($state, $key))));
+        if ($designed !== []) {
             // A book being researched for sets asked for before is not researched again: these wait for it.
             $researching = array_column(self::active($state, 'research'), 'id', 'book');
             foreach ($bookIds as $book) {
@@ -183,7 +189,7 @@ final class SeriesWork extends Work
                     $after[] = $researching[$book] ?? $this->add($state, ['type' => 'research', 'book' => $book]);
                 }
             }
-            $themeless = array_values(array_filter($whole, fn (string $key): bool => self::set($state, $key)['theme'] === null && self::set($state, $key)['changes'] === null));
+            $themeless = array_values(array_filter($designed, fn (string $key): bool => self::set($state, $key)['theme'] === null && self::set($state, $key)['changes'] === null));
             if ($themeless !== []) {
                 $after = [$this->add($state, ['type' => 'themes', 'sets' => $themeless], $after)];
             }
@@ -191,7 +197,11 @@ final class SeriesWork extends Work
         $heads = [];
         foreach ($whole as $key) {
             unset($state['models'][$key]);
-            $plan = array_key_exists($key, $state['plans']) ? $after : [$this->add($state, ['type' => 'plan', 'set' => $key], $after)];
+            $plan = match (true) {
+                self::fromCurrent(self::set($state, $key)) => [],
+                array_key_exists($key, $state['plans']) => $after,
+                default => [$this->add($state, ['type' => 'plan', 'set' => $key], $after)],
+            };
             $heads[$key] = $this->add($state, ['type' => 'draw', 'set' => $key, 'book' => $first, 'changes' => null, 'style' => null], $plan);
         }
         $keep = [];
@@ -263,7 +273,9 @@ final class SeriesWork extends Work
                 $book = self::book($state, $item['book']);
                 $first = $state['books'][0]['id'];
                 $style = $item['style'] ?? $set['style'];
-                $model = $item['book'] === $first || $set['picked'] !== [] ? null : ($state['models'][$set['key']] ?? null);
+                $current = self::fromCurrent($set);
+                // The covers chosen from the library are the look of a new set; one redrawn from the current covers still follows its first cover.
+                $model = $item['book'] === $first || ($set['picked'] !== [] && !$current) ? null : ($state['models'][$set['key']] ?? null);
                 $volumeNumbers = array_key_exists('volumeNumbers', $set) ? ($set['volumeNumbers'] === true) : null;
                 return $ask('ai/generate-cover', self::compact([
                     'id' => $book['id'], 'metadata' => $book['metadata'], 'theme' => $set['theme'], 'brief' => $state['research'][$book['id']] ?? null,
@@ -277,6 +289,7 @@ final class SeriesWork extends Work
                     'model' => $model === null ? null : ['book' => $first] + $model,
                     'references' => $set['picked'] === [] ? null : $set['picked'],
                     'changes' => $item['changes'],
+                    'current' => $current ? true : null,
                 ]));
             case 'chat':
                 $chat = $state['chat'];
@@ -287,6 +300,7 @@ final class SeriesWork extends Work
                     'volumeNumbers' => array_key_exists('volumeNumbers', $chat['context']) ? ($chat['context']['volumeNumbers'] === true) : null,
                     'references' => $chat['context']['references'] === [] ? null : $chat['context']['references'],
                     'images' => $chat['context']['images'], 'uiLanguage' => $state['language'],
+                    'current' => ($chat['context']['current'] ?? false) === true ? true : null,
                     'log' => $this->sent($state, $item['message']),
                 ]));
         }
@@ -360,7 +374,7 @@ final class SeriesWork extends Work
             $set['tiles'][$item['book']] = self::compact(['state' => 'done', 'candidate' => $candidate, 'references' => $set['picked'] !== [], 'label' => $label,
                 'sent' => $sent]);
             // The covers drawn from the earlier first cover are marked, to draw again from the new one.
-            if (($item['alone'] ?? false) === true && $set['picked'] === []) {
+            if (($item['alone'] ?? false) === true && ($set['picked'] === [] || self::fromCurrent($set))) {
                 foreach ($set['tiles'] as $book => $tile) {
                     if ((string) $book !== $first && !in_array((string) $book, $item['keep'] ?? [], true) && $tile['state'] === 'done') {
                         $set['tiles'][$book]['stale'] = true;
@@ -407,12 +421,14 @@ final class SeriesWork extends Work
             } else {
                 $set = $this->newSet($state, [
                     'theme' => $base['theme'] ?? null, 'picked' => $base['picked'] ?? $item['picked'],
+                    // Drawn from the books' current covers when the AI says so, or when the set it comes from was.
+                    'current' => ($asked['current'] ?? false) === true || self::fromCurrent($base),
                     'cohesion' => $base['cohesion'] ?? ($item['cohesion'] ?? CoverDesign::COHESION_COLLECTION),
                     'volumeNumbers' => $base['volumeNumbers'] ?? ($item['volumeNumbers'] ?? false),
                     'style' => self::withImages($base['style'] ?? $item['style'], $given), 'from' => $base['number'] ?? 0, 'label' => (string) ($asked['label'] ?? ''), 'changes' => $changes,
                 ]);
                 // A set drawn again keeps the plan of the one it comes from; the change comes first.
-                if ($base !== null && isset($state['plans'][$base['key']])) {
+                if ($base !== null && isset($state['plans'][$base['key']]) && !self::fromCurrent($set)) {
                     $state['plans'][$set['key']] = $state['plans'][$base['key']];
                 }
                 $fresh[] = $set;
@@ -484,7 +500,7 @@ final class SeriesWork extends Work
                 }
                 if ($covers !== []) {
                     $sets[] = self::compact(['number' => $set['number'], 'from' => $set['from'] ?: null,
-                        'label' => ($set['label'] ?: null) ?? ($set['theme']['name'] ?? null), 'covers' => $covers]);
+                        'label' => ($set['label'] ?: null) ?? ($set['theme']['name'] ?? null) ?? (self::fromCurrent($set) ? 'redrawn from the books\' current covers' : null), 'covers' => $covers]);
                 }
             }
             if ($sets !== []) {
@@ -606,7 +622,7 @@ final class SeriesWork extends Work
      * What drew a cover, as the image model got it: the prompt word for
      * word, and how many images of each kind went with it.
      *
-     * @return array{text: string, model?: int, references?: int, pasted?: int}|null
+     * @return array{text: string, current?: int, model?: int, references?: int, pasted?: int}|null
      */
     private static function sentOf(mixed $sent): ?array
     {
@@ -614,7 +630,7 @@ final class SeriesWork extends Work
             return null;
         }
         $kept = ['text' => mb_substr($sent['text'], 0, self::MAX_SENT)];
-        foreach (['model', 'references', 'pasted'] as $kind) {
+        foreach (['current', 'model', 'references', 'pasted'] as $kind) {
             if (is_int($sent[$kind] ?? null) && $sent[$kind] > 0) {
                 $kept[$kind] = min($sent[$kind], 16);
             }
@@ -634,7 +650,7 @@ final class SeriesWork extends Work
     {
         $number = ++$state['counters']['set'];
         return $fields + [
-            'key' => 's' . $number, 'number' => $number, 'theme' => null, 'picked' => [], 'cohesion' => CoverDesign::COHESION_COLLECTION, 'volumeNumbers' => false,
+            'key' => 's' . $number, 'number' => $number, 'theme' => null, 'picked' => [], 'cohesion' => CoverDesign::COHESION_COLLECTION, 'volumeNumbers' => false, 'current' => false,
             'style' => ['tags' => [], 'notes' => null, 'images' => null],
             'from' => 0, 'label' => '', 'changes' => null,
             'tiles' => array_fill_keys(array_column($state['books'], 'id'), ['state' => 'pending']),
@@ -649,6 +665,12 @@ final class SeriesWork extends Work
             }
         }
         return null;
+    }
+
+    /** Whether a set is redrawn from the books' current covers; a set kept before there was such a set is not. */
+    private static function fromCurrent(?array $set): bool
+    {
+        return ($set['current'] ?? false) === true;
     }
 
     private function changeSet(array $state, string $key, callable $change): array

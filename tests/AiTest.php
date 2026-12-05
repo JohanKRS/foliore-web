@@ -1012,8 +1012,8 @@ final class AiTest extends TestCase
         ]])];
         $answer = self::body($call('POST', 'ai/cover-chat', $ask($log)))['answer'];
         $this->assertSame(['reply' => 'Redesenho a versão 1 com o volume.', 'redraw' => [
-            ['from' => 1, 'keep' => 'Dark green field, concentric circles, serif title.', 'change' => 'Set "VOLUME 5" large at the foot.', 'label' => 'volume maior'],
-            ['from' => 0, 'keep' => '', 'change' => 'A new one in blue.', 'label' => 'azul'],
+            ['from' => 1, 'keep' => 'Dark green field, concentric circles, serif title.', 'change' => 'Set "VOLUME 5" large at the foot.', 'label' => 'volume maior', 'current' => false],
+            ['from' => 0, 'keep' => '', 'change' => 'A new one in blue.', 'label' => 'azul', 'current' => false],
         ]], $answer);
         $request = $this->sent[1]['body'];
         $this->assertSame(CoverDesign::CHAT_INSTRUCTIONS, $request['instructions']);
@@ -1105,9 +1105,9 @@ final class AiTest extends TestCase
         ]])];
         $answer = self::body($call('POST', 'ai/series-cover-chat', $ask($log)))['answer'];
         $this->assertSame(['reply' => 'Faço um conjunto azul e refaço o livro 2.', 'redraw' => [
-            ['set' => 1, 'books' => [], 'keep' => 'Concentric circles, serif title.', 'change' => 'Make the field dark blue.', 'label' => 'azul'],
-            ['set' => 1, 'books' => [2], 'keep' => 'The cover as it is.', 'change' => 'Set "VOLUME 2" larger.', 'label' => 'volume maior'],
-            ['set' => 0, 'books' => [], 'keep' => '', 'change' => 'A new set in red.', 'label' => 'vermelho'],
+            ['set' => 1, 'books' => [], 'keep' => 'Concentric circles, serif title.', 'change' => 'Make the field dark blue.', 'label' => 'azul', 'current' => false],
+            ['set' => 1, 'books' => [2], 'keep' => 'The cover as it is.', 'change' => 'Set "VOLUME 2" larger.', 'label' => 'volume maior', 'current' => false],
+            ['set' => 0, 'books' => [], 'keep' => '', 'change' => 'A new set in red.', 'label' => 'vermelho', 'current' => false],
         ]], $answer);
         $request = $this->sent[0]['body'];
         $this->assertSame(CoverDesign::SERIES_CHAT_INSTRUCTIONS, $request['instructions']);
@@ -1173,13 +1173,14 @@ final class AiTest extends TestCase
                 'seriesName' => $series, 'seriesIndex' => $index]])->status);
         }
 
-        // The other books of the series with a cover, in its order, whatever the case and spaces of its name.
+        // The other books of the series with a cover, in its order, whatever the case and spaces of its name; then the author's others.
         $covers = self::body($call('POST', 'ai/series-covers', ['ids' => [$ids['three']]]))['covers'];
-        $this->assertSame([[$ids['one'], 'One', 1.0], [$ids['two'], 'Two', 2.0]],
-            array_map(static fn (array $cover): array => [$cover['id'], $cover['title'], (float) $cover['seriesIndex']], $covers));
+        $this->assertSame([[$ids['one'], 'One', 1.0, true], [$ids['two'], 'Two', 2.0, true], [$ids['other'], 'Other', 1.0, false]],
+            array_map(static fn (array $cover): array => [$cover['id'], $cover['title'], (float) $cover['seriesIndex'], $cover['sameSeries']], $covers));
         $this->assertTrue(is_string($covers[0]['cover']) && is_string($covers[0]['coverFull']));
-        $this->assertSame(3, count(self::body($call('POST', 'ai/series-covers', ['ids' => [$ids['four']]]))['covers']), 'a book without a cover is not one');
-        $this->assertSame([], self::body($call('POST', 'ai/series-covers', ['ids' => [$ids['other']], 'seriesName' => 'Not a series']))['covers']);
+        $this->assertSame(4, count(self::body($call('POST', 'ai/series-covers', ['ids' => [$ids['four']]]))['covers']), 'a book without a cover is not one');
+        $this->assertSame(['One', 'Three', 'Two'], array_column(self::body($call('POST', 'ai/series-covers', ['ids' => [$ids['other']], 'seriesName' => 'Not a series']))['covers'], 'title'),
+            'with the series all selected, the author\'s other covers are still there');
         $this->assertSame([], $this->sent, 'listing them asks OpenAI nothing');
 
         // The plan of a set reads them and keeps their system and numbering.
@@ -2088,6 +2089,88 @@ final class AiTest extends TestCase
         $this->assertFalse(isset($view['sets'][0]['tiles'][$second]['stale']));
         $this->assertSame([], $this->answers);
         $this->assertSame('series-covers', self::body($call('POST', 'ai/conversations/find', ['kind' => 'series-covers', 'bookIds' => [$second, $first]]))['conversation']['kind']);
+    }
+
+    public function testCoversAreRedrawnFromTheBooksOwnWithoutResearch(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $first = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'One', 'identifier' => 'urn:uuid:one', 'cover' => self::jpeg(1400, 2100, [200, 40, 40])]));
+        $second = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Two', 'identifier' => 'urn:uuid:two', 'text' => 'Another text.', 'cover' => self::jpeg(600, 900, [40, 40, 200])]));
+        $bare = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Three', 'identifier' => 'urn:uuid:three', 'text' => 'A third text.', 'cover' => false]));
+        $image = static fn (array $color): array => ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(1024, 1536, $color))]]])];
+        $ok = ['status' => 200, 'body' => self::answer(['verdict' => 'ok', 'problems' => [], 'fix' => '', 'note' => 'Certo.'])];
+        $worker = new App($this->root, fn (): int => $this->now);
+        $worker->openAiPost = $app->openAiPost;
+        $worker->jobProcess = static fn (string $id, string $token): bool => false;
+        $app->jobProcess = fn (string $id, string $token): bool => (new Jobs($worker))->work($id, $token);
+        $books = [['id' => $first, 'metadata' => ['title' => 'O Mapa', 'authors' => ['Ada Lovelace'], 'seriesName' => 'Mapas', 'seriesIndex' => 1]],
+            ['id' => $second, 'metadata' => ['title' => 'O Mar', 'authors' => ['Ada Lovelace'], 'seriesName' => 'Mapas', 'seriesIndex' => 2]]];
+        $notes = 'Same covers, painterly; no blurbs.';
+
+        // A set from the books' current covers: nothing researched, themed or planned; each cover is drawn from its own, the second also from the first one drawn.
+        array_push($this->answers, $image([10, 60, 40]), $ok, $image([10, 40, 60]), $ok);
+        $conversation = self::body($call('POST', 'ai/conversations/act', ['kind' => 'series-covers', 'bookIds' => [$first, $second], 'action' => 'generate',
+            'books' => $books, 'titles' => ['O Mapa (Mapas #1)', 'O Mar (Mapas #2)'], 'sets' => 1, 'current' => true, 'tags' => ['painterly'], 'notes' => $notes,
+            'uiLanguage' => 'pt-BR']))['conversation'];
+        $set = $conversation['view']['sets'][0];
+        $this->assertSame([true, null, 'done', 'done'], [$set['current'], $set['theme'], $set['tiles'][$first]['state'], $set['tiles'][$second]['state']]);
+        $this->assertSame([], $this->answers, 'two covers, each looked at: no research, themes or plan');
+        $this->assertSame(['https://api.openai.com/v1/images/edits', 'https://api.openai.com/v1/images/edits'], [$this->sent[0]['url'], $this->sent[2]['url']]);
+        [$one, $two] = [$this->sent[0]['body'], $this->sent[2]['body']];
+        $this->assertSame([1, 2, 'low', 'low'], [count($one['images']), count($two['images']), $one['input_fidelity'], $two['input_fidelity']]);
+        $this->assertTrue(str_starts_with($one['prompt'], CoverDesign::RESTYLE));
+        $this->assertTrue(str_contains($one['prompt'], "Notes from the reader, which come first: $notes"));
+        $this->assertFalse(str_contains($one['prompt'], 'Research brief'));
+        $this->assertTrue(str_contains($two['prompt'], 'The second attached image is the first cover of this set, already redrawn in the new style'));
+        $sentCover = base64_decode(substr($one['images'][0]['image_url'], strlen('data:image/jpeg;base64,')));
+        $this->assertSame([1024, 1536], array_slice(getimagesizefromstring($sentCover), 0, 2), 'the book\'s own cover, at the size the AI draws');
+        $this->assertTrue(self::near([200, 40, 40], self::colorAt($sentCover)), 'the first book\'s cover');
+        $this->assertTrue(self::near([40, 40, 200], self::colorAt(base64_decode(substr($two['images'][0]['image_url'], strlen('data:image/jpeg;base64,'))))), 'the second book\'s cover');
+        $review = $this->sent[1]['body']['input'][0]['content'];
+        $this->assertTrue(str_contains(end($review)['type'] === 'input_image' ? $review[count($review) - 2]['text'] : '', "The reader asked for this change, which comes before the rules above; it is a problem only when the cover clearly does not show it: $notes"),
+            'the review checks what was asked of the cover');
+        $prompt = static fn (string $book): array => self::body($call('POST', 'ai/conversations/prompt', ['id' => $conversation['id'], 'set' => 's1', 'book' => $book]))['sent'];
+        $this->assertSame([1, null, 1], [$prompt($first)['current'], $prompt($first)['model'] ?? null, $prompt($second)['model']]);
+
+        // Asked in the conversation, a new set from the current covers; the AI knows how the first came.
+        array_push($this->answers, ['status' => 200, 'body' => self::answer(['reply' => 'Refaço a partir das capas atuais.', 'redraw' => [
+            ['set' => 0, 'books' => [], 'keep' => '', 'change' => 'Watercolour instead.', 'label' => 'aquarela', 'current' => true],
+        ]])], $image([1, 2, 3]), $ok, $image([3, 2, 1]), $ok);
+        $view = self::body($call('POST', 'ai/conversations/act', ['id' => $conversation['id'], 'action' => 'ask', 'text' => 'Em aquarela, das capas originais.']))['conversation']['view'];
+        $this->assertSame([true, 'done', 'done'], [$view['sets'][0]['current'], $view['sets'][0]['tiles'][$first]['state'], $view['sets'][0]['tiles'][$second]['state']]);
+        $this->assertTrue(str_contains($this->sent[4]['body']['input'][0]['content'][0]['text'], CoverDesign::FROM_CURRENT));
+        $this->assertTrue(str_starts_with($this->sent[5]['body']['prompt'], CoverDesign::RESTYLE));
+        $this->assertSame([], $this->answers);
+
+        // One book: its versions are drawn from its cover, without research or themes; the conversation starts with them.
+        $sent = count($this->sent);
+        array_push($this->answers, $image([9, 9, 9]), $ok);
+        $view = self::body($call('POST', 'ai/conversations/act', ['kind' => 'covers', 'bookIds' => [$first], 'action' => 'generate', 'metadata' => ['title' => 'O Mapa', 'authors' => ['Ada Lovelace']],
+            'versions' => 1, 'current' => true, 'notes' => 'Painterly.', 'uiLanguage' => 'pt-BR']))['conversation']['view'];
+        $this->assertSame([true, 'done', null], [$view['options'][0]['current'], $view['options'][0]['state'], $view['options'][0]['theme']]);
+        $this->assertSame([['kind' => 'covers', 'key' => 'r1', 'keys' => ['r1-0'], 'first' => true]], $view['chat']['log']);
+        $this->assertSame(['https://api.openai.com/v1/images/edits', 1], [$this->sent[$sent]['url'], count($this->sent[$sent]['body']['images'])]);
+        $this->assertSame([], $this->answers);
+
+        // A book without a cover gets a new one, from words.
+        array_push($this->answers, $image([5, 5, 5]));
+        $candidate = self::body($call('POST', 'ai/generate-cover', ['id' => $bare, 'metadata' => ['title' => 'Three'], 'current' => true]))['candidate'];
+        $this->assertFalse($candidate['fromModel']);
+        $this->assertSame('https://api.openai.com/v1/images/generations', end($this->sent)['url']);
+    }
+
+    /** The colour near the lower right corner of an image, away from the light square of the test covers. */
+    private static function colorAt(string $bytes): array
+    {
+        $image = imagecreatefromstring($bytes);
+        $rgb = imagecolorat($image, intdiv(imagesx($image) * 3, 4), intdiv(imagesy($image) * 3, 4));
+        return [($rgb >> 16) & 0xFF, ($rgb >> 8) & 0xFF, $rgb & 0xFF];
+    }
+
+    /** Whether two colours are the same but for what JPEG changes. */
+    private static function near(array $expected, array $actual): bool
+    {
+        return max(array_map(static fn (int $a, int $b): int => abs($a - $b), $expected, $actual)) <= 12;
     }
 
     public function testDetailsFilledInAConversationGoOnOnTheServer(): void
