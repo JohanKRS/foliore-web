@@ -953,12 +953,7 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
         },
       ]} />
       <${CoverAsk} id="series-cover" choices=${choices} onChange=${change} disabled=${held} pasted=${pasted}
-        placeholder=${t('aiBatch.requestPlaceholder')} references=${references}>
-        ${anyCover && html`
-          <${RedoButton} label=${t('aiBatch.redoCurrent')} tip=${t('aiBatch.redoCurrentHint')} disabled=${held || sending || pasted.working}
-            onClick=${() => generate({ current: true })} />`}
-        <${AskButton} label=${askLabel} queue=${Boolean(view && view.busy)} disabled=${held || sending || pasted.working} onClick=${generate} />
-      <//>
+        placeholder=${t('aiBatch.requestPlaceholder')} references=${references} />
       ${busy?.research !== undefined && html`
         <${AiWorking} label=${t('aiBatch.researching', { done: busy.research, total: busy.total })} />`}
       ${busy?.themes && html`<${AiWorking} label=${t('ai.choosingThemes')} />`}
@@ -1005,10 +1000,14 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
           })}
         </div>`}
 
-      <div class="actions">
+      <div class="actions covers-foot">
         <${AiDataNotice} compact kind="cover" />
         ${sets.length > 0 && !working && failed && html`
           <button type="button" class="button" onClick=${retryFailed}>${t('aiBatch.retryFailed')}</button>`}
+        ${anyCover && html`
+          <${RedoButton} label=${t('aiBatch.redoCurrent')} tip=${t('aiBatch.redoCurrentHint')} disabled=${held || sending || pasted.working}
+            onClick=${() => generate({ current: true })} />`}
+        <${AskButton} label=${askLabel} queue=${Boolean(view && view.busy)} disabled=${held || sending || pasted.working} onClick=${generate} />
         <button type="button" class="button primary" disabled=${held || toUse.length === 0} onClick=${use}>
           ${toUse.length ? t('aiBatch.useCovers', { count: toUse.length })
             : setApplied ? html`<span class="icon icon-check" aria-hidden="true"></span>${t('aiBatch.coversApplied')}` : t('ai.useCover')}

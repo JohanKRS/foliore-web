@@ -225,22 +225,14 @@ function StyleTags({ id, choices, onChange, disabled, children }) {
 }
 
 /**
- * What new covers are asked with, on one line as the details' are: the
+ * What new covers are asked with, on one line as high as a button: the
  * style (its tags and the library's covers to keep the look of open under
- * the line, and the button says how many are chosen), the person's own
- * words with images to go with them, pasted, dropped or added, and the
- * buttons that draw (children).
+ * the line, and the button says how many are chosen), and the person's own
+ * words with images to go with them, pasted, dropped or added. The buttons
+ * that draw are at the foot, beside Use cover.
  */
-export function CoverAsk({ id, choices, onChange, disabled, pasted, placeholder, references = null, children }) {
+export function CoverAsk({ id, choices, onChange, disabled, pasted, placeholder, references = null }) {
   const [open, setOpen] = useState(false);
-  const box = useRef(null);
-  // The box grows with what is written, up to a few lines.
-  useLayoutEffect(() => {
-    const area = box.current;
-    if (!area) return;
-    area.style.height = 'auto';
-    area.style.height = `${Math.min(area.scrollHeight + area.offsetHeight - area.clientHeight, 160)}px`;
-  }, [choices.notes]);
   const covers = references ? references.chosen.length : 0;
   const count = choices.tags.length + covers;
   const styleLabel = count
@@ -255,11 +247,10 @@ export function CoverAsk({ id, choices, onChange, disabled, pasted, placeholder,
         ${count > 0 && html`<span class="cover-ask-count" aria-hidden="true">${count}</span>`}
       </button>
       <div class="cover-ask-field notes-box" ...${pasteHandlers(pasted, disabled)}>
-        <textarea id=${`${id}-notes`} ref=${box} rows="1" maxlength="1000" aria-label=${t('ai.notesLabel')} placeholder=${placeholder}
-          value=${choices.notes} disabled=${disabled} onInput=${(event) => onChange({ notes: event.currentTarget.value })}></textarea>
+        <input type="text" id=${`${id}-notes`} maxlength="1000" aria-label=${t('ai.notesLabel')} placeholder=${placeholder} autocomplete="off"
+          value=${choices.notes} disabled=${disabled} onInput=${(event) => onChange({ notes: event.currentTarget.value })} />
         <${AddImageButton} pasted=${pasted} disabled=${disabled} />
       </div>
-      ${children}
     </div>
     <${PastedImages} images=${pasted.images} onRemove=${pasted.remove} disabled=${disabled} />
     ${open && html`
@@ -270,9 +261,9 @@ export function CoverAsk({ id, choices, onChange, disabled, pasted, placeholder,
 }
 
 /**
- * The button of the line new covers are asked on: its words, or its icon
- * alone on a phone. While the AI works (queue), what it asks for waits in
- * line after what is under way.
+ * The button that draws new covers, at the foot beside Use cover: its
+ * words, or its icon alone on a phone. While the AI works (queue), what it
+ * asks for waits in line after what is under way.
  */
 export function AskButton({ label, queue = false, disabled, onClick }) {
   const words = queue ? t('ai.queueCovers') : label;
@@ -929,12 +920,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
         ratioChoice(`${bookId}-ratio`, choices, change, anySize),
       ]} />
       <${CoverAsk} id=${`${bookId}-cover`} choices=${choices} onChange=${change} disabled=${held} pasted=${pasted}
-        placeholder=${t('ai.requestPlaceholder')} references=${references}>
-        ${coverSrc && html`
-          <${RedoButton} label=${t('ai.redoCurrent')} tip=${t('ai.redoCurrentHint')} disabled=${held || sending || pasted.working || loading}
-            onClick=${() => generate({ current: true })} />`}
-        <${AskButton} label=${askLabel} queue=${Boolean(aiBusy)} disabled=${held || sending || pasted.working || loading} onClick=${generate} />
-      <//>
+        placeholder=${t('ai.requestPlaceholder')} references=${references} />
       ${reference && !references.chosen.length && html`
         <label class="check-row cover-follow">
           <input type="checkbox" checked=${follow} disabled=${held} onChange=${(event) => setFollow(event.currentTarget.checked)} />
@@ -955,11 +941,15 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
             onSelect=${() => choose('generate', option.candidate.id)} onZoom=${option.candidate && (() => openZoom(option.candidate.id))} />`)}
       </div></div>
 
-      <div class="actions">
-        <button type="button" class="button quiet lookup-start" disabled=${held} onClick=${() => openPanel('find')}>
-          <span class="icon icon-image-search" aria-hidden="true"></span>${t('ai.findTitle')}
+      <div class="actions covers-foot">
+        <button type="button" class="button quiet lookup-start" aria-label=${t('ai.findTitle')} disabled=${held} onClick=${() => openPanel('find')}>
+          <span class="icon icon-image-search" aria-hidden="true"></span><span class="covers-foot-label" aria-hidden="true">${t('ai.findTitle')}</span>
         </button>
         <${AiDataNotice} compact kind="cover" />
+        ${coverSrc && html`
+          <${RedoButton} label=${t('ai.redoCurrent')} tip=${t('ai.redoCurrentHint')} disabled=${held || sending || pasted.working || loading}
+            onClick=${() => generate({ current: true })} />`}
+        <${AskButton} label=${askLabel} queue=${Boolean(aiBusy)} disabled=${held || sending || pasted.working || loading} onClick=${generate} />
         ${useButton('generate')}
       </div>`;
 
