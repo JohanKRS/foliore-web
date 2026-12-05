@@ -4,6 +4,8 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-04
+
 ### Changed
 
 - **An upright tablet opens what is at the top as a computer does.** On a tablet held upright, 840 px wide or more, what its header opens now opens under it, as on a computer and a tablet turned sideways, instead of some things rising from the bottom: the ✦'s list and Organize are small windows under their buttons, the library's search is a field always open in the header (its button is gone), and the conversation about the library is a column at the right, over the bottom bar and clear of the book standing in its middle. A tap outside only closes the small windows, without opening the book under it, and Back closes them too. The bottom bar, the account's menu over it and the book's page stay as they were; a phone is unchanged.
