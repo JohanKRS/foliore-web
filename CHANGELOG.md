@@ -6,6 +6,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ### Fixed
 
+- **Clicking another star changes the rating instead of taking it away.** On a computer the stars under the mouse already show the rating they point at, so a click seemed to do nothing, and a double click, or a click repeated while the page was busy, gave the new rating and took it away at once. The second click of a double click with a mouse no longer undoes the first, and the stars answer a click at once: the star given pops, and a rating taken away goes dark without waiting for the mouse to leave. Only a click of its own on the rating's star takes it away, on a book's page and on the library's covers; a finger can still tap a star twice to give the rating and take it away.
 - **Claude shows Foliore's own icon beside the connector.** Claude takes a connector's icon only when it is written into the connector's answer, never from an address, so a Foliore on a subdomain (books.example.com) showed the main site's icon (example.com's) instead. The connector now sends its logo inline too, as a small picture, before the addresses other clients use. Claude keeps the icon it got when the connector was added: remove the connector in Claude and add it again to see Foliore's.
 
 ## [0.26.0] - 2026-12-05
