@@ -48,6 +48,7 @@ final class Inspection
     /** What Foliore keeps in its data folder. */
     private const OWN_DATA = ['foliore.sqlite', 'foliore.sqlite-wal', 'foliore.sqlite-shm', 'foliore.sqlite-journal', 'blobs', 'tmp', 'shares',
         'backups', 'users', 'updates', '.htaccess', 'index.html', 'web.config', \Foliore\Install\DataFolder::PROBE_FILE,
+        \Foliore\Dictionary\Dictionaries::FOLDER, \Foliore\Background\Spawn::FAILED_FILE,
         // Kept by earlier versions.
         'books', 'originals', 'cache', 'sync'];
     /** Entries walked in the data folder and in folders that aren't Foliore's. */
