@@ -10651,22 +10651,6 @@ a.tile.away .tile-text {
   opacity: 0.5;
 }
 
-.dialog.image {
-  width: min(64rem, calc(100vw - 2rem));
-}
-
-.reader-image {
-  display: grid;
-  place-items: center;
-}
-
-.reader-image img {
-  max-width: 100%;
-  max-height: 75vh;
-  object-fit: contain;
-  background: #ffffff;
-}
-
 .reader-note {
   white-space: pre-wrap;
 }
@@ -12907,6 +12891,11 @@ a.stats-person:hover strong {
 
   .dialog > .sheet-handle + .dialog-body {
     padding-top: 2px;
+  }
+
+  /* The tabs that stay at the top as the sheet scrolls (Edit's, the AI's) stop just under the handle, not behind it. */
+  .dialog > .sheet-handle + .dialog-body .chat-tabs {
+    top: 28px;
   }
 
   .dialog-body {

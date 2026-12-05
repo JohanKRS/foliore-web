@@ -4,6 +4,14 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Removed
+
+- **The reader no longer opens a book's images.** A tap on an image is a tap on the page, as on the text (it shows or hides the bars, or turns the page at the sides): on a phone the image's sheet opened too often by mistake.
+
+### Fixed
+
+- **Edit's tabs stay whole on a phone.** Data, Covers and Conversation, and the AI's tabs in its other windows, stop just under the sheet's handle as the sheet scrolls, instead of half behind it.
+
 ## [0.23.0] - 2026-12-04
 
 ### Added
