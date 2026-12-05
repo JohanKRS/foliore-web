@@ -850,6 +850,8 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
     </div>`;
   // With the AI, the cover (or the covers) come first in its screen, before the new ones.
   coversEmbed.current = one ? { cover: coverOf(ordered[0]), actions: coverActions(ordered[0]) } : currentCovers;
+  // The covers can be drawn again from the books' own once one has a cover.
+  coversEmbed.anyCover = ordered.some((book) => covers.get(book.id));
   // The covers are drawn by OpenAI, whoever writes their prompts: without its key, the books' own covers only.
   const aiCovers = aiReady && coversReady;
   const coversScreen = html`

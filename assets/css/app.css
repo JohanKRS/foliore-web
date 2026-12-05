@@ -9433,9 +9433,12 @@ a.tile.away .tile-text {
   }
 }
 
+/* The style, the request, then one button or two (draw new covers, draw the books' own again), each as wide as its words. */
 .cover-ask {
   display: grid;
-  grid-template-columns: 2.5rem minmax(0, 1fr) auto;
+  grid-template-columns: 2.5rem minmax(0, 1fr);
+  grid-auto-columns: auto;
+  grid-auto-flow: column;
   gap: 0.5rem;
   align-items: end;
 }
@@ -9493,7 +9496,7 @@ a.tile.away .tile-text {
 /* Little room: the button that draws is its icon. */
 @container (max-width: 520px) {
   .cover-ask {
-    grid-template-columns: 2.5rem minmax(0, 1fr) 2.5rem;
+    grid-auto-columns: 2.5rem;
   }
 
   .cover-ask-go {
@@ -9514,6 +9517,13 @@ a.tile.away .tile-text {
   padding: 0.65rem 0.75rem;
   border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
   border-radius: 8px;
+}
+
+/* The library's covers to keep the look of, under the tags in the same panel. */
+.cover-style-tags .series-references.compact {
+  margin: 0.7rem 0 0;
+  padding-top: 0.65rem;
+  border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
 }
 
 .cover-ask-box + .check-row,

@@ -15,7 +15,7 @@ import {
   AiDataNotice, AiError, AiWorking, MetadataNotes, PREVIEW_ROWS, StylePicks, useLibraryPicks, useMetadataNotes,
 } from './ai.js';
 import {
-  AppliedBadge, AskButton, CoverAsk, CoverChoices, NO_STYLE, ReviewLine, SeriesReferences, candidateUrl, countChoice, myMessage, ratioChoice, reviewLabel, shapeOf, styleOf, useAnySize,
+  AppliedBadge, AskButton, CoverAsk, CoverChoices, NO_STYLE, RedoButton, ReviewLine, candidateUrl, countChoice, myMessage, ratioChoice, reviewLabel, shapeOf, styleOf, useAnySize,
   useCoverChoices, useOneAtATime, useSeriesReferences,
 } from './ai-covers.js';
 import { Lightbox, ZoomButton } from './lightbox.js';
@@ -480,7 +480,8 @@ const coverNote = (tile, isModel, book) => (offModel(tile) && tile.references ? 
     : offModel(tile) && !isModel ? t('aiBatch.offModel') : tile?.label || seriesLabel(book) || authorsLabel(book.authors));
 /** What a set is: its idea, or the change asked for in the conversation it was drawn with. */
 const setIdea = (entry) => (entry.from ? t('aiBatch.fromSet', { number: entry.from, label: entry.label })
-  : entry.label || entry.theme?.name || '');
+  : entry.current ? (entry.label ? t('aiBatch.fromCurrentWith', { label: entry.label }) : t('aiBatch.fromCurrent'))
+    : entry.label || entry.theme?.name || '');
 /** A set's number, with its idea when it has one. */
 const setName = (entry) => [t('aiBatch.setNumber', { number: entry.number }), setIdea(entry)].filter(Boolean).join(' · ');
 
@@ -554,6 +555,7 @@ function SentPrompt({ conversationId, setKey, book, candidateId }) {
   if (error) return html`<p class="set-prompt-error">${errorText(error)}</p>`;
   if (!sent) return html`<div class="set-prompt-text loading" aria-busy="true"></div>`;
   const images = [
+    sent.current && t('aiBatch.sentCurrent'),
     sent.model && t('aiBatch.sentModel'),
     sent.references && t('aiBatch.sentReferences', { count: sent.references }),
     sent.pasted && t('aiBatch.sentPasted', { count: sent.pasted }),
@@ -766,7 +768,12 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
     }
   }
 
-  /** New sets from the options, before the ones drawn; the conversation shows them too. Asked for while the AI works, they wait in line. */
+  /**
+   * New sets from the options, before the ones drawn; the conversation shows
+   * them too. Asked for while the AI works, they wait in line. With current,
+   * each book's own cover is drawn again in the style asked for, with
+   * nothing researched or planned.
+   */
   async function generate(asked = {}) {
     await sendOnce(async () => send('generate', {
       books: await details(), titles, sets: choices.sets, cohesion: choices.cohesion, volumeNumbers: choices.volumeNumbers,
@@ -889,12 +896,15 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
     } else {
       const round = entry.keys.map((key) => byKey.get(key)).filter(Boolean);
       const cards = html`<${ChatSets} sets=${round} books=${ordered} onZoom=${openZoom} />`;
+      // Sets of the books' own covers: nothing was researched or planned.
+      const redrawn = round.length > 0 && round.every((set) => set.current);
       if (entry.after && messages.length) {
         const last = messages[messages.length - 1];
         last.content = [...last.content, cards];
       } else {
         messages.push({ who: 'ai', key: entry.key, at: entry.at,
-          content: [html`<p>${t(entry.first ? 'aiBatch.chatDrewSets' : 'aiBatch.chatDrewMoreSets', { count: round.length })}</p>`, cards] });
+          content: [html`<p>${t(entry.first ? (redrawn ? 'aiBatch.chatRedrewSets' : 'aiBatch.chatDrewSets')
+            : redrawn ? 'aiBatch.chatRedrewMoreSets' : 'aiBatch.chatDrewMoreSets', { count: round.length })}</p>`, cards] });
       }
     }
   }
@@ -918,6 +928,8 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
   });
 
   const askLabel = sets.length ? t('aiBatch.generateNewSets') : t('aiBatch.generateSets', { count: choices.sets });
+  // In the Edit dialog, the covers as they are there, changed or not.
+  const anyCover = embed && embed.anyCover !== undefined ? embed.anyCover : books.some((book) => book.cover);
   const body = html`
       <${CoverChoices} disabled=${held} items=${[
         countChoice('cover-sets', t('aiBatch.setsLabel'), choices.sets, (count) => change({ sets: count })),
@@ -940,9 +952,11 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
           ],
         },
       ]} />
-      <${SeriesReferences} references=${references} disabled=${held} />
       <${CoverAsk} id="series-cover" choices=${choices} onChange=${change} disabled=${held} pasted=${pasted}
-        placeholder=${t('aiBatch.requestPlaceholder')}>
+        placeholder=${t('aiBatch.requestPlaceholder')} references=${references}>
+        ${anyCover && html`
+          <${RedoButton} label=${t('aiBatch.redoCurrent')} tip=${t('aiBatch.redoCurrentHint')} disabled=${held || sending || pasted.working}
+            onClick=${() => generate({ current: true })} />`}
         <${AskButton} label=${askLabel} queue=${Boolean(view && view.busy)} disabled=${held || sending || pasted.working} onClick=${generate} />
       <//>
       ${busy?.research !== undefined && html`

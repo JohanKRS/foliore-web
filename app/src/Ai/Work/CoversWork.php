@@ -13,8 +13,9 @@ use Foliore\Http\HttpError;
  * theme for each version, and the versions are drawn two at a time; a
  * message is answered, and what it asks to draw again is drawn as new
  * versions. Covers asked for while others are under way wait in line after
- * them, from the same research. The page shows the state as it was kept
- * there before.
+ * them, from the same research. Versions redrawn from the book's current
+ * cover (current) have no research or theme: each is that cover in the
+ * style asked for. The page shows the state as it was kept there before.
  */
 final class CoversWork extends Work
 {
@@ -64,17 +65,26 @@ final class CoversWork extends Work
     {
         $style = self::style($data);
         $picked = self::ids($data['picked'] ?? null, CoverDesign::MAX_REFERENCES);
-        $follow = ($data['follow'] ?? false) === true && $picked === [];
+        $current = ($data['current'] ?? false) === true;
+        $follow = ($data['follow'] ?? false) === true && $picked === [] && !$current;
         $count = self::count($data['versions'] ?? null, CoverDesign::MAX_VERSIONS);
         $round = 'r' . ++$state['counters']['round'];
         $pending = [];
         for ($index = 0; $index < $count; $index++) {
-            $pending[] = self::option($round . '-' . $index, ++$state['counters']['number'], $round, $picked, $follow, $style);
+            $pending[] = self::option($round . '-' . $index, ++$state['counters']['number'], $round, $picked, $follow, $style, $current);
         }
         $queued = self::active($state) !== [];
         $state['options'] = [...$pending, ...$state['options']];
         $state['drawing'] = [...($queued ? $state['drawing'] : []), ...array_column($pending, 'key')];
         $state['error'] = null;
+        if ($current) {
+            // The book's own cover in the style asked for: nothing to research, no themes; the conversation shows the round now.
+            $state = $this->themed($state, $round, []);
+            foreach ($pending as $option) {
+                $this->add($state, ['type' => 'draw', 'key' => $option['key']]);
+            }
+            return $state;
+        }
         $research = self::active($state, 'research')[0]['id'] ?? $this->add($state, ['type' => 'research']);
         $themes = $this->add($state, ['type' => 'themes', 'round' => $round, 'count' => $count], [$research]);
         foreach ($pending as $option) {
@@ -142,9 +152,10 @@ final class CoversWork extends Work
                 if ($option === null) {
                     throw new HttpError(409, 'ai_stopped', 'This cover is no longer asked for.');
                 }
+                $current = ($option['current'] ?? false) === true;
                 return $ask('ai/generate-cover', self::compact($book + [
                     'theme' => $option['theme'],
-                    'brief' => $state['research']['brief'] ?? null,
+                    'brief' => $current ? null : ($state['research']['brief'] ?? null),
                     'tags' => $option['style']['tags'],
                     'notes' => $option['style']['notes'],
                     'images' => $option['style']['images'],
@@ -154,6 +165,7 @@ final class CoversWork extends Work
                     'references' => $option['picked'] === [] ? null : $option['picked'],
                     'followReference' => $option['follow'] ? true : null,
                     'changes' => $option['changes'],
+                    'current' => $current ? true : null,
                 ]));
             case 'chat':
                 $chat = $state['chat'];
@@ -164,6 +176,7 @@ final class CoversWork extends Work
                     'references' => $chat['context']['references'] === [] ? null : $chat['context']['references'],
                     'images' => $chat['context']['images'],
                     'uiLanguage' => $state['language'],
+                    'current' => ($chat['context']['current'] ?? false) === true ? true : null,
                     'log' => $this->sent($state, $item['message']),
                 ]));
         }
@@ -217,12 +230,14 @@ final class CoversWork extends Work
         $keys = [];
         $style = null;
         $picked = [];
+        $current = false;
         foreach ($state['options'] as $index => $option) {
             if ($option['round'] === $round) {
                 $state['options'][$index]['theme'] = is_array($themes[count($keys)] ?? null) ? $themes[count($keys)] : null;
                 $keys[] = $option['key'];
                 $style ??= $option['style'];
                 $picked = $option['picked'];
+                $current = ($option['current'] ?? false) === true;
             }
         }
         // The page listed the round newest first; the conversation lists it in order.
@@ -230,7 +245,8 @@ final class CoversWork extends Work
         if ($state['chat'] === null) {
             $state['chat'] = [
                 'research' => $state['research'] ?? ['brief' => null, 'summary' => null],
-                'context' => ['tags' => $style['tags'] ?? [], 'notes' => $style['notes'] ?? null, 'references' => $picked, 'images' => $style['images'] ?? null],
+                'context' => ['tags' => $style['tags'] ?? [], 'notes' => $style['notes'] ?? null, 'references' => $picked, 'images' => $style['images'] ?? null,
+                    'current' => $current],
                 'log' => [$covers + ['first' => true]],
             ];
         } else {
@@ -258,9 +274,11 @@ final class CoversWork extends Work
         $redrawn = [];
         foreach (is_array($answer['redraw'] ?? null) ? array_values($answer['redraw']) : [] as $index => $entry) {
             $base = is_int($entry['from'] ?? null) ? ($byNumber[$entry['from']] ?? null) : null;
+            // From the book's current cover when the AI says so, or when the version it comes from was.
+            $current = ($entry['current'] ?? false) === true || ($base['current'] ?? false) === true;
             $option = $base !== null
-                ? self::option($round . '-' . $index, ++$state['counters']['number'], $round, $base['picked'], $base['follow'], self::withImages($base['style'], $given))
-                : self::option($round . '-' . $index, ++$state['counters']['number'], $round, $item['picked'], false, self::withImages($item['style'], $given));
+                ? self::option($round . '-' . $index, ++$state['counters']['number'], $round, $base['picked'], $base['follow'], self::withImages($base['style'], $given), $current)
+                : self::option($round . '-' . $index, ++$state['counters']['number'], $round, $item['picked'], false, self::withImages($item['style'], $given), $current);
             $from = $base !== null ? $base['number'] : 0;
             // Drawn again from the start: what to keep and what to change are its direction, not a theme.
             $redrawn[] = ['from' => $from, 'label' => is_string($entry['label'] ?? null) ? $entry['label'] : null, 'changes' => ['from' => $from] + $entry] + $option;
@@ -335,7 +353,7 @@ final class CoversWork extends Work
                     $covers[] = self::compact([
                         'number' => $option['number'],
                         'from' => $option['from'] ?: null,
-                        'label' => ($option['label'] ?? null) ?: ($option['theme']['name'] ?? null),
+                        'label' => ($option['label'] ?? null) ?: ($option['theme']['name'] ?? null) ?: (($option['current'] ?? false) === true ? 'redrawn from the book\'s current cover' : null),
                         'history' => $option['candidate']['history'] ?? null,
                         'review' => is_array($review) ? ['verdict' => $review['verdict'] ?? null, 'note' => $review['note'] ?? null] : null,
                     ]);
@@ -429,13 +447,13 @@ final class CoversWork extends Work
         return $said + ['covers' => $covers, 'failed' => $state['error'] !== null || $state['chatError'] !== null];
     }
 
-    /** A version to draw. */
-    private static function option(string $key, int $number, string $round, array $picked, bool $follow, array $style): array
+    /** A version to draw; current: redrawn from the book's current cover. */
+    private static function option(string $key, int $number, string $round, array $picked, bool $follow, array $style, bool $current = false): array
     {
         return [
             'key' => $key, 'number' => $number, 'round' => $round, 'theme' => null, 'state' => 'pending', 'candidate' => null,
-            'references' => $picked !== [], 'picked' => $picked, 'follow' => $follow, 'style' => $style,
-            'from' => 0, 'label' => null, 'changes' => null,
+            'references' => $picked !== [], 'picked' => $picked, 'follow' => $follow && !$current, 'style' => $style,
+            'from' => 0, 'label' => null, 'changes' => null, 'current' => $current,
         ];
     }
 
