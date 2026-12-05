@@ -3798,6 +3798,11 @@ html:has(.sheet-layer) {
   border-color: var(--focus);
 }
 
+/* The field's own focus ring would draw a second box inside the search's border. */
+.covers-search input:focus {
+  box-shadow: none;
+}
+
 .covers-filters {
   display: flex;
   flex-wrap: wrap;

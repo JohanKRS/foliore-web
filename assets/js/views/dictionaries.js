@@ -25,8 +25,8 @@ const listOf = (codes) => {
 };
 
 /** "In Portuguese and English · 50 MB": the languages of a language's definitions, and their size on the server. */
-const describe = (group) => `${t('dictionary.in', { languages: listOf(group.items.map((item) => item.definitions)) })} · ${
-  formatBytes(group.items.reduce((sum, item) => sum + item.bytes, 0))}`;
+const describe = (group) => `${t('dictionary.in', { languages: listOf(group.items.map((item) => item.definitions)) })}\u00a0·\u00a0${
+  formatBytes(group.items.reduce((sum, item) => sum + item.bytes, 0)).replace(/\s/g, '\u00a0')}`;
 
 /** The language's code as a monogram: Pt, En, Fr. */
 const initials = (code) => code.charAt(0).toUpperCase() + code.slice(1, 2);
