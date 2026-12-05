@@ -1936,6 +1936,69 @@ final class AiTest extends TestCase
         $this->assertSame(4, count(self::body($call('GET', 'ai/conversations'))['conversations']));
     }
 
+    public function testCoversAskedForWhileTheAiWorksWaitInLineFromTheSameResearch(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
+        $image = static fn (array $color): array => ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(1024, 1536, $color))]]])];
+        $ok = ['status' => 200, 'body' => self::answer(['verdict' => 'ok', 'problems' => [], 'fix' => '', 'note' => 'Certo.'])];
+        $themes = static fn (string $name): array => ['status' => 200, 'body' => self::answer(['themes' => [['name' => $name, 'idea' => 'An idea.']]])];
+        $metadata = ['title' => 'O Mapa Secreto', 'authors' => ['Ada Lovelace'], 'seriesName' => 'Mapas', 'seriesIndex' => 1];
+        // The work waits for the page to start it: covers are asked for, then more in another style while the book is researched.
+        $app->jobProcess = static fn (string $id, string $token): bool => false;
+        $act = fn (array $body): array => self::body($call('POST', 'ai/conversations/act', $body + ['metadata' => $metadata, 'uiLanguage' => 'pt-BR', 'versions' => 1]))['conversation'];
+        $first = $act(['kind' => 'covers', 'bookIds' => [$bookId], 'action' => 'generate', 'tags' => ['retro']]);
+        $this->assertSame(['working', 'brief'], [$first['status'], $first['view']['busy']]);
+        $queued = $act(['id' => $first['id'], 'action' => 'generate', 'tags' => ['watercolour'], 'notes' => 'Azul.']);
+        $this->assertSame(['working', 'brief', ['r1-0', 'r2-0']], [$queued['status'], $queued['view']['busy'], $queued['view']['drawing']]);
+        $this->assertSame([[2, 'pending', ['watercolour']], [1, 'pending', ['retro']]],
+            array_map(static fn (array $option): array => [$option['number'], $option['state'], $option['style']['tags']], $queued['view']['options']));
+
+        // One research for both; the second round's themes are chosen before the first cover is drawn, unlike the first round's.
+        array_push($this->answers, ['status' => 200, 'body' => self::answer(['brief' => 'Sea fantasy.', 'summary' => 'Fantasia marítima.'])],
+            $themes('A bússola'), $themes('O farol'), $image([10, 60, 40]), $ok, $image([10, 40, 60]), $ok);
+        $this->request($app, 'POST', 'ai/conversation-run', ['id' => $first['id']], $cookies, $csrf + [Jobs::HEADER => '1'])->output();
+        $done = self::body($call('POST', 'ai/conversations/get', ['id' => $first['id']]))['conversation'];
+        $this->assertSame([], $this->answers, 'one research, two themes, two covers each looked at');
+        $this->assertSame([[2, 'done', 'O farol'], [1, 'done', 'A bússola']],
+            array_map(static fn (array $option): array => [$option['number'], $option['state'], $option['theme']['name']], $done['view']['options']));
+        $this->assertSame(['idle', null, null], [$done['status'], $done['view']['busy'], $done['view']['error']]);
+        $this->assertTrue(str_contains($this->sent[2]['body']['input'][0]['content'][0]['text'], 'Themes already drawn, not to repeat: A bússola.'));
+        $this->assertTrue(str_contains($this->sent[5]['body']['prompt'], 'Azul.'), 'each round is drawn with its own choices');
+        $this->assertFalse(str_contains($this->sent[3]['body']['prompt'], 'Azul.'));
+        $this->assertSame([['kind' => 'covers', 'key' => 'r1', 'keys' => ['r1-0'], 'first' => true],
+            ['kind' => 'covers', 'key' => 'r2', 'keys' => ['r2-0'], 'fresh' => true, 'style' => ['tags' => ['watercolour'], 'notes' => 'Azul.', 'images' => null, 'ratio' => '2:3']]],
+            $done['view']['chat']['log']);
+
+        // The busy line shows the covers being drawn while the next ones wait for their themes.
+        $state = static function (array $work): array {
+            return ['run' => 0, 'items' => count($work), 'work' => array_map(static fn (array $item, int $index): array => $item + ['id' => 'w' . ($index + 1), 'run' => 0, 'after' => [], 'runner' => null],
+                $work, array_keys($work)), 'options' => [], 'drawing' => [], 'chat' => null, 'bookId' => 'b', 'error' => null, 'chatError' => null, 'returned' => null];
+        };
+        $view = Work::for('covers')->view(Work::for('covers')->settle($state([['type' => 'draw', 'key' => 'r1-0', 'state' => 'running'], ['type' => 'themes', 'round' => 'r2', 'state' => 'pending']])));
+        $this->assertSame('generate', $view['busy']);
+
+        // A series: the sets asked for while the books are researched wait for that research, and plan and draw after the first.
+        $plan = ['concept' => 'Maps.', 'typography' => 'Serif.', 'layout' => 'Top.', 'palette' => 'Blue.', 'technique' => 'Ink.', 'recurringElement' => 'A compass.', 'volumeMark' => 'Roman numerals.',
+            'covers' => [['bookId' => $bookId, 'titleText' => 'O Mapa Secreto', 'subtitleText' => '', 'authorText' => 'Ada', 'volumeText' => 'I', 'motif' => 'A map.']]];
+        $series = fn (array $body): array => self::body($call('POST', 'ai/conversations/act', $body + ['books' => [['id' => $bookId, 'metadata' => $metadata]],
+            'titles' => ['O Mapa Secreto'], 'sets' => 1, 'uiLanguage' => 'pt-BR']))['conversation'];
+        $one = $series(['kind' => 'series-covers', 'bookIds' => [$bookId], 'action' => 'generate', 'anew' => true, 'tags' => ['retro']]);
+        $two = $series(['id' => $one['id'], 'action' => 'generate', 'tags' => ['watercolour']]);
+        $this->assertSame(['working', ['s2', 's1']], [$two['status'], array_column($two['view']['sets'], 'key')]);
+        $this->assertSame('ai_busy', self::errorCode($call('POST', 'ai/conversations/act', ['id' => $one['id'], 'action' => 'retry'])), 'only new sets wait in line');
+        $this->sent = [];
+        array_push($this->answers, ['status' => 200, 'body' => self::answer(['brief' => 'Researched again.', 'summary' => 'De novo.'])],
+            $themes('Ilhas'), ['status' => 200, 'body' => self::answer($plan)], $themes('Faróis'), ['status' => 200, 'body' => self::answer($plan)],
+            $image([10, 60, 40]), $ok, $image([10, 40, 60]), $ok);
+        $this->request($app, 'POST', 'ai/conversation-run', ['id' => $one['id']], $cookies, $csrf + [Jobs::HEADER => '1'])->output();
+        $sets = self::body($call('POST', 'ai/conversations/get', ['id' => $one['id']]))['conversation']['view']['sets'];
+        $this->assertSame([], $this->answers, 'the books researched once for both sets');
+        $this->assertSame([['s2', 'Faróis', 'done', ['watercolour']], ['s1', 'Ilhas', 'done', ['retro']]],
+            array_map(static fn (array $set): array => [$set['key'], $set['theme']['name'], $set['tiles'][$bookId]['state'], $set['style']['tags']], $sets));
+        $this->assertTrue(str_contains($this->sent[3]['body']['input'][0]['content'][0]['text'], 'Themes already drawn, not to repeat: Ilhas.'));
+    }
+
     public function testASeriesCoversAreDrawnOnTheServerSetBySet(): void
     {
         [$app, $cookies, $csrf, $call] = $this->withKey();
