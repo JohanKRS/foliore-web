@@ -4,6 +4,12 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [0.30.1] - 2026-12-05
+
+### Fixed
+
+- **Redo the current ones works again with covers larger than the standard size.** Since 0.30.0, redrawing a cover in a new style (with style tags, covers to follow or a request such as "more painterly") failed with "Invalid type for 'output_compression'" whenever the book's cover was larger than 1024 × 1536: the JPEG compression went to OpenAI as text instead of a number. Improving a cover as it is was not affected.
+
 ## [0.30.0] - 2026-12-05
 
 ### Changed

@@ -2155,6 +2155,9 @@ final class AiTest extends TestCase
         $this->assertSame(['https://api.openai.com/v1/images/edits', 'https://api.openai.com/v1/images/edits'], [$this->sent[0]['url'], $this->sent[2]['url']]);
         [$one, $two] = [$this->sent[0]['body'], $this->sent[2]['body']];
         $this->assertSame([1, 2, 'low', 'low'], [count($one['images']), count($two['images']), $one['input_fidelity'], $two['input_fidelity']]);
+        // The first cover is larger than the standard size: redrawn at its own, as a JPEG, the compression a number in the JSON.
+        $this->assertSame(['jpeg', 95], [$one['output_format'] ?? null, $one['output_compression'] ?? null]);
+        $this->assertFalse(isset($two['output_format']), 'the second, smaller cover comes as the model draws it');
         $this->assertTrue(str_starts_with($one['prompt'], CoverDesign::RESTYLE));
         $this->assertTrue(str_contains($one['prompt'], "Notes from the reader, which come first: $notes"));
         $this->assertFalse(str_contains($one['prompt'], 'Research brief'));
@@ -2552,6 +2555,13 @@ final class AiTest extends TestCase
                     ? ['file' => $value->postname, 'type' => $value->mime, 'bytes' => $value->data] : $value, $body)
                 : json_decode($body, true);
             $this->sent[] = ['url' => $url, 'apiKey' => $apiKey, 'body' => $fields];
+            // Like OpenAI, a JSON body refuses a number sent as a string (a multipart form has only strings).
+            foreach (['n', 'output_compression', 'partial_images'] as $number) {
+                if (!is_array($body) && isset($fields[$number]) && !is_int($fields[$number])) {
+                    return ['status' => 400, 'body' => json_encode(['error' => ['message' => "Invalid type for '$number': expected an integer, but got a string instead.",
+                        'type' => 'invalid_request_error', 'param' => $number, 'code' => 'invalid_type']])];
+                }
+            }
             return array_shift($this->answers) ?? ['status' => 500, 'body' => '{"error":{"message":"No answer prepared"}}'];
         };
         $app->aiImageFetch = static fn (string $url): ?string => null;

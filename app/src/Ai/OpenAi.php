@@ -175,7 +175,7 @@ final class OpenAi
      * as data URLs. $options set other fields over the defaults.
      *
      * @param list<string> $images
-     * @param array<string, string> $options
+     * @param array<string, string|int> $options
      * @throws AiFailure
      */
     public function editImages(string $prompt, array $images, array $options = []): string

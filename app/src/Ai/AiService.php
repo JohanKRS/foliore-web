@@ -956,7 +956,8 @@ final class AiService
         $size = ['size' => $width . 'x' . $height];
         if ($width * $height > ImageSizes::STANDARD_PIXELS) {
             // A large PNG would not fit in the answer (MAX_IMAGE_RESPONSE_BYTES); the cover is kept as a JPEG anyway.
-            $size += ['output_format' => 'jpeg', 'output_compression' => '95'];
+            // In JSON the compression is a number: OpenAI refuses it as a string.
+            $size += ['output_format' => 'jpeg', 'output_compression' => 95];
         }
         try {
             $bytes = $this->openAi()->editImages($final, $images, ['input_fidelity' => 'low'] + $size);
