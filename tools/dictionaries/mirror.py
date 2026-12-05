@@ -238,17 +238,23 @@ def gh(*args: str) -> str:
     return subprocess.run(['gh', *args], check=True, capture_output=True, text=True).stdout
 
 
+RELEASE_BODY = ('Dictionaries for the reader of Foliore Web: the StarDict files of '
+                f'[{SOURCE}](https://github.com/{SOURCE}) (GPL-3.0 or later), repacked as ZIP without changes. '
+                'The definitions are [Wiktionary](https://www.wiktionary.org/)\'s, by its contributors, under '
+                '[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). '
+                'Not a version of Foliore: the server downloads these files when a dictionary is added in Settings.')
+
+
 def ensure_release(repository: str) -> dict:
-    """The "dictionaries" release, made the first time as a prerelease that is never "latest"."""
+    """The "dictionaries" release, made the first time as a prerelease that is never "latest"; its text kept as above."""
     try:
-        return json.loads(gh('api', f'repos/{repository}/releases/tags/{TAG}'))
+        release = json.loads(gh('api', f'repos/{repository}/releases/tags/{TAG}'))
     except subprocess.CalledProcessError:
-        pass
-    body = ('Dictionaries for the reader of Foliore Web, repacked from '
-            f'[{SOURCE}](https://github.com/{SOURCE}) (Wiktionary, CC BY-SA 4.0). '
-            'Not a version of Foliore: the server downloads these files when a dictionary is added in Settings.')
-    return json.loads(gh('api', '-X', 'POST', f'repos/{repository}/releases', '-f', f'tag_name={TAG}', '-f', 'name=Dictionaries',
-                         '-f', f'body={body}', '-F', 'prerelease=true', '-f', 'make_latest=false'))
+        return json.loads(gh('api', '-X', 'POST', f'repos/{repository}/releases', '-f', f'tag_name={TAG}', '-f', 'name=Dictionaries',
+                             '-f', f'body={RELEASE_BODY}', '-F', 'prerelease=true', '-f', 'make_latest=false'))
+    if release.get('body') != RELEASE_BODY:
+        gh('api', '-X', 'PATCH', f'repos/{repository}/releases/{release["id"]}', '-f', f'body={RELEASE_BODY}')
+    return release
 
 
 def current_catalog(release: dict) -> dict | None:
