@@ -14,6 +14,7 @@ import { Avatar, photoForUpload } from './avatar.js';
 import { KindleSection } from './kindle.js';
 import { AiSection } from './ai.js';
 import { McpSection } from './mcp.js';
+import { DevicesSection } from './devices.js';
 import { AboutSection } from './about.js';
 import { PublicDomainLinks } from './public-domain.js';
 import { AccountsSection, roleLabel } from './accounts.js';
@@ -113,6 +114,8 @@ export function SettingsView({ section = null, banner, bookCount = 0, trashCount
     { id: 'appearance', icon: 'palette', label: t('settings.appearance'), repeats: true,
       render: () => [html`<${Appearance} settings=${settings} onChange=${setSettings} onLanguage=${onLanguage} />`] },
     { id: 'kindle', icon: 'mail', label: t('kindle.title'), repeats: true, render: () => [html`<${KindleSection} />`] },
+    // Its title carries the "i".
+    { id: 'devices', icon: 'tablet', label: t('devices.title'), render: () => [html`<${DevicesSection} />`] },
     { id: 'sharing', icon: 'share', label: t('shares.title'), repeats: true, render: () => [html`<${SharesSection} />`] },
     { id: 'ai', icon: 'auto-awesome', label: t('ai.title'), repeats: true, render: () => [html`<${AiSection} />`] },
     // Its title carries the "i".

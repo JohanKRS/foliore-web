@@ -23,8 +23,15 @@ final class Sessions
      * requests use it, never a browser (see Api\Guard::currentSession).
      */
     public const MCP = 'mcp';
-    /** An assistant's access does not run out by itself. */
-    private const MCP_LIFETIME = 100 * 365 * 24 * 3600;
+    /**
+     * A reading device signed in to the account (Foliore for Kindle), with
+     * the name it gave: listed in Settings › Devices, and good until it is
+     * signed out there. Its token comes in a header, never in a cookie (see
+     * Api\Guard::currentSession).
+     */
+    public const DEVICE = 'device';
+    /** An assistant's access and a device's do not run out by themselves. */
+    private const KEPT_LIFETIME = 100 * 365 * 24 * 3600;
     private const TOUCH_INTERVAL = 300;
 
     public function __construct(private readonly PDO $pdo)
@@ -32,13 +39,13 @@ final class Sessions
     }
 
     /** @return array{token: string, csrf: string, idHash: string} */
-    public function create(string $userId, string $ip, string $userAgent, int $now, string $kind = self::BROWSER): array
+    public function create(string $userId, string $ip, string $userAgent, int $now, string $kind = self::BROWSER, ?string $name = null): array
     {
         $token = bin2hex(random_bytes(32));
         $csrf = bin2hex(random_bytes(32));
         $idHash = hash('sha256', $token);
-        $this->pdo->prepare('INSERT INTO sessions (id_hash, user_id, csrf_token, created_at, last_seen_at, expires_at, user_agent, ip, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-            ->execute([$idHash, $userId, $csrf, $now, $now, $now + ($kind === self::MCP ? self::MCP_LIFETIME : self::LIFETIME), $userAgent, $ip, $kind]);
+        $this->pdo->prepare('INSERT INTO sessions (id_hash, user_id, csrf_token, created_at, last_seen_at, expires_at, user_agent, ip, kind, name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+            ->execute([$idHash, $userId, $csrf, $now, $now, $now + (self::kept($kind) ? self::KEPT_LIFETIME : self::LIFETIME), $userAgent, $ip, $kind, $name]);
         return ['token' => $token, 'csrf' => $csrf, 'idHash' => $idHash];
     }
 
@@ -61,17 +68,17 @@ final class Sessions
         if ($row === false || (int) $row['expires_at'] <= $now || $row['user_id'] === null) {
             return null;
         }
-        $kind = (string) $row['kind'] === self::MCP ? self::MCP : self::BROWSER;
+        $kind = in_array((string) $row['kind'], [self::MCP, self::DEVICE], true) ? (string) $row['kind'] : self::BROWSER;
         $seen = (int) $row['last_seen_at'];
-        // An assistant's access notes its first use at once, for Settings to say it was used.
-        $first = $kind === self::MCP && $seen === (int) $row['created_at'] && $now > $seen;
+        // An assistant's access and a device note their first use at once, for Settings to say it was used.
+        $first = self::kept($kind) && $seen === (int) $row['created_at'] && $now > $seen;
         if ($now - $seen >= self::TOUCH_INTERVAL || $first) {
             // Sliding expiry: a session in use stays signed in. Guard on last_seen_at and ignore busy locks so
             // concurrent cover/asset bursts do not contend for a write lock every five minutes. An assistant's
-            // access keeps its own end: only when it was last used changes.
+            // access and a device keep their own end: only when they were last used changes.
             try {
                 $this->pdo->prepare('UPDATE sessions SET last_seen_at = ?, expires_at = ? WHERE id_hash = ? AND last_seen_at <= ?')
-                    ->execute([$now, $kind === self::MCP ? (int) $row['expires_at'] : $now + self::LIFETIME, $idHash, $first ? $seen : $now - self::TOUCH_INTERVAL]);
+                    ->execute([$now, self::kept($kind) ? (int) $row['expires_at'] : $now + self::LIFETIME, $idHash, $first ? $seen : $now - self::TOUCH_INTERVAL]);
             } catch (\PDOException $error) {
                 if (!in_array((int) ($error->errorInfo[1] ?? 0), [5, 6], true)) {
                     throw $error;
@@ -93,11 +100,14 @@ final class Sessions
         $this->pdo->prepare('DELETE FROM sessions WHERE id_hash = ?')->execute([$idHash]);
     }
 
-    /** Signs out the account's other browsers. An assistant's access is not a browser: it stays until it is revoked. */
+    /**
+     * Signs out the account's other browsers. An assistant's access and a
+     * device are not browsers: they stay until they are revoked or signed out.
+     */
     public function destroyOthers(string $keepIdHash, string $userId): int
     {
-        $statement = $this->pdo->prepare('DELETE FROM sessions WHERE user_id = ? AND id_hash <> ? AND kind <> ?');
-        $statement->execute([$userId, $keepIdHash, self::MCP]);
+        $statement = $this->pdo->prepare('DELETE FROM sessions WHERE user_id = ? AND id_hash <> ? AND kind NOT IN (?, ?)');
+        $statement->execute([$userId, $keepIdHash, self::MCP, self::DEVICE]);
         return $statement->rowCount();
     }
 
@@ -112,8 +122,8 @@ final class Sessions
     /** The account's signed-in browsers. */
     public function count(string $userId, int $now): int
     {
-        $statement = $this->pdo->prepare('SELECT COUNT(*) FROM sessions WHERE user_id = ? AND expires_at > ? AND kind <> ?');
-        $statement->execute([$userId, $now, self::MCP]);
+        $statement = $this->pdo->prepare('SELECT COUNT(*) FROM sessions WHERE user_id = ? AND expires_at > ? AND kind NOT IN (?, ?)');
+        $statement->execute([$userId, $now, self::MCP, self::DEVICE]);
         return (int) $statement->fetchColumn();
     }
 
@@ -143,8 +153,55 @@ final class Sessions
         return $statement->rowCount();
     }
 
+    /**
+     * The devices signed in to the account, the latest first: an id for
+     * Settings (the start of the session's hash), the name each gave, when it
+     * signed in and when it was last used.
+     *
+     * @return list<array{id: string, name: string, createdAt: int, lastUsedAt: ?int}>
+     */
+    public function devices(string $userId): array
+    {
+        $statement = $this->pdo->prepare('SELECT id_hash, name, created_at, last_seen_at FROM sessions WHERE user_id = ? AND kind = ? ORDER BY created_at DESC, id_hash');
+        $statement->execute([$userId, self::DEVICE]);
+        $devices = [];
+        foreach ($statement->fetchAll() as $row) {
+            $used = (int) $row['last_seen_at'];
+            $devices[] = [
+                'id' => self::deviceId((string) $row['id_hash']),
+                'name' => (string) ($row['name'] ?? ''),
+                'createdAt' => (int) $row['created_at'],
+                'lastUsedAt' => $used > (int) $row['created_at'] ? $used : null,
+            ];
+        }
+        return $devices;
+    }
+
+    /** How Settings names a device: the first 16 characters of its session's hash. */
+    public static function deviceId(string $idHash): string
+    {
+        return substr($idHash, 0, 16);
+    }
+
+    /** Signs a device out of the account; its token stops working at once. */
+    public function signOutDevice(string $userId, string $deviceId): bool
+    {
+        if (preg_match('/^[a-f0-9]{16}$/D', $deviceId) !== 1) {
+            return false;
+        }
+        $statement = $this->pdo->prepare('DELETE FROM sessions WHERE user_id = ? AND kind = ? AND substr(id_hash, 1, 16) = ?');
+        $statement->execute([$userId, self::DEVICE, $deviceId]);
+        return $statement->rowCount() > 0;
+    }
+
     public function purgeExpired(int $now): void
     {
         $this->pdo->prepare('DELETE FROM sessions WHERE expires_at <= ?')->execute([$now]);
+    }
+
+    /** Kinds that last until they are revoked, and keep their end when used. */
+    private static function kept(string $kind): bool
+    {
+        return $kind === self::MCP || $kind === self::DEVICE;
     }
 }
