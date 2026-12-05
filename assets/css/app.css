@@ -10202,15 +10202,6 @@ a.tile.away .tile-text {
   min-height: 0;
 }
 
-/* Android's bars hidden with the reader's (assets/js/views/reader-fullscreen.js): the window grows, and the page keeps
-   the size it had, so the text stays on the same pages. */
-.reader-page.held {
-  flex: none;
-  align-self: center;
-  width: var(--held-width);
-  height: var(--held-height);
-}
-
 .reader-host {
   position: absolute;
   inset: 0;

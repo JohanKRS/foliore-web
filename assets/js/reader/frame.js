@@ -11,7 +11,8 @@ export class ReaderFrame {
   /**
    * @param {HTMLElement} host where the frame goes
    * @param {object} events onPosition(locator, page, pages, user, token), onChapter(direction), onToggleChrome(),
-   *   onLink(href), onImage(src, alt) when imageOpenLabel is given, onKey(event) for the keys the book leaves alone, onError(error), onSelection(passage or null)
+   *   onLink(href), onImage(src, alt) when imageOpenLabel is given, onKey(event) for the keys the book leaves alone, onError(error), onSelection(passage or null),
+   *   onGesture() for each touch in the book, while it is still a gesture the browser can grant a full screen to
    */
   constructor(host, publication, scripts, events, { title = '', imageOpenLabel = '' } = {}) {
     this.host = host;
@@ -119,6 +120,9 @@ export class ReaderFrame {
     doc.addEventListener('keydown', (event) => {
       if (!event.defaultPrevented) this.events.onKey(event);
     });
+    doc.addEventListener('pointerup', (event) => {
+      if (event.pointerType !== 'mouse') this.events.onGesture?.();
+    }, true);
     // A passage selected, once the selection settles: a touch shows its handles as it goes.
     doc.addEventListener('selectionchange', () => {
       clearTimeout(this.selecting);
