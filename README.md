@@ -61,6 +61,7 @@ Tap **Read** and the book opens right there. Your place in the book follows you 
 
 - Pages or continuous scrolling, paper, light and dark themes, and the font you like.
 - Contents, search in the book, bookmarks and notes.
+- A word's meaning with a double click, or a touch held on a phone: dictionaries from Wiktionary, in every language it has.
 - The last 20 books you opened stay on the device, to read without a connection.
 
 <picture>
@@ -202,6 +203,8 @@ Your place and your bookmarks are kept in the library, so any browser opens the 
 
 **Statistics**, first in the account menu, shows the library in numbers: what you read each year as piles of spines in their covers' colours, your reading rhythm (streaks of days, a calendar of the year, the hours and days you read most, counted by the reader as you read), ratings, authors, series, languages, genres and years of publication. A book you read to its end in the reader is read that day; for one marked read by hand, its ✓ on its page takes the day you read it, or none.
 
+**Dictionaries:** a double click on a word (or a touch held on it on a phone or tablet) shows its definitions, found through its other forms, in the book's language first. An administrator chooses in **Settings → Dictionaries** the languages the definitions are in and adds the languages of the words; each dictionary is downloaded once to the server and serves every account and Foliore for Kindle. They are [Wiktionary](https://www.wiktionary.org/)'s, built by [xxyzz/wiktionary_stardict](https://github.com/xxyzz/wiktionary_stardict) (see [docs/dictionaries.md](docs/dictionaries.md)).
+
 With an OpenAI key, you can also ask the AI about the book as you read, in writing or aloud (see [AI](#ai-optional)).
 
 ### Online metadata
@@ -338,6 +341,12 @@ A release is published by merging into `main` a new version in `app/src/Version.
 
 Foliore is free software under the [GNU General Public License version 3](LICENSE). Bundled: [Preact](https://preactjs.com/) (MIT), [htm](https://github.com/developit/htm) (Apache 2.0), Cormorant Garamond (SIL Open Font License), Material Icons (Apache 2.0) and [libmobi](https://github.com/bfabiszewski/libmobi) (LGPL 3.0 or later, with miniz in the public domain; sources in `third-party/libmobi`, also in the Docker ZIP of each release).
 
+Not bundled, downloaded only when an administrator adds them: the reader's dictionaries, with the content of [Wiktionary](https://www.wiktionary.org/) by its contributors under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), as built by [xxyzz/wiktionary_stardict](https://github.com/xxyzz/wiktionary_stardict) (GPL-3.0 or later) and repacked, unchanged, on this repository's [dictionaries release](https://github.com/JohanKRS/foliore-web/releases/tag/dictionaries).
+
+### Thanks
+
+Foliore stands on open projects and the people who keep them: the libraries and fonts above; [Open Library](https://openlibrary.org), the [Internet Archive](https://archive.org) and the [BnF](https://catalogue.bnf.fr), whose catalogs fill in books' details; Wiktionary's contributors and xxyzz, for the dictionaries; and [KOReader](https://github.com/koreader/koreader), which [Foliore for Kindle](https://github.com/JohanKRS/foliore-kindle) is built on. Thank you.
+
 ---
 
 ## Português
@@ -392,6 +401,7 @@ Toque em **Ler** e o livro abre ali mesmo. O ponto de leitura vale em todos os a
 
 - Páginas ou rolagem contínua, temas papel, claro e escuro, e a fonte do seu gosto.
 - Sumário, busca no livro, marcadores e notas.
+- O significado de uma palavra com dois cliques, ou segurando o dedo no celular: dicionários do Wikcionário, em todos os idiomas que ele tem.
 - Os últimos 20 livros abertos ficam guardados no aparelho para ler sem conexão.
 
 <picture>
@@ -520,6 +530,8 @@ O ponto de leitura e os marcadores ficam na biblioteca, então qualquer navegado
 
 **Estatísticas**, primeiro item do menu da conta, mostra a biblioteca em números: o que você leu em cada ano em pilhas de lombadas na cor das capas, o seu ritmo de leitura (sequências de dias, um calendário do ano, os horários e dias em que você mais lê, contados pelo leitor enquanto você lê), notas, autores, séries, idiomas, gêneros e anos de publicação. Um livro lido até o fim no leitor fica lido naquele dia; para um marcado como lido à mão, o ✓ na página dele recebe o dia em que você leu, ou nenhum.
 
+**Dicionários:** dois cliques numa palavra (ou o dedo segurado nela no celular ou tablet) mostram as definições, encontradas também pelas outras formas da palavra, primeiro no idioma do livro. Um administrador escolhe em **Configurações → Dicionários** os idiomas das definições e adiciona os idiomas das palavras; cada dicionário é baixado uma vez para o servidor e serve todas as contas e o Foliore no Kindle. São do [Wikcionário](https://www.wiktionary.org/), montados pelo [xxyzz/wiktionary_stardict](https://github.com/xxyzz/wiktionary_stardict) (veja [docs/dictionaries.md](docs/dictionaries.md)).
+
 Com uma chave da OpenAI, você também pode perguntar à IA sobre o livro enquanto lê, por escrito ou em voz alta (veja [IA](#ia-opcional)).
 
 #### Metadados online
@@ -638,3 +650,9 @@ Procurando o que ler? A biblioteca vazia e o fim das Configurações têm links 
 ### Licença
 
 O Foliore é software livre, sob a [Licença Pública Geral GNU, versão 3](LICENSE). Inclui: [Preact](https://preactjs.com/) (MIT), [htm](https://github.com/developit/htm) (Apache 2.0), Cormorant Garamond (SIL Open Font License), Material Icons (Apache 2.0) e [libmobi](https://github.com/bfabiszewski/libmobi) (LGPL 3.0 ou posterior, com o miniz em domínio público; código em `third-party/libmobi`, também no ZIP Docker de cada release).
+
+Não vêm junto, só são baixados quando um administrador os adiciona: os dicionários do leitor, com o conteúdo do [Wikcionário](https://www.wiktionary.org/), de seus colaboradores, sob [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.pt_BR), montados pelo [xxyzz/wiktionary_stardict](https://github.com/xxyzz/wiktionary_stardict) (GPL-3.0 ou posterior) e reempacotados, sem mudanças, no [release dictionaries](https://github.com/JohanKRS/foliore-web/releases/tag/dictionaries) deste repositório.
+
+#### Agradecimentos
+
+O Foliore se apoia em projetos abertos e nas pessoas que os mantêm: as bibliotecas e fontes acima; a [Open Library](https://openlibrary.org), o [Internet Archive](https://archive.org) e a [BnF](https://catalogue.bnf.fr), cujos catálogos completam os dados dos livros; os colaboradores do Wikcionário e o xxyzz, pelos dicionários; e o [KOReader](https://github.com/koreader/koreader), sobre o qual o [Foliore para Kindle](https://github.com/JohanKRS/foliore-kindle) é feito. Obrigado.
