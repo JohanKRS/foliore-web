@@ -12437,11 +12437,11 @@ a.tile.away .tile-text {
   grid-column: span 3;
 }
 
-/* A last figure alone on its row (the hours, with the books abandoned) takes the whole row, its number and its words side by side. */
+/* A last figure alone on its row (the hours, with the books abandoned) takes the whole row, its number and its words side by side, centred. */
 .stats-figure:last-child:nth-child(3n + 1) {
   grid-column: 1 / -1;
   flex-direction: row-reverse;
-  justify-content: flex-end;
+  justify-content: center;
   align-items: baseline;
   gap: 10px;
 }

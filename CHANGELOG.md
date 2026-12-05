@@ -12,7 +12,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 ### Fixed
 
 - **The statistics no longer read "Read in undefined".** In a library whose books read all have no date (read elsewhere, and marked read without one), the year's shelf showed "Read in undefined" with 0 books. It now shows only once a book has a date it was read or left.
-- **The figures at the top of the statistics leave no gap on a phone.** Seven figures (with the books abandoned and the hours of reading) made a row of four and a row of three, with an empty place at its end, and on a small phone a last figure alone on its row. The figures are now in rows of three, and the hours of reading, alone on the last row, take the whole row, their number and their words side by side; five figures make a row of three and a row of two that fills the width.
+- **The figures at the top of the statistics leave no gap on a phone.** Seven figures (with the books abandoned and the hours of reading) made a row of four and a row of three, with an empty place at its end, and on a small phone a last figure alone on its row. The figures are now in rows of three, and the hours of reading, alone on the last row, take the whole row, centred, their number and their words side by side; five figures make a row of three and a row of two that fills the width.
 
 ## [0.29.0] - 2026-12-05
 
