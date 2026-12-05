@@ -48,3 +48,36 @@ export function backPlan(entries, current, destination) {
   if (entries[current]?.startsWith('read:')) return 'replace';
   return null;
 }
+
+/**
+ * What Back closes on a screen whose layers (the library's search, the
+ * choosing of books) each have an entry in the history: the layers open now
+ * (open, in the order they opened) that the entry Back went to (listed, the
+ * layers it has open) does not have.
+ */
+export function layersClosed(listed, open) {
+  return open.filter((name) => !listed.includes(name));
+}
+
+/**
+ * How the history follows the layers open on a screen, so that Back closes the
+ * one opened last: listed are the layers the current entry has open, open those
+ * open now, in the order they opened. 'back' when the entry's last layer was
+ * closed on the screen (its entry goes, and then the same again from the entry
+ * before it); otherwise { replace, push }: the current entry's layers without
+ * those closed (null when none was), and the entries to add, one for each
+ * layer opened. With no entry behind, nothing goes back: the entry is replaced.
+ */
+export function layerPlan(listed, open, canGoBack = true) {
+  const last = listed[listed.length - 1];
+  if (last !== undefined && !open.includes(last) && canGoBack) return 'back';
+  const kept = listed.filter((name) => open.includes(name));
+  const push = [];
+  let layers = kept;
+  for (const name of open) {
+    if (layers.includes(name)) continue;
+    layers = [...layers, name];
+    push.push(layers);
+  }
+  return { replace: kept.length === listed.length ? null : kept, push };
+}

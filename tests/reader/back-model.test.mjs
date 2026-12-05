@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 const source = readFileSync(new URL('../../assets/js/back-model.js', import.meta.url), 'utf8');
-const { LIBRARY, backPlan, screenOf } = await import(`data:text/javascript,${encodeURIComponent(source)}`);
+const { LIBRARY, backPlan, layerPlan, layersClosed, screenOf } = await import(`data:text/javascript,${encodeURIComponent(source)}`);
 
 const base = 'https://books.example/foliore/index.php#/book/a';
 
@@ -63,4 +63,32 @@ test('new screens are added as a browser does', () => {
   assert.equal(backPlan([LIBRARY, '#/book/a'], 1, 'read:a'), null);
   assert.equal(backPlan([LIBRARY, 'read:a'], 1, 'read:b'), null);
   assert.equal(backPlan([LIBRARY], 0, null), null);
+});
+
+test('Back closes the layers its entry does not have open', () => {
+  assert.deepEqual(layersClosed([], ['search']), ['search']);
+  assert.deepEqual(layersClosed(['search'], ['search', 'select']), ['select']);
+  assert.deepEqual(layersClosed(['search', 'select'], ['search', 'select']), []);
+  assert.deepEqual(layersClosed(['search'], []), []);
+});
+
+test('a layer opened gets an entry of its own', () => {
+  assert.deepEqual(layerPlan([], ['search']), { replace: null, push: [['search']] });
+  assert.deepEqual(layerPlan(['search'], ['search', 'select']), { replace: null, push: [['search', 'select']] });
+  // Open as the screen opens (the search kept from before a book): one entry each, in their order.
+  assert.deepEqual(layerPlan([], ['search', 'select']), { replace: null, push: [['search'], ['search', 'select']] });
+  assert.deepEqual(layerPlan(['search'], ['search']), { replace: null, push: [] });
+  assert.deepEqual(layerPlan([], []), { replace: null, push: [] });
+});
+
+test('a layer closed on the screen takes its entry out', () => {
+  assert.equal(layerPlan(['search'], []), 'back');
+  assert.equal(layerPlan(['search', 'select'], ['search']), 'back');
+  // Back to an entry left from a search closed since: skipped.
+  assert.equal(layerPlan(['search'], ['select']), 'back');
+  // Closed under another layer: the entry forgets it (the one behind is skipped when Back gets there).
+  assert.deepEqual(layerPlan(['search', 'select'], ['select']), { replace: ['select'], push: [] });
+  // No entry behind to go back to: replaced.
+  assert.deepEqual(layerPlan(['search'], [], false), { replace: [], push: [] });
+  assert.deepEqual(layerPlan(['search'], ['select'], false), { replace: [], push: [['select']] });
 });

@@ -9,6 +9,7 @@ import { useOpening } from '../conversations.js';
 import { useAiStatus } from './ai.js';
 import { BottomBar, ChromeButton, LIBRARY_HOME, TopChrome, openSettingsAt, useRoomy, useWide } from './chrome.js';
 import { usePopover } from './popover.js';
+import { useBackLayers } from './back-close.js';
 import { useInstall } from '../pwa.js';
 import { useKeptIds, useOnline } from '../offline.js';
 import { sendToKindle } from '../kindle.js';
@@ -1180,6 +1181,19 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
     if (next.reading !== options.reading || next.series !== options.series) setHeld(null);
     setOptions(next);
     saveOptions(next);
+  }
+
+  // On a phone and a tablet, Back closes the search and stops the choosing (the one opened last first)
+  // before it leaves the library.
+  useBackLayers([
+    { name: 'search', open: shelf && searchOpen, close: closeSearch },
+    { name: 'select', open: batch, close: endBatch },
+  ]);
+
+  function closeSearch() {
+    searchInput.current?.blur();
+    setSearching(false);
+    setQuery('');
   }
 
   function toggleSearch() {
