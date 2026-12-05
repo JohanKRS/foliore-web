@@ -1632,7 +1632,7 @@
   "dictionary.title": "Dictionnaires",
   "dictionary.about": "À propos des dictionnaires",
   "dictionary.what": "Définitions du Wiktionnaire (CC BY-SA 4.0). En lisant, double-cliquez sur un mot, ou touchez-le longuement sur un téléphone ou une tablette. Ils servent à tous les comptes de ce serveur et vont aussi dans Foliore pour Kindle.",
-  "dictionary.intro": "Chaque langue est celle des mots des livres, et les définitions sont la langue dans laquelle ces mots sont expliqués.",
+  "dictionary.intro": "Téléchargez les dictionnaires dans les langues de vos livres et choisissez dans quelles langues les définitions s’affichent.",
   "dictionary.definitionsIn": "Définitions en",
   "dictionary.in": "Définitions en {languages}",
   "dictionary.remove": "Retirer",

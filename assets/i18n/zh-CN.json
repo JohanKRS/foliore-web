@@ -1632,7 +1632,7 @@
   "dictionary.title": "词典",
   "dictionary.about": "关于词典",
   "dictionary.what": "释义来自维基词典（CC BY-SA 4.0）。阅读时双击单词，或在手机和平板上长按单词。本服务器的所有账户都可使用，也会同步到 Kindle 版 Foliore。",
-  "dictionary.intro": "每种语言是书中单词的语言，释义是解释这些单词所用的语言。",
+  "dictionary.intro": "下载你的书所用语言的词典，并选择释义显示的语言。",
   "dictionary.definitionsIn": "释义语言",
   "dictionary.in": "{languages}释义",
   "dictionary.remove": "移除",

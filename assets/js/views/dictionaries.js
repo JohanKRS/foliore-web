@@ -224,7 +224,7 @@ export function DictionariesSection() {
           <span class="icon icon-info" aria-hidden="true"></span>
         </button>
       </h2>
-      <p class="dict-intro">${t('dictionary.intro')}</p>
+      ${data && admin && html`<p class="dict-intro">${t('dictionary.intro')}</p>`}
       ${info && html`<p class="small muted">${t('dictionary.what')}</p>`}
       ${error && html`<${Notice} tone="danger">${errorText(error)}<//>`}
       ${here?.error && html`<${Notice} tone="danger">${errorText(here.error)}<//>`}

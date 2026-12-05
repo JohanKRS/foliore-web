@@ -1632,7 +1632,7 @@
   "dictionary.title": "辞書",
   "dictionary.about": "辞書について",
   "dictionary.what": "ウィクショナリー（CC BY-SA 4.0）の定義です。読書中に単語をダブルクリック、またはスマートフォンやタブレットで長押しします。このサーバーのすべてのアカウントで使え、Kindle 版 Foliore にも入ります。",
-  "dictionary.intro": "各言語は本の単語の言語で、定義はその単語を説明する言語です。",
+  "dictionary.intro": "本の言語の辞書をダウンロードし、定義を表示する言語を選んでください。",
   "dictionary.definitionsIn": "定義の言語",
   "dictionary.in": "{languages}の定義",
   "dictionary.remove": "削除",
