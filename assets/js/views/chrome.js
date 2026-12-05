@@ -31,7 +31,7 @@ import { useInstall } from '../pwa.js';
 import { roleLabel } from './accounts.js';
 import { Avatar } from './avatar.js';
 import { AiActivity, AiSheet } from './ai-activity.js';
-import { useSheetDrag } from './sheet.js';
+import { SHEET_TIME, useSheetDrag } from './sheet.js';
 
 /**
  * What the signed-in screens share with their frame: the account, the Trash's
@@ -529,7 +529,7 @@ function AccountSheet({ chrome, active, from, onClose, onLeave }) {
       closeTimer = setTimeout(() => {
         onClose();
         if (then) then();
-      }, phone ? 180 : 90);
+      }, phone ? SHEET_TIME : 90);
     };
     const key = (event) => {
       if (event.key === 'Escape') {

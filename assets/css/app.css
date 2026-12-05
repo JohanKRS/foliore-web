@@ -2236,11 +2236,11 @@ html:has(.sheet-layer) {
 }
 
 .sheet-layer.closing .sheet-scrim {
-  animation: sheet-fade-out 180ms ease-in both;
+  animation: sheet-fade-out 200ms ease-in 60ms both;
 }
 
 .sheet-layer.phone.closing .account-sheet {
-  animation: sheet-sink 180ms ease-in both;
+  animation: sheet-sink 260ms cubic-bezier(0.8, 0, 0.8, 0.2) both;
 }
 
 /* Pulled down by the finger: it goes on down from there by itself. */
@@ -2252,6 +2252,12 @@ html:has(.sheet-layer) {
   animation: sheet-fade-out 90ms ease-in both;
 }
 
+/*
+ * A sheet rises in 260 ms, cubic-bezier(0.2, 0.8, 0.2, 1), its shade fading
+ * in over the first 200 ms (ease-out). It goes down as it rose, played
+ * backwards: in 260 ms, cubic-bezier(0.8, 0, 0.8, 0.2), the shade fading out
+ * over the last 200 ms (ease-in). views/sheet.js: SHEET_TIME.
+ */
 @keyframes sheet-rise {
   from {
     transform: translateY(100%);
@@ -12910,6 +12916,11 @@ a.stats-person:hover strong {
     animation: sheet-fade 200ms ease-out both;
   }
 
+  /* Let go after a pull (views/sheet.js), the shade fades as the sheet goes on down; kept open, it comes back. */
+  .dialog[open][data-dragged]::backdrop {
+    animation: sheet-fade-out 200ms ease-in both;
+  }
+
   .dialog > .sheet-handle {
     position: sticky;
     top: 0;
@@ -12960,6 +12971,42 @@ a.stats-person:hover strong {
     margin: 0 -16px;
     padding: 14px 16px;
   }
+}
+
+/*
+ * A sheet that has closed, however it closed (a tap outside, Back, one of its
+ * buttons): a copy of it goes down as it rose, over the shade fading out
+ * (views/sheet.js, sinkAway). It is over everything and takes no touch.
+ */
+.sheet-sinking {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.sheet-sinking-shade {
+  position: absolute;
+  inset: 0;
+  background: rgba(17, 20, 17, 0.45);
+  backdrop-filter: blur(2px);
+  animation: sheet-fade-out 200ms ease-in 60ms both;
+}
+
+.sheet-sinking:has(> .organize-sheet) > .sheet-sinking-shade {
+  background: rgb(0 0 0 / 22%);
+  backdrop-filter: none;
+}
+
+.sheet-sinking > .dialog {
+  animation: sheet-sink 260ms cubic-bezier(0.8, 0, 0.8, 0.2) both;
 }
 
 /*
@@ -13027,7 +13074,11 @@ a.stats-person:hover strong {
 }
 
 .library-chat-layer.closing .library-chat.sheet {
-  animation: sheet-sink 180ms ease-in both;
+  animation: sheet-sink 260ms cubic-bezier(0.8, 0, 0.8, 0.2) both;
+}
+
+.library-chat-layer.closing .sheet-scrim {
+  animation: sheet-fade-out 200ms ease-in 60ms both;
 }
 
 /* Pulled down by its handle (views/sheet.js): it goes on down from there by itself. */

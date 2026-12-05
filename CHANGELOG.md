@@ -7,6 +7,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 ### Changed
 
 - **Back closes the search and the choosing of books first.** On a phone and a tablet, either way up, Back on the library with a search open or books chosen now closes the search, or stops the choosing (the one opened last goes first), and stays on the library, instead of leaving it or, in the installed app, closing the app. A search kept while a book is open closes the same way once Back has brought the library back. A computer is unchanged: Esc does it there.
+- **Sheets go down as they rose.** On a phone, a sheet closed by a tap outside, Back, Esc or one of its own buttons (Cancel, Save) no longer vanishes at once: it goes down in the same 260 ms it took to rise, its motion played backwards, while the shade behind it fades. The account's menu, the ✦'s list and the conversation about the library close the same way, in the same time. Pulled down by its handle, a sheet finishes its slide before it closes, its shade fading with it. With "reduce motion" on, sheets still close at once.
 - **About › Integrations lists Anthropic.** Its key, added in 0.19.0, now has its line next to OpenAI and Kindle, with its website and terms, and the terms of use name its API among the optional services.
 
 ### Fixed
