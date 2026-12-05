@@ -300,10 +300,9 @@ function Figures({ stats }) {
     </dl>`;
 }
 
-/** A row of covers with how far each was read: the books being read, or those abandoned. */
-function BookRow({ title, className, books, meta }) {
+function ReadingNow({ books }) {
   return html`
-    <${Section} title=${title} className=${`stats-now ${className}`}>
+    <${Section} title=${t('stats.readingNow')} className="stats-now">
       <ul class="stats-now-list">
         ${books.slice(0, 6).map((book) => {
           const percent = Math.floor((book.reading.fraction || 0) * 100);
@@ -315,7 +314,7 @@ function BookRow({ title, className, books, meta }) {
                 </span>
                 <span class="stats-now-progress" aria-hidden="true"><span style=${{ width: `${percent}%` }}></span></span>
                 <span class="stats-now-title">${book.title}</span>
-                <span class="stats-now-meta">${meta(book, percent)}</span>
+                <span class="stats-now-meta">${t('stats.percent', { percent })}</span>
               </a>
             </li>`;
         })}
@@ -323,21 +322,47 @@ function BookRow({ title, className, books, meta }) {
     <//>`;
 }
 
-function ReadingNow({ books }) {
-  return html`<${BookRow} title=${t('stats.readingNow')} className="" books=${books} meta=${(book, percent) => t('stats.percent', { percent })} />`;
-}
-
-/** The books abandoned, the last left first: how far each got, and the month it was left (if read here). */
-function Abandoned({ books, now }) {
-  const thisYear = new Date(now).getFullYear();
-  const meta = (book, percent) => {
-    const at = leftOn(book);
-    return [
-      percent > 0 && t('stats.percent', { percent }),
-      at !== null && leftLabel(at, new Date(at).getFullYear() !== thisYear),
-    ].filter(Boolean).join(' · ');
+/**
+ * The books abandoned, the last left first, in a short list: each with how far
+ * it got and the month it was left (when it was read here).
+ */
+function Abandoned({ books, now, kept }) {
+  const [all, setShownAll] = useState(kept.allAbandoned);
+  const setAll = (value) => {
+    kept.allAbandoned = value;
+    setShownAll(value);
   };
-  return html`<${BookRow} title=${t('stats.abandoned')} className="stats-abandoned" books=${books} meta=${meta} />`;
+  const thisYear = new Date(now).getFullYear();
+  const shown = all ? books : books.slice(0, 6);
+  return html`
+    <${Section} title=${t('stats.abandoned')} className="stats-abandoned">
+      <ol class="stats-left-list">
+        ${shown.map((book) => {
+          const percent = Math.floor((book.reading.fraction || 0) * 100);
+          const at = leftOn(book);
+          const meta = [
+            percent > 0 && t('stats.percent', { percent }),
+            at !== null && leftLabel(at, new Date(at).getFullYear() !== thisYear),
+          ].filter(Boolean).join(' · ');
+          return html`
+            <li key=${book.id}>
+              <a class="stats-left" href=${`#/book/${encodeURIComponent(book.id)}`}>
+                <span class="stats-left-cover">
+                  <${Cover} title=${book.title} authors=${book.authors} src=${coverUrl(book.id, book.cover)} toneKey=${book.id} />
+                </span>
+                <span class="stats-left-text">
+                  <strong>${book.title}</strong>
+                  <span class="muted">${[authorsLabel(book.authors), meta].filter(Boolean).join(' · ')}</span>
+                </span>
+              </a>
+            </li>`;
+        })}
+      </ol>
+      ${books.length > 6 && html`
+        <button type="button" class="link-button stats-more" onClick=${() => setAll(!all)}>
+          ${all ? t('stats.showFewer') : t('stats.showAll', { count: books.length })}
+        </button>`}
+    <//>`;
 }
 
 /** A stable small number from a text, for each spine's own width and lean. */
@@ -351,7 +376,7 @@ function YearShelf({ stats, tone, tip, now, kept }) {
   // The years with a book read, or abandoned.
   const years = [...new Set([...stats.years.keys(), ...stats.left.keys()])].sort((a, b) => a - b);
   const thisYear = new Date(now).getFullYear();
-  if (!years.includes(thisYear) && years.length) years.push(thisYear);
+  if (!years.includes(thisYear)) years.push(thisYear);
   const [year, setShownYear] = useState(years.includes(kept.year) ? kept.year : years[years.length - 1]);
   const setYear = (value) => {
     kept.year = value;
@@ -1012,7 +1037,7 @@ export function StatsView({ books, banner }) {
   const [now] = useState(() => Date.now());
   // Back from a book or a series opened here: the page as it was left. Opened otherwise: from its top.
   const [back] = useState(() => (backToStats() ? place : null));
-  const kept = useRef({ year: back?.year ?? null, allSeries: back?.allSeries ?? false, published: back?.published ?? null });
+  const kept = useRef({ year: back?.year ?? null, allSeries: back?.allSeries ?? false, allAbandoned: back?.allAbandoned ?? false, published: back?.published ?? null });
 
   useEffect(() => {
     let alive = true;
@@ -1064,10 +1089,10 @@ export function StatsView({ books, banner }) {
       ${ready && list.length > 0 && html`
         <${Figures} stats=${stats} />
         ${stats.reading.length > 0 && html`<${ReadingNow} books=${stats.reading} />`}
-        ${stats.abandoned.length > 0 && html`<${Abandoned} books=${stats.abandoned} now=${now} />`}
-        ${(stats.years.size > 0 || stats.finished > 0 || stats.left.size > 0) && html`<${YearShelf} stats=${stats} tone=${tone} tip=${tip} now=${now} kept=${kept.current} />`}
+        ${(stats.years.size > 0 || stats.left.size > 0) && html`<${YearShelf} stats=${stats} tone=${tone} tip=${tip} now=${now} kept=${kept.current} />`}
         ${stats.time.readDays.size > 0 && html`<${Rhythm} stats=${stats} books=${list} tip=${tip} now=${now} wide=${wide} />`}
         ${stats.ratings.count > 0 && html`<${Ratings} stats=${stats} />`}
+        ${stats.abandoned.length > 0 && html`<${Abandoned} books=${stats.abandoned} now=${now} kept=${kept.current} />`}
         <${People} stats=${stats} kept=${kept.current} />
         <${Collection} stats=${stats} tone=${tone} tip=${tip} wide=${wide} kept=${kept.current} />`}
       <${Tip} tip=${tip.tip} area=${tip.area} />
