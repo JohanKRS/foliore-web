@@ -17,7 +17,7 @@ import { booksChanged } from '../books.js';
 import { asError, useConversation, useOpening } from '../conversations.js';
 import { AiChat, NewChatButton } from './ai-chat.js';
 import { AiDataNotice, useAiStatus } from './ai.js';
-import { useSheetDrag } from './sheet.js';
+import { SHEET_TIME, useSheetDrag } from './sheet.js';
 
 /** Books of a list of changes shown before "Show all". */
 const FIRST_BOOKS = 6;
@@ -265,7 +265,7 @@ function LibraryChat({ id, books, onChanged, onClose }) {
     if (ended.current) return;
     ended.current = true;
     setClosing(true);
-    setTimeout(onClose, 170);
+    setTimeout(onClose, beside ? 170 : SHEET_TIME);
   }
   const closeRef = useRef(close);
   closeRef.current = close;
@@ -298,7 +298,7 @@ function LibraryChat({ id, books, onChanged, onClose }) {
     const back = () => {
       ended.current = true;
       setClosing(true);
-      setTimeout(onClose, 170);
+      setTimeout(onClose, SHEET_TIME);
     };
     window.addEventListener('popstate', back);
     return () => {

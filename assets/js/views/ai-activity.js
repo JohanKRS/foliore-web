@@ -10,7 +10,7 @@ import { coverUrl, placeholderTone } from '../format.js';
 import { conversationHref, isNew, openConversation, stopConversation, useConversations } from '../conversations.js';
 import { useAiStatus } from './ai.js';
 import { openLibraryChat } from './library-chat.js';
-import { useSheetDrag } from './sheet.js';
+import { SHEET_TIME, useSheetDrag } from './sheet.js';
 import { usePopover } from './popover.js';
 
 export const KIND_LABELS = {
@@ -335,7 +335,7 @@ function WorkSheet({ conversations, byId, onOpen, onClose, onLeave }) {
       closeTimer = setTimeout(() => {
         onClose();
         if (then) then();
-      }, 180);
+      }, SHEET_TIME);
     };
     const key = (event) => {
       if (event.key === 'Escape') {

@@ -1,6 +1,6 @@
 import { assetUrl, html, useEffect, useId, useLayoutEffect, useRef, useState } from '../lib.js';
 import { LANGUAGES, errorText, t } from '../i18n.js';
-import { useSheetDrag } from './sheet.js';
+import { LET_GO_TIME, dropSinking, sinkAway, useSheetDrag } from './sheet.js';
 
 /** The name with the app's own icon (the "Day" launcher icon, as Settings shows it in the app). */
 export function Wordmark({ tag = 'h1' }) {
@@ -156,7 +156,8 @@ export const sheetWidth = () => window.matchMedia(SHEET).matches;
  * when dismissable, a click outside call onClose. An aside (the conversation
  * with the AI) goes beside the body. On a phone it is a sheet from the bottom
  * with a handle, and pulling it down calls onClose too (it goes back up if it
- * stays open). Without a title it has no header, and label names it.
+ * stays open); however it closes, it goes down as it rose. Without a title it
+ * has no header, and label names it.
  */
 export function Dialog({ title, label, onClose, children, className = '', dismissable = true, aside = null, actions = null }) {
   const ref = useRef(null);
@@ -168,10 +169,14 @@ export function Dialog({ title, label, onClose, children, className = '', dismis
   useLayoutEffect(() => {
     const dialog = ref.current;
     const opener = document.activeElement;
-    if (performance.now() - lastClosed < 80) dialog.dataset.swapped = '';
+    if (performance.now() - lastClosed < 80) {
+      dialog.dataset.swapped = '';
+      dropSinking();
+    }
     dialog.showModal();
     return () => {
       lastClosed = performance.now();
+      if (sheet) sinkAway(dialog);
       if (dialog.open) dialog.close();
       if (opener && opener.isConnected) opener.focus();
     };
@@ -181,7 +186,7 @@ export function Dialog({ title, label, onClose, children, className = '', dismis
     setTimeout(() => {
       closing.current();
       setTimeout(() => resolve(!(ref.current && ref.current.isConnected && ref.current.open) || false), 80);
-    }, 160);
+    }, LET_GO_TIME);
   }), sheet);
   const close = html`
     <button type="button" class="icon-button dialog-close" aria-label=${t('action.close')} onClick=${onClose}>
