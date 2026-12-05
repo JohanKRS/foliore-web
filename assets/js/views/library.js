@@ -686,11 +686,11 @@ function TileTitle({ text, done, toggle = false, choosing = false }) {
  * One book. Outside selection it is a link to the book's page, with a round
  * marker on its cover that appears under the mouse; clicking the marker, or the
  * book with Ctrl, Cmd or Shift, starts selecting. While selecting, the book is a
- * toggle button and the marker shows whether it is chosen. With Show › Rating,
- * its rating is at the end of the author's line and, under a mouse, five stars
- * on the cover's foot give it from here (beside the link, not inside it).
- * Under a mouse, the ✓ after the title marks the book read, or not read (see
- * TileTitle). done: read, as the tile shows it.
+ * toggle button, the same element (see tileProps), and the marker shows whether
+ * it is chosen. With Show › Rating, its rating is at the end of the author's
+ * line and, under a mouse, five stars on the cover's foot give it from here
+ * (beside the link, not inside it). Under a mouse, the ✓ after the title marks
+ * the book read, or not read (see TileTitle). done: read, as the tile shows it.
  */
 const BookTile = memo(function BookTile({
   book, showTitle, showAuthor, showSeries, showRating, rating, done, inSeries = false, batch, selected, away, onPick, onRate, onFinish,
@@ -723,7 +723,7 @@ const BookTile = memo(function BookTile({
       ${series && html`<span class="tile-series">${series}</span>`}
     </span>`;
   const ids = [book.id];
-  const { link: pickLink, key } = pickHandlers(book.id, ids, onPick);
+  const { link: pickLink, key } = pickHandlers(book.id, ids, onPick, batch);
   // The ✓ after the title marks the book read or not read instead of opening it.
   const link = (event) => {
     if (event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.target.closest('.tile-done.toggle')) {
@@ -733,14 +733,13 @@ const BookTile = memo(function BookTile({
     }
     pickLink(event);
   };
+  const props = tileProps({
+    batch, selected, away, href: `#/book/${encodeURIComponent(book.id)}`, onLink: link, key,
+    onChoose: (event) => onPick(book.id, ids, event.shiftKey),
+  });
   return html`
     <li class="tile-item" data-key=${book.id}>
-      ${batch
-        ? html`<button type="button" class=${`tile ${selected ? 'selected' : ''}`} aria-pressed=${selected}
-            onClick=${(event) => onPick(book.id, ids, event.shiftKey)}>${inner}</button>`
-        : html`<a class=${`tile ${away ? 'away' : ''}`} href=${`#/book/${encodeURIComponent(book.id)}`} onClick=${link} onKeyDown=${key}
-            onPointerDown=${(event) => { if (event.button === 0) prefetchDetails(book.id); }}
-            title=${away ? t('offline.notKept') : undefined}>${inner}</a>`}
+      <a ...${props} onPointerDown=${batch ? undefined : (event) => { if (event.button === 0) prefetchDetails(book.id); }}>${inner}</a>
       ${showRating && !batch && html`
         <${RatingInput} className="tile-rate" value=${rating || null} focusable=${false} onChange=${(value) => onRate(book.id, value)} />`}
     </li>`;
@@ -749,9 +748,9 @@ const BookTile = memo(function BookTile({
 /**
  * Outside selection a tile is a link. Its marker, or a click with Ctrl, Cmd or
  * Shift, chooses it instead of opening it; Space chooses the tile under the
- * keyboard, as it does once choosing has started.
+ * keyboard, and while choosing Enter does too, as on a button.
  */
-function pickHandlers(entryKey, ids, onPick) {
+function pickHandlers(entryKey, ids, onPick, batch) {
   return {
     link(event) {
       if (event.button !== 0 || !(event.target.closest('.tile-check') || event.ctrlKey || event.metaKey || event.shiftKey)) return;
@@ -759,11 +758,36 @@ function pickHandlers(entryKey, ids, onPick) {
       onPick(entryKey, ids, event.shiftKey);
     },
     key(event) {
-      if (event.key !== ' ' || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (!(event.key === ' ' || (batch && event.key === 'Enter')) || event.ctrlKey || event.metaKey || event.altKey) return;
       event.preventDefault();
       onPick(entryKey, ids, event.shiftKey);
     },
   };
+}
+
+/**
+ * What a tile is, as a link (outside selection) or as a toggle button (while
+ * choosing): the same element either way, so that starting or ending the
+ * choosing changes only its attributes. Made again, every cover of the library
+ * went blank for a moment and came back one by one, and with many books the
+ * page stopped long enough for the next click to undo the one before.
+ */
+function tileProps({ batch, selected, away, href, onLink, onChoose, key }) {
+  if (batch) {
+    // The last book unchosen makes it a link again before its click is over: the click must not open it.
+    // The second click of a double click with a mouse (one that clicks twice, a click repeated while the page
+    // was busy) does not undo the first; a finger can tap a book twice in a row to choose it and unchoose it.
+    const choose = (event) => {
+      event.preventDefault();
+      if (event.detail > 1 && (event.pointerType ? event.pointerType === 'mouse' : MOUSE)) return;
+      onChoose(event);
+    };
+    return {
+      class: `tile ${selected ? 'selected' : ''}`, role: 'button', tabindex: '0', 'aria-pressed': String(selected),
+      onClick: choose, onKeyDown: key,
+    };
+  }
+  return { class: `tile ${away ? 'away' : ''}`, href, onClick: onLink, onKeyDown: key, title: away ? t('offline.notKept') : undefined };
 }
 
 /** The worst state among a stack's books, for its badge. */
@@ -802,14 +826,13 @@ const StackTile = memo(function StackTile({ entry, showTitle, showAuthor, showSe
       ${showAuthor && html`<span class="tile-author">${authorsLabel(front.authors)}</span>`}
       ${showSeries && html`<span class="tile-series">${count}</span>`}
     </span>`;
-  const { link, key } = pickHandlers(entry.key, ids, onPick);
+  const { link, key } = pickHandlers(entry.key, ids, onPick, batch);
+  const props = tileProps({
+    batch, selected, away, href: seriesHref(name), onLink: link, key, onChoose: (event) => onPick(entry.key, ids, event.shiftKey),
+  });
   return html`
     <li class="tile-item stack" data-key=${entry.key}>
-      ${batch
-        ? html`<button type="button" class=${`tile ${selected ? 'selected' : ''}`} aria-pressed=${selected}
-            onClick=${(event) => onPick(entry.key, ids, event.shiftKey)}>${inner}</button>`
-        : html`<a class=${`tile ${away ? 'away' : ''}`} href=${seriesHref(name)} onClick=${link} onKeyDown=${key}
-            title=${away ? t('offline.notKept') : undefined}>${inner}</a>`}
+      <a ...${props}>${inner}</a>
     </li>`;
 });
 
