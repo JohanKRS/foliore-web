@@ -23,6 +23,7 @@ final class DataFolder
     private const KNOWN_ENTRIES = [
         '.htaccess', 'index.html', 'web.config', self::PROBE_FILE, 'foliore.sqlite', 'foliore.sqlite-wal',
         'foliore.sqlite-shm', 'foliore.sqlite-journal', 'blobs', 'books', 'originals', 'tmp', 'backups', 'cache', 'sync', 'users',
+        'shares', \Foliore\Dictionary\Dictionaries::FOLDER, \Foliore\Background\Spawn::FAILED_FILE,
     ];
 
     public const HTACCESS = <<<'TXT'

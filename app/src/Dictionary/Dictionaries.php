@@ -28,6 +28,8 @@ final class Dictionaries
         'fil' => ['tl'], 'tl' => ['fil'], 'iw' => ['he'], 'in' => ['id'], 'zh' => ['cmn'], 'cmn' => ['zh'], 'yue' => ['zh'], 'ckb' => ['ku'], 'kmr' => ['ku']];
     /** Leftovers of an interrupted download are deleted after this long. */
     private const LEFTOVER = 3600;
+    /** The folder in the data folder. */
+    public const FOLDER = 'dictionaries';
 
     public function __construct(public readonly string $dir)
     {
@@ -35,7 +37,7 @@ final class Dictionaries
 
     public static function of(App $app): self
     {
-        return new self($app->config()->dataDir() . '/dictionaries');
+        return new self($app->config()->dataDir() . '/' . self::FOLDER);
     }
 
     /**
