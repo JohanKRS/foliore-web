@@ -70,6 +70,10 @@ final class Guard
         self::installed($app);
         $session = self::currentSession($app, $request);
         if ($session === null) {
+            $token = self::deviceToken($request);
+            if ($token !== null && (new Sessions($app->instancePdo()))->deviceWasRevoked($token)) {
+                throw new HttpError(401, 'device_revoked');
+            }
             throw new HttpError(401, 'not_signed_in');
         }
         // A device's token comes in a header, which no other site can make a browser send: it needs no CSRF token.
