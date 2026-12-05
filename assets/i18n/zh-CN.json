@@ -1,4 +1,5 @@
 {
+  "about.anthropic": "可选。使用你自己的 API 密钥补全信息、构思封面。适用 Anthropic 条款。",
   "about.bnf": "通过SRU查询法国国家图书馆（Bibliothèque nationale de France）的元数据，适用Licence Ouverte / Open Licence（Etalab）。",
   "about.contentRights": "封面、简介和图书可能受独立权利保护。此处列出的软件许可证不适用于这些内容。",
   "about.design": "字体与图标",
@@ -7,7 +8,7 @@
   "about.iconsCredit": "Google的Material Icons内嵌在页面样式表中。其他文本使用系统字体。",
   "about.independent": "名称和商标归其各自权利人所有。Foliore独立于这些服务。",
   "about.integrations": "集成服务",
-  "about.integrationsSummary": "OpenAI与Kindle",
+  "about.integrationsSummary": "OpenAI、Anthropic与Kindle",
   "about.internetArchive": "书目记录和封面搜索。使用条款因条目及权利人而异。",
   "about.kindle": "通过你配置的SMTP服务器以电子邮件发送EPUB。Kindle是Amazon的商标；Foliore Web未包含Kindle SDK。",
   "about.libraries": "软件库与许可证",
@@ -22,7 +23,7 @@
   "about.readNotice": "阅读许可证或声明",
   "about.sourceNotice": "源代码与软件库替换",
   "about.terms": "使用条款",
-  "about.termsBody": "免费且开源\nFoliore Web 是依据 GNU 通用公共许可证第 3 版（GPL-3.0）发布的自由软件。没有购买、订阅或图书数量限制。你可以按照该许可证使用、研究、修改和分享 Foliore Web。源代码和许可证全文见 {source}。\n\n不提供担保\n如 GPL-3.0 所述，在适用法律允许的范围内，Foliore Web 按“原样”提供，不附带任何担保。这不免除法律规定的责任，也不限制你的权利。\n\n你的服务器\nFoliore Web 运行在安装它的服务器上，由运营该服务器的人负责访问、更新和备份。本项目不托管也不接收你的书库。\n\n文件与备份\n请在 Foliore Web 之外保留书籍和重要数据的最新副本。删除数据、更换服务器或移除 Foliore Web 前，请检查你的副本。没有密码或恢复密钥，就无法读取服务器上保存的图书。能否恢复取决于仍然可用的文件和版本，并非所有情况下都能恢复。本说明不免除法律规定的责任，也不限制你的权利。\n\n可选服务\nKindle 和 OpenAI API 均为可选，不使用其中任何一项也能使用 Foliore Web。使用某项服务时，适用该服务自己的条款。使用 OpenAI API 密钥发出的请求由 OpenAI 向该密钥所属账号收费。\n\nAI 建议\nAI 建议的简介、信息和封面可能有误，请在保存前检查。网上找到的封面归其权利人所有，请仅在个人书库中使用。\n\n兼容性与更新\n服务器要求见 README。Foliore Web 会尽力维护，但不承诺提供新功能，也不承诺在所有服务器、浏览器和未来的 PHP 版本上运行。\n\n支持\n如需帮助，请在项目代码库中提交 issue。",
+  "about.termsBody": "免费且开源\nFoliore Web 是依据 GNU 通用公共许可证第 3 版（GPL-3.0）发布的自由软件。没有购买、订阅或图书数量限制。你可以按照该许可证使用、研究、修改和分享 Foliore Web。源代码和许可证全文见 {source}。\n\n不提供担保\n如 GPL-3.0 所述，在适用法律允许的范围内，Foliore Web 按“原样”提供，不附带任何担保。这不免除法律规定的责任，也不限制你的权利。\n\n你的服务器\nFoliore Web 运行在安装它的服务器上，由运营该服务器的人负责访问、更新和备份。本项目不托管也不接收你的书库。\n\n文件与备份\n请在 Foliore Web 之外保留书籍和重要数据的最新副本。删除数据、更换服务器或移除 Foliore Web 前，请检查你的副本。没有密码或恢复密钥，就无法读取服务器上保存的图书。能否恢复取决于仍然可用的文件和版本，并非所有情况下都能恢复。本说明不免除法律规定的责任，也不限制你的权利。\n\n可选服务\nKindle、OpenAI API 和 Anthropic API 均为可选，不使用其中任何一项也能使用 Foliore Web。使用某项服务时，适用该服务自己的条款。使用 API 密钥发出的请求由该密钥的提供方向其所属账号收费。\n\nAI 建议\nAI 建议的简介、信息和封面可能有误，请在保存前检查。网上找到的封面归其权利人所有，请仅在个人书库中使用。\n\n兼容性与更新\n服务器要求见 README。Foliore Web 会尽力维护，但不承诺提供新功能，也不承诺在所有服务器、浏览器和未来的 PHP 版本上运行。\n\n支持\n如需帮助，请在项目代码库中提交 issue。",
   "about.thanks": "Foliore依托开放项目、公共目录及其社区。感谢所有创建和维护这些资源的人。",
   "about.website": "网站",
   "accounts.create": "创建账户",
