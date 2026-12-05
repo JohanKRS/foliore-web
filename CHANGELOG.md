@@ -4,6 +4,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Changed
+
+- **On a computer, the bottom strip puts the book being read in the middle.** The version and the Trash moved to the strip's left, and the book's cover now stands right at the page's centre, with Continue reading after it and its progress running on to the strip's right end, whatever the window's width.
+
 ## [0.30.1] - 2026-12-05
 
 ### Fixed
