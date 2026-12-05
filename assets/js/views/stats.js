@@ -10,7 +10,7 @@ import { api } from '../api.js';
 import { errorText, language, t } from '../i18n.js';
 import { authorsLabel, coverUrl, placeholderTone } from '../format.js';
 import { languageName } from '../languages.js';
-import { DAY_MS, dayKey, libraryStats, shiftDay, yearRows } from '../stats-model.js';
+import { DAY_MS, dayKey, leftOn, libraryStats, shiftDay, yearRows } from '../stats-model.js';
 import { Notice } from './common.js';
 import { BottomBar, Ornament, TopChrome, useWide } from './chrome.js';
 import { Cover, backToStats, seriesHref } from './library.js';
@@ -44,6 +44,7 @@ const monthName = (month, style = 'long') => formatter(`m${style}`, (locale) => 
   .format(new Date(Date.UTC(2000, month, 1)));
 const dayLabel = (ms) => formatter('day', (locale) => new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long' })).format(new Date(ms));
 const dayYearLabel = (ms) => formatter('dayYear', (locale) => new Intl.DateTimeFormat(locale, { dateStyle: 'medium' })).format(new Date(ms));
+const leftLabel = (ms, withYear) => formatter(withYear ? 'leftYear' : 'left', (locale) => new Intl.DateTimeFormat(locale, withYear ? { month: 'short', year: 'numeric' } : { month: 'short' })).format(new Date(ms));
 const weekdayLabel = (ms) => formatter('weekday', (locale) => new Intl.DateTimeFormat(locale, { weekday: 'short' })).format(new Date(ms));
 const unit = (value, name) => formatter(`u${name}`, (locale) => new Intl.NumberFormat(locale, { style: 'unit', unit: name, unitDisplay: 'short', maximumFractionDigits: 0 })).format(value);
 
@@ -284,12 +285,13 @@ function Figures({ stats }) {
     { key: 'books', value: stats.total },
     { key: 'read', value: stats.finished },
     { key: 'reading', value: stats.reading.length },
+    stats.abandoned.length > 0 && { key: 'abandoned', value: stats.abandoned.length },
     { key: 'authors', value: stats.authors.length },
     { key: 'series', value: stats.series.length },
-  ];
+  ].filter(Boolean);
   if (stats.time.total > 0) figures.push({ key: 'hours', value: Math.round(stats.time.total / 3600) });
   return html`
-    <dl class="stats-figures">
+    <dl class=${`stats-figures n${figures.length}`}>
       ${figures.map((figure) => html`
         <div class="stats-figure" key=${figure.key}>
           <dt>${t(`stats.figure.${figure.key}`, { count: figure.value })}</dt>
@@ -298,9 +300,10 @@ function Figures({ stats }) {
     </dl>`;
 }
 
-function ReadingNow({ books }) {
+/** A row of covers with how far each was read: the books being read, or those abandoned. */
+function BookRow({ title, className, books, meta }) {
   return html`
-    <${Section} title=${t('stats.readingNow')} className="stats-now">
+    <${Section} title=${title} className=${`stats-now ${className}`}>
       <ul class="stats-now-list">
         ${books.slice(0, 6).map((book) => {
           const percent = Math.floor((book.reading.fraction || 0) * 100);
@@ -312,12 +315,29 @@ function ReadingNow({ books }) {
                 </span>
                 <span class="stats-now-progress" aria-hidden="true"><span style=${{ width: `${percent}%` }}></span></span>
                 <span class="stats-now-title">${book.title}</span>
-                <span class="stats-now-meta">${t('stats.percent', { percent })}</span>
+                <span class="stats-now-meta">${meta(book, percent)}</span>
               </a>
             </li>`;
         })}
       </ul>
     <//>`;
+}
+
+function ReadingNow({ books }) {
+  return html`<${BookRow} title=${t('stats.readingNow')} className="" books=${books} meta=${(book, percent) => t('stats.percent', { percent })} />`;
+}
+
+/** The books abandoned, the last left first: how far each got, and the month it was left (if read here). */
+function Abandoned({ books, now }) {
+  const thisYear = new Date(now).getFullYear();
+  const meta = (book, percent) => {
+    const at = leftOn(book);
+    return [
+      percent > 0 && t('stats.percent', { percent }),
+      at !== null && leftLabel(at, new Date(at).getFullYear() !== thisYear),
+    ].filter(Boolean).join(' · ');
+  };
+  return html`<${BookRow} title=${t('stats.abandoned')} className="stats-abandoned" books=${books} meta=${meta} />`;
 }
 
 /** A stable small number from a text, for each spine's own width and lean. */
@@ -328,7 +348,8 @@ function wobble(text, range) {
 }
 
 function YearShelf({ stats, tone, tip, now, kept }) {
-  const years = [...stats.years.keys()].sort((a, b) => a - b);
+  // The years with a book read, or abandoned.
+  const years = [...new Set([...stats.years.keys(), ...stats.left.keys()])].sort((a, b) => a - b);
   const thisYear = new Date(now).getFullYear();
   if (!years.includes(thisYear) && years.length) years.push(thisYear);
   const [year, setShownYear] = useState(years.includes(kept.year) ? kept.year : years[years.length - 1]);
@@ -337,8 +358,11 @@ function YearShelf({ stats, tone, tip, now, kept }) {
     setShownYear(value);
   };
   const months = stats.years.get(year) || Array.from({ length: 12 }, () => []);
+  // The books abandoned that year lie on the piles of the month they were left, apart from the count.
+  const left = stats.left.get(year) || Array.from({ length: 12 }, () => []);
   const count = months.reduce((sum, month) => sum + month.length, 0);
-  const max = Math.max(3, ...months.map((month) => month.length));
+  const leftCount = left.reduce((sum, month) => sum + month.length, 0);
+  const max = Math.max(3, ...months.map((month, i) => month.length + left[i].length));
   // Spines get thinner when a month holds many books; the shelf is as tall as its tallest pile.
   const spine = Math.max(5, Math.min(14, Math.floor((176 - (max - 1) * 2) / max)));
   const shelf = max * (spine + 2) + 26;
@@ -371,6 +395,7 @@ function YearShelf({ stats, tone, tip, now, kept }) {
         <div class="stats-year-total">
           <strong>${number(count)}</strong>
           <span>${t('stats.booksRead', { count })}</span>
+          ${leftCount > 0 && html`<span class="stats-year-left">${t('stats.abandonedCount', { count: leftCount })}</span>`}
         </div>
         <div class="stats-shelf" role="list" style=${{ '--spine': `${spine}px`, height: `${shelf}px` }}>
           ${months.map((month, i) => {
@@ -379,6 +404,19 @@ function YearShelf({ stats, tone, tip, now, kept }) {
               <div class=${`stats-month ${future ? 'future' : ''} ${year === thisYear && i === new Date(now).getMonth() ? 'current' : ''}`} role="listitem" key=${i}>
                 <span class="stats-pile">
                   ${month.length > 0 && html`<span class="stats-pile-count">${number(month.length)}</span>`}
+                  ${left[i].slice().reverse().map(({ book, at }) => {
+                    const percent = Math.floor((book.reading.fraction || 0) * 100);
+                    const counted = stats.time.perBook.get(book.id);
+                    const lines = [
+                      t('stats.abandonedOn', { date: dayLabel(at) }),
+                      [percent > 0 && t('stats.percent', { percent }), counted && t('stats.readFor', { time: duration(counted.seconds) })].filter(Boolean).join(' · '),
+                    ];
+                    return html`
+                      <a key=${book.id} class="stats-spine abandoned" href=${`#/book/${encodeURIComponent(book.id)}`}
+                        aria-label=${`${book.title}, ${t('stats.abandonedOn', { date: dayLabel(at) })}`}
+                        style=${{ '--tone': tone(book), width: `${70 + wobble(book.id, 24)}%`, marginLeft: `${wobble(book.title, 12) - 6}%` }}
+                        ...${tip.props(html`<${BookTip} book=${book} lines=${lines} />`)}></a>`;
+                  })}
                   ${month.slice().reverse().map(({ book, at }) => {
                     const counted = stats.time.perBook.get(book.id);
                     const lines = [
@@ -1026,7 +1064,8 @@ export function StatsView({ books, banner }) {
       ${ready && list.length > 0 && html`
         <${Figures} stats=${stats} />
         ${stats.reading.length > 0 && html`<${ReadingNow} books=${stats.reading} />`}
-        ${(stats.years.size > 0 || stats.finished > 0) && html`<${YearShelf} stats=${stats} tone=${tone} tip=${tip} now=${now} kept=${kept.current} />`}
+        ${stats.abandoned.length > 0 && html`<${Abandoned} books=${stats.abandoned} now=${now} />`}
+        ${(stats.years.size > 0 || stats.finished > 0 || stats.left.size > 0) && html`<${YearShelf} stats=${stats} tone=${tone} tip=${tip} now=${now} kept=${kept.current} />`}
         ${stats.time.readDays.size > 0 && html`<${Rhythm} stats=${stats} books=${list} tip=${tip} now=${now} wide=${wide} />`}
         ${stats.ratings.count > 0 && html`<${Ratings} stats=${stats} />`}
         <${People} stats=${stats} kept=${kept.current} />

@@ -21,6 +21,7 @@ use Foliore\Http\HttpError;
 use Foliore\Http\Request;
 use Foliore\Http\Response;
 use Foliore\Library\Books;
+use Foliore\Library\Reading;
 use Foliore\Metadata\Languages;
 use Foliore\Metadata\Text;
 use Foliore\Security\Sessions;
@@ -40,8 +41,8 @@ use Foliore\Storage\TempFiles;
 final class Tools
 {
     public const INSTRUCTIONS = 'Foliore is the person\'s private e-book library (EPUB), on their own server. These tools work on one account\'s library: '
-        . 'find books (list_books), read a book\'s details and cover (get_book), change the details (update_book, update_books) and set covers '
-        . '(list_covers, use_cover, set_cover). Write details the way Foliore does: metadata_standard gives the rules and the tags this library uses. '
+        . 'find books (list_books), read a book\'s details and cover (get_book), change the details (update_book, update_books), mark them read, abandoned or unread (set_reading) '
+        . 'and set covers (list_covers, use_cover, set_cover). Write details the way Foliore does: metadata_standard gives the rules and the tags this library uses. '
         . 'Foliore\'s own AI, with the AI key the person added in Foliore\'s Settings (covers are always drawn by OpenAI), can also do it: '
         . 'fill_details researches a book and fills in every field to that standard, generate_covers has Foliore\'s cover designer draw new covers, '
         . 'and find_covers looks for the published covers on the web. Each takes from 30 seconds to a few minutes and uses the person\'s credits, '
@@ -70,6 +71,10 @@ final class Tools
         'description' => 'description', 'tags' => 'tags', 'isbn' => 'isbn',
     ];
     private const MISSING = ['authors', 'description', 'cover', 'tags', 'series', 'language', 'publisher', 'published_date', 'isbn', 'sort_author'];
+    private const READING = ['unread', 'reading', 'read', 'abandoned'];
+
+    /** @var array<string, array<string, mixed>>|null the reading activity of the books list_books read, by id */
+    private ?array $activity = null;
 
     /**
      * @param array{idHash: string, userId: string, csrf: string, token: string, vault: ?string, kind: string} $session
@@ -117,17 +122,18 @@ final class Tools
         $requestNote = 'If the work is still running when this call has to answer, the answer has a request_id for check_request.';
         return [
             ['name' => 'list_books', 'title' => 'List books', 'annotations' => $read,
-                'description' => 'The books in the library (not the Trash), newest first unless sorted otherwise: id, title, authors, series and number, language, tags and which details are filled in. No covers or text.',
+                'description' => 'The books in the library (not the Trash), newest first unless sorted otherwise: id, title, authors, series and number, language, tags, which details are filled in and where the person is with it (reading: unread, reading, read or abandoned). No covers or text.',
                 'inputSchema' => ['type' => 'object', 'properties' => [
                     'query' => ['type' => 'string', 'maxLength' => 200, 'description' => 'Words to look for in titles, subtitles, authors, series, tags and ISBNs (accents and case don\'t matter).'],
                     'series' => ['type' => 'string', 'maxLength' => 500, 'description' => 'Only the books of this series, by its name.'],
                     'missing' => ['type' => 'array', 'items' => ['type' => 'string', 'enum' => self::MISSING], 'description' => 'Only books lacking any of these.'],
+                    'reading' => ['type' => 'string', 'enum' => self::READING, 'description' => 'Only the books unread, being read, read or abandoned (started and left).'],
                     'sort' => ['type' => 'string', 'enum' => ['imported', 'title', 'author', 'series'], 'description' => 'imported (default) is the newest first; series is by series, then number.'],
                     'limit' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 200, 'description' => 'Default 50.'],
                     'offset' => ['type' => 'integer', 'minimum' => 0],
                 ]]],
             ['name' => 'get_book', 'title' => 'Get book', 'annotations' => $read,
-                'description' => 'Every detail of one book (with the person\'s rating, 1 to 5 stars, or null) and a preview of its cover. With include_text_sample, also a passage from the middle of the book, to hear the author\'s voice (for the About text).',
+                'description' => 'Every detail of one book (with the person\'s rating, 1 to 5 stars, or null, and their reading: unread, reading, read or abandoned, how far and when) and a preview of its cover. With include_text_sample, also a passage from the middle of the book, to hear the author\'s voice (for the About text).',
                 'inputSchema' => ['type' => 'object', 'properties' => [
                     'book_id' => $bookId,
                     'include_cover' => ['type' => 'boolean', 'description' => 'Default true.'],
@@ -144,6 +150,12 @@ final class Tools
                     'publisher' => $fields['publisher'], 'tags' => $fields['tags'], 'series_name' => $fields['series_name'],
                     'series_index_start' => ['type' => 'number', 'minimum' => 0, 'maximum' => 9999, 'description' => 'The first book\'s number; the next ones count up by one.'],
                 ], 'required' => ['book_ids']]],
+            ['name' => 'set_reading', 'title' => 'Set reading', 'annotations' => $write,
+                'description' => 'Marks books read, abandoned (started and left: they keep their place, and reading on takes the mark away) or unread (their progress and place go, so they open from the start), as the ✓ after a title in the library does.',
+                'inputSchema' => ['type' => 'object', 'properties' => [
+                    'book_ids' => ['type' => 'array', 'items' => $bookId, 'minItems' => 1, 'maxItems' => 200],
+                    'reading' => ['type' => 'string', 'enum' => ['read', 'abandoned', 'unread']],
+                ], 'required' => ['book_ids', 'reading']]],
             ['name' => 'metadata_standard', 'title' => 'Metadata standard', 'annotations' => $read,
                 'description' => 'How Foliore fills in a book\'s details: the rules its own AI follows (Thema tags, BCP 47 languages, names, series, the About text), in the language this account chose for tags and About, with the tags already used in this library.',
                 'inputSchema' => ['type' => 'object', 'properties' => new \stdClass()]],
@@ -220,6 +232,7 @@ final class Tools
                 'get_book' => $this->getBook($args),
                 'update_book' => $this->updateBook($args),
                 'update_books' => $this->updateBooks($args),
+                'set_reading' => $this->setReading($args),
                 'metadata_standard' => $this->metadataStandard(),
                 'fill_details' => $this->fillDetails($args, $keepalive),
                 'generate_covers' => $this->generateCovers($args, $keepalive),
@@ -250,8 +263,17 @@ final class Tools
         if (!in_array($sort, ['imported', 'title', 'author', 'series'], true)) {
             throw new HttpError(422, 'invalid_field', 'sort must be imported, title, author or series.');
         }
-        $books = array_values(array_filter((new Books($this->app->pdo()))->shelf(true), static function (array $item) use ($words, $series, $missing): bool {
+        $reading = $args['reading'] ?? null;
+        if ($reading !== null && !in_array($reading, self::READING, true)) {
+            throw new HttpError(422, 'invalid_field', 'reading must be one of: ' . implode(', ', self::READING) . '.');
+        }
+        $shelf = (new Books($this->app->pdo()))->shelf(true);
+        $this->activity = $this->readingOf($shelf);
+        $books = array_values(array_filter($shelf, function (array $item) use ($words, $series, $missing, $reading): bool {
             $m = $item['metadata'];
+            if ($reading !== null && Reading::status($this->activity[$item['book']['id']] ?? null) !== $reading) {
+                return false;
+            }
             if ($series !== null && Text::fold((string) $m['seriesName']) !== Text::fold($series)) {
                 return false;
             }
@@ -346,6 +368,24 @@ final class Tools
         }
         $done = $this->data($this->api('POST', 'books/update-batch', ['ids' => array_values($ids), 'patch' => $patch]));
         return self::result(['updated' => (int) $done['updated'], 'books' => array_map(fn (string $id): array => $this->brief($this->reload($id)), array_values(array_unique($ids)))]);
+    }
+
+    private function setReading(array $args): array
+    {
+        $ids = $args['book_ids'] ?? null;
+        if (!is_array($ids) || $ids === [] || count($ids) > 200) {
+            throw new HttpError(422, 'invalid_field', 'book_ids must list 1 to 200 books.');
+        }
+        $status = $args['reading'] ?? null;
+        if (!in_array($status, ['read', 'abandoned', 'unread'], true)) {
+            throw new HttpError(422, 'invalid_field', 'reading must be read, abandoned or unread.');
+        }
+        foreach ($ids as $id) {
+            $this->book(['book_id' => $id]);
+        }
+        $ids = array_values(array_unique($ids));
+        $this->data($this->api('POST', 'reading/status', ['ids' => $ids, 'status' => $status]));
+        return self::result(['books' => array_map(fn (string $id): array => ['id' => $id] + $this->readingDetails($this->reload($id)), $ids)]);
     }
 
     private function metadataStandard(): array
@@ -796,6 +836,52 @@ final class Tools
             'language' => $m['language'],
             'tags' => $m['tags'],
             'missing' => array_values(array_filter(self::MISSING, static fn (string $field): bool => self::lacks($item, $field))),
+            'reading' => Reading::status($this->activityOf($item)),
+        ];
+    }
+
+    /**
+     * The reading activity of the books listed, by id (see Reading::activity).
+     *
+     * @param list<array<string, mixed>> $items
+     * @return array<string, array<string, mixed>>
+     */
+    private function readingOf(array $items): array
+    {
+        $hashes = [];
+        foreach ($items as $item) {
+            $hashes[(string) $item['book']['id']] = (string) $item['book']['originalHashSha256'];
+        }
+        return $this->reading()->activity($hashes);
+    }
+
+    /** @return array<string, mixed>|null */
+    private function activityOf(array $item): ?array
+    {
+        $id = (string) $item['book']['id'];
+        if ($this->activity !== null && array_key_exists($id, $this->activity)) {
+            return $this->activity[$id];
+        }
+        return $this->reading()->activityOf($id, (string) $item['book']['originalHashSha256']);
+    }
+
+    private function reading(): Reading
+    {
+        return new Reading($this->app->pdo(), (string) $this->app->settings()->get('device_id', 'web'), fn (): int => $this->app->nowMillis());
+    }
+
+    /** Where the person is with the book: status, how far (percent) and when, as dates. */
+    private function readingDetails(array $item): array
+    {
+        $activity = $this->activityOf($item);
+        $status = Reading::status($activity);
+        $day = static fn (?int $ms): ?string => $ms !== null && $ms > 0 ? gmdate('Y-m-d', intdiv($ms, 1000)) : null;
+        $fraction = $activity['fraction'] ?? null;
+        return [
+            'status' => $status,
+            'percent' => in_array($status, ['reading', 'abandoned'], true) && is_float($fraction) && $fraction > 0 ? (int) floor($fraction * 100) : null,
+            'last_read_on' => $day($activity['lastReadAt'] ?? null),
+            'read_on' => $status === 'read' ? $day($activity['readOn'] ?? null) : null,
         ];
     }
 
@@ -811,6 +897,7 @@ final class Tools
             'updated_at' => $book['updatedAt'],
             // The person's 1 to 5 stars, or null.
             'rating' => $book['rating'] ?? null,
+            'reading' => $this->readingDetails($item),
         ];
     }
 

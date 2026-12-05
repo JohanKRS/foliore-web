@@ -4,6 +4,14 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-05
+
+### Added
+
+- **Books started and left can be marked Abandoned.** The mark after a book's title on the library now goes round three ways with the mouse: unread, read, abandoned (a dash in a hollow circle, in terracotta), and unread again; the choosing's mark does the same for the books chosen. On the book's page, the Read window offers "Mark as abandoned", and an abandoned book's offers read or unread. An abandoned book keeps the place it was left at but leaves Reading and Continue reading, and Organize › Reading gets "Abandoned". Reading on from a new place takes the mark off, and reaching the end marks it read. Marking a read book abandoned brings back how far it had got before it was marked read.
+- **The statistics count the books abandoned.** Their number joins the figures at the top, a row of them shows how far each got and the month it was left, and on the year's shelf they lie striped on the month they were left, outside the books read and their count.
+- **The MCP connector knows what was read.** list_books and get_book tell each book's reading (unread, reading, read or abandoned, how far and when), list_books finds books by it, and the new set_reading marks books read, abandoned or unread. The conversation about the library knows which books were abandoned, and how far.
+
 ### Fixed
 
 - **Clicking another star changes the rating instead of taking it away.** On a computer the stars under the mouse already show the rating they point at, so a click seemed to do nothing, and a double click, or a click repeated while the page was busy, gave the new rating and took it away at once. The second click of a double click with a mouse no longer undoes the first, and the stars answer a click at once: the star given pops, and a rating taken away goes dark without waiting for the mouse to leave. Only a click of its own on the rating's star takes it away, on a book's page and on the library's covers; a finger can still tap a star twice to give the rating and take it away.

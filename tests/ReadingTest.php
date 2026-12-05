@@ -74,10 +74,10 @@ final class ReadingTest extends TestCase
         $this->assertSame(0.4, $activity['book-1']['fraction']);
         $this->assertSame($now + 5001, $activity['book-1']['lastReadAt'], 'the newest of this progress and the position');
         $reading->merge(ReadingState::of([self::position('book-2', self::locator('a.xhtml'), $now + 9000, 'android-1')]));
-        $this->assertSame(['fraction' => null, 'lastReadAt' => $now + 9000, 'finishedAt' => null, 'readOn' => null], $reading->activity(['book-2' => self::HASH])['book-2']);
+        $this->assertSame(['fraction' => null, 'lastReadAt' => $now + 9000, 'finishedAt' => null, 'readOn' => null, 'abandonedAt' => null], $reading->activity(['book-2' => self::HASH])['book-2']);
         // One book's page reads only its own rows, with the same answer.
         $this->assertSame($activity['book-1'], $reading->activityOf('book-1', self::HASH));
-        $this->assertSame(['fraction' => null, 'lastReadAt' => $now + 9000, 'finishedAt' => null, 'readOn' => null], $reading->activityOf('book-2', self::HASH));
+        $this->assertSame(['fraction' => null, 'lastReadAt' => $now + 9000, 'finishedAt' => null, 'readOn' => null, 'abandonedAt' => null], $reading->activityOf('book-2', self::HASH));
         $this->assertSame(null, $reading->activityOf('book-3', str_repeat('d', 64)), 'another edition');
         $this->assertSame(null, $reading->activityOf('book-4', self::HASH), 'never read');
 
@@ -189,6 +189,59 @@ final class ReadingTest extends TestCase
         $this->assertSame(null, $reading->activityOf('reading', self::HASH));
     }
 
+    public function testABookStartedAndLeftIsAbandoned(): void
+    {
+        $pdo = Database::open($this->temporaryDir() . '/foliore.sqlite');
+        (new Migrator($pdo, dirname(__DIR__) . '/app/migrations'))->migrate();
+        $now = 1_800_000_000_000;
+        $reading = new Reading($pdo, 'web-a', static function () use (&$now): int {
+            return $now;
+        });
+        $of = static fn (string $id): ?array => $reading->activityOf($id, self::HASH);
+
+        // Being read, then abandoned: not read, and it keeps its place, how far it was read and when it was left.
+        $reading->savePosition('left', self::HASH, self::locator('ch3.xhtml', 0.5));
+        $reading->saveProgress('left', self::HASH, 0.34);
+        $left = $now;
+        $now += 86_400_000;
+        $reading->markAbandoned('left', self::HASH);
+        $this->assertSame(['fraction' => 0.34, 'lastReadAt' => $left, 'finishedAt' => null, 'readOn' => null, 'abandonedAt' => $now], $of('left'));
+        $this->assertSame('abandoned', Reading::status($of('left')));
+        $this->assertSame('ch3.xhtml', $reading->position('left', self::HASH)->object('locator')->get('href'));
+        // Opened again at the same place, it stays abandoned; reading on takes the mark away.
+        $this->assertFalse($reading->savePosition('left', self::HASH, self::locator('ch3.xhtml', 0.5)));
+        $this->assertSame('abandoned', Reading::status($of('left')));
+        $this->assertTrue($reading->savePosition('left', self::HASH, self::locator('ch2.xhtml'), $now - 1000));
+        $this->assertSame('abandoned', Reading::status($of('left')), 'a place taken offline before it was marked');
+        $now += 1000;
+        $this->assertTrue($reading->savePosition('left', self::HASH, self::locator('ch4.xhtml')));
+        $this->assertSame(null, $of('left')['abandonedAt']);
+        $this->assertSame('reading', Reading::status($of('left')));
+
+        // The library's mark goes from read to abandoned: how far it had been read comes back.
+        $reading->saveProgress('cycled', self::HASH, 0.6);
+        $reading->markFinished('cycled', self::HASH);
+        $this->assertSame(['read', 1.0], [Reading::status($of('cycled')), $of('cycled')['fraction']]);
+        $reading->markAbandoned('cycled', self::HASH);
+        $this->assertSame(['abandoned', 0.6, null], [Reading::status($of('cycled')), $of('cycled')['fraction'], $of('cycled')['finishedAt']]);
+        $reading->markFinished('cycled', self::HASH);
+        $this->assertSame(['read', null], [Reading::status($of('cycled')), $of('cycled')['abandonedAt']]);
+        $reading->markUnread('cycled');
+        $this->assertSame(null, $of('cycled'));
+        $this->assertSame('unread', Reading::status(null));
+
+        // Never opened here: abandoned at no known point, and still listed.
+        $reading->markFinished('never', self::HASH);
+        $reading->markAbandoned('never', self::HASH);
+        $this->assertSame(['fraction' => 0.0, 'lastReadAt' => 0, 'finishedAt' => null, 'readOn' => null, 'abandonedAt' => $now], $of('never'));
+        $this->assertSame(true, isset($reading->activity(['never' => self::HASH])['never']));
+
+        // Read to the end after all: read, and no longer abandoned.
+        $reading->markAbandoned('end', self::HASH);
+        $reading->saveProgress('end', self::HASH, 1.0);
+        $this->assertSame(['read', null], [Reading::status($of('end')), $of('end')['abandonedAt']]);
+    }
+
     /** The books marked read before the reading's end was kept: only those read here have a date. */
     public function testTheBooksReadBeforeKeepTheirDates(): void
     {
@@ -288,6 +341,16 @@ final class ReadingTest extends TestCase
         $this->assertSame('invalid_field', self::errorCode($this->request($app, 'POST', 'reading/finished', ['ids' => [$id], 'finished' => 'yes'], $cookies, $csrf)));
         $this->assertSame('invalid_field', self::errorCode($this->request($app, 'POST', 'reading/finished', ['ids' => [], 'finished' => true], $cookies, $csrf)));
         $this->assertSame('book_not_found', self::errorCode($this->request($app, 'POST', 'reading/finished', ['ids' => ['nope'], 'finished' => true], $cookies, $csrf)));
+        // Abandoned, from the library's mark or the book's page: it keeps its place.
+        $this->request($app, 'POST', 'reading/position', ['id' => $id, 'locator' => ['href' => 'OEBPS/text/chapter.xhtml', 'progression' => 0.3, 'textOffset' => 0, 'quote' => ''], 'fraction' => 0.3], $cookies, $csrf);
+        $abandoned = self::body($this->request($app, 'POST', 'reading/status', ['ids' => [$id], 'status' => 'abandoned'], $cookies, $csrf))['reading'][$id];
+        $this->assertSame([0.3, null], [$abandoned['fraction'], $abandoned['finishedAt']]);
+        $this->assertTrue($abandoned['abandonedAt'] > 0);
+        $this->assertSame($abandoned['abandonedAt'], self::body($this->request($app, 'GET', 'books', null, $cookies))['books'][0]['reading']['abandonedAt']);
+        $this->assertSame('OEBPS/text/chapter.xhtml', self::body($this->request($app, 'GET', 'reading', null, $cookies, [], '203.0.113.7', ['id' => $id]))['position']['locator']['href']);
+        $this->assertTrue(self::body($this->request($app, 'POST', 'reading/status', ['ids' => [$id], 'status' => 'read'], $cookies, $csrf))['reading'][$id]['finishedAt'] > 0);
+        $this->assertSame([$id => null], self::body($this->request($app, 'POST', 'reading/status', ['ids' => [$id], 'status' => 'unread'], $cookies, $csrf))['reading']);
+        $this->assertSame('invalid_field', self::errorCode($this->request($app, 'POST', 'reading/status', ['ids' => [$id], 'status' => 'finished'], $cookies, $csrf)));
 
         // The reader opens the prepared EPUB without counting it as an export.
         $open = self::body($this->request($app, 'POST', 'books/open', ['id' => $id], $cookies, $csrf));

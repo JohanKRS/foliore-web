@@ -17,7 +17,7 @@ import { KindleBatchDialog, KindleProgress, KindleResult, kindleFailure } from '
 import { PublicDomainLinks } from './public-domain.js';
 import { SHARE_MAX_BOOKS, ShareFlow } from './share.js';
 import { pageReady } from '../transition.js';
-import { FINISHED, isFinished, isReread, markFinished, prefetchDetails, rateBooks } from '../books.js';
+import { FINISHED, NEXT_READ_STATE, isAbandoned, isFinished, isReread, markReading, prefetchDetails, rateBooks, readState } from '../books.js';
 import { RatingInput, RatingStars } from './rating.js';
 import { dialogOpen, shortcut, typing, usingKeyboard } from '../keys.js';
 
@@ -25,7 +25,7 @@ import { dialogOpen, shortcut, typing, usingKeyboard } from '../keys.js';
 const STORE = 'foliore.library';
 const SERIES = ['all', 'with', 'without'];
 // Where the person is with each book: not opened yet, being read, read.
-const READING = ['all', 'unread', 'reading', 'read'];
+const READING = ['all', 'unread', 'reading', 'read', 'abandoned'];
 const SORTS = ['importedNewest', 'recentlyRead', 'titleAsc', 'titleDesc', 'authorAsc', 'authorDesc', 'yearDesc', 'yearAsc', 'ratingDesc', 'ratingAsc', 'series'];
 // How big the grid is. A phone (a screen whose short side is under 600 px,
 // held either way) has a fixed width, so it picks books per row: Auto (columns
@@ -200,17 +200,18 @@ function matchesSeries(book, series) {
   return true;
 }
 
-/** A book opened and not at its end, or read and opened again since. */
+/** A book opened and not at its end, or read and opened again since; not one abandoned. */
 function beingRead(book) {
   return Boolean(book.reading && book.reading.lastReadAt && !(book.reading.fraction >= FINISHED)
-    && (!isFinished(book) || isReread(book)));
+    && (!isFinished(book) || isReread(book)) && !isAbandoned(book));
 }
 
 /** A book read again is both being read and read, as its tile shows. */
 function matchesReading(book, reading) {
   if (reading === 'read') return isFinished(book);
   if (reading === 'reading') return beingRead(book);
-  if (reading === 'unread') return !isFinished(book) && !beingRead(book);
+  if (reading === 'abandoned') return isAbandoned(book);
+  if (reading === 'unread') return !isFinished(book) && !beingRead(book) && !isAbandoned(book);
   return true;
 }
 
@@ -509,10 +510,11 @@ export function booksBeingRead(books) {
 
 /**
  * The share of the book read here, as a whole percent; 0 hides the bar, as in
- * the app. A book read has its ✓ instead, until it is opened again.
+ * the app. A book read has its ✓ instead, until it is opened again, and one
+ * abandoned its own mark.
  */
 const readPercent = (book) => {
-  if (isFinished(book) && !isReread(book)) return 0;
+  if (isFinished(book) && !isReread(book) || isAbandoned(book)) return 0;
   return typeof book.reading?.fraction === 'number' ? Math.min(100, Math.max(0, Math.floor(book.reading.fraction * 100))) : 0;
 };
 
@@ -649,19 +651,28 @@ function observeTile(title, onFit) {
 }
 
 /**
- * The title, and a ✓ in a full circle right after its last word when the book
- * is read. A title that does not fit in two lines with its ✓ is shortened to
- * end in "…", with the ✓ right after it (see titleFit); the full title stays
- * under it, hidden, to be measured again as the tile's width changes.
- * With toggle (under a mouse), the ✓ marks the book read or not read: a book
- * not read has it too, hollow and showing only under the mouse, in the same
- * place, so that the title does not move when it shows or when it is clicked.
- * While books are being chosen it stays in place but does nothing.
+ * The title, and right after its last word a ✓ in a full circle when the book
+ * is read, or a dash in a hollow one when it was abandoned (state: 'read',
+ * 'abandoned' or 'unread'). A title that does not fit in two lines with its
+ * mark is shortened to end in "…", with the mark right after it (see
+ * titleFit); the full title stays under it, hidden, to be measured again as
+ * the tile's width changes.
+ * With toggle (under a mouse), the mark changes the book's state, a click at a
+ * time: not read, read, abandoned, not read. A book not read has it too, a
+ * hollow ✓ showing only under the mouse, in the same place, so that the title
+ * does not move when it shows or when it is clicked. While books are being
+ * chosen it stays in place but does nothing.
  */
-function TileTitle({ text, done, toggle = false, choosing = false }) {
+const MARKS = {
+  read: { icon: 'icon-done', label: 'book.markAbandoned', said: 'book.finished' },
+  abandoned: { icon: 'icon-abandoned abandoned', label: 'book.markUnread', said: 'book.abandoned' },
+  unread: { icon: 'icon-done-outline unread', label: 'book.markRead', said: null },
+};
+
+function TileTitle({ text, state = 'unread', toggle = false, choosing = false }) {
   const ref = useRef(null);
   const [fit, setFit] = useState(null);
-  const marked = done || toggle;
+  const marked = state !== 'unread' || toggle;
   useLayoutEffect(() => {
     const title = ref.current;
     if (!marked || !title) return undefined;
@@ -671,14 +682,15 @@ function TileTitle({ text, done, toggle = false, choosing = false }) {
   if (!marked) return html`<span class="tile-title">${text}</span>`;
   const title = String(text || '').trim();
   const at = title.lastIndexOf(' ');
-  const label = toggle && !choosing ? t(done ? 'book.markUnread' : 'book.markRead') : undefined;
-  const mark = html`<span class=${`icon ${done ? 'icon-done' : 'icon-done-outline unread'} tile-done ${toggle ? 'toggle' : ''}`}
+  const kind = MARKS[state] || MARKS.unread;
+  const label = toggle && !choosing ? t(kind.label) : undefined;
+  const mark = html`<span class=${`icon ${kind.icon} tile-done ${toggle ? 'toggle' : ''}`}
     aria-hidden="true" title=${label}></span>`;
   return html`
     <span ref=${ref} class=${`tile-title marked ${fit !== null ? 'fitted' : ''}`}>
       <span class="tile-title-full">${at > 0 ? title.slice(0, at + 1) : ''}<span class="tile-title-end">${at > 0 ? title.slice(at + 1) : title}${mark}</span></span>
       ${fit !== null && html`<span class="tile-title-fit" aria-hidden="true">${fit}<span class="tile-title-end">…${mark}</span></span>`}
-      ${done && html`<span class="visually-hidden">${t('book.finished')}</span>`}
+      ${kind.said && html`<span class="visually-hidden">${t(kind.said)}</span>`}
     </span>`;
 }
 
@@ -689,11 +701,12 @@ function TileTitle({ text, done, toggle = false, choosing = false }) {
  * toggle button, the same element (see tileProps), and the marker shows whether
  * it is chosen. With Show › Rating, its rating is at the end of the author's
  * line and, under a mouse, five stars on the cover's foot give it from here
- * (beside the link, not inside it). Under a mouse, the ✓ after the title marks
- * the book read, or not read (see TileTitle). done: read, as the tile shows it.
+ * (beside the link, not inside it). Under a mouse, the mark after the title
+ * changes the book's state: read, abandoned, not read (see TileTitle). state:
+ * as the tile shows it.
  */
 const BookTile = memo(function BookTile({
-  book, showTitle, showAuthor, showSeries, showRating, rating, done, inSeries = false, batch, selected, away, onPick, onRate, onFinish,
+  book, showTitle, showAuthor, showSeries, showRating, rating, state, inSeries = false, batch, selected, away, onPick, onRate, onFinish,
 }) {
   const badge = gridBadge(book);
   const percent = readPercent(book);
@@ -714,7 +727,7 @@ const BookTile = memo(function BookTile({
       <span class="tile-check" aria-hidden="true" title=${batch ? undefined : t('library.selectBook')}></span>
     </span>
     <span class=${`tile-text ${showText ? '' : 'bare'}`}>
-      ${showTitle && html`<${TileTitle} text=${book.title} done=${done} toggle=${MOUSE} choosing=${batch} />`}
+      ${showTitle && html`<${TileTitle} text=${book.title} state=${state} toggle=${MOUSE} choosing=${batch} />`}
       ${stars
         ? html`<span class="tile-author-row">
             <span class="tile-author">${showAuthor ? authorsLabel(book.authors) : ''}</span>${stars}
@@ -724,11 +737,11 @@ const BookTile = memo(function BookTile({
     </span>`;
   const ids = [book.id];
   const { link: pickLink, key } = pickHandlers(book.id, ids, onPick, batch);
-  // The ✓ after the title marks the book read or not read instead of opening it.
+  // The mark after the title changes the book's state instead of opening it.
   const link = (event) => {
     if (event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.target.closest('.tile-done.toggle')) {
       event.preventDefault();
-      onFinish(book.id, !done);
+      onFinish(book.id, NEXT_READ_STATE[state] || 'read');
       return;
     }
     pickLink(event);
@@ -822,7 +835,7 @@ const StackTile = memo(function StackTile({ entry, showTitle, showAuthor, showSe
       </span>
     </span>
     <span class=${`tile-text ${showText ? '' : 'bare'}`}>
-      ${showTitle && html`<${TileTitle} text=${name} done=${books.every(isFinished)} />`}
+      ${showTitle && html`<${TileTitle} text=${name} state=${books.every(isFinished) ? 'read' : 'unread'} />`}
       ${showAuthor && html`<span class="tile-author">${authorsLabel(front.authors)}</span>`}
       ${showSeries && html`<span class="tile-series">${count}</span>`}
     </span>`;
@@ -840,7 +853,7 @@ const StackTile = memo(function StackTile({ entry, showTitle, showAuthor, showSe
  * One choice of the library's look. pairs: the values in pairs that keep to
  * one row (an order and its reverse), the rows filled with as many as fit.
  */
-function Choices({ name, legend, values, labelKey, value, onChange, pairs = false, children = null }) {
+function Choices({ name, legend, values, labelKey, value, onChange, pairs = false, className = '', children = null }) {
   const chip = (option) => html`
     <label key=${option} class=${option === value ? 'selected' : ''}>
       <input type="radio" name=${name} checked=${option === value} onChange=${() => onChange(option)} />
@@ -851,7 +864,7 @@ function Choices({ name, legend, values, labelKey, value, onChange, pairs = fals
   return html`
     <fieldset class="option-group">
       <legend>${legend}</legend>
-      <div class="option-chips">
+      <div class=${`option-chips ${className}`}>
         ${pairs ? groups.map((group) => html`<span key=${group[0]} class="chip-pair">${group.map(chip)}</span>`) : values.map(chip)}
       </div>
       ${children}
@@ -887,7 +900,7 @@ function OrganizeMenu({ options, onChange, wide }) {
   const set = (name) => (value) => onChange({ ...options, [name]: value });
 
   const choices = open && html`
-    <${Choices} name="reading" legend=${t('organize.reading')} values=${READING} value=${options.reading}
+    <${Choices} name="reading" legend=${t('organize.reading')} values=${READING} value=${options.reading} className="reading-chips"
       labelKey=${(value) => t(`readingFilter.${value}`)} onChange=${set('reading')} />
     <${Choices} name="series" legend=${t('organize.series')} values=${SERIES} value=${options.series}
       labelKey=${(value) => t(`seriesFilter.${value}`)} onChange=${set('series')}>
@@ -1004,15 +1017,16 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
     }
   }, []);
   /**
-   * Marks one book read, or not read (its progress and place go), from the ✓
-   * after its title. It stays in the grid, as books marked while choosing do,
-   * even if the reading filter would now leave it out.
+   * Marks one book read, abandoned (it keeps its place) or not read (its
+   * progress and place go), from the mark after its title. It stays in the
+   * grid, as books marked while choosing do, even if the reading filter would
+   * now leave it out.
    */
-  const finish = useCallback(async (id, finished) => {
+  const finish = useCallback(async (id, status) => {
     setHeld((current) => new Set([...(current || []), id]));
-    setMarked((current) => new Map(current).set(id, finished));
+    setMarked((current) => new Map(current).set(id, status));
     try {
-      await markFinished([id], finished);
+      await markReading([id], status);
       await reload.current();
     } catch (failure) {
       setNotice({ tone: 'danger', text: errorText(failure) });
@@ -1392,16 +1406,17 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
   }
 
   /**
-   * Marks the books chosen read, or not read (their progress and place go: they
-   * open from the start). The choosing goes on, so that they can be marked back.
+   * Marks the books chosen read, abandoned or not read (their progress and
+   * place go: they open from the start). The choosing goes on, so that they can
+   * be marked again.
    */
-  async function finishSelected(finished) {
+  async function finishSelected(status) {
     setNotice(null);
     setMarking(true);
     const shown = new Set(visible.map((book) => book.id));
     setHeld((current) => new Set([...(current || []), ...selectedIds.filter((id) => shown.has(id))]));
     try {
-      await markFinished(selectedIds, finished);
+      await markReading(selectedIds, status);
       await onReload();
     } catch (failure) {
       setNotice({ tone: 'danger', text: errorText(failure) });
@@ -1482,9 +1497,15 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
   // While books are being chosen the header counts them and the bars hold what to do with them (see TopChrome).
   const none = selected.size === 0;
   const working = Boolean(kindle && kindle.progress) || Boolean(sharing) || marking;
-  // Read, or Not read when every book chosen is read already.
+  // Read; Abandoned when every book chosen is read already; Not read when every one is abandoned: the mark's turns.
   const byId = useMemo(() => new Map((books || []).map((book) => [book.id, book])), [books]);
-  const allRead = !none && selectedIds.every((id) => isFinished(byId.get(id)));
+  const states = new Set(selectedIds.map((id) => readState(byId.get(id))));
+  const nextState = !none && states.size === 1 ? NEXT_READ_STATE[[...states][0]] : 'read';
+  const nextAction = {
+    read: { icon: 'done-outline', label: 'book.finished' },
+    abandoned: { icon: 'abandoned', label: 'book.abandoned' },
+    unread: { icon: 'remove-done', label: 'book.unfinished' },
+  }[nextState];
   const selection = batch && {
     label: t('library.selectBooks'),
     title: none ? t('library.selectBooks') : t('batch.selected', { count: selected.size }),
@@ -1500,8 +1521,8 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
       { icon: 'mail', label: t('kindle.button'), disabled: none || working, onClick: sendSelected },
       { icon: 'share', label: t('share.button'), disabled: none || working, onClick: shareSelected },
       {
-        icon: allRead ? 'remove-done' : 'done-outline', label: t(allRead ? 'book.unfinished' : 'book.finished'),
-        disabled: none || working, onClick: () => finishSelected(!allRead),
+        icon: nextAction.icon, label: t(nextAction.label),
+        disabled: none || working, onClick: () => finishSelected(nextState),
       },
       { icon: 'delete', label: t('action.delete'), danger: true, disabled: none || working, onClick: trashSelected },
     ],
@@ -1558,7 +1579,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
                   <${BookTile} key=${entry.key} book=${entry.book} showTitle=${options.showTitle} showAuthor=${options.showAuthor}
                     showSeries=${options.showSeries} showRating=${options.showRating}
                     rating=${rated.has(entry.book.id) ? rated.get(entry.book.id) : entry.book.rating ?? null}
-                    done=${marked.has(entry.book.id) ? marked.get(entry.book.id) : isFinished(entry.book)}
+                    state=${marked.has(entry.book.id) ? marked.get(entry.book.id) : readState(entry.book)}
                     inSeries=${!shelf} batch=${batch} selected=${selected.has(entry.book.id)}
                     away=${kept !== null && !kept.has(entry.book.id)} onPick=${pick} onRate=${rate} onFinish=${finish} />`
                 : html`

@@ -154,14 +154,28 @@ export function isReread(book) {
   return isFinished(book) && reading.lastReadAt > reading.finishedAt && !(reading.fraction >= FINISHED);
 }
 
+/** Whether the book is marked abandoned: started and left. It keeps its place, and reading on takes the mark away. */
+export function isAbandoned(book) {
+  return Boolean(book && book.reading && book.reading.abandonedAt);
+}
+
+/** Where the mark after a book's title stands: 'read', 'abandoned' or 'unread'. */
+export function readState(book) {
+  if (isAbandoned(book)) return 'abandoned';
+  return isFinished(book) ? 'read' : 'unread';
+}
+
+/** The mark's next state, as it is clicked: not read, read, abandoned, and not read again. */
+export const NEXT_READ_STATE = { unread: 'read', read: 'abandoned', abandoned: 'unread' };
+
 /**
- * Marks books read or not read (POST reading/finished): { reading } by id.
- * Not read, a book opens from its start, here too.
+ * Marks books read, abandoned or unread (POST reading/status): { reading } by id.
+ * Not read, a book opens from its start, here too; abandoned, it keeps its place.
  */
-export async function markFinished(ids, finished) {
-  const result = await api('reading/finished', { ids, finished });
+export async function markReading(ids, status) {
+  const result = await api('reading/status', { ids, status });
   const reading = result.reading || {};
-  if (!finished) forgetPlaces(keptFor(), ids);
+  if (status === 'unread') forgetPlaces(keptFor(), ids);
   for (const id of ids) keepReading(id, reading[id] || null);
   return reading;
 }

@@ -1,5 +1,6 @@
 // Read, on a book's page, and the day the reading of a book read ended. On a book not read, Read
-// marks it read; on one read, it opens the day, to give or take away, and Mark as unread.
+// marks it read; on one read, it opens the day, to give or take away, Mark as abandoned and Mark as
+// unread; on one abandoned (started and left), Mark as read and Mark as unread.
 
 import { html, useEffect, useRef, useState } from '../lib.js';
 import { language, t } from '../i18n.js';
@@ -27,18 +28,23 @@ export function shortDay(ms) {
 }
 
 /**
- * Read, in one of three places: "toggle" beside the title on a phone or a tablet, the day under it;
- * "header" among a computer's header icons; "line" under the stars on a computer, a book read only,
- * saying the day. Each opens the same day, under it (above it for the line).
+ * Read, or Abandoned, in one of three places: "toggle" beside the title on a phone or a tablet, the
+ * day under it; "header" among a computer's header icons; "line" under the stars on a computer, a
+ * book read or abandoned only, saying the day. state: 'read', 'abandoned' or 'unread'. On a book
+ * not read it marks it read (onMark); on one read it opens the day, under it (above it for the
+ * line), with Mark as abandoned and Mark as unread; on one abandoned, Mark as read and Mark as
+ * unread. leftOn: when a book abandoned was last read, its day.
  */
-export function ReadMark({ variant, finished, value, disabled = false, onToggle, onChange }) {
+export function ReadMark({ variant, state, value, leftOn = null, disabled = false, onMark, onChange }) {
   const [open, setOpen] = useState(false);
   const [day, setDay] = useState('');
   const box = useRef(null);
+  const read = state === 'read';
+  const abandoned = state === 'abandoned';
 
   useEffect(() => {
-    if (!finished) setOpen(false);
-  }, [finished]);
+    setOpen(false);
+  }, [state]);
 
   // A tap or click anywhere else closes it, as the account menu does.
   useEffect(() => {
@@ -56,8 +62,8 @@ export function ReadMark({ variant, finished, value, disabled = false, onToggle,
   }, [open]);
 
   const press = () => {
-    if (!finished) {
-      onToggle();
+    if (state === 'unread') {
+      onMark('read');
     } else if (open) {
       setOpen(false);
     } else {
@@ -74,9 +80,9 @@ export function ReadMark({ variant, finished, value, disabled = false, onToggle,
     const same = next === null ? value === null : value !== null && dayOf(next) === dayOf(value);
     if (!same) onChange(next);
   };
-  const unread = () => {
+  const mark = (status) => {
     close();
-    onToggle();
+    onMark(status);
   };
   // Esc closes the day before it leaves the page.
   const key = (event) => {
@@ -86,28 +92,37 @@ export function ReadMark({ variant, finished, value, disabled = false, onToggle,
     close();
   };
 
-  const said = finished ? (value ? t('book.readOn', { date: longDay(value) }) : t('book.finished')) : t('book.markRead');
-  const icon = html`<span class=${`icon icon-${finished ? 'done' : 'done-outline'}`} aria-hidden="true"></span>`;
-  const menu = finished ? { 'aria-expanded': open, 'aria-haspopup': 'dialog' } : {};
+  const left = abandoned && leftOn > 0 ? leftOn : null;
+  const said = read ? (value ? t('book.readOn', { date: longDay(value) }) : t('book.finished'))
+    : abandoned ? (left ? t('book.abandonedOn', { date: longDay(left) }) : t('book.abandoned'))
+      : t('book.markRead');
+  const icon = html`<span class=${`icon icon-${read ? 'done' : abandoned ? 'abandoned' : 'done-outline'}`} aria-hidden="true"></span>`;
+  const menu = state !== 'unread' ? { 'aria-expanded': open, 'aria-haspopup': 'dialog' } : {};
+  const pressed = state !== 'unread';
   const trigger = variant === 'header'
     ? html`
-      <button type="button" class="chrome-button" aria-label=${said} title=${said} aria-pressed=${finished}
+      <button type="button" class=${`chrome-button ${abandoned ? 'abandoned' : ''}`} aria-label=${said} title=${said} aria-pressed=${pressed}
         disabled=${disabled} onClick=${press} ...${menu}>${icon}</button>`
     : variant === 'toggle'
       ? html`
-        <button type="button" class="done-toggle" aria-pressed=${finished} title=${said}
+        <button type="button" class=${`done-toggle ${abandoned ? 'abandoned' : ''}`} aria-pressed=${pressed} title=${said}
           disabled=${disabled} onClick=${press} ...${menu}>
-          ${icon}<span class="done-toggle-label">${t('book.finished')}</span>
+          ${icon}<span class="done-toggle-label">${t(abandoned ? 'book.abandoned' : 'book.finished')}</span>
         </button>`
       : html`
-        <button type="button" class="read-on-button" disabled=${disabled} onClick=${press} ...${menu}>
+        <button type="button" class=${`read-on-button ${abandoned ? 'abandoned' : ''}`} disabled=${disabled} onClick=${press} ...${menu}>
           ${icon}${said}
         </button>`;
+  const choice = (status, iconName, label) => html`
+    <button type="button" class="read-on-unread" onClick=${() => mark(status)}>
+      <span class=${`icon icon-${iconName}`} aria-hidden="true"></span>${t(label)}
+    </button>`;
+  const shortLeft = left && shortDay(left);
 
   return html`
     <div class=${`read-mark ${variant}`} ref=${box} onKeyDown=${key}>
       ${trigger}
-      ${open && html`
+      ${open && read && html`
         <form class="read-on-popup" onSubmit=${(event) => { event.preventDefault(); if (day) save(noonOf(day)); }}>
           <input type="date" value=${day} max=${dayOf(Date.now())} aria-label=${t('book.readOnField')}
             onInput=${(event) => setDay(event.currentTarget.value)} />
@@ -115,10 +130,15 @@ export function ReadMark({ variant, finished, value, disabled = false, onToggle,
             <button type="button" class="button quiet" onClick=${() => save(null)}>${t('book.noDate')}</button>
             <button type="submit" class="button primary" disabled=${!day}>${t('action.save')}</button>
           </div>
-          <button type="button" class="read-on-unread" onClick=${unread}>
-            <span class="icon icon-remove-done" aria-hidden="true"></span>${t('book.markUnread')}
-          </button>
+          ${choice('abandoned', 'abandoned', 'book.markAbandoned')}
+          ${choice('unread', 'remove-done', 'book.markUnread')}
         </form>`}
+      ${open && abandoned && html`
+        <div class="read-on-popup choices" role="dialog" aria-label=${said}>
+          ${choice('read', 'done', 'book.markRead')}
+          ${choice('unread', 'remove-done', 'book.markUnread')}
+        </div>`}
     </div>
-    ${variant === 'toggle' && finished && value && html`<span class="read-on-day">${shortDay(value)}</span>`}`;
+    ${variant === 'toggle' && read && value && html`<span class="read-on-day">${shortDay(value)}</span>`}
+    ${variant === 'toggle' && shortLeft && html`<span class="read-on-day abandoned">${shortLeft}</span>`}`;
 }
