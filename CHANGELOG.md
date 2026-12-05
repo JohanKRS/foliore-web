@@ -4,6 +4,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Fixed
+
+- **Choosing books no longer makes the library flash, and a click chooses a book once.** On a computer, choosing the first book or unchoosing the last made every book of the library over again: all the covers went blank for a moment and came back one by one, and with many books the page stopped long enough for the next click to land on it, so a book could be chosen and unchosen at once. The books now stay as they are and only change how they work, and the second click of a double click with a mouse no longer undoes the first (a finger can still tap a book twice to choose it and unchoose it).
+
 ## [0.25.0] - 2026-12-05
 
 ### Changed
