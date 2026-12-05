@@ -200,6 +200,7 @@
   "ai.qualityLow": "Low",
   "ai.qualityMedium": "Medium",
   "ai.regenerate": "Generate new ones",
+  "ai.queueCovers": "Add to queue",
   "ai.regeneratePreview": "Generate new preview",
   "ai.researching": "Researching the book on the web…",
   "ai.sourceAi": "AI",

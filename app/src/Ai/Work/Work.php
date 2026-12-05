@@ -32,6 +32,12 @@ abstract class Work
     public const UNMET = 'unmet';
     /** Items of these types run this many at a time; one at a time of any other. */
     protected const AT_ONCE = ['draw' => 2, 'research' => 2, 'plan' => 2, 'fill' => 2];
+    /**
+     * Items of these types are taken before the others that can be done:
+     * the short steps of covers asked for while others are drawn (a queue),
+     * so the next ones start as soon as a process is free.
+     */
+    protected const FIRST = [];
     /** The longest message, and the images that go with one. */
     public const MAX_TEXT = 4000;
     /** A pasted image as the page shows it in the conversation: a small JPEG. */
@@ -127,7 +133,8 @@ abstract class Work
     {
         for ($changed = true; $changed;) {
             $changed = false;
-            foreach ($state['work'] as $index => $item) {
+            foreach ($this->order($state) as $index) {
+                $item = $state['work'][$index];
                 if ($item['state'] !== 'pending') {
                     continue;
                 }
@@ -146,6 +153,21 @@ abstract class Work
             }
         }
         return [$this->settle($state), null];
+    }
+
+    /** @return list<int> the items in the order they are taken: those of the types in FIRST, then the others, each as they came. */
+    private function order(array $state): array
+    {
+        $first = [];
+        $then = [];
+        foreach ($state['work'] as $index => $item) {
+            if (in_array($item['type'], static::FIRST, true)) {
+                $first[] = $index;
+            } else {
+                $then[] = $index;
+            }
+        }
+        return [...$first, ...$then];
     }
 
     /** How many items could be done now, with the ones under way: how many processes the work can use. */

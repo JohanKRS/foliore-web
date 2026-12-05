@@ -13,10 +13,12 @@ use Foliore\Http\HttpError;
  * set and plans it as a whole; then each set's first cover is drawn, and
  * every other cover of the set from that first one. A message is answered,
  * and what it asks for is drawn as new sets, or as some covers again in
- * their set. The first book is the model of every set.
+ * their set. The first book is the model of every set. Sets asked for while
+ * others are under way wait in line after them, from the same research.
  */
 final class SeriesWork extends Work
 {
+    protected const FIRST = ['research', 'themes', 'plan'];
     /** The longest prompt kept with a cover; one is a few thousand characters. */
     private const MAX_SENT = 40000;
     /** 2: the list's pile is the books of one set, no longer the first book of each set. */
@@ -54,7 +56,8 @@ final class SeriesWork extends Work
         if ($action === 'stop') {
             return $this->stop($state);
         }
-        if ($action !== 'ask' && self::active($state) !== []) {
+        // New sets wait in line after the work under way; a message steers it.
+        if (!in_array($action, ['ask', 'generate'], true) && self::active($state) !== []) {
             throw new HttpError(409, 'ai_busy', 'The AI is still at work in this conversation.');
         }
         $first = $state['books'][0]['id'];
@@ -173,9 +176,11 @@ final class SeriesWork extends Work
         }
         $after = [];
         if ($whole !== []) {
+            // A book being researched for sets asked for before is not researched again: these wait for it.
+            $researching = array_column(self::active($state, 'research'), 'id', 'book');
             foreach ($bookIds as $book) {
                 if (!array_key_exists($book, $state['research'])) {
-                    $after[] = $this->add($state, ['type' => 'research', 'book' => $book]);
+                    $after[] = $researching[$book] ?? $this->add($state, ['type' => 'research', 'book' => $book]);
                 }
             }
             $themeless = array_values(array_filter($whole, fn (string $key): bool => self::set($state, $key)['theme'] === null && self::set($state, $key)['changes'] === null));
@@ -533,6 +538,10 @@ final class SeriesWork extends Work
         $types = array_column($active, 'type');
         if (in_array('chat', $types, true)) {
             return 'chat';
+        }
+        // Covers being drawn are what is shown while the sets asked for after them wait or are planned.
+        if (array_filter($active, static fn (array $item): bool => $item['type'] === 'draw' && $item['state'] === 'running') !== []) {
+            return 'drawing';
         }
         if (in_array('research', $types, true)) {
             $research = array_filter($state['work'], static fn (array $item): bool => $item['type'] === 'research' && $item['run'] === $state['run']);
