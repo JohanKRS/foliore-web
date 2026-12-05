@@ -149,9 +149,11 @@ html {
   /* Chrome on Android flashes a blue box over whatever is tapped; books, buttons and tabs show their own state. */
   -webkit-tap-highlight-color: transparent;
   /*
-   * No stretch or bounce at the ends of the page: on phones and tablets it
-   * pulls the header and the bottom bar along with the books, and they should
-   * stay put. Lists that scroll inside the page keep their own.
+   * No stretch or bounce of the browser's at the ends of the page: on phones
+   * and tablets it pulls the header and the bottom bar along with the books,
+   * and they should stay put. The page's content stretches by itself instead,
+   * and a pull down at the top reloads it (assets/js/overscroll.js). Lists
+   * that scroll inside the page keep their own.
    */
   overscroll-behavior-y: none;
 }
@@ -13407,4 +13409,85 @@ html.sheet-open,
 html.sheet-open body {
   overflow: hidden;
   overscroll-behavior: none;
+}
+
+/*
+ * Pull to refresh (assets/js/overscroll.js): a circle comes down from under the
+ * header with the finger, its arc growing; let go once the arrow is whole and
+ * it turns while the page reloads, as in Chrome.
+ */
+.pull-refresh {
+  position: fixed;
+  top: 0;
+  left: calc(50% - 20px);
+  z-index: 19;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), 0 4px 12px rgba(0, 0, 0, 0.14);
+  pointer-events: none;
+  transform: translateY(calc(var(--pull-top, 0px) - 40px + var(--pull-travel, 0px)));
+}
+
+.pull-refresh[hidden] {
+  display: none;
+}
+
+.pull-refresh svg {
+  width: 26px;
+  height: 26px;
+  overflow: visible;
+}
+
+.pull-refresh-turn {
+  opacity: var(--pull-alpha, 1);
+  transform: rotate(var(--pull-turn, 0deg));
+  transform-origin: 12px 12px;
+}
+
+.pull-refresh-arc {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-dasharray: var(--pull-arc, 75) 100;
+}
+
+.pull-refresh-head {
+  fill: currentColor;
+  transform: rotate(var(--pull-head, 180deg));
+  transform-origin: 12px 12px;
+}
+
+.pull-refresh.leaving {
+  opacity: 0;
+  transition: transform 220ms cubic-bezier(0.4, 0, 1, 1), opacity 220ms linear;
+}
+
+.pull-refresh.refreshing {
+  transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.pull-refresh.refreshing .pull-refresh-turn {
+  opacity: 1;
+  animation: pull-refresh-turn 800ms linear infinite;
+}
+
+.pull-refresh.refreshing .pull-refresh-head {
+  display: none;
+}
+
+@keyframes pull-refresh-turn {
+  from { transform: rotate(var(--pull-turn, 0deg)); }
+  to { transform: rotate(calc(var(--pull-turn, 0deg) + 360deg)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pull-refresh.refreshing .pull-refresh-turn {
+    animation: none;
+  }
 }
