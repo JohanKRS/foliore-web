@@ -11,6 +11,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 ### Changed
 
 - **The books abandoned take less room in the statistics.** They are now a short list further down, after the ratings: a small cover, the title, and the author with how far each got and the month it was left, six at first and the rest with "Show all". The row of large covers under Reading now is gone.
+- **Editing several books says plainly what the shared fields do.** The section is now "Edit all at once", and its empty fields say "Change in all" instead of "Each book keeps its own", which read like a value. Where that does not fit on one line, as on most phones, they say "For all". The language field no longer keeps room for a dropdown arrow there, so its hint fits like the others'.
 
 ### Fixed
 

@@ -178,6 +178,49 @@ function FillLine({ id, value, onChange, disabled, children }) {
     </div>`;
 }
 
+// What the empty fields set on every book say: the longer one where it fits the narrowest field (a phone's may not),
+// the same in all.
+const ALL_HINTS = ['edit.forAllHint', 'edit.forAllHintShort'];
+
+/** The fields set on every book at once (Edit with several books). */
+function AllFields({ all, disabled, onChange }) {
+  const box = useRef(null);
+  const [hint, setHint] = useState(0);
+  const fit = () => {
+    const fields = box.current ? [...box.current.querySelectorAll('input')] : [];
+    if (fields.length === 0) return;
+    const style = getComputedStyle(fields[0]);
+    // offsetWidth, as an input's clientWidth leaves out its padding in some browsers and not in others.
+    const edges = ['borderLeftWidth', 'borderRightWidth', 'paddingLeft', 'paddingRight'].reduce((sum, side) => sum + parseFloat(style[side]), 0);
+    const room = Math.min(...fields.map((field) => field.offsetWidth)) - edges;
+    const index = ALL_HINTS.findIndex((key) => textWidth(t(key), style) <= room - 2);
+    setHint(index < 0 ? ALL_HINTS.length - 1 : index);
+  };
+  useLayoutEffect(fit, []);
+  useEffect(() => {
+    if (!box.current || typeof ResizeObserver === 'undefined') return undefined;
+    let width = box.current.clientWidth;
+    const watch = new ResizeObserver(() => {
+      if (!box.current || box.current.clientWidth === width) return;
+      width = box.current.clientWidth;
+      fit();
+    });
+    watch.observe(box.current);
+    return () => watch.disconnect();
+  }, []);
+  return html`
+    <div class="edit-all" ref=${box}>
+      ${ALL.map((spec) => html`
+        <div key=${spec.name} class=${`field ${spec.wide ? 'wide' : ''}`}>
+          <label for=${`edit-all-${spec.name}`}>${t(spec.label, { count: 1 })}</label>
+          <input id=${`edit-all-${spec.name}`} ...${spec.input || {}} value=${all[spec.name]} placeholder=${t(ALL_HINTS[hint])}
+            list=${spec.name === 'language' ? 'edit-all-languages' : undefined} disabled=${disabled}
+            onInput=${(event) => onChange(spec, event.currentTarget.value)} />
+        </div>`)}
+      <${LanguageList} id="edit-all-languages" />
+    </div>`;
+}
+
 /**
  * The Data screen's AI: the books filled in on the server, one request per
  * book (the first of each series before the others, which follow it), from
@@ -732,16 +775,7 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
     <${Card} icon="select-all" className="all-card" title=${t('edit.forAll')} open=${cards.all}
       summary=${ALL.filter((spec) => all[spec.name].trim()).map((spec) => t(spec.label)).join(', ')}
       onToggle=${() => setCards((current) => ({ ...current, all: !current.all }))}>
-      <div class="edit-all">
-        ${ALL.map((spec) => html`
-          <div key=${spec.name} class=${`field ${spec.wide ? 'wide' : ''}`}>
-            <label for=${`edit-all-${spec.name}`}>${t(spec.label, { count: 1 })}</label>
-            <input id=${`edit-all-${spec.name}`} ...${spec.input || {}} value=${all[spec.name]} placeholder=${t('edit.forAllKeep')}
-              list=${spec.name === 'language' ? 'edit-all-languages' : undefined} disabled=${!ready || working}
-              onInput=${(event) => changeAll(spec, event.currentTarget.value)} />
-          </div>`)}
-        <${LanguageList} id="edit-all-languages" />
-      </div>
+      <${AllFields} all=${all} disabled=${!ready || working} onChange=${changeAll} />
     <//>`;
   // The books' details from the open catalogues (Open Library, Internet Archive, BnF): without an AI key, first in Data,
   // where Fill in with AI would be; with one, in the buttons' line.
