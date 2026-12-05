@@ -4,6 +4,8 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-05
+
 ### Changed
 
 - **Back closes the search and the choosing of books first.** On a phone and a tablet, either way up, Back on the library with a search open or books chosen now closes the search, or stops the choosing (the one opened last goes first), and stays on the library, instead of leaving it or, in the installed app, closing the app. A search kept while a book is open closes the same way once Back has brought the library back. A computer is unchanged: Esc does it there.
@@ -13,6 +15,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 ### Fixed
 
 - **The header's titles keep their tails.** On a phone, the bottom of the g in "Configurações" (and of a ç, j, p, q or y in any title of the header) was cut off; the titles are whole now, on a computer too, and a title too long for its line still ends in "…".
+- **The books stretch at the ends again, and a pull down at the top reloads the page.** Since 0.14.0 the header and the bottom bar stay put at the ends of a page on a phone and a tablet, but the books lost their stretch with them, and the browser's pull to refresh went too. Now what is between the bars stretches by itself: pulled past the top or the end of a page it stretches and goes back when let go, and flung into an end it stretches for a moment, more the faster it went, while the header and the bottom bar stay where they are. Pulled down where the page already is at its top, a circle comes down from under the header and, let go once its arrow is whole, the page reloads, as in Chrome; let go before, nothing happens. The page does it by itself, the same way in every browser, in a tab and in the installed app; windows and sheets over the page keep theirs, and with less motion asked for in the system nothing stretches (the reload stays).
 
 ## [0.24.0] - 2026-12-04
 
