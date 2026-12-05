@@ -6333,7 +6333,7 @@ a.tile.away .tile-text {
 .meta-row,
 .info-row {
   display: grid;
-  grid-template-columns: 36px 120px minmax(0, 1fr);
+  grid-template-columns: 36px max(120px, var(--field-names, 0px)) minmax(0, 1fr);
   align-items: center;
 }
 
@@ -6352,8 +6352,8 @@ a.tile.away .tile-text {
   font-size: 14px;
   font-weight: 400;
   line-height: 1.25;
+  /* Never hyphenated: the column is as wide as the longest word among the names (--field-names, set by i18n.js). */
   overflow-wrap: anywhere;
-  hyphens: auto;
 }
 
 .meta-input input {
@@ -9086,11 +9086,11 @@ a.tile.away .tile-text {
 }
 
 .edit-book-grid .meta-row {
-  grid-template-columns: 28px 92px minmax(0, 1fr);
+  grid-template-columns: 28px max(92px, var(--field-names, 0px)) minmax(0, 1fr);
 }
 
 .edit-one .meta-row {
-  grid-template-columns: 36px 120px minmax(0, 1fr);
+  grid-template-columns: 36px max(120px, var(--field-names, 0px)) minmax(0, 1fr);
 }
 
 .edit-book-grid .meta-row:has(textarea) {
@@ -9137,7 +9137,7 @@ a.tile.away .tile-text {
 
   .edit-book-grid .meta-row,
   .edit-one .meta-row {
-    grid-template-columns: 28px 84px minmax(0, 1fr);
+    grid-template-columns: 28px max(84px, var(--field-names, 0px)) minmax(0, 1fr);
   }
 
   .edit-book-head {
@@ -10720,7 +10720,7 @@ a.tile.away .tile-text {
 @media (max-width: 380px) {
   .meta-row,
   .info-row {
-    grid-template-columns: 30px 96px minmax(0, 1fr);
+    grid-template-columns: 30px max(96px, var(--field-names, 0px)) minmax(0, 1fr);
   }
 
   .chrome-title {

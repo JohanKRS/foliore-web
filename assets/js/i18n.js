@@ -51,7 +51,40 @@ export async function loadLanguage(language) {
   current = code;
   plurals = new Intl.PluralRules(code);
   document.documentElement.lang = code;
+  fitFieldNames();
   return code;
+}
+
+// The names of a book's fields (its page, Edit), which stand in a column of their own beside the values.
+const FIELD_NAMES = [
+  'edit.field.title', 'edit.field.subtitle', 'edit.field.authors', 'edit.field.sortAuthor', 'edit.field.series',
+  'edit.field.seriesIndex', 'batch.seriesStart', 'edit.field.language', 'edit.field.publisher', 'edit.field.publishedDate',
+  'edit.field.tags', 'edit.field.isbn', 'edit.aboutLabel', 'book.revision', 'book.fileSize', 'book.importedAt',
+];
+
+/**
+ * A field's name is never hyphenated or cut inside a word: its column is at
+ * least as wide as the longest word among the names, in this language and in
+ * this device's own font (--field-names, which the columns' widths take).
+ * Chinese and Japanese break between any two characters, so only the runs of
+ * other letters count.
+ */
+function fitFieldNames() {
+  if (!document.body) return;
+  const probe = document.createElement('span');
+  probe.className = 'meta-label';
+  probe.style.cssText = 'position: absolute; visibility: hidden; white-space: nowrap; padding: 0';
+  document.body.append(probe);
+  let widest = 0;
+  for (const key of FIELD_NAMES) {
+    for (const word of t(key).match(/[^\s\u3000-\u9fff\uf900-\ufaff\uff00-\uffef]+/g) || []) {
+      probe.textContent = word;
+      widest = Math.max(widest, probe.getBoundingClientRect().width);
+    }
+  }
+  probe.remove();
+  // The name's own room after it (.meta-label's padding), as much again before the value, and a pixel for rounding.
+  document.documentElement.style.setProperty('--field-names', `${Math.ceil(widest) + 17}px`);
 }
 
 export function language() {

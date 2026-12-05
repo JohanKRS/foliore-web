@@ -1,9 +1,9 @@
-Updated on 1 December 2026.
+Updated on 4 December 2026.
 
 Foliore Web is developed by JohanKRS. It is free and open source, under the GPL-3.0 license, with its source code at https://github.com/JohanKRS/foliore-web. It runs on the server where it was installed, and whoever runs that server is responsible for it and for the data kept there. The project does not host or receive your library. Contact: foliore@johankrs.com.
 
 Library on the server
-Books, covers, metadata, reading positions, bookmarks, and settings are kept in this server's data folder. Book files and covers are encrypted with a key that opens only with your password, an open session, or the recovery key. Titles, authors, and other metadata stay readable in the database, for search and sorting. A book is decrypted only when you read, download, or send it. MOBI and AZW3 files are converted to EPUB in your browser before they are sent to the server.
+Books, covers, metadata, reading positions, bookmarks, ratings, the dates you finished books, the time spent reading by hour (for Statistics), and settings are kept in this server's data folder. Book files and covers are encrypted with a key that opens only with your password, an open session, or the recovery key. Titles, authors, and other metadata stay readable in the database, for search and sorting, as do ratings, reading dates, and reading time. A book is decrypted only when you read, download, or send it. MOBI and AZW3 files are converted to EPUB in your browser before they are sent to the server.
 
 Access
 Signing in uses your password and a session cookie, with no third-party cookies. For each signed-in browser, the access dates, the browser, and the IP address are kept; you can see these browsers and sign them out in Settings. Sign-in attempts are recorded with the IP address for 7 days, to slow down password guessing. Display preferences for the library and the reader stay in your browser only.
@@ -14,8 +14,26 @@ The reader opens the book in your browser. External resources and scripts includ
 In this browser
 To open without a connection, the browser keeps Foliore's page and scripts, the last lists of the library, the covers, and the last 20 books you opened, as EPUB files, with where you left them. These copies are not encrypted by Foliore: they are protected like the rest of this browser's data, by your device. A place reached without a connection waits in the browser and goes to the server when the connection is back. Signing out, or another account signing in, deletes all of this from the browser; keeping books can also be turned off in Settings > App.
 
-Search and artificial intelligence
-When you search for metadata or covers, this server sends the search terms, such as title, author, and ISBN, to the services it queries: Open Library, Internet Archive, and the National Library of France (BnF). AI features are optional and use your own OpenAI API key, kept on this server and encrypted with the library key. When you ask for details, cover searches, or new covers, the prompt and the metadata used in the request are sent to OpenAI, and images it finds are downloaded by this server directly from the sites it names. The full content of the book is not sent. Requests are billed by OpenAI to the key's account. Answers may be inaccurate and should be reviewed before you apply them.
+Search
+When you search for metadata or covers, this server sends the search terms, such as title, author, and ISBN, to the services it queries: Open Library, Internet Archive, and the National Library of France (BnF).
+
+Artificial intelligence
+AI features are optional and use your own API keys, from OpenAI and, if you add one, from Anthropic, kept on this server and encrypted with the library key. Requests are billed by each provider to the key's account. Answers may be inaccurate and should be reviewed before you apply them. The AI's conversations are kept on this server, encrypted with the library key, until you delete them.
+
+AI for details and covers
+When you ask for details, cover searches, or new covers, your request, your notes, and the book's metadata are sent to the provider chosen for that use (OpenAI or Anthropic). Filling in details also sends a passage of up to 2,500 characters from the middle of the book, so that the About can follow the author's voice; the whole book is not sent. Covers are always drawn by OpenAI. Images the AI finds are downloaded by this server directly from the sites it names. Images you add as references go with the request and are kept on this server, encrypted, for up to 6 hours.
+
+Conversation about the library
+It sends the provider one short line per book: title, authors, series, year, publisher, language, tags, rating, and how far you read it. A book's About goes only when the AI asks for that book. The text of the books is never sent.
+
+Conversation in the reader
+It goes to OpenAI through this server, with the passage you ask about and the parts of the book the AI looks up, only up to where you have read unless you open it to the whole book. OpenAI is asked not to store it. When you talk by voice, the browser asks to use the microphone; this server starts the call with the key, and then your voice and the AI's go directly between your browser and OpenAI.
+
+Updates
+To show new versions in Settings > Updates, this server asks GitHub (api.github.com) for the list of versions when an administrator checks, and once a day while that option is on. To update, it downloads the version's ZIP from GitHub. These requests carry nothing from the library, and 'updates' => false in config.php turns all of this off.
+
+Connector for assistants (MCP)
+In Settings > MCP connector, you can make a token that lets an assistant, such as Claude, work on your library: find and read the books' details and covers, a passage from the middle of a book when it asks, change details and covers, and use Foliore's AI with your keys. What the assistant reads goes to its provider, under that provider's policy. The token is shown once, and this server keeps only its fingerprint (SHA-256), not the token itself. It works until you make a new one or revoke it, and Settings shows when it was last used.
 
 Account photo
 A photo you choose for your account is kept on this server, without encryption, and is shown to you and, in Settings > Accounts, to the administrators. Only a small square copy is kept, without what else the file carried, such as where the photo was taken. You can remove it in Settings.
@@ -27,7 +45,7 @@ Kindle
 Sending to Kindle transmits the prepared EPUB, the subject, and the sender and recipient addresses to the SMTP server you set up, over an encrypted connection. The SMTP password is kept on this server, encrypted with the library key. Nothing is sent without an action of yours.
 
 Other data
-Foliore Web has no ads or behavior analytics and does not sell personal data. External services and this server's host receive the technical data of the connection, such as the IP address, and apply their own policies. You can delete books, remove the API key, end share links, remove your photo, delete the books kept in a browser, and sign out browsers in Settings.
+Foliore Web has no ads or behavior analytics and does not sell personal data. External services and this server's host receive the technical data of the connection, such as the IP address, and apply their own policies. You can delete books, remove the API keys, delete the AI's conversations, revoke the MCP token, end share links, remove your photo, delete the books kept in a browser, and sign out browsers in Settings.
 
 Changes
 Relevant changes to these data flows will be reflected in this text before they are released.
