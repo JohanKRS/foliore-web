@@ -40,6 +40,7 @@ final class Router
         'POST devices/code' => [DevicesController::class, 'code'],
         'POST devices/code-cancel' => [DevicesController::class, 'cancelCode'],
         'POST devices/sign-out' => [DevicesController::class, 'signOut'],
+        'POST devices/rename' => [DevicesController::class, 'rename'],
         'GET device/library' => [DeviceLibraryController::class, 'library'],
         'GET device/file' => [DeviceLibraryController::class, 'file'],
         'GET dictionaries' => [DictionariesController::class, 'show'],

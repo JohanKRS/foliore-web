@@ -4,6 +4,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Added
+
+- **Each device in Settings › Devices can get a name of its own.** Rename, beside Disconnect, gives it a name of up to 64 characters ("Kindle da sala"), so two Kindles of the same model can be told apart. The device keeps its sign-in and its books. See docs/devices.md.
+
 ## [0.30.1] - 2026-12-05
 
 ### Fixed

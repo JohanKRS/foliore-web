@@ -11753,6 +11753,12 @@ a.tile.away .tile-text {
   flex: none;
 }
 
+.devices-actions {
+  flex: none;
+  display: flex;
+  gap: 8px;
+}
+
 @media (max-width: 480px) {
   .share-link {
     flex-direction: column;
@@ -11768,6 +11774,14 @@ a.tile.away .tile-text {
 
   .shares-list .button {
     margin-left: auto;
+  }
+
+  .devices-actions {
+    margin-left: auto;
+  }
+
+  .devices-actions .button {
+    margin-left: 0;
   }
 }
 

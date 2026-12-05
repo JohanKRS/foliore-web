@@ -87,4 +87,5 @@ site can make a browser send that header.
 - `POST auth/logout` disconnects the device itself.
 
 In Settings, a browser's session uses `GET devices`, `POST devices/code`,
-`POST devices/code-cancel` and `POST devices/sign-out { id }`.
+`POST devices/code-cancel`, `POST devices/rename { id, name }` (the name
+Settings shows, up to 64 characters) and `POST devices/sign-out { id }`.

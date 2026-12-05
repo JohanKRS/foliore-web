@@ -56,8 +56,15 @@ final class DevicesTest extends TestCase
         $this->assertSame([[$device['device']['id'], 'Kindle Colorsoft', ($this->now - 30) * 1000, $this->now * 1000]],
             array_map(static fn (array $d): array => [$d['id'], $d['name'], $d['createdAt'], $d['lastUsedAt']], $listed));
 
+        // Settings can give it a name of its own, to tell two of the same model apart.
+        $renamed = self::body($call('POST', 'devices/rename', ['id' => $device['device']['id'], 'name' => "  Kindle\n da sala "]))['devices'];
+        $this->assertSame('Kindle da sala', $renamed[0]['name']);
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'devices/rename', ['id' => $device['device']['id'], 'name' => ' '])));
+        $this->assertSame('device_not_found', self::errorCode($call('POST', 'devices/rename', ['id' => 'ffffffffffffffff', 'name' => 'Other'])));
+        $this->assertSame(200, $this->device($app, $token, 'GET', 'device/library')->status, 'and it stays signed in');
+
         // It changes no book and no setting, and makes no codes.
-        foreach ([['POST', 'books/update'], ['POST', 'books/trash'], ['GET', 'settings'], ['POST', 'devices/code'], ['GET', 'devices'], ['POST', 'mcp/token'], ['POST', 'ai/key']] as [$method, $route]) {
+        foreach ([['POST', 'books/update'], ['POST', 'books/trash'], ['GET', 'settings'], ['POST', 'devices/code'], ['GET', 'devices'], ['POST', 'devices/rename'], ['POST', 'mcp/token'], ['POST', 'ai/key']] as [$method, $route]) {
             $refused = $this->device($app, $token, $method, $route, $method === 'POST' ? [] : null);
             $this->assertSame([403, 'not_for_devices'], [$refused->status, self::errorCode($refused)], $route);
         }

@@ -1,13 +1,13 @@
 // Settings › Devices: the reading devices signed in to this account (Foliore
 // for Kindle, docs/devices.md), each with a button to sign it out, and the
-// six-digit code a new one signs in with. The code is shown once, with the
+// six-digit code a new one signs in with. Each can get a name of its own. The code is shown once, with the
 // address the device types; the page then watches for the device to arrive.
 
 import { html, useEffect, useRef, useState } from '../lib.js';
 import { api } from '../api.js';
 import { errorText, language, t } from '../i18n.js';
 import { formatDateTime } from '../format.js';
-import { ConfirmDialog, Notice } from './common.js';
+import { ConfirmDialog, Dialog, Notice } from './common.js';
 
 /** How often the page asks whether the device used the code. */
 const WATCH_MS = 3000;
@@ -24,6 +24,7 @@ export function DevicesSection() {
   const [arrived, setArrived] = useState(null);
   const [expired, setExpired] = useState(false);
   const [signingOut, setSigningOut] = useState(null);
+  const [renaming, setRenaming] = useState(null);
   const [info, setInfo] = useState(false);
   const known = useRef(new Set());
 
@@ -109,7 +110,10 @@ export function DevicesSection() {
                   ? t('devices.used', { used: formatDateTime(device.lastUsedAt) })
                   : t('devices.unused', { created: formatDateTime(device.createdAt) })}</span>
               </div>
-              <button type="button" class="button small" onClick=${() => setSigningOut(device)}>${t('devices.signOut')}</button>
+              <div class="devices-actions">
+                <button type="button" class="button small" onClick=${() => setRenaming(device)}>${t('devices.rename')}</button>
+                <button type="button" class="button small" onClick=${() => setSigningOut(device)}>${t('devices.signOut')}</button>
+              </div>
             </li>`)}
         </ul>`}
       ${arrived && html`<${Notice} tone="success">${t('devices.arrived', { name: deviceName(arrived) })}<//>`}
@@ -132,8 +136,45 @@ export function DevicesSection() {
             ? html`<button type="button" class="button" onClick=${cancelCode}>${t('action.cancel')}</button>`
             : html`<button type="button" class="button primary" onClick=${makeCode}>${t('devices.connect')}</button>`}
         </div>`}
+      ${renaming && html`
+        <${RenameDialog} device=${renaming} onClose=${() => setRenaming(null)}
+          onDone=${(result) => { remember(result); setRenaming(null); }} />`}
       ${signingOut && html`
         <${ConfirmDialog} title=${t('devices.signOutTitle', { name: deviceName(signingOut) })} body=${t('devices.signOutBody')}
           confirmLabel=${t('devices.signOut')} onClose=${() => setSigningOut(null)} onConfirm=${() => signOut(signingOut)} />`}
     </section>`;
+}
+
+function RenameDialog({ device, onClose, onDone }) {
+  const [name, setName] = useState(device.name || '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  async function submit(event) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      onDone(await api('devices/rename', { id: device.id, name: name.trim() }));
+    } catch (failure) {
+      setError(failure);
+      setBusy(false);
+    }
+  }
+
+  return html`
+    <${Dialog} title=${t('devices.renameTitle')} onClose=${busy ? () => {} : onClose} className="small">
+      <form onSubmit=${submit}>
+        <div class="field">
+          <label for="rename-device">${t('devices.name')}</label>
+          <input id="rename-device" value=${name} onInput=${(event) => setName(event.currentTarget.value)}
+            autocomplete="off" maxlength="64" required autofocus />
+        </div>
+        ${error && html`<${Notice} tone="danger">${errorText(error)}<//>`}
+        <div class="actions end">
+          <button type="button" class="button" onClick=${onClose} disabled=${busy}>${t('action.cancel')}</button>
+          <button type="submit" class="button primary" disabled=${busy || name.trim() === ''}>${t('action.save')}</button>
+        </div>
+      </form>
+    <//>`;
 }
