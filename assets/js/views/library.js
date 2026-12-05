@@ -155,6 +155,9 @@ function rememberShape(key, image) {
   saveShapesSoon();
 }
 
+/** A cover's proportions ("width/height") once the library has shown it, or null. */
+export const coverShape = (key) => (key && shapes.get(key)) || null;
+
 /** The covers that left the library are forgotten. */
 function keepShapesOf(books) {
   const covers = new Set(books.map((book) => book.cover));

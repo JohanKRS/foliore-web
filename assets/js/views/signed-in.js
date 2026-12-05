@@ -13,7 +13,7 @@ import { Notice, PhpMissingNotice, Snackbar } from './common.js';
 import { ChromeContext, openSettingsAt } from './chrome.js';
 import { BookView } from './book.js';
 import {
-  LibraryView, booksBeingRead, cameFromStats, forgetLibraryPlace, forgetSeriesHome, libraryNeighbours, returningFrom,
+  LibraryView, booksBeingRead, cameFromStats, coverShape, forgetLibraryPlace, forgetSeriesHome, libraryNeighbours, returningFrom,
 } from './library.js';
 import { DuplicatesDialog, UploadPanel } from './import.js';
 import { useShortcutsList } from './shortcuts.js';
@@ -78,7 +78,9 @@ function routeFromHash() {
 function bookBeingRead(books) {
   const [book] = booksBeingRead(books);
   if (!book) return null;
-  return { id: book.id, title: book.title, cover: coverUrl(book.id, book.cover), fraction: book.reading.fraction ?? null };
+  return {
+    id: book.id, title: book.title, cover: coverUrl(book.id, book.cover), shape: coverShape(book.cover), fraction: book.reading.fraction ?? null,
+  };
 }
 
 /** Files dropped on the page, folders included (their EPUBs, at any depth). */

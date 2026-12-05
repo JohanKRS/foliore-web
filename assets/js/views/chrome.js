@@ -632,11 +632,18 @@ function FooterStrip({ chrome, active, online, onLeave, reading }) {
   const openTrash = (event) => {
     if (onLeave && onLeave('#/trash')) event.preventDefault();
   };
+  // The cover's own proportions: those the library already saw, then the image's when it loads.
+  const [loaded, setLoaded] = useState(null);
+  const shape = (reading && loaded && loaded.src === reading.cover ? loaded.shape : null) || reading?.shape || null;
+  const height = reading ? medalHeight(reading.cover ? shape : null) : 0;
+  const onShape = (src, image) => {
+    if (image.naturalWidth && image.naturalHeight) setLoaded({ src, shape: `${image.naturalWidth}/${image.naturalHeight}` });
+  };
   return html`
-    <footer class=${`footer-strip ${reading ? 'has-medal' : ''}`}>
+    <footer class=${`footer-strip ${reading ? 'has-medal' : ''}`} style=${reading ? medalRim(height) : undefined}>
       <div class="bar-line"></div>
       <div class="footer-row">
-        ${reading && html`<${FooterContinue} reading=${reading} />`}
+        ${reading && html`<${FooterContinue} reading=${reading} onShape=${onShape} />`}
         ${!online && html`
           <span class="footer-offline" role="status">
             <span class="icon icon-cloud-off" aria-hidden="true"></span>${t('offline.bar')}
@@ -656,19 +663,75 @@ function FooterStrip({ chrome, active, online, onLeave, reading }) {
     </footer>`;
 }
 
+/*
+ * The book in the strip is as wide as Foliore's icon in the header, right
+ * above it, and as high as its cover's own proportions make it (2:3 until they
+ * are known, a book without a cover 2:3 too). Its foot stays where it is: a
+ * longer cover stands higher over the strip.
+ */
+const MEDAL_WIDTH = 32;
+const MEDAL_RIM = 5;
+const MEDAL_FOOT = 6;
+const MEDAL_LOW = 32;
+const MEDAL_HIGH = 64;
+// The strip's row is 33 px and the cover's foot 5 px over its bottom, so the rim rises (height - 24) px over the hairline.
+const MEDAL_SUNK = 24;
+
+function medalHeight(shape) {
+  const [width, height] = String(shape || '').split('/').map(Number);
+  const ratio = width > 0 && height > 0 ? height / width : 1.5;
+  return Math.min(MEDAL_HIGH, Math.max(MEDAL_LOW, Math.round(MEDAL_WIDTH * ratio)));
+}
+
+const svgUrl = (width, height, body) => `url("data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${width} ${height}'>${body}</svg>`)}")`;
+const num = (value) => String(Math.round(value * 100) / 100);
+
+/**
+ * The strip's rise around the book, for a book of that height: the glass's
+ * shape (--rim) and its hairline (--rim-line), each `width` wide and
+ * (rise + 1) high, the strip's own top at y = rise. A rim 5 px around the
+ * cover, round at the top (7 px) and curving into the strip at its foot
+ * (5.5 px); a short cover gets smaller curves.
+ */
+function medalRim(height) {
+  const rise = Math.max(2, height - MEDAL_SUNK);
+  const width = MEDAL_WIDTH + 2 * (MEDAL_RIM + MEDAL_FOOT);
+  const k = Math.min(1, rise / 12.5);
+  const top = 7 * k;
+  const foot = 5.5 * k;
+  const side = MEDAL_FOOT;
+  const right = width - side;
+  const glass = `M0 ${num(rise)}H${num(side - foot)}A${num(foot)} ${num(foot)} 0 0 0 ${side} ${num(rise - foot)}`
+    + `V${num(top)}A${num(top)} ${num(top)} 0 0 1 ${num(side + top)} 0H${num(right - top)}`
+    + `A${num(top)} ${num(top)} 0 0 1 ${right} ${num(top)}V${num(rise - foot)}`
+    + `A${num(foot)} ${num(foot)} 0 0 0 ${num(right + foot)} ${num(rise)}H${width}v1H0z`;
+  const line = `M0 ${num(rise + 0.5)}H${num(side - foot)}A${num(foot + 0.5)} ${num(foot + 0.5)} 0 0 0 ${num(side + 0.5)} ${num(rise - foot)}`
+    + `V${num(top)}A${num(top - 0.5)} ${num(top - 0.5)} 0 0 1 ${num(side + top)} .5H${num(right - top)}`
+    + `A${num(top - 0.5)} ${num(top - 0.5)} 0 0 1 ${num(right - 0.5)} ${num(top)}V${num(rise - foot)}`
+    + `A${num(foot + 0.5)} ${num(foot + 0.5)} 0 0 0 ${num(right + foot)} ${num(rise + 0.5)}H${width}`;
+  return {
+    '--medal-height': `${height}px`,
+    '--rim-rise': `${rise}px`,
+    '--rim': svgUrl(width, rise + 1, `<path d='${glass}'/>`),
+    '--rim-line': svgUrl(width, rise + 1, `<path d='${line}' fill='none' stroke='#000'/>`),
+  };
+}
+
 /**
  * Continue reading in the wide screens' strip: the cover standing up out of
  * the strip at its left edge, with the strip's rim and hairline around it as
  * on the phone's bar, a quiet Continue reading, and how far the book was read
  * along much of the strip.
  */
-function FooterContinue({ reading }) {
+function FooterContinue({ reading, onShape }) {
   const fraction = typeof reading.fraction === 'number' ? Math.min(1, Math.max(0, reading.fraction)) : null;
   return html`
     <a class="footer-continue" href=${`index.php?read=${encodeURIComponent(reading.id)}`}
       aria-label=${t('book.continueTitle', { title: reading.title })} title=${reading.title}>
       <span class=${`footer-medal ${reading.cover ? 'has-cover' : ''}`} aria-hidden="true">
-        ${reading.cover ? html`<img src=${reading.cover} alt="" draggable=${false} />` : html`<span class="icon icon-read"></span>`}
+        ${reading.cover ? html`<img src=${reading.cover} alt="" draggable=${false}
+          onLoad=${(event) => onShape(reading.cover, event.currentTarget)} />` : html`<span class="icon icon-read"></span>`}
       </span>
       <span class="footer-continue-label" aria-hidden="true">
         <span class="icon icon-read"></span>${t('nav.continueReading')}

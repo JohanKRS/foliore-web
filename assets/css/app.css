@@ -3005,12 +3005,16 @@ html:has(.sheet-layer) {
 
 /*
  * Continue reading, in the strip on a computer: the book being read at the
- * strip's left edge, in line with the grid. Its cover, 30 by 44, stands with
- * its head 15 px over the hairline, and the strip rises around it as the
- * phone's bar does around its book (see .nav-medal): a rim of the strip's
- * glass 5 px around the cover, round at the top and curving into the strip
- * at its foot, with the hairline going up and over it. Then a quiet Continue
- * reading and, along much of the strip, how far the book was read.
+ * strip's left edge, in line with the grid and right under Foliore's icon.
+ * Its cover is as wide as the icon (32 px) and as high as its own proportions
+ * make it (--medal-height, from chrome.js), with its foot 5 px over the
+ * strip's bottom, so a longer cover stands higher over the hairline. The strip
+ * rises around it as the phone's bar does around its book (see .nav-medal): a
+ * rim of the strip's glass 5 px around the cover, round at the top and curving
+ * into the strip at its foot, with the hairline going up and over it; its
+ * shapes (--rim, --rim-line, --rim-rise) are drawn in chrome.js for that
+ * height. Then a quiet Continue reading and, along much of the strip, how far
+ * the book was read.
  */
 .footer-continue {
   position: relative;
@@ -3021,7 +3025,7 @@ html:has(.sheet-layer) {
   min-width: 0;
   max-width: var(--footer-continue, 820px);
   height: 100%;
-  padding-left: 42px;
+  padding-left: 44px;
   color: inherit;
   text-decoration: none;
 }
@@ -3032,8 +3036,8 @@ html:has(.sheet-layer) {
   bottom: 5px;
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 44px;
+  width: 32px;
+  height: var(--medal-height, 48px);
   overflow: hidden;
   border-radius: 2.5px;
   background: var(--accent);
@@ -3116,24 +3120,24 @@ html:has(.sheet-layer) {
 .footer-strip.has-medal::before {
   content: '';
   position: absolute;
-  inset: -20px 0 0;
+  inset: calc(-1 * var(--rim-rise)) 0 0;
   z-index: -1;
   background: var(--chrome);
   backdrop-filter: blur(24px) saturate(1.1);
   -webkit-backdrop-filter: blur(24px) saturate(1.1);
   -webkit-mask:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 52 21'%3E%3Cpath d='M0 20h.5A5.5 5.5 0 0 0 6 14.5V7a7 7 0 0 1 7-7h26a7 7 0 0 1 7 7v7.5a5.5 5.5 0 0 0 5.5 5.5h.5v1H0z'/%3E%3C/svg%3E") 17px 0 / 52px 21px no-repeat,
-    linear-gradient(#000, #000) left bottom / 100% calc(100% - 20px) no-repeat;
+    var(--rim) 17px 0 / 54px calc(var(--rim-rise) + 1px) no-repeat,
+    linear-gradient(#000, #000) left bottom / 100% calc(100% - var(--rim-rise)) no-repeat;
   mask:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 52 21'%3E%3Cpath d='M0 20h.5A5.5 5.5 0 0 0 6 14.5V7a7 7 0 0 1 7-7h26a7 7 0 0 1 7 7v7.5a5.5 5.5 0 0 0 5.5 5.5h.5v1H0z'/%3E%3C/svg%3E") 17px 0 / 52px 21px no-repeat,
-    linear-gradient(#000, #000) left bottom / 100% calc(100% - 20px) no-repeat;
+    var(--rim) 17px 0 / 54px calc(var(--rim-rise) + 1px) no-repeat,
+    linear-gradient(#000, #000) left bottom / 100% calc(100% - var(--rim-rise)) no-repeat;
   pointer-events: none;
 }
 
 .footer-strip.has-medal .bar-line {
   --hairline: color-mix(in srgb, var(--line) 58%, transparent);
   position: relative;
-  background: linear-gradient(to right, var(--hairline) 17px, transparent 0, transparent 69px, var(--hairline) 0);
+  background: linear-gradient(to right, var(--hairline) 17px, transparent 0, transparent 71px, var(--hairline) 0);
 }
 
 .footer-strip.has-medal .bar-line::before {
@@ -3141,11 +3145,11 @@ html:has(.sheet-layer) {
   position: absolute;
   left: 17px;
   bottom: 0;
-  width: 52px;
-  height: 21px;
+  width: 54px;
+  height: calc(var(--rim-rise) + 1px);
   background: var(--hairline);
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 52 21'%3E%3Cpath d='M0 20.5h.5a6 6 0 0 0 6-6V7A6.5 6.5 0 0 1 13 .5h26A6.5 6.5 0 0 1 45.5 7v7.5a6 6 0 0 0 6 6h.5' fill='none' stroke='%23000'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 52 21'%3E%3Cpath d='M0 20.5h.5a6 6 0 0 0 6-6V7A6.5 6.5 0 0 1 13 .5h26A6.5 6.5 0 0 1 45.5 7v7.5a6 6 0 0 0 6 6h.5' fill='none' stroke='%23000'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+  -webkit-mask: var(--rim-line) center / 100% 100% no-repeat;
+  mask: var(--rim-line) center / 100% 100% no-repeat;
 }
 
 /*
