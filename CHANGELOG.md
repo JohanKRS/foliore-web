@@ -4,6 +4,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Changed
+
+- **Back in the installed app retraces the way to the library, then closes the app.** Going back to the library (from Library, Foliore, Esc or a book's Back) no longer adds it to the history again: it goes back to the library the app opened on, so Back there closes the app instead of going through every book opened before. A book's Back to the statistics or to its series, and the reader's Back to the book, go back a step the same way; the reader's Back to a book it was not opened from takes the reader's place. An app opened on a book gets the library behind it. The windows and sheets that Back closes are as before, and so is a browser's tab. It needs a browser with the Navigation API (recent Chrome, Edge, Safari and Firefox); older ones keep the browser's history as before.
+
 ## [0.23.1] - 2026-12-04
 
 ### Removed

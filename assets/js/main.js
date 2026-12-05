@@ -6,8 +6,10 @@ import { followAccount, keptFor, sendPending } from './offline.js';
 import { forgetBooks, startEarly } from './books.js';
 import { registerServiceWorker } from './pwa.js';
 import { installTooltips } from './tooltips.js';
+import { installAppBack } from './app-back.js';
 
 installTooltips();
+installAppBack();
 
 // The account signed in here; places it read offline go to the server when the connection is back.
 let account = null;
