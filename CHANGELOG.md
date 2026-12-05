@@ -4,6 +4,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Fixed
+
+- **The conversation about the library looks right again.** Since 0.23.0 its styles were lost: on a computer the message box sat half under the footer, and on a phone the sheet had no shade behind it, no handle at the top and its box out of sight under the bottom bar. The asset check now fails on a stylesheet whose comments, strings or braces are not closed.
+
 ## [0.23.1] - 2026-12-04
 
 ### Removed
