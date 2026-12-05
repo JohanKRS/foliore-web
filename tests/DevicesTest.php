@@ -75,6 +75,8 @@ final class DevicesTest extends TestCase
         // Signed out in Settings, it stops at once.
         $this->assertSame('device_not_found', self::errorCode($call('POST', 'devices/sign-out', ['id' => 'ffffffffffffffff'])));
         $this->assertSame([], self::body($call('POST', 'devices/sign-out', ['id' => $device['device']['id']]))['devices']);
+        $this->assertSame('device_revoked', self::errorCode($this->device($app, $token, 'GET', 'device/library')));
+        $this->assertSame('not_signed_in', self::errorCode($this->device($app, 'fdev_' . str_repeat('0', 64), 'GET', 'device/library')));
         $this->assertSame(401, $this->device($app, $token, 'GET', 'books')->status);
     }
 

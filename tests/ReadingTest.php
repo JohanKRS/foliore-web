@@ -385,6 +385,16 @@ final class ReadingTest extends TestCase
         $this->request($app, 'POST', 'reading/position', ['id' => $id, 'seconds' => 0], $cookies, $csrf);
         $this->assertSame(['time' => [[$hour - 2, $id, 40], [$hour, $id, 125]]], self::body($this->request($app, 'GET', 'stats', null, $cookies)));
 
+        $report = ['id' => $id, 'seconds' => 37, 'reportId' => str_repeat('a', 32)];
+        $ack = $this->request($app, 'POST', 'reading/position', $report, $cookies, $csrf);
+        $this->assertSame(200, $ack->status);
+        $this->assertSame(self::body($ack), self::body($this->request($app, 'POST', 'reading/position', $report, $cookies, $csrf)));
+        $report['reportId'] = str_repeat('b', 32);
+        $this->request($app, 'POST', 'reading/position', $report, $cookies, $csrf);
+        $this->assertSame(['time' => [[$hour - 2, $id, 40], [$hour, $id, 199]]], self::body($this->request($app, 'GET', 'stats', null, $cookies)));
+        $report['reportId'] = 'invalid';
+        $this->assertSame('invalid_field', self::errorCode($this->request($app, 'POST', 'reading/position', $report, $cookies, $csrf)));
+
         foreach ([3601, -1, '5', 1.5, true] as $bad) {
             $this->assertSame('invalid_field', self::errorCode($this->request($app, 'POST', 'reading/position', ['id' => $id, 'seconds' => $bad], $cookies, $csrf)), json_encode($bad));
         }
