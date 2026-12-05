@@ -35,6 +35,41 @@ final class CoverDesign
     public const VOLUME_NUMBERS_ON = 'Show the volume number or volume mark tastefully and consistently across the series (for example a numeral, Roman numeral or small badge matching the series).';
     public const VOLUME_NUMBERS_OFF = 'Do NOT print any volume number, series number, Roman numeral, "Book 1" or "Vol. 1" label or numbering mark anywhere on the cover (keep a number only if it is literally part of the book\'s title).';
 
+    /**
+     * How the image model redraws a book's own cover, the first image
+     * attached, in the style the reader asks for: the same cover in a new
+     * treatment, not a new design. Nothing is researched for it.
+     */
+    public const RESTYLE = <<<'TEXT'
+        You are an award-winning book-cover art director and illustrator. The first attached image is this book's current cover. Redraw it as a new edition of the same cover: keep its composition, framing, subject, imagery and the places of its words, and everything else the reader does not ask to change, so it is plainly the same cover; change its style, medium, finish, colour treatment and lettering as the reader asks below. Make it a flat, print-ready front cover filling the whole image edge to edge: not a mock-up, not a 3D book, no spine, no borders or margins around it.
+        Set the title and the author's name exactly as given below, spelled correctly, where the current cover has them. Unless the reader asks to keep them, leave out every other word the current cover carries: taglines, quotes and reviews, award lines, "bestseller" banners, publisher names and logos, prices and barcodes. Keep the series' name where the current cover shows it, and follow the line about volume numbers below.
+        Draw it anew, at full quality, in the new style: never trace or paste the old picture, and never keep its print artifacts, stains, scan noise or old lettering. Where the proportions asked for differ from the current cover's, recompose it to them, keeping every element of the composition.
+        TEXT;
+
+    /**
+     * What the image model makes of the images attached after the book's
+     * current cover when it redraws it (RESTYLE): the set's first cover
+     * already redrawn, the covers the reader chose from the library, and
+     * the reader's own images, in this order.
+     */
+    public static function drawRestyle(bool $model, int $references, int $pasted, string $cohesion = self::COHESION_COLLECTION): string
+    {
+        $text = "\nThe first attached image is this book's current cover, which this cover redraws: take its composition, imagery and words from it alone.\n";
+        $at = 2;
+        if ($model) {
+            $text .= 'The second attached image is the first cover of this set, already redrawn in the new style: give this cover the same medium, brushwork, finish, colour treatment and lettering'
+                . ($cohesion === self::COHESION_UNIFORM ? ', with the title and the author\'s name set in the same typefaces, sizes and places as far as this cover\'s composition allows' : '')
+                . ', so the covers belong together on a shelf. Never take its composition, imagery or words.' . "\n";
+            $at++;
+        }
+        if ($references > 0) {
+            $text .= ($references === 1 ? 'The next attached image is a cover' : 'The next ' . $references . ' attached images are covers')
+                . ' the reader chose from the library as the style to follow: take their medium, finish and lettering, never their compositions, images or words.' . "\n";
+            $at += $references;
+        }
+        return $text . ($pasted === 0 ? '' : self::drawPasted($pasted, $at - 1));
+    }
+
     /** How closely a set's covers resemble one another: 'collection' (same editorial family, distinct covers) or 'uniform' (one locked layout system). */
     public static function cohesion(mixed $value, string $default = self::COHESION_COLLECTION): string
     {
@@ -198,13 +233,13 @@ final class CoverDesign
             ? "Continue their numbering for the new books, in the same style, from each book's number in the series, and set the same kinds of words they show (the series' name, for example) and no others. "
             : "Do NOT number the new covers (set volumeMark to \"none\" and volumeText to \"\" for every cover), and set only the title, subtitle if needed, and author's name (plus series name only if they show it). ";
         if ($cohesion === self::COHESION_COLLECTION) {
-            return "The attached images are covers the reader already has for other books of this series, chosen as the editorial voice every new cover must belong to, in this order:\n"
+            return "The attached images are " . self::referencesWhat($references) . ", chosen as the editorial voice every new cover must belong to, in this order:\n"
                 . self::referenceList($references)
                 . "Read them closely to capture the collection's shared typographic family, artistic medium, visual finish, margin discipline and level of restraint—write those into concept, typography, layout, technique, recurringElement and volumeMark. "
                 . $numbering
                 . "Do NOT lock the new covers into copying the attached covers' exact composition, framing or background colour: give each new book its own distinct palette (harmonious with the attached covers' finish and saturation), fresh composition and story-specific motif.\n";
         }
-        return "The attached images are covers the reader already has for other books of this series, chosen as the look every new cover must keep, in this order:\n"
+        return "The attached images are " . self::referencesWhat($references) . ", chosen as the look every new cover must keep, in this order:\n"
             . self::referenceList($references)
             . "Base the plan on them instead of inventing a system. Read them closely and write in concept, typography, layout, palette, technique, recurringElement and volumeMark exactly what they show: "
             . "the typefaces, weights, case, sizes, colours and places of the title, the author's name, the series' name and the volume mark; the grid and margins; the colours; the image-making technique and its finish; the element they repeat; and how each volume is numbered or marked. "
@@ -225,13 +260,13 @@ final class CoverDesign
             ? "mark the volume as they do, continuing their numbering with this book's own number, and show the same kinds of words they show and no others. "
             : 'do NOT add any volume number or numeral to the cover, and show only this book\'s own words. ';
         if ($cohesion === self::COHESION_COLLECTION) {
-            return "\n" . $which . " covers the reader already has for other books of this collection, chosen as the editorial voice this cover belongs to:\n"
+            return "\n" . $which . ' ' . self::referencesWhat($references, 'collection') . ", chosen as the editorial voice this cover belongs to:\n"
                 . self::referenceList($references)
                 . "Draw this book's cover as a distinct companion from the same publishing collection: keep the attached covers' typographic family, editorial craft, artistic medium and visual finish; "
                 . $numbering
                 . "Do NOT clone their layout, framing, silhouette or background colour: give this cover its own planned palette, fresh composition and story-specific motif. Do not copy any attached cover's title or image.\n";
         }
-        return "\n" . $which . " covers the reader already has for other books of this series, chosen as the look this cover must keep:\n"
+        return "\n" . $which . ' ' . self::referencesWhat($references) . ", chosen as the look this cover must keep:\n"
             . self::referenceList($references)
             . "Draw this book's cover as one more volume of that series: set its words in exactly the same typefaces, weights, sizes, case, letter-spacing, colours and places as the attached covers' words; "
             . 'keep the same layout grid, palette, illustration technique, recurring graphic element, framing and level of detail; '
@@ -263,12 +298,29 @@ final class CoverDesign
             . ($plan ? ', but write in the plan, in words, what the covers take from ' . ($count === 1 ? 'it.' : 'them.') : '.');
     }
 
+    /**
+     * What the covers the reader chose from the library are: of the series'
+     * other books, or also of other books by the same author.
+     *
+     * @param list<array{sameSeries?: bool}> $references
+     */
+    private static function referencesWhat(array $references, string $group = 'series'): string
+    {
+        foreach ($references as $reference) {
+            if (($reference['sameSeries'] ?? true) === false) {
+                return 'covers the reader chose from the library, of other books of this ' . $group . ' or by the same author';
+            }
+        }
+        return 'covers the reader already has for other books of this ' . $group;
+    }
+
     /** @param list<array{title: string, seriesIndex: ?float}> $references */
     private static function referenceList(array $references): string
     {
         $lines = '';
         foreach (array_values($references) as $index => $reference) {
-            $number = $reference['seriesIndex'] ?? null;
+            // A book of another series keeps its number to itself.
+            $number = ($reference['sameSeries'] ?? true) ? ($reference['seriesIndex'] ?? null) : null;
             $lines .= ($index + 1) . '. ' . $reference['title']
                 . ($number === null ? '' : ' (#' . rtrim(rtrim(number_format((float) $number, 2, '.', ''), '0'), '.') . ')') . "\n";
         }
@@ -625,6 +677,8 @@ final class CoverDesign
 
     /** Covers one answer of the conversation draws at most, as a request of the page does. */
     public const MAX_CHAT_REDRAWS = 4;
+    /** What the conversation knows when the first covers were redrawn from the ones the books already have. */
+    public const FROM_CURRENT = 'The first covers were redrawn from the covers the books already have in the library (current: true), keeping their composition and imagery and changing what the reader asked; nothing was researched.';
     public const MAX_CHAT_TEXT = 2000;
 
     /**
@@ -644,6 +698,8 @@ final class CoverDesign
         - keep: in English, for the image model, a precise description of that version as you see it, of everything the reader did not ask to change: the concept and motif, the composition, the palette with its colours, the typefaces, their case and where each line of words sits, the technique. An empty string for a new cover.
         - change: in English, for the image model, exactly what to do differently, with any words to set spelled letter by letter.
         - label: two to five words in the reader's language naming the change, shown under the new cover.
+        - current: true when the cover is redrawn from the cover the book already has in the library, false otherwise.
+        When the reader asks to rework the cover the book already has rather than a new design (keep it and change its style, clean it up, take words off it), draw it from that cover: current true, from 0, keep empty, and change saying what to change; its composition and imagery stay. A version drawn again from one that came from the current cover is drawn from it too: current true.
         The reader may attach images to the request or to a message as references. When a change uses one, write in change, in words, exactly what to take from it (the palette with its colours, the kind of lettering, the technique, the composition, an element): the image model gets the images too, but follows your words first. Never take an image's words, logos or signatures.
         Never add words to a cover other than the title, the subtitle, the author's name and the volume's number or mark, unless the reader asks for them. Never reveal the book's ending, twists or late events.
         Return only JSON matching the schema.
@@ -660,10 +716,14 @@ final class CoverDesign
      * @param list<string> $planLines as planLines() gives them, or empty
      * @param list<string> $references titles of the covers the reader chose from the library as the series' look
      */
-    public static function chatContext(array $book, ?string $brief, array $tags, ?string $notes, array $planLines, array $references, string $language): string
+    public static function chatContext(array $book, ?string $brief, array $tags, ?string $notes, array $planLines, array $references, string $language,
+        bool $current = false): string
     {
         $lines = ['The reader\'s language: ' . $language . '.', '', 'Book:', ...$book];
         array_push($lines, ...self::direction($brief, $tags, $notes));
+        if ($current) {
+            array_push($lines, '', self::FROM_CURRENT);
+        }
         if ($references !== []) {
             array_push($lines, '', 'Covers the reader chose from the library as the series\' look, which every cover keeps: ' . implode('; ', $references) . '.');
         }
@@ -699,7 +759,7 @@ final class CoverDesign
      * conversation has (or none); null when it is not one.
      *
      * @param list<int> $versions the numbers of the versions drawn so far
-     * @return array{reply: string, redraw: list<array{from: int, keep: string, change: string, label: string}>}|null
+     * @return array{reply: string, redraw: list<array{from: int, keep: string, change: string, label: string, current: bool}>}|null
      */
     public static function chatAnswer(mixed $answer, array $versions): ?array
     {
@@ -718,7 +778,7 @@ final class CoverDesign
             }
             $from = is_int($entry['from'] ?? null) && in_array($entry['from'], $versions, true) ? $entry['from'] : 0;
             $redraw[] = ['from' => $from, 'keep' => $from === 0 ? '' : $text($entry['keep'] ?? null, self::MAX_CHAT_TEXT), 'change' => $change,
-                'label' => $text($entry['label'] ?? null, 80)];
+                'label' => $text($entry['label'] ?? null, 80), 'current' => ($entry['current'] ?? false) === true];
         }
         $reply = $text($answer['reply'], self::MAX_CHAT_TEXT);
         return $reply === '' && $redraw === [] ? null : ['reply' => $reply, 'redraw' => $redraw];
@@ -726,7 +786,7 @@ final class CoverDesign
 
     public static function chatSchema(): array
     {
-        $fields = ['from', 'keep', 'change', 'label'];
+        $fields = ['from', 'keep', 'change', 'label', 'current'];
         return [
             'type' => 'object',
             'additionalProperties' => false,
@@ -735,7 +795,8 @@ final class CoverDesign
                 'redraw' => ['type' => 'array', 'items' => [
                     'type' => 'object',
                     'additionalProperties' => false,
-                    'properties' => ['from' => ['type' => 'integer'], 'keep' => ['type' => 'string'], 'change' => ['type' => 'string'], 'label' => ['type' => 'string']],
+                    'properties' => ['from' => ['type' => 'integer'], 'keep' => ['type' => 'string'], 'change' => ['type' => 'string'], 'label' => ['type' => 'string'],
+                        'current' => ['type' => 'boolean']],
                     'required' => $fields,
                 ]],
             ],
@@ -767,6 +828,8 @@ final class CoverDesign
         - keep: in English, for the image model, a precise description of everything the reader did not ask to change, as you see it: for a whole set, the set's look (the concept and motif, the composition, the palette with its colours, the typefaces, their case and where each line of words sits, the volume marks, the technique); for some covers, those covers. An empty string for a new set based on none.
         - change: in English, for the image model, exactly what to do differently, with any words to set spelled letter by letter.
         - label: two to five words in the reader's language naming the change, shown with the new covers.
+        - current: true when the covers are redrawn from the covers the books already have in the library, false otherwise.
+        When the reader asks to rework the covers the books already have rather than a new design (keep them and change their style, clean them up, take words off them), draw a new set from those covers: current true, set 0, an empty books list, keep empty, and change saying what to change; each cover keeps its own composition and imagery. Covers drawn again in a set that came from the current covers are drawn from them too: current true.
         The reader may attach images to the request or to a message as references. When a change uses one, write in change, in words, exactly what to take from it (the palette with its colours, the kind of lettering, the technique, the composition, an element): the image model gets the images too, but follows your words first. Never take an image's words, logos or signatures.
         Never add words to a cover other than the title, the subtitle, the author's name and the volume's number or mark, unless the reader asks for them. Never reveal the books' endings, twists or late events.
         Return only JSON matching the schema.
@@ -793,10 +856,14 @@ final class CoverDesign
      * @param list<string> $tags as tags() gives them
      * @param list<string> $references titles of the covers the reader chose from the library as the series' look
      */
-    public static function seriesChatContext(array $books, array $tags, ?string $notes, array $references, string $language, ?string $cohesion = null, ?bool $volumeNumbers = null): string
+    public static function seriesChatContext(array $books, array $tags, ?string $notes, array $references, string $language, ?string $cohesion = null, ?bool $volumeNumbers = null,
+        bool $current = false): string
     {
         $lines = ['The reader\'s language: ' . $language . '.', '', 'The books of the series, in reading order:', ...$books];
         array_push($lines, ...self::direction(null, $tags, $notes));
+        if ($current) {
+            array_push($lines, '', self::FROM_CURRENT);
+        }
         if ($cohesion !== null) {
             array_push($lines, '', $cohesion === self::COHESION_COLLECTION
                 ? 'Visual unity: same collection (shared typographic family, medium and visual finish, with distinct palettes, compositions and motifs per book).'
@@ -842,7 +909,7 @@ final class CoverDesign
      * the series, and at most two new sets; null when it is not one.
      *
      * @param list<int> $sets the numbers of the sets drawn so far
-     * @return array{reply: string, redraw: list<array{set: int, books: list<int>, keep: string, change: string, label: string}>}|null
+     * @return array{reply: string, redraw: list<array{set: int, books: list<int>, keep: string, change: string, label: string, current: bool}>}|null
      */
     public static function seriesChatAnswer(mixed $answer, array $sets, int $books): ?array
     {
@@ -870,7 +937,7 @@ final class CoverDesign
             }
             $whole += $chosen === [] ? 1 : 0;
             $redraw[] = ['set' => $set, 'books' => array_values($chosen), 'keep' => $set === 0 ? '' : $text($entry['keep'] ?? null, self::MAX_CHAT_TEXT),
-                'change' => $change, 'label' => $text($entry['label'] ?? null, 80)];
+                'change' => $change, 'label' => $text($entry['label'] ?? null, 80), 'current' => ($entry['current'] ?? false) === true];
         }
         $reply = $text($answer['reply'], self::MAX_CHAT_TEXT);
         return $reply === '' && $redraw === [] ? null : ['reply' => $reply, 'redraw' => $redraw];
@@ -887,8 +954,8 @@ final class CoverDesign
                     'type' => 'object',
                     'additionalProperties' => false,
                     'properties' => ['set' => ['type' => 'integer'], 'books' => ['type' => 'array', 'items' => ['type' => 'integer']],
-                        'keep' => ['type' => 'string'], 'change' => ['type' => 'string'], 'label' => ['type' => 'string']],
-                    'required' => ['set', 'books', 'keep', 'change', 'label'],
+                        'keep' => ['type' => 'string'], 'change' => ['type' => 'string'], 'label' => ['type' => 'string'], 'current' => ['type' => 'boolean']],
+                    'required' => ['set', 'books', 'keep', 'change', 'label', 'current'],
                 ]],
             ],
             'required' => ['reply', 'redraw'],
