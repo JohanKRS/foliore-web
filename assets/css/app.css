@@ -9081,6 +9081,11 @@ a.tile.away .tile-text {
   margin-bottom: 0.5rem;
 }
 
+/* The language's suggestions still open as it is typed; without the arrow, its field has the others' room for the hint. */
+.edit-all input::-webkit-calendar-picker-indicator {
+  display: none !important;
+}
+
 @media (max-width: 1023px) {
   .edit-all {
     grid-template-columns: repeat(2, minmax(0, 1fr));
