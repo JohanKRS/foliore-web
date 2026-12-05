@@ -1,0 +1,47 @@
+name: Dictionaries
+
+# Repacks Wiktionary's StarDict dictionaries (xxyzz/wiktionary_stardict) as
+# ZIPs that PHP can open, on the "dictionaries" release, with catalog.json.
+# Nothing is uploaded when the catalog already has the source's newest
+# release; "Run workflow" with force repacks everything.
+on:
+  schedule:
+    - cron: '17 6 3 * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Repack even if nothing changed
+        type: boolean
+        default: false
+      only:
+        description: Only these dictionaries (comma-separated ids, for a trial)
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dictionaries
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install zstandard==0.23.0
+      - name: Repack and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force }}
+          ONLY: ${{ inputs.only }}
+        run: |
+          args=()
+          if [ "$FORCE" = "true" ]; then args+=(--force); fi
+          if [ -n "$ONLY" ]; then args+=(--only "$ONLY"); fi
+          python3 tools/dictionaries/mirror.py "${args[@]}"
