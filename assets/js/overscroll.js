@@ -11,7 +11,9 @@
 // Windows and sheets over the page, and lists that scroll inside it, keep their
 // own. For people who ask for less motion nothing stretches; the reload stays.
 
-import { REFRESH_PLACE, absorbOf, nextPull, refreshProgress, stretchOf, travelOf } from './overscroll-model.js';
+import {
+  REFRESH_PLACE, absorbFrames, absorbOf, nextPull, refreshProgress, stretchOf, travelOf,
+} from './overscroll-model.js';
 
 // How far a finger moves before it is a pull and not a tap.
 const SLOP = 8;
@@ -59,10 +61,13 @@ const refreshable = () => !document.querySelector('.top-chrome.selecting');
 
 let stretch = null;
 
-/** The point of page that stays put while it stretches from edge ('top' or 'bottom'): the screen's edge. */
-function originOf(page, edge) {
+/**
+ * The point of page that stays put while it stretches from edge ('top' or 'bottom'): the screen's edge,
+ * once the page has gone the ahead pixels it still has to its end.
+ */
+function originOf(page, edge, ahead = 0) {
   const box = page.getBoundingClientRect();
-  const y = edge === 'top' ? Math.max(0, headerBottom() - box.top) : window.innerHeight - box.top;
+  const y = edge === 'top' ? Math.max(0, headerBottom() - box.top - ahead) : window.innerHeight - box.top + ahead;
   return `50% ${Math.round(y)}px`;
 }
 
@@ -106,19 +111,28 @@ function release() {
   animation.onfinish = () => { if (stretch && stretch.animation === animation) settle(page); };
 }
 
-/** A page flung into edge at speed (pixels per millisecond) stretches a little there, and comes back. */
-function absorb(edge, speed) {
-  const amount = absorbOf(speed);
+/**
+ * A page flung into edge at speed (pixels per millisecond) goes on into a stretch there, and comes back.
+ * ahead: the pixels it still has to go to get there. The stretch is asked for a frame ahead, as it shows a
+ * frame later, and starts on the page's clock as the page gets to its end: not a frame or two after it
+ * stopped there.
+ */
+function absorb(edge, speed, ahead) {
   const page = document.querySelector(PAGE);
-  if (!amount || !page || lessMotion.matches || (stretch && stretch.animation === null)) return;
+  if (!page || lessMotion.matches || (stretch && stretch.animation === null)) return;
+  const reach = (window.innerHeight - (edge === 'top' ? headerBottom() : 0)) / 2;
+  const motion = absorbOf(speed, reach);
+  if (!motion) return;
   if (stretch && stretch.animation) stretch.animation.cancel();
   stretch = { page, edge, amount: 0, animation: null };
-  page.style.transformOrigin = originOf(page, edge);
-  const animation = page.animate([
-    { transform: 'scaleY(1)', easing: 'cubic-bezier(0.25, 0.8, 0.4, 1)' },
-    { transform: `scaleY(${1 + amount})`, offset: 0.24, easing: 'cubic-bezier(0.35, 0, 0.25, 1)' },
-    { transform: 'scaleY(1)' },
-  ], { duration: 520 });
+  page.style.transformOrigin = originOf(page, edge, ahead);
+  const delay = ahead / Math.abs(speed);
+  const frames = absorbFrames(motion).map((frame) => ({
+    offset: frame.offset, easing: frame.easing, transform: `scaleY(${1 + frame.amount})`,
+  }));
+  const animation = page.animate(frames, { duration: motion.rise + motion.relax });
+  const now = document.timeline.currentTime;
+  if (typeof now === 'number') animation.startTime = now + delay;
   stretch.animation = animation;
   animation.onfinish = () => { if (stretch && stretch.animation === animation) settle(page); };
 }
@@ -189,7 +203,7 @@ let finger = null;
 let fingers = 0;
 let flinging = false;
 let flingTimer = 0;
-const scroll = { y: 0, at: 0, speed: 0 };
+const scroll = { y: 0, at: 0, speed: 0, frame: 16 };
 
 function touchStart(event) {
   fingers = event.touches.length;
@@ -274,21 +288,24 @@ function scrolled() {
   const was = scroll.y;
   const before = scroll.speed;
   scroll.speed = step > 0 && step < 120 ? 0.6 * ((y - was) / step) + 0.4 * before : 0;
+  if (step > 2 && step < 50) scroll.frame = 0.7 * scroll.frame + 0.3 * step;
   scroll.y = y;
   scroll.at = now;
   if (!flinging || fingers > 0) return;
   clearTimeout(flingTimer);
   flingTimer = setTimeout(() => { flinging = false; }, FLING_IDLE);
-  const end = scrollEnd();
   // The last step stops short at the end: the speed it came with is the one before it.
   const speed = Math.abs(before) > Math.abs(scroll.speed) && Math.sign(before) === Math.sign(scroll.speed) ? before : scroll.speed;
-  if (y <= 0.5 && was > 0.5 && speed < 0) {
-    flinging = false;
-    absorb('top', speed);
-  } else if (end > 0 && y >= end - 0.5 && was < end - 0.5 && speed > 0) {
-    flinging = false;
-    absorb('bottom', speed);
-  }
+  const end = scrollEnd();
+  if (speed === 0 || (speed > 0 && end <= 0)) return;
+  // How far the page still goes to its end, and how far it was before this step.
+  const left = speed < 0 ? y : end - y;
+  const leftBefore = speed < 0 ? was : end - was;
+  if (leftBefore <= 0.5) return;
+  // At its end, or there at the next frame (see absorb).
+  if (left > Math.abs(speed) * scroll.frame + 0.5) return;
+  flinging = false;
+  absorb(speed < 0 ? 'top' : 'bottom', speed, Math.max(left, 0));
 }
 
 /** Installs the ends described above; on a computer's mouse and trackpad nothing changes. */

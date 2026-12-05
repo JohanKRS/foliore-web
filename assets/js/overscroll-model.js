@@ -13,10 +13,13 @@ export const REFRESH_PULL = 128;
 export const REFRESH_PLACE = 64;
 export const REFRESH_MOST = 104;
 
-// A page flung into an end stretches for a moment; slower than this (pixels per millisecond) it just stops.
-export const ABSORB_FROM = 0.4;
-export const ABSORB_RATE = 0.012;
+// A page flung into an end goes on into a stretch there, at the speed it came with, slowing down to its
+// top (ABSORB_MOST at most, in ABSORB_RISE milliseconds at most), then comes back in ABSORB_RELAX at least.
+// Slower than ABSORB_FROM (pixels per millisecond) it just stops.
+export const ABSORB_FROM = 0.3;
 export const ABSORB_MOST = 0.06;
+export const ABSORB_RISE = 80;
+export const ABSORB_RELAX = 320;
 
 /** How much a pull of distance pixels past an end stretches the page: 0, then up to STRETCH_MOST. */
 export function stretchOf(distance) {
@@ -38,11 +41,43 @@ export function refreshProgress(pull) {
   return Math.min(1, pull / REFRESH_PULL);
 }
 
-/** The stretch of a page flung into an end at speed pixels per millisecond: 0 when it was slow. */
-export function absorbOf(speed) {
+/**
+ * The stretch of a page flung into an end at speed pixels per millisecond, or null when it was slow. reach
+ * is how far from the end the stretch is measured (half the page on screen): there the page goes on at its
+ * own speed and slows down, as a spring would, to the top of the stretch. Returns { rate, rise, peak, relax }:
+ * the stretch's speed at first (per millisecond), the milliseconds to its top, its top (0.05 is 5 % taller)
+ * and the milliseconds back.
+ */
+export function absorbOf(speed, reach) {
   const pace = Math.abs(speed);
-  if (!(pace >= ABSORB_FROM)) return 0;
-  return Math.min(ABSORB_MOST, pace * ABSORB_RATE);
+  if (!(pace >= ABSORB_FROM) || !(reach > 0)) return null;
+  const rate = pace / reach;
+  // A critically damped spring, rate · t · e^(-t / rise), tops at rise with rate · rise / e: the faster
+  // it came, the sooner it tops, so that the stretch stays within ABSORB_MOST.
+  const rise = Math.min(ABSORB_RISE, (ABSORB_MOST * Math.E) / rate);
+  return { rate, rise, peak: (rate * rise) / Math.E, relax: Math.max(ABSORB_RELAX, rise * 4.5) };
+}
+
+/** How much the page is stretched t milliseconds into such a fling's stretch, on its way to the top. */
+export function absorbAt(absorb, t) {
+  const time = Math.min(Math.max(t, 0), absorb.rise);
+  return absorb.rate * time * Math.exp(-time / absorb.rise);
+}
+
+/**
+ * The stretch's keyframes: [{ offset, amount, easing }], from 0 up to the top, sampled in steps, then back
+ * to 0, slow at first and at the end.
+ */
+export function absorbFrames(absorb, steps = 6) {
+  const duration = absorb.rise + absorb.relax;
+  const frames = [];
+  for (let i = 0; i < steps; i++) {
+    const t = (absorb.rise * i) / steps;
+    frames.push({ offset: t / duration, amount: absorbAt(absorb, t), easing: 'linear' });
+  }
+  frames.push({ offset: absorb.rise / duration, amount: absorb.peak, easing: 'cubic-bezier(0.4, 0, 0.3, 1)' });
+  frames.push({ offset: 1, amount: 0, easing: 'linear' });
+  return frames;
 }
 
 /**
