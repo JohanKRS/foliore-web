@@ -4,6 +4,14 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Changed
+
+- **About › Integrations lists Anthropic.** Its key, added in 0.19.0, now has its line next to OpenAI and Kindle, with its website and terms, and the terms of use name its API among the optional services.
+
+### Fixed
+
+- **The header's titles keep their tails.** On a phone, the bottom of the g in "Configurações" (and of a ç, j, p, q or y in any title of the header) was cut off; the titles are whole now, on a computer too, and a title too long for its line still ends in "…".
+
 ## [0.24.0] - 2026-12-04
 
 ### Changed

@@ -826,6 +826,8 @@ button.ghost:hover {
   line-height: 42px;
   white-space: nowrap;
   overflow: hidden;
+  /* Cormorant's descenders (the g of Configurações) go below a line this tight; only a long title's end is cut. */
+  overflow: clip visible;
   text-overflow: ellipsis;
 }
 
@@ -840,6 +842,7 @@ button.ghost:hover {
   letter-spacing: inherit;
   text-align: inherit;
   overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
   cursor: pointer;
 }
@@ -2434,6 +2437,7 @@ html:has(.sheet-layer) {
     line-height: 32px;
     white-space: nowrap;
     overflow: hidden;
+    overflow: clip visible;
     text-overflow: ellipsis;
   }
 
@@ -11480,6 +11484,7 @@ a.tile.away .tile-text {
   line-height: 1.15;
   white-space: nowrap;
   overflow: hidden;
+  overflow: clip visible;
   text-overflow: ellipsis;
 }
 
