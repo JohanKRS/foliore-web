@@ -6,7 +6,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ### Changed
 
-- **The books abandoned take less room in the statistics.** They are now a short list further down, after the ratings: a small cover, the title, and the author with how far each got and the month it was left, six at first and the rest with "Show all". The row of large covers under Reading now is gone.
+- **The books abandoned take less room in the statistics.** The row of their covers under Reading now is gone: they are counted in the figures at the top, and on the year's shelf they stay as striped spines in the month they were left, with their number under the books read.
 
 ### Fixed
 

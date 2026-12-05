@@ -1549,7 +1549,6 @@
   "stats.figure.hours.one": "時間の読書",
   "stats.figure.hours.other": "時間の読書",
   "stats.readingNow": "読書中",
-  "stats.abandoned": "中断した本",
   "stats.abandonedOn": "{date}に中断",
   "stats.abandonedCount.one": "{count}冊中断",
   "stats.abandonedCount.other": "{count}冊中断",

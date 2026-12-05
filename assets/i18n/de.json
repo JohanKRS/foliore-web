@@ -1549,7 +1549,6 @@
   "stats.figure.hours.one": "Lesestunde",
   "stats.figure.hours.other": "Lesestunden",
   "stats.readingNow": "Gerade am Lesen",
-  "stats.abandoned": "Abgebrochen",
   "stats.abandonedOn": "Abgebrochen am {date}",
   "stats.abandonedCount.one": "{count} abgebrochen",
   "stats.abandonedCount.other": "{count} abgebrochen",

@@ -12556,7 +12556,6 @@ a.tile.away .tile-text {
 
 /* The small covers in a fan (authors, series) and in tips; no placeholder text at this size. */
 .stats-fan .cover.placeholder,
-.stats-left-cover .cover.placeholder,
 .stats-tip-cover .cover.placeholder,
 .stats-best .cover.placeholder {
   padding: 0;
@@ -12564,8 +12563,6 @@ a.tile.away .tile-text {
 
 .stats-fan .placeholder-title,
 .stats-fan .placeholder-author,
-.stats-left-cover .placeholder-title,
-.stats-left-cover .placeholder-author,
 .stats-tip-cover .placeholder-title,
 .stats-tip-cover .placeholder-author,
 .stats-best .placeholder-author {
@@ -13148,62 +13145,6 @@ a.tile.away .tile-text {
   font-variant-numeric: tabular-nums;
 }
 
-/* The books abandoned: a short list, each with how far it got and when it was left. */
-.stats-left-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px 56px;
-}
-
-.stats-left {
-  display: grid;
-  grid-template-columns: 26px minmax(0, 1fr);
-  align-items: center;
-  gap: 12px;
-  color: inherit;
-  text-decoration: none;
-}
-
-.stats-left-cover .cover {
-  aspect-ratio: 2 / 3;
-  object-fit: cover;
-  border-radius: 2px;
-  box-shadow: 0 1px 2px rgba(36, 35, 31, 0.22);
-}
-
-.stats-left-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.stats-left-text strong,
-.stats-left-text .muted {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.stats-left-text strong {
-  font-family: var(--serif);
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.2;
-}
-
-.stats-left-text .muted {
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-
-a.stats-left:hover strong {
-  text-decoration: underline;
-  text-underline-offset: 0.15em;
-}
-
 /* Authors and series: a fan of covers, a name, how much is read. */
 .stats-pair {
   display: grid;
@@ -13755,8 +13696,7 @@ a.stats-person:hover strong {
     align-items: start;
   }
 
-  .stats-pair,
-  .stats-left-list {
+  .stats-pair {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 

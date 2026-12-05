@@ -1549,7 +1549,6 @@
   "stats.figure.hours.one": "heure de lecture",
   "stats.figure.hours.other": "heures de lecture",
   "stats.readingNow": "En cours de lecture",
-  "stats.abandoned": "Abandonnés",
   "stats.abandonedOn": "Abandonné le {date}",
   "stats.abandonedCount.one": "{count} abandonné",
   "stats.abandonedCount.other": "{count} abandonnés",
