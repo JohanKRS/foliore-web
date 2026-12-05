@@ -6,7 +6,13 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ### Changed
 
+- **The privacy notice tells everything that leaves the server.** About › Privacy now covers the Anthropic key, the passage from the middle of a book sent when the details are filled in, what the conversation about the library sends (a line per book), the reader's conversation and voice (the microphone, and the voice going straight between the browser and OpenAI), the reference images kept for a few hours, the AI's conversations kept encrypted, the ratings, reading dates and reading time, the updates' checks on GitHub and the MCP connector.
 - **Back in the installed app retraces the way to the library, then closes the app.** Going back to the library (from Library, Foliore, Esc or a book's Back) no longer adds it to the history again: it goes back to the library the app opened on, so Back there closes the app instead of going through every book opened before. A book's Back to the statistics or to its series, and the reader's Back to the book, go back a step the same way; the reader's Back to a book it was not opened from takes the reader's place. An app opened on a book gets the library behind it. The windows and sheets that Back closes are as before, and so is a browser's tab. It needs a browser with the Navigation API (recent Chrome, Edge, Safari and Firefox); older ones keep the browser's history as before.
+
+### Fixed
+
+- **No word is hyphenated or cut in the field names.** On the book's page and in Edit, the column of the names is at least as wide as their longest word in the language and the device's font, so German's "Erscheinungsdatum" or Italian's "pubblicazione" stand whole on a phone as on a computer.
+- **The conversation about the library looks right again.** Since 0.23.0 its styles were lost: on a computer the message box sat half under the footer, and on a phone the sheet had no shade behind it, no handle at the top and its box out of sight under the bottom bar. The asset check now fails on a stylesheet whose comments, strings or braces are not closed.
 
 ## [0.23.1] - 2026-12-04
 

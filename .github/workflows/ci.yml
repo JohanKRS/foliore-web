@@ -40,7 +40,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Check scripts and translations
+      - name: Check scripts, stylesheets and translations
         run: node tools/check-assets.mjs
       - name: Reader scripts
         run: node --test tests/reader/*.test.mjs

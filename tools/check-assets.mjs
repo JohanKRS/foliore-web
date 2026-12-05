@@ -2,7 +2,9 @@
 //   node tools/check-assets.mjs
 // - every script under assets/js parses as an ES module;
 // - every translation file is valid JSON with the same keys and placeholders as en.json;
-// - every literal t('key') used in the scripts exists in en.json.
+// - every literal t('key') used in the scripts exists in en.json;
+// - every stylesheet under assets has its comments, strings and braces closed, and no */ without its /*
+//   (a comment that lost its opening turns into the next rule's selector, and the browser drops the rule).
 
 import { readFileSync, readdirSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -70,8 +72,48 @@ for (const file of scripts) {
   }
 }
 
+/** What is wrong with a stylesheet's comments, strings and braces, each with its line. */
+function stylesheetProblems(css) {
+  const found = [];
+  const lineAt = (index) => css.slice(0, index).split('\n').length;
+  const opened = [];
+  for (let i = 0; i < css.length; i++) {
+    const at = css[i];
+    if (at === '/' && css[i + 1] === '*') {
+      const end = css.indexOf('*/', i + 2);
+      if (end < 0) {
+        found.push(`line ${lineAt(i)}: a comment is never closed`);
+        break;
+      }
+      const inner = css.indexOf('/*', i + 2);
+      if (inner >= 0 && inner < end) found.push(`line ${lineAt(inner)}: /* inside a comment (is the */ before it missing?)`);
+      i = end + 1;
+    } else if (at === '*' && css[i + 1] === '/') {
+      found.push(`line ${lineAt(i)}: */ without its /*`);
+      i++;
+    } else if (at === '"' || at === "'") {
+      let j = i + 1;
+      while (j < css.length && css[j] !== at && css[j] !== '\n') j += css[j] === '\\' ? 2 : 1;
+      if (css[j] !== at) found.push(`line ${lineAt(i)}: a string is never closed`);
+      i = j;
+    } else if (at === '{') {
+      opened.push(i);
+    } else if (at === '}') {
+      if (opened.length === 0) found.push(`line ${lineAt(i)}: } without its {`);
+      else opened.pop();
+    }
+  }
+  for (const index of opened) found.push(`line ${lineAt(index)}: { never closed`);
+  return found;
+}
+
+const stylesheets = filesIn(join(root, 'assets'), '.css');
+for (const file of stylesheets) {
+  for (const problem of stylesheetProblems(readFileSync(file, 'utf8'))) problems.push(`${relative(root, file)} ${problem}`);
+}
+
 if (problems.length) {
   console.error(problems.join('\n'));
   process.exit(1);
 }
-console.log(`${scripts.length} scripts and ${Object.keys(languages).length} languages OK`);
+console.log(`${scripts.length} scripts, ${stylesheets.length} stylesheet${stylesheets.length === 1 ? '' : 's'} and ${Object.keys(languages).length} languages OK`);
