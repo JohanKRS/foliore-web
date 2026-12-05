@@ -4,6 +4,8 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-05
+
 ### Changed
 
 - **Back closes the search and the choosing of books first.** On a phone and a tablet, either way up, Back on the library with a search open or books chosen now closes the search, or stops the choosing (the one opened last goes first), and stays on the library, instead of leaving it or, in the installed app, closing the app. A search kept while a book is open closes the same way once Back has brought the library back. A computer is unchanged: Esc does it there.
