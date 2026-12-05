@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Foliore\Security;
 
+use Foliore\Storage\Database;
 use PDO;
 
 /**
@@ -189,9 +190,21 @@ final class Sessions
         if (preg_match('/^[a-f0-9]{16}$/D', $deviceId) !== 1) {
             return false;
         }
-        $statement = $this->pdo->prepare('DELETE FROM sessions WHERE user_id = ? AND kind = ? AND substr(id_hash, 1, 16) = ?');
-        $statement->execute([$userId, self::DEVICE, $deviceId]);
-        return $statement->rowCount() > 0;
+        return Database::transaction($this->pdo, function () use ($userId, $deviceId): bool {
+            $bindings = [$userId, self::DEVICE, $deviceId];
+            $filter = ' FROM sessions WHERE user_id = ? AND kind = ? AND substr(id_hash, 1, 16) = ?';
+            $this->pdo->prepare('INSERT INTO revoked_device (id_hash, user_id) SELECT id_hash, user_id' . $filter)->execute($bindings);
+            $remove = $this->pdo->prepare('DELETE' . $filter);
+            $remove->execute($bindings);
+            return $remove->rowCount() > 0;
+        });
+    }
+
+    public function deviceWasRevoked(string $token): bool
+    {
+        $find = $this->pdo->prepare('SELECT 1 FROM revoked_device WHERE id_hash = ?');
+        $find->execute([hash('sha256', $token)]);
+        return $find->fetchColumn() !== false;
     }
 
     public function purgeExpired(int $now): void
