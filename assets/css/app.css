@@ -12542,11 +12542,6 @@ a.tile.away .tile-text {
   overflow: hidden;
 }
 
-/* The books abandoned: how far they got, in grey. */
-.stats-abandoned .stats-now-progress > span {
-  background: color-mix(in srgb, var(--muted) 70%, transparent);
-}
-
 .stats-now-meta {
   margin-top: 2px;
   color: var(--muted);
