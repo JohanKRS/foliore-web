@@ -1,9 +1,9 @@
 // The AI's work while its dialogs are closed (see conversations.js): a button
 // in the header with a ring of how far it is and a dot for something new; on
-// a computer it opens a list under it, on a phone or an upright tablet a sheet
-// from the bottom. Each conversation opens again where it was had.
+// a computer or a tablet it opens a list under it, on a phone a sheet from the
+// bottom. Each conversation opens again where it was had.
 
-import { html, useEffect, useMemo, useRef, useState } from '../lib.js';
+import { WIDE, html, useEffect, useMedia, useMemo, useRef, useState } from '../lib.js';
 import { apiUrl } from '../api.js';
 import { language, t } from '../i18n.js';
 import { coverUrl, placeholderTone } from '../format.js';
@@ -11,6 +11,7 @@ import { conversationHref, isNew, openConversation, stopConversation, useConvers
 import { useAiStatus } from './ai.js';
 import { openLibraryChat } from './library-chat.js';
 import { useSheetDrag } from './sheet.js';
+import { usePopover } from './popover.js';
 
 export const KIND_LABELS = {
   covers: 'conversations.kindCovers',
@@ -241,9 +242,10 @@ const openSheet = () => sheetOpeners.forEach((open) => open(true));
 
 /**
  * The header's ✦: a ring while the AI works, a dot when something came that
- * the person has not seen, and the list it opens (on a computer, before the
- * account) or, with sheet (a phone or an upright tablet, before the screen's
- * actions), the sheet (see AiSheet). Shown once there is a conversation.
+ * the person has not seen, and the list it opens under it (on a computer,
+ * before the account; on an upright tablet, before the screen's actions) or,
+ * with sheet (a phone), the sheet (see AiSheet). Shown once there is a
+ * conversation.
  */
 export function AiActivity({ books, onLeave, sheet = false }) {
   const ai = useAiStatus();
@@ -251,27 +253,9 @@ export function AiActivity({ books, onLeave, sheet = false }) {
   const [open, setOpen] = useState(false);
   const root = useRef(null);
   const byId = useMemo(() => new Map((books || []).map((book) => [book.id, book])), [books]);
-
-  useEffect(() => {
-    if (!open || sheet) return undefined;
-    const away = (event) => {
-      if (!root.current?.contains(event.target)) setOpen(false);
-    };
-    const key = (event) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        setOpen(false);
-        root.current?.querySelector('.ai-activity')?.focus();
-      }
-    };
-    document.addEventListener('pointerdown', away);
-    document.addEventListener('keydown', key, true);
-    return () => {
-      document.removeEventListener('pointerdown', away);
-      document.removeEventListener('keydown', key, true);
-    };
-  }, [open]);
+  // On an upright tablet, touched: the tap outside only closes the list, and Back closes it too.
+  const touch = !useMedia(WIDE);
+  const close = usePopover(open && !sheet, setOpen, root, touch);
 
   // With an API key it is always there: the conversation about the library starts from it.
   if (!ai?.hasApiKey) return null;
@@ -279,25 +263,38 @@ export function AiActivity({ books, onLeave, sheet = false }) {
   const fresh = list.some((one) => one.status !== 'working' && isNew(one));
   const label = working.length ? t('conversations.activityWorking', { count: working.length }) : t('conversations.activity');
 
+  /** Closes the list (taking its entry out of the history), then does then() once that is done. */
+  function closeThen(then) {
+    if (!touch) {
+      setOpen(false);
+      then();
+      return;
+    }
+    // Back takes the list's entry out first; a move to another screen then adds its own.
+    window.addEventListener('popstate', () => setTimeout(then, 0), { once: true });
+    close();
+  }
+
   function all() {
-    setOpen(false);
-    if (!(onLeave && onLeave('#/conversations'))) goToAll();
+    closeThen(() => {
+      if (!(onLeave && onLeave('#/conversations'))) goToAll();
+    });
   }
 
   return html`
     <div class="ai-activity-menu" ref=${root}>
       <button type="button" class=${`ai-activity ${open ? 'open' : ''}`} aria-haspopup="dialog" aria-expanded=${sheet ? undefined : open}
-        aria-label=${label} title=${label} onClick=${() => (sheet ? openSheet() : setOpen(!open))}>
+        aria-label=${label} title=${label} onClick=${() => (sheet ? openSheet() : open ? close() : setOpen(true))}>
         ${working.length > 0 && html`<${Ring} fraction=${fractionOfAll(working)} />`}
         <span class="icon icon-auto-awesome" aria-hidden="true"></span>
         ${fresh && html`<span class="new-dot" aria-hidden="true"></span>`}
       </button>
       ${open && !sheet && html`
         <div class="ai-works" role="dialog" aria-label=${t('conversations.activity')}>
-          <${LibraryEntry} onOpen=${() => { setOpen(false); openLibraryChat(); }} />
+          <${LibraryEntry} onOpen=${() => closeThen(() => openLibraryChat())} />
           ${list.length > 0 && html`
             <${WorkList} conversations=${shownFirst(list, 4)} byId=${byId}
-              onOpen=${(conversation) => { setOpen(false); openFrom(conversation, onLeave); }} />
+              onOpen=${(conversation) => closeThen(() => openFrom(conversation, onLeave))} />
             <${AllLink} onGo=${all} />`}
         </div>`}
     </div>`;

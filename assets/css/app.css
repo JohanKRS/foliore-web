@@ -2456,7 +2456,55 @@ html:has(.sheet-layer) {
     margin-right: 6px;
   }
 
-  /* Always open, in the account's pill, only wider. */
+  /* A book's Read (or Save) in the middle of the header: the search's pill, in the accent. */
+  .chrome-text-button.chrome-pill-button {
+    min-height: 40px;
+    height: 40px;
+    padding: 0 22px 0 18px;
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+    border-radius: 20px;
+    background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+    line-height: 38px;
+  }
+
+  .chrome-text-button.chrome-pill-button:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--accent) 70%, transparent);
+  }
+
+  .chrome-text-button.chrome-pill-button:disabled {
+    border-color: color-mix(in srgb, var(--line) 85%, transparent);
+    background: var(--surface);
+  }
+
+  .bottom-bar {
+    display: none;
+  }
+
+  .footer-strip {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 20;
+    display: block;
+    padding-bottom: env(safe-area-inset-bottom);
+    background: var(--chrome);
+    backdrop-filter: blur(24px) saturate(1.1);
+    -webkit-backdrop-filter: blur(24px) saturate(1.1);
+  }
+
+  /* Named only while the screen changes, as the phone's bar is: the glass around the book (::before) would see nothing behind it otherwise. */
+  :root[data-navigation] .footer-strip {
+    view-transition-name: fl-footer;
+  }
+}
+
+/*
+ * The library's search on a computer and a tablet: a field always open, in the
+ * account's pill, only wider. On an upright tablet it stands before the
+ * header's buttons, as far from them as they are from each other's edges.
+ */
+@media (min-width: 840px) {
   .search-pill {
     display: flex;
     align-items: center;
@@ -2536,46 +2584,13 @@ html:has(.sheet-layer) {
     height: 18px;
   }
 
-  /* A book's Read (or Save) in the middle of the header: the search's pill, in the accent. */
-  .chrome-text-button.chrome-pill-button {
-    min-height: 40px;
-    height: 40px;
-    padding: 0 22px 0 18px;
-    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
-    border-radius: 20px;
-    background: color-mix(in srgb, var(--accent) 12%, var(--surface));
-    line-height: 38px;
+  .top-chrome:not(.wide) .chrome-lead {
+    flex: none;
+    margin: 0 8px 0 16px;
   }
 
-  .chrome-text-button.chrome-pill-button:hover:not(:disabled) {
-    border-color: color-mix(in srgb, var(--accent) 70%, transparent);
-  }
-
-  .chrome-text-button.chrome-pill-button:disabled {
-    border-color: color-mix(in srgb, var(--line) 85%, transparent);
-    background: var(--surface);
-  }
-
-  .bottom-bar {
-    display: none;
-  }
-
-  .footer-strip {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 20;
-    display: block;
-    padding-bottom: env(safe-area-inset-bottom);
-    background: var(--chrome);
-    backdrop-filter: blur(24px) saturate(1.1);
-    -webkit-backdrop-filter: blur(24px) saturate(1.1);
-  }
-
-  /* Named only while the screen changes, as the phone's bar is: the glass around the book (::before) would see nothing behind it otherwise. */
-  :root[data-navigation] .footer-strip {
-    view-transition-name: fl-footer;
+  .top-chrome:not(.wide) .search-pill {
+    width: clamp(240px, 34vw, 360px);
   }
 }
 
@@ -5573,8 +5588,10 @@ a.tile.away .tile-text {
 
 /*
  * The library's filters and look (OrganizeMenu in library.js): a small window
- * under the header's button, as the AI's list, with the page still in view.
- * On a phone it spans the library's width under the header.
+ * under the header's button, as the AI's list, with the page still in view,
+ * on a computer and a tablet. On a phone it is a sheet from the bottom (see
+ * .organize-sheet), or, should the window be narrow without being a phone's,
+ * spans the library's width under the header.
  */
 .organize-menu {
   position: relative;
@@ -5601,17 +5618,23 @@ a.tile.away .tile-text {
   text-align: start;
 }
 
-.top-chrome:not(.wide) .organize-menu {
-  position: static;
+/* An upright tablet: over the bottom bar. */
+.top-chrome:not(.wide) .organize-pop {
+  max-height: calc(100dvh - 100% - var(--bottom-bar, 0px) - 24px);
 }
 
-.top-chrome:not(.wide) .organize-pop {
-  top: calc(100% + 6px);
-  left: var(--library-side);
-  right: var(--library-side);
-  width: auto;
-  max-width: none;
-  max-height: calc(100dvh - 100% - var(--bottom-bar, 0px) - 24px);
+@media (max-width: 839px) {
+  .top-chrome:not(.wide) .organize-menu {
+    position: static;
+  }
+
+  .top-chrome:not(.wide) .organize-pop {
+    top: calc(100% + 6px);
+    left: var(--library-side);
+    right: var(--library-side);
+    width: auto;
+    max-width: none;
+  }
 }
 
 :is(.organize-pop, .organize-sheet) .option-group {
@@ -12933,8 +12956,9 @@ a.stats-person:hover strong {
 }
 
 /*
- * The conversation about the whole library (library-chat.js): on a computer a column at the right, under the header;
- * on a phone or an upright tablet a sheet from the bottom that fills the screen, dragged down by its handle to close.
+ * The conversation about the whole library (library-chat.js): on a computer or a tablet a column at the right, under
+ * the header (over the bottom bar on an upright tablet); on a phone a sheet from the bottom that fills the screen,
+ * dragged down by its handle to close.
  */
 .library-chat-layer {
   position: fixed;
@@ -12960,11 +12984,16 @@ a.stats-person:hover strong {
 .library-chat.beside {
   top: var(--library-chat-top, 62px);
   right: 0;
-  bottom: 0;
+  bottom: var(--library-chat-bottom, 0px);
   width: min(460px, 100vw);
   border-left: 1px solid var(--line);
   box-shadow: -12px 0 32px rgb(0 0 0 / 0.14);
   animation: library-chat-in 220ms var(--fast-out-slow-in) both;
+}
+
+/* On an upright tablet it stays clear of the book standing in the middle of the bottom bar. */
+.library-chat.beside.over-bar {
+  width: min(460px, 50vw - 32px);
 }
 
 .library-chat-layer.closing .library-chat.beside {

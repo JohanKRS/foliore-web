@@ -7,7 +7,8 @@ import { EditDialog } from './edit-books.js';
 import { AiBatchFillDialog, AiSeriesCoversDialog } from './ai-batch.js';
 import { useOpening } from '../conversations.js';
 import { useAiStatus } from './ai.js';
-import { BottomBar, ChromeButton, LIBRARY_HOME, TopChrome, openSettingsAt, useWide } from './chrome.js';
+import { BottomBar, ChromeButton, LIBRARY_HOME, TopChrome, openSettingsAt, useRoomy, useWide } from './chrome.js';
+import { usePopover } from './popover.js';
 import { useInstall } from '../pwa.js';
 import { useKeptIds, useOnline } from '../offline.js';
 import { sendToKindle } from '../kindle.js';
@@ -847,77 +848,19 @@ function gridLayout(columns) {
 const isDefault = (options) => Object.keys(DEFAULTS).every((name) => options[name] === DEFAULTS[name]);
 
 /**
- * The tap that closes a small window on a phone only closes it, as a menu's
- * does: a book under it does not open while Back is taking the window's entry
- * out of the history.
- */
-function swallowNextClick() {
-  const swallow = (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-  };
-  document.addEventListener('click', swallow, { capture: true, once: true });
-  // A scroll ends without a click: the next real tap is not lost.
-  setTimeout(() => document.removeEventListener('click', swallow, { capture: true }), 600);
-}
-
-/**
  * The header's button for the library's filters and how it looks, and the
  * small window it opens under it, as the AI's list does: the page stays in
  * view and changes as the choices are made. A click outside, Esc or the
- * button closes it; on a phone, where it is a sheet from the bottom as the
- * other dialogs are, Back and pulling it down too.
+ * button closes it; on an upright tablet Back too, and on a phone, where it
+ * is a sheet from the bottom as the other dialogs are, Back and pulling it
+ * down (see popover.js).
  */
 function OrganizeMenu({ options, onChange, wide }) {
   const [open, setOpen] = useState(false);
   const root = useRef(null);
-  // Closes it, taking its entry out of the history on a phone.
-  const closeRef = useRef(null);
+  // Closes it, taking its entry out of the history on a phone or an upright tablet.
+  const close = usePopover(open, setOpen, root, !wide);
   const set = (name) => (value) => onChange({ ...options, [name]: value });
-
-  useEffect(() => {
-    if (!open) return undefined;
-    const away = (event) => {
-      if (root.current?.contains(event.target)) return;
-      if (!wide) swallowNextClick();
-      close();
-    };
-    const key = (event) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      event.stopPropagation();
-      close();
-      root.current?.querySelector('.chrome-button')?.focus();
-    };
-    // On a phone, an entry in the history of its own, so that Back closes it and stays on the library.
-    let entry = false;
-    const back = () => {
-      entry = false;
-      setOpen(false);
-    };
-    if (!wide) {
-      history.pushState({ folioreMenu: true }, '');
-      entry = true;
-      window.addEventListener('popstate', back);
-    }
-    let closing = false;
-    function close() {
-      if (closing) return;
-      closing = true;
-      if (entry) history.back();
-      else setOpen(false);
-    }
-    closeRef.current = close;
-    document.addEventListener('pointerdown', away);
-    document.addEventListener('keydown', key, true);
-    return () => {
-      closeRef.current = null;
-      document.removeEventListener('pointerdown', away);
-      document.removeEventListener('keydown', key, true);
-      window.removeEventListener('popstate', back);
-      if (entry && history.state?.folioreMenu) history.back();
-    };
-  }, [open, wide]);
 
   const choices = open && html`
     <${Choices} name="reading" legend=${t('organize.reading')} values=${READING} value=${options.reading}
@@ -951,10 +894,10 @@ function OrganizeMenu({ options, onChange, wide }) {
   return html`
     <div class="organize-menu" ref=${root}>
       <${ChromeButton} icon="tune" label=${t('organize.title')} pressed=${open}
-        onClick=${() => (open ? closeRef.current?.() : setOpen(true))} />
+        onClick=${() => (open ? close() : setOpen(true))} />
       ${open && (wide || !sheetWidth()
         ? html`<div class="organize-pop" role="dialog" aria-label=${t('organize.title')}>${choices}</div>`
-        : html`<${Dialog} label=${t('organize.title')} className="organize-sheet" onClose=${() => closeRef.current?.()}>${choices}<//>`)}
+        : html`<${Dialog} label=${t('organize.title')} className="organize-sheet" onClose=${close}>${choices}<//>`)}
     </div>`;
 }
 
@@ -1017,6 +960,8 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
   const [marked, setMarked] = useState(() => new Map());
   const ai = useAiStatus();
   const wide = useWide();
+  // From an upright tablet up the search is a field always open in the header; on a phone it opens in the header's row.
+  const roomy = useRoomy();
   const reload = useRef(onReload);
   reload.current = onReload;
   const rate = useCallback(async (id, rating) => {
@@ -1144,9 +1089,9 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
 
   // Read by the keyboard shortcuts below, which are set up once.
   const latest = useRef({});
-  // On a phone the search opens in the header's row; on a computer its field is always in the header.
+  // On a phone the search opens in the header's row; on a tablet and a computer its field is always in the header.
   const searchOpen = searching || query !== '';
-  latest.current = { batch, visible, searching: searchOpen, wide };
+  latest.current = { batch, visible, searching: searchOpen, roomy };
 
   useEffect(() => {
     const key = (event) => {
@@ -1162,7 +1107,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
       // "/" jumps to the search box, as on many sites; a series' screen has none.
       if (event.key === '/' && shelf) {
         event.preventDefault();
-        if (!latest.current.wide) setSearching(true);
+        if (!latest.current.roomy) setSearching(true);
         requestAnimationFrame(() => searchInput.current?.select());
         return;
       }
@@ -1465,6 +1410,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
   const searchButton = hasBooks && html`<${ChromeButton} icon="search" label=${t('library.searchLabel')} onClick=${toggleSearch} />`;
   const importButton = html`<${ChromeButton} icon="add" label=${t('library.import')} onClick=${pickFiles} />`;
   // On a computer the search is a field always open before Library, shaped as the account's pill; Esc empties it.
+  // On an upright tablet it is the same field, before the header's buttons.
   const searchField = hasBooks && html`
     <label class="search-pill">
       <span class="icon icon-search" aria-hidden="true"></span>
@@ -1482,10 +1428,11 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
           <span class="icon icon-close" aria-hidden="true"></span>
         </button>`}
     </label>`;
-  // On a computer Import comes before the organizing (see WideChrome).
-  const headerActions = wide ? html`${importButton}${organizeButton}` : html`${organizeButton}${searchButton}${importButton}`;
+  // On a computer Import comes before the organizing (see WideChrome); on a tablet the search's field needs no button.
+  const headerActions = wide ? html`${importButton}${organizeButton}`
+    : roomy ? html`${organizeButton}${importButton}` : html`${organizeButton}${searchButton}${importButton}`;
   // Searching on a phone, the field takes the header's row, as choosing books does.
-  const search = hasBooks && !wide && searchOpen && {
+  const search = hasBooks && !roomy && searchOpen && {
     query,
     label: t('library.searchLabel'),
     placeholder: t('library.searchPlaceholder'),
@@ -1529,7 +1476,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
 
   return html`
     <${TopChrome} title=${shelf ? 'Foliore' : seriesName} page=${shelf ? 'library' : 'series'} actions=${shelf ? headerActions : null}
-      lead=${wide && shelf ? searchField : null} selection=${selection || null} search=${(shelf && search) || null}
+      lead=${roomy && shelf ? searchField : null} selection=${selection || null} search=${(shelf && search) || null}
       backHref=${shelf ? null : seriesBack()} />
     <section class="page-body library">
       <input ref=${fileInput} type="file" multiple accept=".epub,.mobi,.azw3,application/epub+zip,application/x-mobipocket-ebook,application/vnd.amazon.ebook" class="visually-hidden"

@@ -3,12 +3,13 @@
 // changes to many books at once (every publication year checked, say). The
 // AI sees every book's line and reads a book's whole details when it needs
 // them; what it would change comes as a list the person applies, or not, and
-// can undo. On a computer it is a column at the right, under the header,
-// beside the library; on a phone or an upright tablet a sheet that fills the
-// screen, dragged down by its handle to close. Its work goes on on the
-// server while it is closed, as in every conversation with the AI.
+// can undo. On a computer or a tablet it is a column at the right, under the
+// header (on an upright tablet, over the bottom bar), beside the library; on
+// a phone a sheet that fills the screen, dragged down by its handle to close.
+// Its work goes on on the server while it is closed, as in every conversation
+// with the AI.
 
-import { html, useEffect, useMemo, useRef, useState } from '../lib.js';
+import { ROOMY, WIDE, html, useEffect, useMedia, useMemo, useRef, useState } from '../lib.js';
 import { language, t } from '../i18n.js';
 import { coverUrl, formatPublished, formatSeriesIndex, placeholderTone, displayDescription } from '../format.js';
 import { languageName } from '../languages.js';
@@ -18,8 +19,6 @@ import { AiChat, NewChatButton } from './ai-chat.js';
 import { AiDataNotice, useAiStatus } from './ai.js';
 import { useSheetDrag } from './sheet.js';
 
-// A computer, or a tablet turned sideways: the column. Kept the same as chrome.js's WIDE.
-const WIDE = '(min-width: 840px) and (hover: hover), (min-width: 840px) and (orientation: landscape)';
 /** Books of a list of changes shown before "Show all". */
 const FIRST_BOOKS = 6;
 /** How far the sheet is dragged down, or how fast, to close. */
@@ -38,17 +37,6 @@ const showers = new Set();
 /** Opens the conversation about the library: the one named, or the newest (a new one when there is none). */
 export function openLibraryChat(id = null) {
   for (const show of showers) show({ id, at: Date.now() });
-}
-
-function useWideQuery() {
-  const [wide, setWide] = useState(() => window.matchMedia(WIDE).matches);
-  useEffect(() => {
-    const query = window.matchMedia(WIDE);
-    const change = () => setWide(query.matches);
-    query.addEventListener('change', change);
-    return () => query.removeEventListener('change', change);
-  }, []);
-  return wide;
 }
 
 /**
@@ -255,13 +243,17 @@ function Answer({ entry, byId, onApply, onUndo, onOpen }) {
 }
 
 function LibraryChat({ id, books, onChanged, onClose }) {
-  const wide = useWideQuery();
+  // A computer or a tablet: the column; a phone: the sheet.
+  const beside = useMedia(ROOMY);
+  // An upright tablet keeps the app's bottom bar: the column stops over it.
+  const barred = !useMedia(WIDE);
   const { conversation, view, act, restart, loading } = useConversation('library', [], { id });
   const [draft, setDraft] = useState('');
   const [error, setError] = useState(null);
   const [closing, setClosing] = useState(false);
   const [focus, setFocus] = useState(1);
   const [top, setTop] = useState(62);
+  const [bottom, setBottom] = useState(0);
   const sheet = useRef(null);
   const ended = useRef(false);
   const byId = useMemo(() => new Map((books || []).map((book) => [book.id, book])), [books]);
@@ -281,23 +273,25 @@ function LibraryChat({ id, books, onChanged, onClose }) {
   useSheetDrag(sheet, () => {
     if (history.state?.folioreMenu) history.back();
     else onClose();
-  }, !wide);
+  }, !beside);
 
-  // The column starts under the header, whatever its height.
+  // The column starts under the header, whatever its height, and on an upright tablet ends over the bottom bar.
   useEffect(() => {
-    if (!wide) return undefined;
+    if (!beside) return undefined;
     const measure = () => {
       const header = document.querySelector('.top-chrome');
       if (header) setTop(Math.round(header.getBoundingClientRect().bottom));
+      const bar = barred && document.querySelector('.bottom-bar');
+      setBottom(bar ? Math.max(0, Math.round(window.innerHeight - bar.getBoundingClientRect().top)) : 0);
     };
     measure();
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
-  }, [wide]);
+  }, [beside, barred]);
 
   // On a phone the sheet is the screen: the library under it stays still, and Back closes it.
   useEffect(() => {
-    if (wide) return undefined;
+    if (beside) return undefined;
     const root = document.documentElement;
     root.classList.add('sheet-open');
     history.pushState({ folioreMenu: true }, '');
@@ -312,7 +306,7 @@ function LibraryChat({ id, books, onChanged, onClose }) {
       window.removeEventListener('popstate', back);
       if (history.state?.folioreMenu) history.back();
     };
-  }, [wide]);
+  }, [beside]);
 
   // Esc closes it, wherever the focus is.
   useEffect(() => {
@@ -374,7 +368,7 @@ function LibraryChat({ id, books, onChanged, onClose }) {
   };
   // A book opened from the conversation: on a phone the sheet makes way for its page.
   const opened = () => {
-    if (!wide) close();
+    if (!beside) close();
   };
 
   const messages = log.map((entry) => {
@@ -405,15 +399,15 @@ function LibraryChat({ id, books, onChanged, onClose }) {
   const chat = html`
     <${AiChat} className="library-ai-chat" beside messages=${messages} sending=${busy} canSend=${!loading}
       error=${failure} placeholder=${t('libraryChat.placeholder')} draft=${draft} onDraft=${setDraft}
-      onSend=${send} onClose=${() => (wide ? close() : history.back())} head=${head} focus=${focus} busy=${busy}
+      onSend=${send} onClose=${() => (beside ? close() : history.back())} head=${head} focus=${focus} busy=${busy}
       onStop=${stop} empty=${starters} title=${t('libraryChat.title')} />`;
 
   return html`
     <div class=${`library-chat-layer ${closing ? 'closing' : ''}`} lang=${language()}>
-      ${!wide && html`<div class="sheet-scrim" onClick=${() => history.back()}></div>`}
-      <section ref=${sheet} class=${`library-chat ${wide ? 'beside' : 'sheet'}`} style=${wide ? { '--library-chat-top': `${top}px` } : null}
-        role="dialog" aria-modal=${wide ? undefined : 'true'} aria-label=${t('libraryChat.title')}>
-        ${!wide && html`<div class="sheet-handle" aria-hidden="true"></div>`}
+      ${!beside && html`<div class="sheet-scrim" onClick=${() => history.back()}></div>`}
+      <section ref=${sheet} class=${`library-chat ${beside ? 'beside' : 'sheet'} ${beside && barred ? 'over-bar' : ''}`} style=${beside ? { '--library-chat-top': `${top}px`, '--library-chat-bottom': `${bottom}px` } : null}
+        role="dialog" aria-modal=${beside ? undefined : 'true'} aria-label=${t('libraryChat.title')}>
+        ${!beside && html`<div class="sheet-handle" aria-hidden="true"></div>`}
         ${chat}
       </section>
     </div>`;

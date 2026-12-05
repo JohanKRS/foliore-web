@@ -7,6 +7,32 @@ import htm from '../vendor/htm/htm.module.js';
 export const html = htm.bind(h);
 export { h, render, Fragment, createContext, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useId, useContext };
 
+/**
+ * A computer (a mouse) or a tablet turned sideways: the navigation is at the top and a thin strip at the
+ * bottom. A tablet held upright keeps the app's bars. Kept the same as the "desktop" queries in app.css.
+ */
+export const WIDE = '(min-width: 840px) and (hover: hover), (min-width: 840px) and (orientation: landscape)';
+
+/**
+ * A tablet held upright, and anything wider: what the header opens opens under it, as on a computer (the
+ * AI's list, the library's filters, the conversation about the library as a column, the search as a field
+ * always open). Narrower, a phone, it rises from the bottom. The bottom bar is the app's below WIDE.
+ */
+export const ROOMY = '(min-width: 840px)';
+
+/** True while the media query matches, kept up to date as the window turns or changes size. */
+export function useMedia(query) {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const list = window.matchMedia(query);
+    const change = () => setMatches(list.matches);
+    list.addEventListener('change', change);
+    change();
+    return () => list.removeEventListener('change', change);
+  }, [query]);
+  return matches;
+}
+
 /** Shallow prop memoization that also invalidates automatically on interface language change. */
 export function memo(fn, comparer) {
   return class Memo extends Component {
