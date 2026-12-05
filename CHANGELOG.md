@@ -6,6 +6,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ### Changed
 
+- **On a computer, the book in Continue reading is as wide as Foliore's icon and keeps its cover's shape.** At the left of the bottom strip, the cover is now 32 px wide, right under the icon in the header, and as high as its own proportions make it, instead of a 30 by 44 box that cut it. A longer cover stands higher over the strip, with the strip's rim rising around it; the strip itself keeps its height. Phones and tablets are unchanged.
 - **The books abandoned take less room in the statistics.** The row of their covers under Reading now is gone: they are counted in the figures at the top, and on the year's shelf they stay as striped spines in the month they were left, with their number under the books read.
 
 ### Fixed
