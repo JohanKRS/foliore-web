@@ -7,7 +7,11 @@
 // Conversations, Settings, the Trash, Install and Sign out) at its ends and,
 // between them, the book being read or, on a book's page, its actions. The
 // AI's work is the ✦ in the header, before the screen's actions (ai-activity.js).
-// A tablet held upright (840 px and wider) keeps it, with the app's tablet bar.
+// A tablet held upright (840 px and wider) keeps it, with the app's tablet bar,
+// but what its header opens opens under it, as on a computer (ROOMY in lib.js):
+// the ✦'s list and the library's filters are small windows under their
+// buttons, the library's search a field always open, the conversation about
+// the library a column at the right.
 //
 // On a computer, or a tablet turned sideways, the navigation is at the top, as
 // desktop apps have it: Foliore and the screen's name on the left; Library, the
@@ -18,7 +22,7 @@
 // reading and how far it was read; on its right the connection, the version
 // and the Trash. Both edges line up with the library's grid.
 
-import { assetUrl, createContext, html, useContext, useEffect, useRef, useState } from '../lib.js';
+import { ROOMY, WIDE, assetUrl, createContext, html, useContext, useEffect, useMedia, useRef, useState } from '../lib.js';
 import { api } from '../api.js';
 import { useAiStatus } from './ai.js';
 import { t } from '../i18n.js';
@@ -36,22 +40,11 @@ import { useSheetDrag } from './sheet.js';
  */
 export const ChromeContext = createContext(null);
 
-// A computer (a mouse) or a tablet turned sideways; a tablet held upright keeps the app's layout.
-// Kept the same as the "desktop" queries in app.css.
-const WIDE = '(min-width: 840px) and (hover: hover), (min-width: 840px) and (orientation: landscape)';
-
 /** True on a computer or a tablet turned sideways, where the navigation is at the top and a thin strip at the bottom. */
-export function useWide() {
-  const [wide, setWide] = useState(() => window.matchMedia(WIDE).matches);
-  useEffect(() => {
-    const query = window.matchMedia(WIDE);
-    const change = () => setWide(query.matches);
-    query.addEventListener('change', change);
-    change();
-    return () => query.removeEventListener('change', change);
-  }, []);
-  return wide;
-}
+export const useWide = () => useMedia(WIDE);
+
+/** True on a tablet held upright and wider: what the header opens opens under it (see ROOMY in lib.js). */
+export const useRoomy = () => useMedia(ROOMY);
 
 /**
  * Library and Foliore, on the library itself, and on a phone the library's title: the whole library
@@ -98,12 +91,14 @@ export function Ornament({ className = '' }) {
  * On a phone a search takes the header over the same way: a button to close it
  * and the field where the title was. search: { query, label, placeholder,
  * closeLabel, inputRef, onInput, onClose }. lead is what comes before Library
- * in the wide header (the library's search field). On a phone backHref puts
+ * in the wide header (the library's search field); on an upright tablet it
+ * comes before the screen's actions. On a phone backHref puts
  * Back before the title (a series, a section of Settings); onBack may take the
  * click over.
  */
 export function TopChrome({ title, actions, lead = null, children, page, selection = null, search = null, backHref = null, onBack }) {
   const wide = useWide();
+  const roomy = useRoomy();
   const chrome = useContext(ChromeContext);
   // Coming back from a selection or a search, the header's own row fades in instead of popping.
   const selected = useRef(false);
@@ -113,7 +108,8 @@ export function TopChrome({ title, actions, lead = null, children, page, selecti
     return html`<${WideChrome} page=${page} title=${title} actions=${actions} lead=${lead} selection=${selection} back=${back}>${children}<//>`;
   }
   // The AI's ✦ comes before the screen's actions; the Conversations' own screen has no need of it.
-  const ai = chrome && page !== 'conversations' && html`<${AiActivity} books=${chrome.books} sheet />`;
+  // Its list rises from the bottom on a phone and opens under it on an upright tablet, as on a computer.
+  const ai = chrome && page !== 'conversations' && html`<${AiActivity} books=${chrome.books} sheet=${!roomy} />`;
   return html`
     <header class=${`top-chrome ${page === 'library' || page === 'series' ? 'on-library' : ''} ${selection ? 'selecting' : search ? 'searching' : ''}`}>
       ${selection
@@ -139,6 +135,7 @@ export function TopChrome({ title, actions, lead = null, children, page, selecti
                 ? html`<button type="button" class="chrome-title-button" onClick=${goHome}>${title}</button>`
                 : title}
             </h1>
+            ${lead && html`<div class="chrome-actions chrome-lead">${lead}</div>`}
             ${(actions || ai) && html`<div class="chrome-actions">${ai}${actions}</div>`}
           </div>`}
       ${children}
@@ -170,6 +167,7 @@ function SearchRow({ title, search }) {
  */
 export function BackChrome({ title, onBack, actions, lead = null, onLeave, backHref = '#/library' }) {
   const wide = useWide();
+  const roomy = useRoomy();
   const chrome = useContext(ChromeContext);
   if (wide && chrome) return html`<${WideChrome} page="book" title=${title} actions=${actions} lead=${lead} onLeave=${onLeave} />`;
   return html`
@@ -179,7 +177,7 @@ export function BackChrome({ title, onBack, actions, lead = null, onLeave, backH
           <span class="icon icon-back" aria-hidden="true"></span><span>${t('action.back')}</span>
         </a>
         <h1 class="chrome-title compact">${title}</h1>
-        <div class="chrome-balance">${chrome && html`<${AiActivity} books=${chrome.books} onLeave=${onLeave} sheet />`}</div>
+        <div class="chrome-balance">${chrome && html`<${AiActivity} books=${chrome.books} onLeave=${onLeave} sheet=${!roomy} />`}</div>
       </div>
       <${Ornament} className="chrome-ornament" />
     </header>`;

@@ -4,6 +4,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Changed
+
+- **An upright tablet opens what is at the top as a computer does.** On a tablet held upright, 840 px wide or more, what its header opens now opens under it, as on a computer and a tablet turned sideways, instead of some things rising from the bottom: the ✦'s list and Organize are small windows under their buttons, the library's search is a field always open in the header (its button is gone), and the conversation about the library is a column at the right, over the bottom bar and clear of the book standing in its middle. A tap outside only closes the small windows, without opening the book under it, and Back closes them too. The bottom bar, the account's menu over it and the book's page stay as they were; a phone is unchanged.
+
 ### Fixed
 
 - **The conversation about the library looks right again.** Since 0.23.0 its styles were lost: on a computer the message box sat half under the footer, and on a phone the sheet had no shade behind it, no handle at the top and its box out of sight under the bottom bar. The asset check now fails on a stylesheet whose comments, strings or braces are not closed.
