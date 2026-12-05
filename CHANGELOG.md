@@ -12,6 +12,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 - **The reader has the whole screen in the installed app on Android.** On a phone or tablet, from the first touch in the reader until it is left, the status bar and the navigation bar are hidden, whether the reader's own bars are showing or not. The browser shows its short notice on how to leave the full screen once, as it starts. Android's Back ends it (and brings the reader's bars back if they were away), and so does leaving the app; the next touch starts it again. A browser tab, a computer, iPhone and iPad keep things as they were.
 - **Editing several books says plainly what the shared fields do.** The section is now "Edit all at once", and its empty fields say "Change in all" instead of "Each book keeps its own", which read like a value. Where that does not fit on one line, as on most phones, they say "For all". The language field no longer keeps room for a dropdown arrow there, so its hint fits like the others'.
+- **The header's search, account and Read are glass too.** On a computer and an upright tablet the search field, the account's pill and a book's Read (or Save) were solid, light or dark, over the header's glass. They are now the same glass, only more opaque: what scrolls behind shows through them half as much as through the header, so the text stays as easy to read over bright covers, in the light theme, the dark one and its darker background.
 
 ## [0.27.0] - 2026-12-05
 
