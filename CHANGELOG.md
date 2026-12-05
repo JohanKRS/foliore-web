@@ -7,10 +7,12 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 ### Changed
 
 - **The books abandoned take less room in the statistics.** The row of their covers under Reading now is gone: they are counted in the figures at the top, and on the year's shelf they stay as striped spines in the month they were left, with their number under the books read.
+- **The library's covers have the soft shadow of the statistics' covers.** In the grid each cover now sits on the same light shadow as the books in Reading now; the series' piles keep their own.
 
 ### Fixed
 
 - **The statistics no longer read "Read in undefined".** In a library whose books read all have no date (read elsewhere, and marked read without one), the year's shelf showed "Read in undefined" with 0 books. It now shows only once a book has a date it was read or left.
+- **The figures at the top of the statistics leave no gap on a phone.** Seven figures (with the books abandoned and the hours of reading) made a row of four and a row of three, with an empty place at its end, and on a small phone a last figure alone on its row. Every row now uses the whole width: four and three, or three, two and two on a small phone (as Foliore for Kindle does), and five figures make three and two.
 
 ## [0.29.0] - 2026-12-05
 
