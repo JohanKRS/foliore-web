@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Foliore\Ai\Work;
 
 use Foliore\Ai\CoverDesign;
+use Foliore\Ai\ImageSizes;
 use Foliore\Http\HttpError;
 
 /**
@@ -363,8 +364,9 @@ abstract class Work
         }
         $notes = is_string($data['notes'] ?? null) ? trim(mb_substr($data['notes'], 0, CoverDesign::MAX_NOTES)) : '';
         $images = self::ids($data['images'] ?? null, CoverDesign::MAX_PASTED);
-        // The proportions go with the style, so a cover drawn again from the conversation keeps them.
-        return ['tags' => $tags, 'notes' => $notes === '' ? null : $notes, 'images' => $images === [] ? null : $images, 'ratio' => CoverDesign::ratio($data['ratio'] ?? null)];
+        // The proportions go with the style, so a cover drawn again from the conversation keeps them; so does the resolution of covers redrawn from the books' own.
+        return ['tags' => $tags, 'notes' => $notes === '' ? null : $notes, 'images' => $images === [] ? null : $images, 'ratio' => CoverDesign::ratio($data['ratio'] ?? null),
+            'scale' => ImageSizes::scale($data['scale'] ?? null)];
     }
 
     /** @return list<string> */

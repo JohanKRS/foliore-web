@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Foliore\Ai;
 
+use Foliore\Epub\CoverImage;
 use Foliore\Epub\EpubParser;
 use Foliore\Metadata\Fields;
 
@@ -512,34 +513,105 @@ final class AiService
         Only restore the quality: remove blur, noise, compression artifacts, moiré and scanning defects, straighten and flatten a scanned cover, and render the lettering crisply.
         TEXT;
 
+    /** Whether what the reader asks of a cover redrawn from the book's own keeps its look (keepsLook). */
+    public const KEEPS_LOOK_INSTRUCTIONS = <<<'TEXT'
+        A book's cover is about to be redrawn from the cover the book has, as the reader asks below, in any language. Decide how.
+        keepLook is true when the reader wants the same cover, with the same artwork, style, colours and typefaces, only made better or with small changes: sharper or cleaner, a word, logo, price, sticker, tagline, quote or stain taken off or added, a misspelling fixed, an element moved or resized.
+        keepLook is false when the reader asks for a different look: another style, medium, rendering, finish, colour palette, typeface, mood or era, a new illustration or composition, or the cover "like" other covers or artists.
+        Answer with a JSON object.
+        TEXT;
+
     /**
-     * The resolutions the cover can be improved to with the image model in
-     * use (ImageSizes::enhance).
+     * The resolutions the cover can be redrawn at with the image model in
+     * use (ImageSizes::enhance), in its own proportions, or in those chosen
+     * when they are not close to its own (ImageSizes::keepsProportions).
      *
      * @return list<array{scale: string, width: ?int, height: ?int, kind: ?string, unavailable: ?string}>
      */
-    public function enhanceSizes(string $image): array
+    public function enhanceSizes(string $image, string $ratio = CoverDesign::DEFAULT_RATIO): array
     {
-        $size = @getimagesizefromstring($image);
-        return ImageSizes::enhance($size === false ? 0 : (int) $size[0], $size === false ? 0 : (int) $size[1], AiModels::anySize($this->openAi()->imageModel));
+        [$width, $height] = self::imageSize($image);
+        $chosen = CoverDesign::ratioValue($ratio);
+        return ImageSizes::redraw($width, $height, ImageSizes::keepsProportions($width, $height, $chosen) ? null : $chosen,
+            AiModels::anySize($this->openAi()->imageModel));
     }
 
     /**
-     * The book's cover redrawn at a better quality, as it is, or with only
-     * the changes the reader asks for (a publisher's logo, a price sticker,
-     * stains of a scan taken off), at the resolution of the scale chosen
-     * (or the largest one below it the model can draw).
+     * Whether a cover redrawn from the book's own keeps its look, only made
+     * better (touchUpCover), or is drawn anew in another (redrawCover): kept
+     * when nothing is asked, or the text model reads what is asked as a
+     * small change; a style, covers to follow or images chosen, or a request
+     * it can't read, ask for another look.
      *
-     * @return array{bytes: string, prompt: string}
+     * @throws AiFailure when the key or the account can't be used now
+     */
+    public function keepsLook(array $tags, array $references, array $pasted, ?string $notes, ?array $changes): bool
+    {
+        if ($tags !== [] || $references !== [] || $pasted !== []) {
+            return false;
+        }
+        $asked = self::askedOf($notes, $changes);
+        if ($asked === '') {
+            return true;
+        }
+        $body = self::responsesBody(self::KEEPS_LOOK_INSTRUCTIONS, "The reader asks:\n" . $asked, 'foliore_cover_redraw', [
+            'type' => 'object',
+            'properties' => ['keepLook' => ['type' => 'boolean']],
+            'required' => ['keepLook'],
+            'additionalProperties' => false,
+        ]);
+        unset($body['tools'], $body['tool_choice']);
+        try {
+            $payload = self::payload($this->text($body));
+        } catch (AiFailure $failure) {
+            if ($failure->reason !== 'request_failed') {
+                throw $failure;
+            }
+            // Not read: drawn anew, which also makes the small changes.
+            return false;
+        }
+        return ($payload['keepLook'] ?? false) === true;
+    }
+
+    /** What the reader asked of a cover redrawn from the book's own: the notes and the conversation's change. */
+    private static function askedOf(?string $notes, ?array $changes): string
+    {
+        $asked = array_filter([trim((string) $notes), trim((string) ($changes['change'] ?? ''))], static fn (string $text): bool => $text !== '');
+        return implode("\n", array_unique($asked));
+    }
+
+    /** @return array{0: int, 1: int} */
+    private static function imageSize(string $image): array
+    {
+        $size = @getimagesizefromstring($image);
+        return $size === false ? [0, 0] : [(int) $size[0], (int) $size[1]];
+    }
+
+    /**
+     * The book's cover kept as it is, redrawn at a better quality, with only
+     * the changes the reader asks for (a publisher's logo, a price sticker,
+     * stains of a scan taken off), at the resolution of the scale chosen (or
+     * the largest one below it the model can draw), in its own proportions
+     * or, when those chosen are not close to them, recomposed to those.
+     *
+     * @return array{bytes: string, prompt: string, fromModel: bool}
      * @throws AiFailure
      */
-    public function enhanceCover(string $image, ?string $notes, string $scale = '1'): array
+    private function touchUpCover(string $image, ?string $notes, ?array $changes, string $ratio, string $scale): array
     {
+        [$coverWidth, $coverHeight] = self::imageSize($image);
+        $chosen = CoverDesign::ratioValue($ratio);
+        $own = ImageSizes::keepsProportions($coverWidth, $coverHeight, $chosen);
+        [$width, $height] = ImageSizes::chosen(ImageSizes::redraw($coverWidth, $coverHeight, $own ? null : $chosen, AiModels::anySize($this->openAi()->imageModel)), $scale);
         $prompt = self::ENHANCE_INSTRUCTIONS;
-        if ($notes !== null && trim($notes) !== '') {
-            $prompt .= "\nChange only this, as the reader asks: " . trim($notes) . "\nEverything else stays exactly as it is.\n";
+        $asked = self::askedOf($notes, $changes);
+        if ($asked !== '') {
+            $prompt .= "\nChange only this, as the reader asks: " . $asked . "\nEverything else stays exactly as it is.\n";
         }
-        [$width, $height] = ImageSizes::chosen($this->enhanceSizes($image), $scale);
+        if (!$own) {
+            $prompt .= "\nOnly its proportions change: " . CoverDesign::ratioLine($ratio)
+                . " Recompose it to them by extending or trimming the background and the space around the elements, keeping every element whole and undistorted.\n";
+        }
         $options = [
             'size' => $width . 'x' . $height,
             'quality' => 'high',
@@ -550,16 +622,17 @@ final class AiService
             $options += ['output_format' => 'jpeg', 'output_compression' => '95'];
         }
         try {
-            return ['bytes' => $this->openAi()->editImage($prompt, $image, $options), 'prompt' => $prompt];
+            $bytes = $this->openAi()->editImage($prompt, $image, $options);
         } catch (AiFailure $failure) {
             if ($failure->reason !== 'request_failed') {
                 throw $failure;
             }
             // Not every image model takes input_fidelity.
             unset($options['input_fidelity']);
-            error_log('[Foliore] AI cover enhancement again without input_fidelity: ' . ($failure->detail ?? ''));
-            return ['bytes' => $this->openAi()->editImage($prompt, $image, $options), 'prompt' => $prompt];
+            error_log('[Foliore] AI cover touch-up again without input_fidelity: ' . ($failure->detail ?? ''));
+            $bytes = $this->openAi()->editImage($prompt, $image, $options);
         }
+        return ['bytes' => $bytes, 'prompt' => $prompt, 'fromModel' => true];
     }
 
     /**
@@ -783,6 +856,8 @@ final class AiService
      * @param ?string $corrections what the review found wrong in an earlier attempt, for this one to get right
      * @param ?array{from: int, keep: string, change: string, label: string} $changes a change the reader asked for in the conversation (CoverDesign::changes)
      * @param string $ratio the proportions (CoverDesign::RATIOS); an image model that draws only fixed sizes draws 2:3 instead of the others
+     * @param ?string $current the book's own cover, as the library keeps it, to redraw: kept as it is and only made better ($touchUp,
+     *     touchUpCover), or drawn anew in the style asked for (redrawCover), at the resolution of $scale (ImageSizes::SCALES)
      * The answer also says what was sent to the image model for it (sent):
      * the prompt word for word, and the images that went with it, in the
      * order they were attached (the set's first cover, or the covers chosen
@@ -794,11 +869,15 @@ final class AiService
     public function generateCover(array $draft, string $prompt, string $style, ?array $reference, ?string $model = null, array $set = [],
         ?string $brief = null, array $tags = [], ?string $notes = null, array $planLines = [], array $references = [], ?string $corrections = null,
         ?array $changes = null, array $pasted = [], string $cohesion = CoverDesign::COHESION_UNIFORM, bool $volumeNumbers = true,
-        string $ratio = CoverDesign::DEFAULT_RATIO, ?string $current = null): array
+        string $ratio = CoverDesign::DEFAULT_RATIO, ?string $current = null, string $scale = '1', bool $touchUp = false): array
     {
         $this->openAi()->lastImage = null;
+        if ($current !== null && $touchUp) {
+            $cover = $this->touchUpCover($current, $notes, $changes, $ratio, $scale);
+            return $cover + ['sent' => self::sent($this->openAi()->lastImage, ['current' => 1])];
+        }
         if ($current !== null) {
-            $cover = $this->redrawCover($draft, $prompt, $current, $model, $set, $tags, $notes, $references, $corrections, $changes, $pasted, $cohesion, $volumeNumbers, $ratio);
+            $cover = $this->redrawCover($draft, $prompt, $current, $model, $set, $tags, $notes, $references, $corrections, $changes, $pasted, $cohesion, $volumeNumbers, $ratio, $scale);
             return $cover + ['sent' => self::sent($this->openAi()->lastImage, ['current' => 1, 'model' => $model === null ? 0 : 1, 'references' => count($references)])];
         }
         $cover = $this->drawCover($draft, $prompt, $style, $reference, $model, $set, $brief, $tags, $notes, $planLines, $references, $corrections,
@@ -845,9 +924,15 @@ final class AiService
      * @throws AiFailure
      */
     private function redrawCover(array $draft, string $prompt, string $current, ?string $model, array $set, array $tags, ?string $notes, array $references,
-        ?string $corrections, ?array $changes, array $pasted, string $cohesion, bool $volumeNumbers, string $ratio): array
+        ?string $corrections, ?array $changes, array $pasted, string $cohesion, bool $volumeNumbers, string $ratio, string $scale = '1'): array
     {
-        [$width, $height, $ratio] = ImageSizes::cover(CoverDesign::ratio($ratio), AiModels::anySize($this->openAi()->imageModel));
+        $flexible = AiModels::anySize($this->openAi()->imageModel);
+        [, , $ratio] = ImageSizes::cover(CoverDesign::ratio($ratio), $flexible);
+        // As many pixels as the book's cover has (or the standard size, when it is smaller), times the scale chosen.
+        [$coverWidth, $coverHeight] = self::imageSize($current);
+        [$width, $height] = ImageSizes::chosen(ImageSizes::redraw($coverWidth, $coverHeight, CoverDesign::ratioValue($ratio), $flexible), $scale);
+        // Sent at the size the AI draws: its style changes anyway.
+        $current = CoverImage::fitted($current, 1024, 1536) ?? $current;
         $series = trim((string) ($draft['seriesName'] ?? ''));
         $lines = trim($prompt) === '' ? [] : [trim($prompt), ''];
         array_push($lines,
@@ -869,6 +954,10 @@ final class AiService
             . CoverDesign::drawRestyle($model !== null, count($references), count($pasted), $cohesion);
         $images = [$current, ...($model === null ? [] : [$model]), ...array_column($references, 'bytes'), ...$pasted];
         $size = ['size' => $width . 'x' . $height];
+        if ($width * $height > ImageSizes::STANDARD_PIXELS) {
+            // A large PNG would not fit in the answer (MAX_IMAGE_RESPONSE_BYTES); the cover is kept as a JPEG anyway.
+            $size += ['output_format' => 'jpeg', 'output_compression' => '95'];
+        }
         try {
             $bytes = $this->openAi()->editImages($final, $images, ['input_fidelity' => 'low'] + $size);
         } catch (AiFailure $failure) {

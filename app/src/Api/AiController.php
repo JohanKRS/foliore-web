@@ -1250,8 +1250,9 @@ final class AiController
         $tags = CoverDesign::tags($data['tags'] ?? null);
         $key = Guard::libraryKey($this->app, $session);
         $references = $this->references($data['references'] ?? null, $key, $draft['seriesName'] ?? null);
-        // Asked to redraw the cover the book has: drawn from it, in the style asked for. A book without one gets a new cover.
+        // Asked to redraw the cover the book has: drawn from it, made better or in the style asked for. A book without one gets a new cover.
         $current = ($data['current'] ?? false) === true ? $this->currentCover($bookId, $key) : null;
+        $scale = ImageSizes::scale($data['scale'] ?? null);
         // Each version the page asks for at once has its own theme, which the AI chose from the book; an older page sends its own words.
         $theme = CoverDesign::theme($data['theme'] ?? null);
         $style = $theme['idea'] ?? Guard::string($data, 'style', 500);
@@ -1262,9 +1263,15 @@ final class AiController
         $planLines = $plan === null ? [] : CoverDesign::planLines($plan, $bookId, $cohesion, $volumeNumbers);
         // New covers are new: an earlier cover of the series is followed only when the person asks.
         $reference = ($data['followReference'] ?? false) === true ? $this->prompts()->referenceFor($bookId, $draft['seriesName']) : null;
+        // Made better as it is, when nothing asks for another look: said by the set's first cover for the others, or found out here.
+        $changes = CoverDesign::changes($data['changes'] ?? null);
+        $pasted = $this->pasted($data['images'] ?? null, $key);
+        $service = $this->service($key);
+        $touchUp = $current !== null && (is_bool($data['touchUp'] ?? null) ? $data['touchUp']
+            : $this->call(static fn (): bool => $service->keepsLook($tags, $references, $pasted, $notes, $changes)));
         $model = null;
         // Covers the person chose from the library are the look; a model of the set is then not needed, unless the covers are redrawn from the books' own.
-        if (($references === [] || $current !== null) && is_array($data['model'] ?? null)) {
+        if (!$touchUp && ($references === [] || $current !== null) && is_array($data['model'] ?? null)) {
             [$model, $modelReference] = $this->model($data['model'], $key);
             $reference = $modelReference ?? $reference;
         }
@@ -1274,19 +1281,16 @@ final class AiController
                 $set[] = mb_substr(trim($title), 0, 300);
             }
         }
-        // A change asked for in the conversation: the cover is drawn again from the start with it.
-        $changes = CoverDesign::changes($data['changes'] ?? null);
-        $pasted = $this->pasted($data['images'] ?? null, $key);
-        $service = $this->service($key);
         $ratio = CoverDesign::ratio($data['ratio'] ?? null);
         $draw = static fn (?string $corrections = null): array => $service->generateCover($draft, $prompt, $style, $reference, $model, $set, $brief, $tags, $notes,
-            $planLines, $references, $corrections, $changes, $pasted, $cohesion, $volumeNumbers, $ratio, $current);
+            $planLines, $references, $corrections, $changes, $pasted, $cohesion, $volumeNumbers, $ratio, $current, $scale, $touchUp);
         $cover = $this->call(static fn (): array => $draw());
         if (!AiService::usableCover($cover['bytes'], true)) {
             throw new HttpError(502, 'ai_request_failed', 'The image is not a usable cover.');
         }
         $review = null;
-        if (($data['review'] ?? false) === true) {
+        // A cover only made better keeps what it had: nothing to look at.
+        if (($data['review'] ?? false) === true && !$touchUp) {
             // The text model looks at the cover before the person does, beside the covers it must look like.
             $compare = [];
             foreach ($references as $chosen) {
@@ -1308,9 +1312,9 @@ final class AiController
             $review = $cover['review'];
         }
         // Every cover drawn is kept in the book's cover history, used or not.
-        $kept = $this->history()->keep($bookId, 'generated', $cover['bytes'], $key->publicKey, $this->app->now(), Importer::timestamp($this->app->now()),
+        $kept = $this->history()->keep($bookId, $touchUp ? 'enhanced' : 'generated', $cover['bytes'], $key->publicKey, $this->app->now(), Importer::timestamp($this->app->now()),
             array_filter(['theme' => ($theme['name'] ?? '') !== '' ? $theme['name'] : null, 'review' => $review, 'series' => $planLines !== [] || $references !== [] || $model !== null,
-                'current' => $current !== null,
+                'current' => $current !== null, 'scale' => $current !== null && $scale !== '1' ? $scale : null,
                 'change' => $changes === null ? null : ($changes['label'] !== '' ? $changes['label'] : $changes['change'])],
                 static fn (mixed $value): bool => $value !== null && $value !== false));
         $id = $this->candidates()->put($bookId, $cover['bytes'], $key->publicKey, [
@@ -1319,7 +1323,7 @@ final class AiController
         // A sibling the image model could not draw from the model image is drawn from words, and says so.
         // What was sent to the image model for it, word for word, which a conversation keeps with the cover.
         return (['candidate' => ['id' => $id, 'history' => $kept['id'] ?? null, 'fromModel' => $cover['fromModel'], 'review' => $review] + self::size($cover['bytes']),
-            'sent' => $cover['sent'] ?? null]);
+            'sent' => $cover['sent'] ?? null] + ($current !== null ? ['touchUp' => $touchUp] : []));
     }
 
     /**
@@ -1538,51 +1542,30 @@ final class AiController
     }
 
     /**
-     * The cover's resolution and the ones it can be improved to with the
-     * image model in use: as it is, 1.5 times or twice as large.
+     * The resolutions the book's cover can be redrawn at (ImageSizes), with
+     * the proportions chosen (ratio): its own, half as large again and twice
+     * as large, and its size now.
      */
     public function enhanceSizes(Request $request): Response
     {
         $session = Guard::session($this->app, $request);
-        $bookId = $this->requireBook($request->json()['id'] ?? null);
-        $key = Guard::libraryKey($this->app, $session);
-        $image = $this->coverOf($bookId, $key);
-        $service = $this->service($key);
-        return Response::json(['cover' => self::size($image), 'sizes' => $service->enhanceSizes($image)]);
-    }
-
-    /**
-     * The book's cover redrawn at a better quality, kept as a candidate the
-     * person can use: as it is, or with only the changes they wrote, at the
-     * resolution chosen.
-     */
-    public function enhanceCover(Request $request): Response
-    {
-        $session = Guard::session($this->app, $request);
         $data = $request->json();
         $bookId = $this->requireBook($data['id'] ?? null);
-        $notes = is_string($data['notes'] ?? null) ? mb_substr($data['notes'], 0, CoverDesign::MAX_NOTES) : null;
-        $scale = in_array($data['scale'] ?? '1', ImageSizes::SCALES, true) ? (string) ($data['scale'] ?? '1') : '1';
         $key = Guard::libraryKey($this->app, $session);
         $image = $this->coverOf($bookId, $key);
         $service = $this->service($key);
-        $cover = $this->call(static fn (): array => $service->enhanceCover($image, $notes, $scale));
-        if (!AiService::usableCover($cover['bytes'], true)) {
-            throw new HttpError(502, 'ai_request_failed', 'The image is not a usable cover.');
-        }
-        $kept = $this->history()->keep($bookId, 'enhanced', $cover['bytes'], $key->publicKey, $this->app->now(), Importer::timestamp($this->app->now()), ['scale' => $scale]);
-        $id = $this->candidates()->put($bookId, $cover['bytes'], $key->publicKey, ['kind' => 'enhanced', 'history' => $kept['id'] ?? null]);
-        return Response::json(['candidate' => ['id' => $id] + self::size($cover['bytes'])]);
+        return Response::json(['cover' => self::size($image), 'sizes' => $service->enhanceSizes($image, CoverDesign::ratio($data['ratio'] ?? null))]);
     }
 
-    /** The book's cover, at the size the AI draws, to redraw it from; null when it has none. */
+    /** The book's cover as the library keeps it, to redraw it from; null when it has none, or one gd can't read. */
     private function currentCover(string $bookId, LibraryKey $key): ?string
     {
         $blob = (new Books($this->app->pdo()))->get($bookId)['book']['coverImagePath'] ?? null;
         if (!is_string($blob)) {
             return null;
         }
-        return CoverImage::fitted((new BlobStore($this->app->pdo(), $this->app->libraryDir()))->readString($blob, $key, EpubArchive::ENTRY_BYTES), 1024, 1536);
+        $bytes = (new BlobStore($this->app->pdo(), $this->app->libraryDir()))->readString($blob, $key, EpubArchive::ENTRY_BYTES);
+        return @getimagesizefromstring($bytes) === false ? null : $bytes;
     }
 
     /** The book's cover as the library keeps it. */

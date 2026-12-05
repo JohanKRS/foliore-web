@@ -10,6 +10,7 @@ use Foliore\Ai\Work\Work;
 use Foliore\Api\Guard;
 use Foliore\Http\Request;
 use Foliore\Ai\AiModels;
+use Foliore\Ai\AiService;
 use Foliore\Ai\Claude;
 use Foliore\Ai\CoverDownload;
 use Foliore\Ai\CoverDesign;
@@ -1138,28 +1139,58 @@ final class AiTest extends TestCase
         $this->assertTrue(in_array('ai/series-cover-chat', Jobs::ROUTES, true));
     }
 
-    public function testACoverIsImprovedWithoutChanges(): void
+    public function testTheCurrentCoverIsMadeBetterWhenNothingAsksForAnotherLook(): void
     {
         [$app, $cookies, $csrf, $call] = $this->withKey();
+        $get = fn (string $route, array $query = []) => $this->request($app, 'GET', $route, null, $cookies, [], '203.0.113.7', $query);
         $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
-        $better = self::jpeg(1024, 1536, [40, 90, 160]);
-        $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode($better)]]])];
-        $candidate = self::body($call('POST', 'ai/enhance-cover', ['id' => $bookId]))['candidate'];
-        $this->assertSame([1024, 1536], [$candidate['width'], $candidate['height']]);
+        $image = static fn (int $width, int $height): array => ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg($width, $height, [40, 90, 160]))]]])];
+        $redraw = static fn (array $more = []): array => ['id' => $bookId, 'metadata' => ['title' => 'One', 'authors' => ['Ada Lovelace']], 'current' => true, 'review' => true] + $more;
+
+        // Asked nothing: the cover as it is, only better; nothing read, nothing looked at, kept as improved.
+        $this->answers[] = $image(1024, 1536);
+        $answer = self::body($call('POST', 'ai/generate-cover', $redraw()));
+        $this->assertSame([true, 1024, 1536, null], [$answer['touchUp'], $answer['candidate']['width'], $answer['candidate']['height'], $answer['candidate']['review']]);
+        $this->assertSame(1, count($this->sent));
         $edit = $this->sent[0];
         $this->assertSame('https://api.openai.com/v1/images/edits', $edit['url']);
         $this->assertSame(['1024x1536', 'high', 'high'], [$edit['body']['size'], $edit['body']['quality'], $edit['body']['input_fidelity']]);
         $this->assertSame('image/jpeg', $edit['body']['image']['type'], 'the book\'s cover as it is');
         $this->assertTrue(str_contains($edit['body']['prompt'], 'Keep everything exactly as it is'));
-        $this->assertFalse(str_contains($edit['body']['prompt'], 'Change only this'));
+        $this->assertFalse(str_contains($edit['body']['prompt'], 'Change only this') || str_contains($edit['body']['prompt'], 'proportions change'));
+        $this->assertSame([['enhanced', false], ['original', true]],
+            array_map(static fn (array $cover): array => [$cover['source'], $cover['current']], self::body($get('covers', ['book' => $bookId]))['covers']));
 
-        // With what to change; a model without input_fidelity is asked again without it.
-        $this->answers[] = ['status' => 400, 'body' => '{"error":{"message":"Unknown parameter: input_fidelity."}}'];
-        $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode($better)]]])];
-        $this->assertSame(200, $call('POST', 'ai/enhance-cover', ['id' => $bookId, 'notes' => 'Remove the price sticker.'])->status);
-        $this->assertTrue(str_contains($this->sent[2]['body']['prompt'], "Change only this, as the reader asks: Remove the price sticker.\n"));
-        $this->assertFalse(isset($this->sent[2]['body']['input_fidelity']));
+        // A small change in words: the text model reads it as one (with no web search), and the cover keeps its look;
+        // a model without input_fidelity is asked again without it.
+        array_push($this->answers, ['status' => 200, 'body' => self::answer(['keepLook' => true])],
+            ['status' => 400, 'body' => '{"error":{"message":"Unknown parameter: input_fidelity."}}'], $image(1024, 1536));
+        $candidate = self::body($call('POST', 'ai/generate-cover', $redraw(['notes' => 'Remove the price sticker.'])))['candidate'];
+        $read = $this->sent[1]['body'];
+        $this->assertFalse(isset($read['tools']));
+        $this->assertSame(AiService::KEEPS_LOOK_INSTRUCTIONS, $read['instructions']);
+        $this->assertSame("The reader asks:\nRemove the price sticker.", $read['input'][0]['content'][0]['text']);
+        $this->assertTrue(str_contains($this->sent[3]['body']['prompt'], "Change only this, as the reader asks: Remove the price sticker.\n"));
+        $this->assertFalse(isset($this->sent[3]['body']['input_fidelity']));
         $this->assertSame(200, $call('POST', 'ai/use-cover', ['id' => $bookId, 'candidate' => $candidate['id']])->status);
+
+        // Proportions far from its own: recomposed to them.
+        $this->answers[] = $image(1248, 1248);
+        $this->assertSame(200, $call('POST', 'ai/generate-cover', $redraw(['ratio' => '1:1']))->status);
+        $edit = end($this->sent)['body'];
+        [$width, $height] = array_map('intval', explode('x', $edit['size']));
+        $this->assertTrue($width === $height && $width >= 1024, $edit['size']);
+        $this->assertTrue(str_contains($edit['prompt'], 'Only its proportions change: A square 1:1 format'));
+
+        // A style chosen asks for another look, with nothing to read: drawn anew in it, and looked at.
+        $sent = count($this->sent);
+        array_push($this->answers, $image(1024, 1536), ['status' => 200, 'body' => self::answer(['verdict' => 'ok', 'problems' => [], 'fix' => '', 'note' => 'Certo.'])]);
+        $answer = self::body($call('POST', 'ai/generate-cover', $redraw(['tags' => ['watercolour']])));
+        $this->assertSame([false, 'ok'], [$answer['touchUp'], $answer['candidate']['review']['verdict']]);
+        $this->assertTrue(str_starts_with($this->sent[$sent]['body']['prompt'], CoverDesign::RESTYLE));
+        $this->assertSame('low', $this->sent[$sent]['body']['input_fidelity']);
+        $this->assertSame([], $this->answers);
+        $this->assertFalse(in_array('ai/enhance-cover', Jobs::ROUTES, true));
     }
 
     public function testCoversChosenFromTheLibraryAreTheSeriesLook(): void
@@ -1446,15 +1477,21 @@ final class AiTest extends TestCase
     {
         [$app, $cookies, $csrf, $call] = $this->withKey();
         $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
+        $redraw = static fn (string $scale): array => ['id' => $bookId, 'metadata' => ['title' => 'One'], 'current' => true, 'scale' => $scale];
         // The cover is 600 × 900, smaller than the standard size; the newest image model (gpt-image-2.6) draws any size.
         $sizes = self::body($call('POST', 'ai/enhance-sizes', ['id' => $bookId]));
         $this->assertSame(['width' => 600, 'height' => 900], $sizes['cover']);
         $this->assertSame([['1', 1024, 1536, 'standard'], ['1.5', 1536, 2304, null], ['2', 2048, 3072, null]],
             array_map(static fn (array $size): array => [$size['scale'], $size['width'], $size['height'], $size['kind']], $sizes['sizes']));
         $this->assertSame([], $this->sent, 'asking the sizes asks OpenAI nothing');
+        // In proportions far from its own, those it is redrawn in.
+        $square = self::body($call('POST', 'ai/enhance-sizes', ['id' => $bookId, 'ratio' => '1:1']))['sizes'];
+        $this->assertSame([true, true, true], array_map(static fn (array $size): bool => $size['width'] === $size['height'], $square));
+        $this->assertTrue($square[0]['width'] >= 1024 && $square[2]['width'] > $square[1]['width'] && $square[1]['width'] > $square[0]['width']);
+        $this->assertSame($sizes['sizes'], self::body($call('POST', 'ai/enhance-sizes', ['id' => $bookId, 'ratio' => '5:8']))['sizes'], 'close to its own: its own');
 
         $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(2048, 3072, [40, 90, 160]))]]])];
-        $candidate = self::body($call('POST', 'ai/enhance-cover', ['id' => $bookId, 'scale' => '2']))['candidate'];
+        $candidate = self::body($call('POST', 'ai/generate-cover', $redraw('2')))['candidate'];
         $this->assertSame([2048, 3072], [$candidate['width'], $candidate['height']]);
         $edit = $this->sent[0]['body'];
         $this->assertSame(['2048x3072', 'jpeg', '95'], [$edit['size'], $edit['output_format'], $edit['output_compression']]);
@@ -1470,7 +1507,7 @@ final class AiTest extends TestCase
         $this->assertSame([['1', 1024, 1536, null], ['1.5', null, null, 'model'], ['2', null, null, 'model']],
             array_map(static fn (array $size): array => [$size['scale'], $size['width'], $size['height'], $size['unavailable']], $sizes));
         $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(1024, 1536, [40, 90, 160]))]]])];
-        $this->assertSame(200, $call('POST', 'ai/enhance-cover', ['id' => $bookId, 'scale' => '1.5'])->status);
+        $this->assertSame(200, $call('POST', 'ai/generate-cover', $redraw('1.5'))->status);
         $this->assertSame('1024x1536', $this->sent[1]['body']['size']);
         $this->assertFalse(isset($this->sent[1]['body']['output_format']), 'the standard size comes as the model draws it');
     }
@@ -1791,7 +1828,7 @@ final class AiTest extends TestCase
         $this->assertSame(['covers', [$bookId], 'idle'], [$conversation['kind'], $conversation['bookIds'], $conversation['status']]);
         $view = $conversation['view'];
         $this->assertSame([[1, 'done', 'A bússola'], [2, 'done', 'O fim do mar']], array_map(static fn (array $option): array => [$option['number'], $option['state'], $option['theme']['name']], $view['options']));
-        $this->assertSame(['tags' => ['retro'], 'notes' => 'Azul.', 'images' => null, 'ratio' => '2:3'], $view['options'][0]['style']);
+        $this->assertSame(['tags' => ['retro'], 'notes' => 'Azul.', 'images' => null, 'ratio' => '2:3', 'scale' => '1'], $view['options'][0]['style']);
         $this->assertSame('ok', $view['options'][0]['candidate']['review']['verdict']);
         $this->assertSame(['brief' => 'Sea fantasy.', 'summary' => 'Fantasia marítima.'], $view['chat']['research']);
         $this->assertSame([['kind' => 'covers', 'key' => 'r1', 'keys' => ['r1-0', 'r1-1'], 'first' => true]], $view['chat']['log']);
@@ -1829,7 +1866,7 @@ final class AiTest extends TestCase
         $view = self::body($call('POST', 'ai/conversations/act', ['id' => $conversation['id'], 'action' => 'ask', 'text' => 'Título maior na 1.']))['conversation']['view'];
         $this->assertSame(['covers', 'user', 'assistant', 'covers'], array_column($view['chat']['log'], 'kind'));
         $this->assertSame(['Título maior na 1.', 'Redesenho a versão 1.'], [$view['chat']['log'][1]['text'], $view['chat']['log'][2]['text']]);
-        $this->assertSame([3, 1, 'título maior', 'done', ['tags' => ['retro'], 'notes' => 'Azul.', 'images' => null, 'ratio' => '2:3']],
+        $this->assertSame([3, 1, 'título maior', 'done', ['tags' => ['retro'], 'notes' => 'Azul.', 'images' => null, 'ratio' => '2:3', 'scale' => '1']],
             [$view['options'][0]['number'], $view['options'][0]['from'], $view['options'][0]['label'], $view['options'][0]['state'], $view['options'][0]['style']]);
         $chat = $this->sent[0]['body']['input'];
         $this->assertTrue(str_contains($chat[1]['content'][0]['text'], 'Version 1'), 'the covers drawn go with the message');
@@ -1968,7 +2005,7 @@ final class AiTest extends TestCase
         $this->assertTrue(str_contains($this->sent[5]['body']['prompt'], 'Azul.'), 'each round is drawn with its own choices');
         $this->assertFalse(str_contains($this->sent[3]['body']['prompt'], 'Azul.'));
         $this->assertSame([['kind' => 'covers', 'key' => 'r1', 'keys' => ['r1-0'], 'first' => true],
-            ['kind' => 'covers', 'key' => 'r2', 'keys' => ['r2-0'], 'fresh' => true, 'style' => ['tags' => ['watercolour'], 'notes' => 'Azul.', 'images' => null, 'ratio' => '2:3']]],
+            ['kind' => 'covers', 'key' => 'r2', 'keys' => ['r2-0'], 'fresh' => true, 'style' => ['tags' => ['watercolour'], 'notes' => 'Azul.', 'images' => null, 'ratio' => '2:3', 'scale' => '1']]],
             $done['view']['chat']['log']);
 
         // The busy line shows the covers being drawn while the next ones wait for their themes.
@@ -2135,21 +2172,25 @@ final class AiTest extends TestCase
         // Asked in the conversation, a new set from the current covers; the AI knows how the first came.
         array_push($this->answers, ['status' => 200, 'body' => self::answer(['reply' => 'Refaço a partir das capas atuais.', 'redraw' => [
             ['set' => 0, 'books' => [], 'keep' => '', 'change' => 'Watercolour instead.', 'label' => 'aquarela', 'current' => true],
-        ]])], $image([1, 2, 3]), $ok, $image([3, 2, 1]), $ok);
+        ]])], ['status' => 200, 'body' => self::answer(['keepLook' => false])], $image([1, 2, 3]), $ok, $image([3, 2, 1]), $ok);
         $view = self::body($call('POST', 'ai/conversations/act', ['id' => $conversation['id'], 'action' => 'ask', 'text' => 'Em aquarela, das capas originais.']))['conversation']['view'];
         $this->assertSame([true, 'done', 'done'], [$view['sets'][0]['current'], $view['sets'][0]['tiles'][$first]['state'], $view['sets'][0]['tiles'][$second]['state']]);
         $this->assertTrue(str_contains($this->sent[4]['body']['input'][0]['content'][0]['text'], CoverDesign::FROM_CURRENT));
-        $this->assertTrue(str_starts_with($this->sent[5]['body']['prompt'], CoverDesign::RESTYLE));
+        $this->assertTrue(str_contains($this->sent[5]['body']['input'][0]['content'][0]['text'], 'Watercolour instead.'), 'the change is read once, for the whole set');
+        $this->assertTrue(str_starts_with($this->sent[6]['body']['prompt'], CoverDesign::RESTYLE));
         $this->assertSame([], $this->answers);
 
         // One book: its versions are drawn from its cover, without research or themes; the conversation starts with them.
-        $sent = count($this->sent);
-        array_push($this->answers, $image([9, 9, 9]), $ok);
+        // Asked only in words, the text model reads whether they ask for another look first.
+        $sent = count($this->sent) + 1;
+        array_push($this->answers, ['status' => 200, 'body' => self::answer(['keepLook' => false])], $image([9, 9, 9]), $ok);
         $view = self::body($call('POST', 'ai/conversations/act', ['kind' => 'covers', 'bookIds' => [$first], 'action' => 'generate', 'metadata' => ['title' => 'O Mapa', 'authors' => ['Ada Lovelace']],
             'versions' => 1, 'current' => true, 'notes' => 'Painterly.', 'uiLanguage' => 'pt-BR']))['conversation']['view'];
         $this->assertSame([true, 'done', null], [$view['options'][0]['current'], $view['options'][0]['state'], $view['options'][0]['theme']]);
         $this->assertSame([['kind' => 'covers', 'key' => 'r1', 'keys' => ['r1-0'], 'first' => true]], $view['chat']['log']);
-        $this->assertSame(['https://api.openai.com/v1/images/edits', 1], [$this->sent[$sent]['url'], count($this->sent[$sent]['body']['images'])]);
+        $this->assertSame(['https://api.openai.com/v1/images/edits', 1, 'low'], [$this->sent[$sent]['url'], count($this->sent[$sent]['body']['images']),
+            $this->sent[$sent]['body']['input_fidelity']]);
+        $this->assertTrue(str_contains($this->sent[$sent - 1]['body']['input'][0]['content'][0]['text'], 'Painterly.'));
         $this->assertSame([], $this->answers);
 
         // A book without a cover gets a new one, from words.
@@ -2157,6 +2198,43 @@ final class AiTest extends TestCase
         $candidate = self::body($call('POST', 'ai/generate-cover', ['id' => $bare, 'metadata' => ['title' => 'Three'], 'current' => true]))['candidate'];
         $this->assertFalse($candidate['fromModel']);
         $this->assertSame('https://api.openai.com/v1/images/generations', end($this->sent)['url']);
+    }
+
+    public function testASetOfCurrentCoversIsMadeBetterEachAsItIs(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $first = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'One', 'identifier' => 'urn:uuid:one', 'cover' => self::jpeg(1400, 2100, [200, 40, 40])]));
+        $second = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Two', 'identifier' => 'urn:uuid:two', 'text' => 'Another text.', 'cover' => self::jpeg(600, 900, [40, 40, 200])]));
+        $image = static fn (array $color): array => ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(1024, 1536, $color))]]])];
+        $worker = new App($this->root, fn (): int => $this->now);
+        $worker->openAiPost = $app->openAiPost;
+        $worker->jobProcess = static fn (string $id, string $token): bool => false;
+        $app->jobProcess = fn (string $id, string $token): bool => (new Jobs($worker))->work($id, $token);
+        $books = [['id' => $first, 'metadata' => ['title' => 'O Mapa', 'authors' => ['Ada Lovelace'], 'seriesName' => 'Mapas', 'seriesIndex' => 1]],
+            ['id' => $second, 'metadata' => ['title' => 'O Mar', 'authors' => ['Ada Lovelace'], 'seriesName' => 'Mapas', 'seriesIndex' => 2]]];
+        $generate = static fn (array $more = []): array => ['kind' => 'series-covers', 'bookIds' => [$first, $second], 'action' => 'generate', 'books' => $books,
+            'titles' => ['O Mapa (Mapas #1)', 'O Mar (Mapas #2)'], 'sets' => 1, 'current' => true, 'uiLanguage' => 'pt-BR'] + $more;
+
+        // Asked nothing: each cover only made better from its own, at the resolution chosen; none follows the first, none is read or looked at.
+        array_push($this->answers, $image([10, 60, 40]), $image([10, 40, 60]));
+        $set = self::body($call('POST', 'ai/conversations/act', $generate(['scale' => '1.5'])))['conversation']['view']['sets'][0];
+        $this->assertSame(['done', 'done'], [$set['tiles'][$first]['state'], $set['tiles'][$second]['state']]);
+        $this->assertSame([], $this->answers);
+        $this->assertSame([2, 'https://api.openai.com/v1/images/edits', 'https://api.openai.com/v1/images/edits'], [count($this->sent), $this->sent[0]['url'], $this->sent[1]['url']]);
+        [$one, $two] = [$this->sent[0]['body'], $this->sent[1]['body']];
+        $this->assertSame(['high', 'high'], [$one['input_fidelity'], $two['input_fidelity']]);
+        $this->assertFalse(isset($one['images']) || isset($two['images']), 'each from its own cover alone');
+        $this->assertTrue(str_starts_with($two['prompt'], AiService::ENHANCE_INSTRUCTIONS));
+        // Half as large again: 1400 × 2100 from its own size, 600 × 900 from the standard one.
+        $this->assertSame(['2096x3152', '1536x2304'], [$one['size'], $two['size']]);
+
+        // A small change in words: read once for the whole set.
+        array_push($this->answers, ['status' => 200, 'body' => self::answer(['keepLook' => true])], $image([1, 2, 3]), $image([3, 2, 1]));
+        self::body($call('POST', 'ai/conversations/act', $generate(['notes' => 'Sem os selos de prêmio.'])));
+        $this->assertSame([], $this->answers);
+        $this->assertSame(['https://api.openai.com/v1/responses', 'https://api.openai.com/v1/images/edits', 'https://api.openai.com/v1/images/edits'],
+            array_column(array_slice($this->sent, 2), 'url'));
+        $this->assertTrue(str_contains($this->sent[4]['body']['prompt'], 'Change only this, as the reader asks: Sem os selos de prêmio.'));
     }
 
     /** The colour near the lower right corner of an image, away from the light square of the test covers. */
