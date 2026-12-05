@@ -4,6 +4,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Fixed
+
+- **A list flung into its end goes on into the stretch.** Since 0.25.0, on a phone and a tablet, a list scrolled fast stopped at its end for a moment before it stretched, and only a little: the stretch now starts as the list gets there, at the speed it came with, and slows down into it before it goes back.
+
 ## [0.25.0] - 2026-12-05
 
 ### Changed
