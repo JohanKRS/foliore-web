@@ -547,10 +547,11 @@ final class SeriesWork extends Work
         return [
             'bookIds' => array_column($state['books'], 'id'),
             // What drew each cover stays here, and is asked for when the person opens it (sent): the page only learns it is there.
+            // A set of the books' own covers only made better says so, once its first cover is drawn, or as asked.
             'sets' => array_map(static fn (array $set): array => ['tiles' => (object) array_map(
                 static fn (array $tile): array => isset($tile['sent']) ? ['sent' => true] + $tile : $tile,
                 $set['tiles'],
-            )] + $set, $state['sets']),
+            ), 'touchUp' => $state['touchUps'][$set['key']] ?? (self::plain($set, null) ? true : null)] + $set, $state['sets']),
             'applied' => (object) ($state['applied'] ?? []),
             'chat' => $state['chat'],
             'busy' => $this->busy($state),

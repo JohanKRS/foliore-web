@@ -4,6 +4,14 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Changed
+
+- **Improve and Redo are one button, for one book and for a series.** The Improve button under the current cover and its window are gone: "Redo the current one" (and "Redo the current ones" for a series) does both. With no style, no covers to follow and nothing in the request, it improves each cover as it is: the same art, words and colours, sharper and cleaner, in the cover's own proportions. With a style, covers to follow or a request that asks for another look ("more painterly"), it redraws the covers in that style as before. A request for a small change ("take off the price sticker", "no blurbs") keeps the cover's look and changes only that; the AI reads the request to tell which it is. The arrow beside the button chooses the resolution, as Improve did: the cover's own, 1.5× or 2×, each with its size in pixels for one book (on a phone in a sheet). Covers only improved are kept in the history as improved, are not checked by the AI, and the conversation says "I improved the current cover".
+
+### Fixed
+
+- **A change asked in the conversation for a set redrawn from the current covers reached its covers.** It was dropped before, and the covers came out as the set before it.
+
 ## [0.29.0] - 2026-12-05
 
 ### Added

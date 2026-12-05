@@ -1322,7 +1322,9 @@ final class AiController
         ]);
         // A sibling the image model could not draw from the model image is drawn from words, and says so.
         // What was sent to the image model for it, word for word, which a conversation keeps with the cover.
-        return (['candidate' => ['id' => $id, 'history' => $kept['id'] ?? null, 'fromModel' => $cover['fromModel'], 'review' => $review] + self::size($cover['bytes']),
+        // A cover only made better says so, to the page and to the set's other covers.
+        return (['candidate' => ['id' => $id, 'history' => $kept['id'] ?? null, 'fromModel' => $cover['fromModel'], 'review' => $review] + self::size($cover['bytes'])
+            + ($touchUp ? ['touchUp' => true] : []),
             'sent' => $cover['sent'] ?? null] + ($current !== null ? ['touchUp' => $touchUp] : []));
     }
 

@@ -10,7 +10,8 @@
 import { html, useEffect, useLayoutEffect, useRef, useState } from '../lib.js';
 import { api, apiUrl } from '../api.js';
 import { language, t } from '../i18n.js';
-import { ChoiceGroup, Dialog } from './common.js';
+import { Dialog, sheetWidth } from './common.js';
+import { usePopover } from './popover.js';
 import { AiDataNotice, AiError, AiWorking, FINAL_FAILURES, LibraryPicks, useAiStatus, useLibraryPicks } from './ai.js';
 import { AiChat, ChatTabs, NewChatButton, useChatBeside } from './ai-chat.js';
 import { asError, useConversation } from '../conversations.js';
@@ -274,15 +275,100 @@ export function AskButton({ label, queue = false, disabled, onClick }) {
 }
 
 /**
- * The button that draws the books' covers again from the ones they have,
- * in the style asked for, beside the one that draws new ones: its words,
- * or its icon alone on a phone; what it does is in its tooltip.
+ * The button that draws the book's own cover again (current), beside the
+ * one that draws new ones: made better as it is when nothing asks for
+ * another look, or in the style asked for. Its words, or its icon alone on
+ * a phone; what it does is in its tooltip. The arrow beside it chooses the
+ * resolution (ImageSizes::SCALES), from a small menu above it, or a sheet
+ * on a phone: with each one's size for one book (sizesFor, asked when the
+ * menu opens), the cover's own for each book of a set (series).
  */
-export function RedoButton({ label, tip, disabled, onClick }) {
+export function RedoButton({ label, tip, disabled, onClick, sizesFor = null, series = false }) {
+  const [scale, setScale] = useState(keptScale);
+  const [open, setOpen] = useState(false);
+  const [sizes, setSizes] = useState(null);
+  const root = useRef(null);
+  const anySize = useAnySize();
+  const [sheet] = useState(sheetWidth);
+  const close = usePopover(open && !sheet, setOpen, root, false);
+  const options = scaleOptions(sizes, series, anySize);
+  // A scale the model or the API can't draw is drawn at the largest one below it.
+  const chosen = options.some((option) => option.value === scale && option.disabled) ? '1' : scale;
+
+  function toggle() {
+    if (open) {
+      close();
+      return;
+    }
+    setOpen(true);
+    if (sizesFor) sizesFor().then(setSizes, () => {});
+  }
+
+  function pick(value) {
+    keptScale = value;
+    setScale(value);
+    if (sheet) setOpen(false);
+    else close();
+  }
+
+  const items = html`
+    ${options.map((option) => html`
+      <button type="button" role="menuitemradio" key=${option.value} aria-checked=${option.value === chosen} disabled=${option.disabled}
+        class=${`menu-item ${option.value === chosen ? 'chosen' : ''}`} onClick=${() => pick(option.value)}>
+        <span class=${`icon icon-check ${option.value === chosen ? '' : 'off'}`} aria-hidden="true"></span>
+        <span class="menu-label">${option.label}</span>
+        ${option.detail && html`<span class="redo-size">${option.detail}</span>`}
+      </button>`)}`;
   return html`
-    <button type="button" class="button cover-ask-go" aria-label=${label} data-tip=${tip} data-tip-title=${label} disabled=${disabled} onClick=${() => onClick()}>
-      <span class="icon icon-auto-fix" aria-hidden="true"></span><span class="cover-ask-go-label" aria-hidden="true">${label}</span>
-    </button>`;
+    <div class="redo-split" ref=${root}>
+      <button type="button" class="button cover-ask-go" aria-label=${label} data-tip=${tip} data-tip-title=${label} disabled=${disabled} onClick=${() => onClick(chosen)}>
+        <span class="icon icon-auto-fix" aria-hidden="true"></span><span class="cover-ask-go-label" aria-hidden="true">${label}</span>
+      </button>
+      <button type="button" class="button redo-scale" aria-haspopup="menu" aria-expanded=${open} disabled=${disabled}
+        aria-label=${`${t('ai.scaleLabel')}: ${t(SCALE_SHORT[chosen])}`} data-tip=${t('ai.scaleLabel')} onClick=${toggle}>
+        <span>${t(SCALE_SHORT[chosen])}</span><span class=${`icon icon-expand-${open && !sheet ? 'less' : 'more'}`} aria-hidden="true"></span>
+      </button>
+      ${open && !sheet && html`
+        <div class="redo-menu" role="menu" aria-label=${t('ai.scaleLabel')}>
+          <span class="redo-menu-head" aria-hidden="true">${t('ai.scaleLabel')}</span>
+          ${items}
+        </div>`}
+      ${open && sheet && html`
+        <${Dialog} title=${t('ai.scaleLabel')} onClose=${() => setOpen(false)} className="redo-sheet">
+          <div role="menu" aria-label=${t('ai.scaleLabel')}>${items}</div>
+        <//>`}
+    </div>`;
+}
+
+// The resolution chosen last, for the next covers redrawn.
+let keptScale = '1';
+const SCALE_SHORT = { 1: 'ai.scale1', 1.5: 'ai.scale15', 2: 'ai.scale2' };
+const SCALE_LABELS = { '1.5': 'ai.scale15', '2': 'ai.scale2' };
+const FIRST_LABELS = { same: 'ai.scaleSame', standard: 'ai.scaleStandard', largest: 'ai.scaleLargest' };
+
+/**
+ * The resolutions to choose from (ImageSizes::enhance): the cover's own,
+ * half as large again and twice as large, each with the size it makes once
+ * known, and those the image model or the API can't draw turned off; for a
+ * set, each cover's own, and the larger ones off when the model draws only
+ * its fixed sizes.
+ */
+function scaleOptions(sizes, series, anySize) {
+  if (series || !sizes) {
+    return ['1', '1.5', '2'].map((scale) => ({
+      value: scale,
+      label: t(scale === '1' ? (series ? 'ai.scaleSameEach' : 'ai.scaleSame') : SCALE_LABELS[scale]),
+      detail: scale !== '1' && anySize === false ? t('ai.scaleOtherModel') : null,
+      disabled: scale !== '1' && anySize === false,
+    }));
+  }
+  return sizes.sizes.map((size) => ({
+    value: size.scale,
+    label: t(size.scale === '1' ? FIRST_LABELS[size.kind] || 'ai.scaleSame' : SCALE_LABELS[size.scale]),
+    detail: size.width ? t('ai.sizeValue', { width: size.width, height: size.height })
+      : t(size.unavailable === 'model' ? 'ai.scaleOtherModel' : 'ai.scaleOverLimit'),
+    disabled: Boolean(size.unavailable),
+  }));
 }
 
 /**
@@ -377,36 +463,6 @@ function SeriesReferences({ references, disabled }) {
 }
 
 // The resolution an improved cover is drawn at stays as chosen while the page is open.
-let keptScale = '1';
-const SCALE_LABELS = { '1.5': 'ai.scale15', '2': 'ai.scale2' };
-const FIRST_LABELS = { same: 'ai.scaleSame', standard: 'ai.scaleStandard', largest: 'ai.scaleLargest' };
-
-/**
- * The resolutions the cover can be improved to (ImageSizes::enhance): its
- * own, half as large again and twice as large, each with the size it makes,
- * and the ones the image model or the API can't draw turned off.
- */
-function EnhanceSize({ name, cover, sizes, value, onChange, disabled }) {
-  const options = (sizes || [{ scale: '1' }, { scale: '1.5' }, { scale: '2' }]).map((size) => ({
-    value: size.scale,
-    label: t(size.scale === '1' ? FIRST_LABELS[size.kind] || 'ai.scaleSame' : SCALE_LABELS[size.scale]),
-    detail: !sizes ? null : size.width ? t('ai.sizeValue', { width: size.width, height: size.height })
-      : t(size.unavailable === 'model' ? 'ai.scaleOtherModel' : 'ai.scaleOverLimit'),
-    disabled: Boolean(size.unavailable),
-  }));
-  const first = sizes && sizes[0];
-  const hint = !sizes ? null
-    : sizes.some((size) => size.unavailable === 'model') ? t('ai.scaleModelHint', { width: first.width, height: first.height })
-      : [first.kind === 'standard' ? t('ai.scaleRaisedHint', { width: first.width, height: first.height }) : null,
-        sizes.some((size) => size.unavailable === 'limit') ? t('ai.scaleLimitHint') : null].filter(Boolean).join(' ');
-  return html`
-    <div class="cover-count cover-scale">
-      <${ChoiceGroup} name=${name} label=${t('ai.scaleLabel')} value=${value} disabled=${disabled} onChange=${onChange} options=${options} />
-      ${cover && html`<span class="ai-ratio">${t('ai.scaleCurrent', cover)}</span>`}
-      ${hint && html`<p class="hint">${hint}</p>`}
-    </div>`;
-}
-
 /**
  * What the text model found when it looked at a cover before the person:
  * checked (and how many times corrected), a problem it could not correct,
@@ -469,10 +525,18 @@ export const candidateUrl = (bookId, candidate) => (candidate.history ? apiUrl('
 /** The style tags a cover still to draw waits with, for its empty frame. */
 export const waitingStyle = (style) => (style?.tags?.length ? style.tags.map((key) => t(`ai.tag.${key}`)).join(', ') : null);
 
+/**
+ * Whether a version is the book's own cover only made better: as the server
+ * says once it is drawn, and before that when nothing asks for another look.
+ */
+const improved = (option) => Boolean(option.current) && (option.candidate ? option.candidate.touchUp === true
+  : !option.changes && !option.references && !(option.style?.tags || []).length && !option.style?.notes && !(option.style?.images || []).length);
+
 const optionNote = (option) => (option.state === 'pending' ? t('ai.optionPending')
   : option.state === 'running' ? t('ai.optionDrawing')
     : option.state === 'failed' ? t('aiBatch.failed')
       : option.from ? (option.label ? t('ai.fromVersion', { number: option.from, label: option.label }) : t('ai.fromVersionOnly', { number: option.from }))
+        : improved(option) ? t('ai.improvedCurrent')
         : option.current ? (option.label ? t('ai.fromCurrentWith', { label: option.label }) : t('ai.fromCurrent'))
         : option.label ? option.label
           : option.references && option.candidate?.fromModel === false ? t('ai.offReferences') : option.theme?.name || null);
@@ -493,7 +557,7 @@ function ChatCovers({ bookId, options, onZoom }) {
               <strong>${t('ai.versionNumber', { number: option.number })}${detail ? ` · ${detail}` : ''}</strong>
               ${review
                 ? html`<span><span class=${review.verdict === 'ok' ? 'chat-ok' : 'chat-issue'}>${reviewLabel(review)}</span>${review.note ? ` · ${review.note}` : ''}</span>`
-                : html`<span>${option.state === 'done' ? t('ai.chatUnchecked') : optionNote(option)}</span>`}
+                : html`<span>${option.state !== 'done' ? optionNote(option) : improved(option) ? t('ai.improved') : t('ai.chatUnchecked')}</span>`}
             </span>
           </button>`;
       })}
@@ -539,7 +603,7 @@ export const shapeOf = (ratio) => {
  * with it (embed.current); a cover used keeps it open.
  */
 export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId = null, embed = null, onUsed, onClose }) {
-  // Find and Improve open over the covers; drawing new ones is the screen itself.
+  // Find opens over the covers; drawing new ones, or the book's own again, is the screen itself.
   const [panel, setPanel] = useState(null);
   const [choices, change] = useCoverChoices();
   const anySize = useAnySize();
@@ -549,11 +613,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
   const references = useSeriesReferences([bookId], draft.seriesName);
   const [follow, setFollow] = useState(false);
   const [found, setFound] = useState(null);
-  const [enhanced, setEnhanced] = useState(null);
-  const [changes, setChanges] = useState('');
-  const [scale, setScale] = useState(keptScale);
-  const [sizes, setSizes] = useState(null);
-  const [selected, setSelected] = useState({ generate: null, find: null, enhance: null });
+  const [selected, setSelected] = useState({ generate: null, find: null });
   const [busy, setBusy] = useState(null);
   const [sending, sendOnce] = useOneAtATime();
   const [checking, setChecking] = useState(null);
@@ -575,7 +635,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
   const drawing = view ? view.drawing : [];
   // The version used as the book's cover from this conversation, kept with it.
   const appliedId = view ? view.applied : null;
-  // What the AI is doing on the server, or what this dialog is doing itself (finding, improving, using a cover).
+  // What the AI is doing on the server, or what this dialog is doing itself (finding, using a cover).
   const working = busy !== null || Boolean(view && view.busy);
   const aiBusy = view ? view.busy : null;
   // Only what this dialog does itself holds the choices: covers asked for while the AI works wait in line.
@@ -588,19 +648,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
       .then((result) => { if (alive.current) setReference(result.reference); }, () => {});
   }, []);
 
-  // The cover's resolution and what each scale makes of it with the image model in use, asked once Improve is open.
-  useEffect(() => {
-    if (panel !== 'enhance' || sizes) return;
-    api('ai/enhance-sizes', { id: bookId }).then((result) => { if (alive.current) setSizes(result); }, () => {});
-  }, [panel]);
-
   const choose = (which, id) => setSelected((current) => ({ ...current, [which]: id }));
-  const pickScale = (value) => {
-    keptScale = value;
-    setScale(value);
-  };
-  // A scale the model or the API can't draw falls back to the cover's own.
-  const chosenScale = sizes && sizes.sizes.some((size) => size.scale === scale && size.unavailable) ? '1' : scale;
   const showTab = (key) => {
     setTab(key);
     if (key === 'chat') setUnread(0);
@@ -773,22 +821,6 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
     setBusy(null);
   }
 
-  async function enhance() {
-    setBusy('enhance');
-    setError(null);
-    setEnhanced(null);
-    choose('enhance', null);
-    try {
-      const { candidate } = await api('ai/enhance-cover', { id: bookId, notes: changes.trim() || undefined, scale: chosenScale });
-      if (!alive.current) return;
-      setEnhanced(candidate);
-      choose('enhance', candidate.id);
-    } catch (failure) {
-      if (alive.current) setError(failure);
-    }
-    if (alive.current) setBusy(null);
-  }
-
   async function use() {
     const candidate = selected[mode];
     setBusy('use');
@@ -816,7 +848,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
   // What the conversation's stop button stops: the research, the drawing and the answers of this dialog's covers.
   const stoppable = ['brief', 'themes', 'generate', 'chat'].includes(aiBusy);
   const historyOf = new Map(options.filter((option) => option.candidate).map((option) => [option.candidate.id, option.candidate.history]));
-  // An error of Find or Improve shows in its dialog; the screen shows its own and the conversation's.
+  // An error of Find shows in its dialog; the screen shows its own and the conversation's.
   const shownError = (panel ? null : error) || (view ? asError(view.error) : null);
   // The version chosen is the book's cover from this conversation already: nothing to use.
   const usedAlready = mode === 'generate' && Boolean(appliedId) && selected.generate === appliedId && busy !== 'use';
@@ -826,11 +858,8 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
     ? options.filter((option) => option.candidate).map((option) => ({
       id: option.candidate.id, src: candidateUrl(bookId, option.candidate), label: t('ai.versionNumber', { number: option.number }), note: optionNote(option),
     }))
-    : mode === 'find' ? (found || []).map((candidate) => ({ id: candidate.id, src: candidateUrl(bookId, candidate), label: candidate.label,
-      note: t('lookup.coverResolution', { width: candidate.width, height: candidate.height }) }))
-      : [{ id: null, src: coverSrc, label: t('ai.currentCover') },
-        ...(enhanced ? [{ id: enhanced.id, src: candidateUrl(bookId, enhanced), label: t('ai.enhancedCover'),
-          note: t('lookup.coverResolution', { width: enhanced.width, height: enhanced.height }) }] : [])];
+    : (found || []).map((candidate) => ({ id: candidate.id, src: candidateUrl(bookId, candidate), label: candidate.label,
+      note: t('lookup.coverResolution', { width: candidate.width, height: candidate.height }) }));
   const openZoom = (id) => setZoom({ start: Math.max(0, zoomItems.findIndex((item) => item.id === id)) });
 
   // The conversation is beside the covers on a computer, and a tab on a phone once there is one.
@@ -845,8 +874,9 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
     } else {
       const round = entry.keys.map((key) => byKey.get(key)).filter(Boolean);
       const done = round.filter((option) => option.state === 'done').length;
-      // Versions of the book's own cover: nothing was researched.
+      // Versions of the book's own cover: nothing was researched; only made better, nothing was looked at either.
       const redrawn = round.length > 0 && round.every((option) => option.current);
+      const better = redrawn && round.every(improved);
       const cards = html`<${ChatCovers} bookId=${bookId} options=${round} onZoom=${(id) => { setPanel(null); openZoomOf(id); }} />`;
       if (entry.after && messages.length) {
         const last = messages[messages.length - 1];
@@ -857,8 +887,8 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
           who: 'ai', key: entry.key, at: entry.at,
           content: entry.first
             ? [!redrawn && chat.research.summary && html`<p>${chat.research.summary}</p>`, !redrawn && chat.research.brief && html`<${ResearchToggle} brief=${chat.research.brief} />`,
-              html`<p>${t(redrawn ? 'ai.chatRedrew' : 'ai.chatDrew', { count: round.length })}</p>`, cards]
-            : [html`<p>${t(redrawn ? 'ai.chatRedrewMore' : 'ai.chatDrewMore', { count: round.length })}</p>`, cards],
+              html`<p>${t(better ? 'ai.chatImproved' : redrawn ? 'ai.chatRedrew' : 'ai.chatDrew', { count: round.length })}</p>`, cards]
+            : [html`<p>${t(better ? 'ai.chatImproved' : redrawn ? 'ai.chatRedrewMore' : 'ai.chatDrewMore', { count: round.length })}</p>`, cards],
         });
       }
     }
@@ -899,19 +929,12 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
       <button type="button" class="button primary" disabled=${held || !selected[which]} onClick=${use}>
         ${busy === 'use' ? t('status.saving') : t('ai.useCover')}
       </button>`);
-  const tileButton = (icon, label, onClick, quiet = true) => html`
-    <button type="button" class=${`button ${quiet ? 'quiet' : ''}`} aria-label=${label} data-tip=${label} disabled=${held} onClick=${onClick}>
-      <span class=${`icon icon-${icon}`} aria-hidden="true"></span>
-    </button>`;
 
   // The book's cover as it is, first in the row, with what can be done with it under it.
   const current = html`
     <div class="cover-strip-current">
       <span class="cover-strip-frame">${embed && embed.current ? embed.current.cover : coverSrc && html`<img src=${coverSrc} alt=${t('ai.currentCover')} />`}</span>
-      <span class="cover-tile-actions">
-        ${embed && embed.current && embed.current.actions}
-        ${coverSrc && tileButton('auto-fix', t('ai.enhanceTitle'), () => openPanel('enhance'))}
-      </span>
+      <span class="cover-tile-actions">${embed && embed.current && embed.current.actions}</span>
     </div>`;
 
   const body = html`
@@ -948,7 +971,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
         <${AiDataNotice} compact kind="cover" />
         ${coverSrc && html`
           <${RedoButton} label=${t('ai.redoCurrent')} tip=${t('ai.redoCurrentHint')} disabled=${held || sending || pasted.working || loading}
-            onClick=${() => generate({ current: true })} />`}
+            sizesFor=${() => api('ai/enhance-sizes', { id: bookId, ratio: choices.ratio })} onClick=${(scale) => generate({ current: true, scale })} />`}
         <${AskButton} label=${askLabel} queue=${Boolean(aiBusy)} disabled=${held || sending || pasted.working || loading} onClick=${generate} />
         ${useButton('generate')}
       </div>`;
@@ -978,38 +1001,6 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
       </div>
     <//>`;
 
-  // The cover as it is, drawn again at a better quality, with only the changes asked for.
-  const enhancePanel = panel === 'enhance' && html`
-    <${Dialog} title=${t('ai.enhanceTitle')} onClose=${closePanel} className="wide ai-cover-panel">
-      <p class="muted">${t('ai.enhanceDescription')}</p>
-      <div class="field cover-changes">
-        <label for=${`${bookId}-cover-changes`}>${t('ai.enhanceChangesLabel')}</label>
-        <textarea id=${`${bookId}-cover-changes`} rows="2" maxlength="1000" placeholder=${t('ai.enhanceChangesPlaceholder')}
-          value=${changes} disabled=${held} onInput=${(event) => setChanges(event.currentTarget.value)}></textarea>
-      </div>
-      <${EnhanceSize} name=${`${bookId}-cover-scale`} cover=${sizes && sizes.cover} sizes=${sizes && sizes.sizes} value=${chosenScale}
-        disabled=${held} onChange=${pickScale} />
-      ${busy === 'enhance' && html`<${AiWorking} label=${t('ai.enhancing')} />`}
-      ${error && html`<${AiError} error=${error} />`}
-      <div class="cover-options count-2">
-        <${CoverOption} bookId=${bookId} label=${t('ai.currentCover')} src=${coverSrc}
-          note=${sizes ? t('lookup.coverResolution', sizes.cover) : null} onZoom=${() => setZoom({ start: 0 })} />
-        <${CoverOption} bookId=${bookId} label=${t('ai.enhancedCover')} candidate=${enhanced}
-          shape=${sizes ? sizes.cover.width / sizes.cover.height : null}
-          note=${busy === 'enhance' ? t('ai.optionGenerating') : enhanced ? t('lookup.coverResolution', { width: enhanced.width, height: enhanced.height }) : t('ai.optionPending')}
-          selected=${Boolean(enhanced) && selected.enhance === enhanced.id} onSelect=${() => choose('enhance', enhanced.id)}
-          onZoom=${enhanced && (() => setZoom({ start: 1 }))} />
-      </div>
-      <div class="actions">
-        <${AiDataNotice} compact kind="image" />
-        <button type="button" class="button" disabled=${held} onClick=${enhance}>
-          <span class="icon icon-auto-fix" aria-hidden="true"></span>
-          ${busy === 'enhance' ? t('ai.enhancing') : enhanced ? t('ai.enhanceAgain') : t('ai.enhance')}
-        </button>
-        ${useButton('enhance')}
-      </div>
-    <//>`;
-
   const zoomed = html`
       ${zoom && zoomItems.length > 0 && html`
         <${Lightbox} items=${zoomItems} start=${zoom.start} selected=${selected[mode]} onClose=${() => setZoom(null)}
@@ -1020,7 +1011,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
           }} />`}
 `;
   if (embed) {
-    return embed.hidden ? null : html`${body}${findPanel}${enhancePanel}${zoomed}`;
+    return embed.hidden ? null : html`${body}${findPanel}${zoomed}`;
   }
 
   return html`
@@ -1030,7 +1021,6 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
       ${withChat && !beside && html`<${ChatTabs} value=${tab} onChange=${showTab} firstLabel=${t('ai.chatTabCovers')} unread=${unread} />`}
       ${onChatTab ? conversation : body}
       ${findPanel}
-      ${enhancePanel}
       ${zoomed}
     <//>`;
 }
