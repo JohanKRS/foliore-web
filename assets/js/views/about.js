@@ -138,6 +138,7 @@ function SectionBody({ section, onComponent }) {
   }
   return html`
     <${Service} name="OpenAI" text=${t('about.openai')} url="https://openai.com" terms="https://openai.com/policies/services-agreement/" />
+    <${Service} name="Anthropic" text=${t('about.anthropic')} url="https://www.anthropic.com" terms="https://www.anthropic.com/legal/commercial-terms" />
     <${Service} name="Kindle" text=${t('about.kindle')} url="https://www.amazon.com/sendtokindle" terms="https://www.amazon.com/sendtokindleterms" />
     <p class="small muted">${t('about.independent')}</p>`;
 }
