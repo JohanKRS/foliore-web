@@ -4,6 +4,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Changed
+
+- **The small diamond under the header is filled with the header's glass.** The diamond in the middle of the header's lower edge hangs halfway below it, and the books scrolling under that half showed through it as through a hole. The header's frosted glass now goes on around it, so the whole diamond is the same surface as the header, in the light and dark themes, on phones, tablets and computers. While books are being chosen or searched on a phone, the header still ends in a plain line.
+
 ## [0.31.0] - 2026-12-05
 
 ### Added
