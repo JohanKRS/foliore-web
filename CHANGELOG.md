@@ -8,6 +8,14 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 - **Reading devices, for Foliore for Kindle.** Settings has a new Devices section: Connect a device shows the server's address and a six-digit code, good once for ten minutes, to type on the device, and the page shows the device as soon as it is in. Each device is listed with when it was last used and a button to disconnect it. A device can also sign in with the user name and password, typed once: it keeps neither, only a token of its own, which lasts until it is disconnected and stays when other browsers are signed out. With it a device keeps a copy of the whole library and reads it offline: the list it syncs with, each book's prepared EPUB (downloaded again only when its text or cover changes), the covers, and the reading, ratings and statistics in step with the web. It changes no book and no setting. See docs/devices.md.
 
+### Changed
+
+- **The books abandoned take less room in the statistics.** They are now a short list further down, after the ratings: a small cover, the title, and the author with how far each got and the month it was left, six at first and the rest with "Show all". The row of large covers under Reading now is gone.
+
+### Fixed
+
+- **The statistics no longer read "Read in undefined".** In a library whose books read all have no date (read elsewhere, and marked read without one), the year's shelf showed "Read in undefined" with 0 books. It now shows only once a book has a date it was read or left.
+
 ## [0.27.0] - 2026-12-05
 
 ### Added
