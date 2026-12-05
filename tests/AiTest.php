@@ -2328,6 +2328,26 @@ final class AiTest extends TestCase
         $this->assertSame(8, count($view['log']));
         $this->assertSame(['E o próximo?', 'ai_key_rejected'], [$view['returned']['text'], $view['chatError']['code']]);
 
+        // A device (Foliore for Kindle) talks in it, in a process of the server's for its token, and applies nothing.
+        $code = self::body($call('POST', 'devices/code', []))['code']['value'];
+        $token = self::body($this->request($app, 'POST', 'auth/device', ['code' => $code, 'name' => 'Kindle'], [], [], '198.51.100.20'))['token'];
+        $device = fn (array $body): \Foliore\Http\Response => $this->request($app, 'POST', 'ai/conversations/act', $body, [], ['Authorization' => 'Bearer ' . $token], '198.51.100.20');
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'O **Dom Casmurro**.', 'books' => [1], 'changes' => [], 'lookup' => []])];
+        $asked = $device(['id' => $conversation['id'], 'action' => 'ask', 'text' => 'Qual eu leio agora?', 'uiLanguage' => 'pt-BR']);
+        $this->assertSame(200, $asked->status, $asked->body);
+        $view = self::body($asked)['conversation']['view'];
+        $this->assertSame([['user', 'Qual eu leio agora?'], ['assistant', 'O **Dom Casmurro**.']], array_map(static fn (array $entry): array => [$entry['kind'], $entry['text']], array_slice($view['log'], 8)));
+        $this->assertSame([$dom], $view['log'][9]['bookIds']);
+        foreach ([['id' => $conversation['id'], 'action' => 'undo', 'key' => $key], ['id' => $conversation['id'], 'action' => 'apply', 'key' => $key],
+            ['kind' => 'covers', 'bookIds' => [$dom], 'action' => 'generate'], ['kind' => 'library', 'bookIds' => [], 'action' => 'save', 'entries' => [], 'items' => []]] as $body) {
+            $refused = $device($body);
+            $this->assertSame([403, 'not_for_devices'], [$refused->status, self::errorCode($refused)], json_encode($body));
+        }
+        $this->assertSame('1899', $books->get($dom)['metadata']['publishedDate'], 'still applied');
+        $saved = $device(['kind' => 'reader', 'bookIds' => [$dom], 'action' => 'save', 'entries' => [['who' => 'me', 'text' => 'Quem é Capitu?'], ['who' => 'ai', 'reply' => 'A vizinha.']],
+            'items' => [['role' => 'user', 'content' => 'Quem é Capitu?'], ['role' => 'assistant', 'content' => 'A vizinha.']]]);
+        $this->assertSame(['reader', 'A vizinha.'], [self::body($saved)['conversation']['kind'], self::body($saved)['conversation']['view']['entries'][1]['reply']]);
+
         // Found again as the newest about the library; a new one starts empty.
         $this->assertSame($conversation['id'], self::body($call('POST', 'ai/conversations/find', ['kind' => 'library', 'bookIds' => []]))['conversation']['id']);
     }

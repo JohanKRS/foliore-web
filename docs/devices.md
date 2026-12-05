@@ -69,6 +69,17 @@ site can make a browser send that header.
   the last report; `POST reading/status`, `reading/finished`,
   `reading/read-on`, `reading/bookmark`, `reading/bookmark-delete`,
   `GET stats`. Ratings: `POST books/rating { ids, rating }`.
+- The AI, when the account has a key (`GET ai`: `ai.hasApiKey`): the
+  conversations, as the page has them (`GET ai/conversations`,
+  `POST ai/conversations/get`, `find` and `seen`). In the one about the
+  library a device only asks and stops (`POST ai/conversations/act` with
+  `action` `ask` or `stop`), and follows the answer with
+  `ai/conversations/get`, starting `ai/conversation-run` for what the answer
+  names in `kick`. About a book, it runs the AI's tools on the book itself and
+  asks `POST ai/book-chat`, then keeps the conversation with `action` `save`.
+  The long requests go in the background (`X-Foliore-Background: 1`, then
+  `POST jobs/result { id }`). A device applies nothing a conversation
+  proposes: any other action answers `403 not_for_devices`.
 - `POST auth/logout` disconnects the device itself.
 
 In Settings, a browser's session uses `GET devices`, `POST devices/code`,

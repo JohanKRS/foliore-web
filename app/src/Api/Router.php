@@ -177,7 +177,8 @@ final class Router
         'GET state', 'POST auth/logout', 'GET device/library', 'GET device/file', 'GET books', 'GET books/get', 'GET books/cover',
         'GET profile/avatar', 'POST books/rating', 'GET reading', 'POST reading/position', 'POST reading/status', 'POST reading/finished',
         'POST reading/read-on', 'GET stats', 'POST reading/bookmark', 'POST reading/bookmark-delete', 'GET ai', 'GET ai/conversations',
-        'POST ai/conversations/get', 'POST ai/conversations/find', 'POST ai/conversations/seen', 'POST ai/conversation-run', 'POST ai/book-chat',
+        'POST ai/conversations/get', 'POST ai/conversations/find', 'POST ai/conversations/act', 'POST ai/conversations/seen', 'POST ai/conversation-run',
+        'POST ai/book-chat',
         'POST jobs/result',
     ];
 
