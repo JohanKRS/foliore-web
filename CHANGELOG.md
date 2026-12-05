@@ -11,6 +11,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 ### Fixed
 
 - **The statistics no longer read "Read in undefined".** In a library whose books read all have no date (read elsewhere, and marked read without one), the year's shelf showed "Read in undefined" with 0 books. It now shows only once a book has a date it was read or left.
+- **The installation check no longer lists the dictionaries as not Foliore's.** Settings › Updates › Installation showed data/dictionaries/ as something to look at, "Foliore does not keep this in the data folder", and offered to quarantine it. The folder of the dictionaries, and the note the server leaves when a background process fails, are now known as Foliore's own, and a new installation accepts a data folder that already holds them.
 
 ## [0.29.0] - 2026-12-05
 

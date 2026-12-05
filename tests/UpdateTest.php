@@ -552,6 +552,9 @@ final class UpdateTest extends TestCase
         @mkdir($root . '/data/blobs', 0750, true);
         file_put_contents($root . '/data/blobs/.htaccess', 'Require all granted');
         file_put_contents($root . '/data/notes.txt', 'mine');
+        @mkdir($root . '/data/dictionaries/pt-pt', 0750, true);
+        file_put_contents($root . '/data/dictionaries/pt-pt/pt-pt.ifo', "StarDict's dict ifo file\nversion=3.0.0\n");
+        file_put_contents($root . '/data/background-failed.txt', 'it did not answer in time');
         @mkdir($root . '/data/tmp', 0750, true);
         chmod($root . '/data/tmp', 0777);
     }
@@ -606,6 +609,9 @@ final class UpdateTest extends TestCase
         $this->assertSame('app/bootstrap.php', $found['bootstrap.php']['detail']['of']);
         $this->assertSame(['0.11.0', true], [$found['foliore-web/']['detail']['version'], $found['foliore-web/']['detail']['library']]);
         $this->assertFalse(array_key_exists('.well-known/', $found), "the host's own folder is left alone");
+        foreach (['data/dictionaries/', 'data/dictionaries/pt-pt/pt-pt.ifo', 'data/background-failed.txt'] as $own) {
+            $this->assertFalse(array_key_exists($own, $found), $own . ' is Foliore\'s own');
+        }
         $writable = array_values(array_filter($found, static fn (array $finding): bool => $finding['kind'] === 'writable'));
         if (!function_exists('posix_geteuid') || posix_geteuid() !== 0 || fileowner($this->root . '/data/tmp') === 0) {
             $this->assertSame(1, count($writable));
