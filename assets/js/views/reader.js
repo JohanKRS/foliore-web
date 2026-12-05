@@ -22,6 +22,7 @@ import { useChatBeside } from './ai-chat.js';
 import { ReaderChat } from './reader-chat.js';
 import { dialogOpen, typing } from '../keys.js';
 import { useShortcutsList } from './shortcuts.js';
+import { useSystemFullscreen } from './reader-fullscreen.js';
 
 const PREFERENCES_KEY = 'foliore.reader.preferences';
 const SAVE_DELAY_MS = 1500;
@@ -154,6 +155,7 @@ export function ReaderView({ id, account: who }) {
   const topBar = useRef(null);
   const bottomBar = useRef(null);
   const host = useRef(null);
+  const page = useRef(null);
   const frame = useRef(null);
   const latest = useRef({});
   const pending = useRef({ locator: null, fraction: null, timer: null });
@@ -164,6 +166,14 @@ export function ReaderView({ id, account: who }) {
   const scripts = useRef(null);
 
   latest.current = { publication, nav, locator, prefs, highlight, pageInfo, dialog, chrome, selection, chatOpen };
+
+  // Android's own bars go with the reader's, in the installed app.
+  const system = useSystemFullscreen({ immersive: !chrome, holdPages: prefs.mode === 'pages', page, onLeft: () => setChrome(true) });
+  /** The bars away, from a tap or a key: Android's too, which only a gesture can ask for. */
+  function hideChrome() {
+    system.enter();
+    setChrome(false);
+  }
 
   useEffect(() => {
     document.documentElement.dataset.theme = prefs.theme === 'dark' ? 'dark' : 'light';
@@ -258,7 +268,7 @@ export function ReaderView({ id, account: who }) {
     const controller = new ReaderFrame(host.current, publication, scripts.current || SCRIPTS(), {
       onPosition: (value, page, pages, user, token) => position(value, page, pages, user, token),
       onChapter: (direction) => chapter(direction),
-      onToggleChrome: () => setChrome((value) => !value),
+      onToggleChrome: () => (latest.current.chrome ? hideChrome() : setChrome(true)),
       onLink: (href) => openLink(href),
       onKey: (event) => readerKey(event),
       onError: (error) => setFailure(error),
@@ -469,8 +479,10 @@ export function ReaderView({ id, account: who }) {
       case 'F':
         if (!now.publication) break;
         event.preventDefault();
-        setChrome(!now.chrome);
-        if (now.chrome) frame.current?.focus();
+        if (now.chrome) {
+          hideChrome();
+          frame.current?.focus();
+        } else setChrome(true);
         break;
       case '/':
         if (!now.publication) break;
@@ -676,10 +688,11 @@ export function ReaderView({ id, account: who }) {
           </button>`}
         <${BarButton} icon="search" label=${t('reader.search')} disabled=${!ready} onClick=${() => setDialog('search')} />
         <${BarButton} icon="text" label=${t('reader.settings')} onClick=${() => setDialog('settings')} />
-        <${BarButton} icon="fullscreen" label=${t('reader.fullscreen')} disabled=${!ready} onClick=${() => { setChrome(false); frame.current?.focus(); }} />
+        <${BarButton} icon="fullscreen" label=${t('reader.fullscreen')} disabled=${!ready} onClick=${() => { hideChrome(); frame.current?.focus(); }} />
       </header>
 
-      <div class="reader-page">
+      <div class=${`reader-page ${system.held ? 'held' : ''}`} ref=${page}
+        style=${system.held ? { '--held-width': `${system.held.width}px`, '--held-height': `${system.held.height}px` } : null}>
         <div class="reader-host" ref=${host}></div>
         ${!ready && html`<div class="reader-loading" role="status"><span class="spinner" aria-hidden="true"></span><span>${t('reader.loading')}</span></div>`}
         ${canAsk && selection && html`<${AskButton} passage=${selection} width=${host.current?.clientWidth || 0} onAsk=${() => askAbout(selection)} />`}

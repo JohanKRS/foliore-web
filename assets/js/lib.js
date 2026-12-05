@@ -128,7 +128,8 @@ export function setThemeColor(light, dark = light) {
 
 // Installing the app, turning the screen or a browser that starts drawing under the status bar changes who paints it.
 let resizeTimer = 0;
-const repaint = () => { if (asked) setThemeColor(...asked); };
+// Not in the reader's full screen, which has no status bar: it is painted again as the full screen ends.
+const repaint = () => { if (asked && !document.fullscreenElement) setThemeColor(...asked); };
 installed.addEventListener?.('change', repaint);
 if (isAndroid) {
   window.addEventListener('resize', () => {
