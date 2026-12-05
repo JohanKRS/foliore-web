@@ -19,6 +19,10 @@ final class Guard
 {
     public const REQUEST_HEADER = 'X-Foliore-Request';
     public const CSRF_HEADER = 'X-Foliore-CSRF';
+    /** What starts a device's token (Foliore for Kindle), so it is recognized wherever it is pasted. */
+    public const DEVICE_PREFIX = 'fdev_';
+    /** Where a device may send its token when a host drops the Authorization header. */
+    public const DEVICE_HEADER = 'X-Foliore-Device';
 
     /** @param bool $binary accept a raw file body (application/octet-stream) instead of JSON */
     public static function sameOrigin(Request $request, bool $binary = false): void
@@ -68,7 +72,8 @@ final class Guard
         if ($session === null) {
             throw new HttpError(401, 'not_signed_in');
         }
-        if ($request->method === 'POST' && !hash_equals($session['csrf'], (string) $request->header(self::CSRF_HEADER))) {
+        // A device's token comes in a header, which no other site can make a browser send: it needs no CSRF token.
+        if ($request->method === 'POST' && $session['kind'] !== Sessions::DEVICE && !hash_equals($session['csrf'], (string) $request->header(self::CSRF_HEADER))) {
             throw new HttpError(403, 'bad_csrf_token');
         }
         return $session;
@@ -93,14 +98,22 @@ final class Guard
      * is not signed in. An account that is gone, or whose password an
      * administrator replaced, has no session. An assistant's access (MCP) is
      * a session only for the server's own requests: its token never signs in
-     * a browser.
+     * a browser. A device's token (Sessions::DEVICE) comes in the
+     * Authorization header (or X-Foliore-Device), never in a cookie, and
+     * only a device's token works there.
      *
      * @return array{idHash: string, userId: string, csrf: string, token: string, vault: ?string, kind: string, account: Account}|null
      */
     public static function currentSession(App $app, Request $request): ?array
     {
-        $session = (new Sessions($app->instancePdo()))->find($request->cookies[Sessions::COOKIE] ?? null, $app->now());
+        $device = $request->internal ? null : self::deviceToken($request);
+        $session = (new Sessions($app->instancePdo()))->find($device ?? $request->cookies[Sessions::COOKIE] ?? null, $app->now());
         if ($session === null || ($session['kind'] === Sessions::MCP && !$request->internal)) {
+            return null;
+        }
+        // The server's own requests for a device (its background jobs) carry its token as a cookie.
+        $isDevice = $session['kind'] === Sessions::DEVICE;
+        if ($device !== null ? !$isDevice : $isDevice && !$request->internal) {
             return null;
         }
         $account = (new Accounts($app->instancePdo()))->find($session['userId']);
@@ -109,6 +122,17 @@ final class Guard
         }
         $app->bindAccount($account);
         return $session + ['account' => $account];
+    }
+
+    /**
+     * The token of a device's session in the request's Authorization header
+     * (Bearer fdev_...) or in X-Foliore-Device, or null when it has none.
+     */
+    public static function deviceToken(Request $request): ?string
+    {
+        $authorization = trim((string) ($request->server['HTTP_AUTHORIZATION'] ?? $request->server['REDIRECT_HTTP_AUTHORIZATION'] ?? ''));
+        $value = preg_match('/^Bearer\s+(\S+)$/iD', $authorization, $match) === 1 ? $match[1] : trim((string) $request->header(self::DEVICE_HEADER));
+        return preg_match('/^' . self::DEVICE_PREFIX . '([a-f0-9]{64})$/D', $value, $token) === 1 ? $token[1] : null;
     }
 
     /**

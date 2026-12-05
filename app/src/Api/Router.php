@@ -35,6 +35,13 @@ final class Router
         'POST auth/login' => [AuthController::class, 'login'],
         'POST auth/logout' => [AuthController::class, 'logout'],
         'POST auth/logout-others' => [AuthController::class, 'logoutOthers'],
+        'POST auth/device' => [DevicesController::class, 'signIn'],
+        'GET devices' => [DevicesController::class, 'list'],
+        'POST devices/code' => [DevicesController::class, 'code'],
+        'POST devices/code-cancel' => [DevicesController::class, 'cancelCode'],
+        'POST devices/sign-out' => [DevicesController::class, 'signOut'],
+        'GET device/library' => [DeviceLibraryController::class, 'library'],
+        'GET device/file' => [DeviceLibraryController::class, 'file'],
         'GET settings' => [SettingsController::class, 'show'],
         'POST settings/preferences' => [SettingsController::class, 'preferences'],
         'POST settings/password' => [SettingsController::class, 'password'],
@@ -161,12 +168,28 @@ final class Router
         'POST jobs/result' => [Jobs::class, 'result'],
     ];
 
+    /**
+     * What a device (Foliore for Kindle) may do with its token: read the
+     * library and its covers, keep its reading in step, rate books and talk
+     * with the AI. It changes no book and no setting.
+     */
+    private const DEVICE_ROUTES = [
+        'GET state', 'POST auth/logout', 'GET device/library', 'GET device/file', 'GET books', 'GET books/get', 'GET books/cover',
+        'GET profile/avatar', 'POST books/rating', 'GET reading', 'POST reading/position', 'POST reading/status', 'POST reading/finished',
+        'POST reading/read-on', 'GET stats', 'POST reading/bookmark', 'POST reading/bookmark-delete', 'GET ai', 'GET ai/conversations',
+        'POST ai/conversations/get', 'POST ai/conversations/find', 'POST ai/conversations/seen', 'POST ai/conversation-run', 'POST ai/book-chat',
+        'POST jobs/result',
+    ];
+
     public function dispatch(Request $request, string $route): Response
     {
         if ($request->method === 'POST') {
             Guard::sameOrigin($request, in_array($route, self::BINARY, true));
         } elseif ($request->method !== 'GET') {
             throw new HttpError(405, 'method_not_allowed');
+        }
+        if (!$request->internal && Guard::deviceToken($request) !== null && !in_array($request->method . ' ' . $route, self::DEVICE_ROUTES, true)) {
+            throw new HttpError(403, 'not_for_devices', 'A device cannot do this.');
         }
         // A request that may take minutes, which the page follows with jobs/result.
         if (Jobs::wanted($request, $route)) {

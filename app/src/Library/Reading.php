@@ -334,6 +334,31 @@ final class Reading
     }
 
     /**
+     * Where each book was left, by book id, for the books of $hashes (book id
+     * => content hash) that have a place: the reader's records, as export()
+     * gives them.
+     *
+     * @param array<string, string> $hashes
+     * @return array<string, array{locator: array, clock: int, deviceId: string}>
+     */
+    public function positions(array $hashes): array
+    {
+        $positions = [];
+        // As position() finds it: the first record of the book's text.
+        foreach ($this->pdo->query("SELECT book_id, record_json FROM reading_record WHERE kind = 'position' ORDER BY id") as $row) {
+            $bookId = (string) $row['book_id'];
+            if (!isset($hashes[$bookId]) || isset($positions[$bookId])) {
+                continue;
+            }
+            $record = Json::decodeObject((string) $row['record_json']);
+            if ($hashes[$bookId] === $record->get('contentHash')) {
+                $positions[$bookId] = self::export($record);
+            }
+        }
+        return $positions;
+    }
+
+    /**
      * The same for one book, reading only its own rows (a book's page asks for it).
      *
      * @return array{fraction: ?float, lastReadAt: int, finishedAt: ?int, readOn: ?int, abandonedAt: ?int}|null

@@ -112,6 +112,17 @@ final class Books
         return array_map([self::class, 'fromSummaryRow'], $rows);
     }
 
+    /** The About text of each book in the library (not in the Trash), by book id, for a device's copy (Api\DeviceLibraryController). @return array<string, ?string> */
+    public function descriptions(): array
+    {
+        $rows = $this->pdo->query('SELECT b.id, m.description FROM book b JOIN book_metadata m ON m.book_id = b.id WHERE b.trashed_at IS NULL')->fetchAll();
+        $descriptions = [];
+        foreach ($rows as $row) {
+            $descriptions[(string) $row['id']] = $row['description'] === null ? null : (string) $row['description'];
+        }
+        return $descriptions;
+    }
+
     /** Only the tag lists of active books, avoiding a full 3-table shelf load. @return list<list<string>> */
     public function libraryTagLists(): array
     {
