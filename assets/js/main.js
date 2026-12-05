@@ -4,6 +4,7 @@ import { loadLanguage, t } from './i18n.js';
 import { rememberUsername } from './views/common.js';
 import { followAccount, keptFor, sendPending } from './offline.js';
 import { forgetBooks, startEarly } from './books.js';
+import { checkKeptSoon } from './offline-dictionaries.js';
 import { registerServiceWorker } from './pwa.js';
 import { installTooltips } from './tooltips.js';
 import { installAppBack } from './app-back.js';
@@ -51,6 +52,8 @@ async function loadState(earlyLang = null) {
   // What started loading with the page belonged to whoever was signed in before.
   if (!account) forgetBooks();
   sendPending(account, state);
+  // The dictionaries kept here for offline use follow the server's, now and then.
+  if (account) checkKeptSoon();
   const needView = loadView(viewNameFor(state));
   const needLang = earlyLang && earlyLang.code === state.language ? earlyLang.promise : loadLanguage(state.language);
   await Promise.all([needView, needLang]);

@@ -1642,6 +1642,12 @@
   "dictionary.copy": "Kopieren",
   "dictionary.copied": "Kopiert",
   "dictionary.back": "Zurück",
+  "dictionary.serverOnly": "Nur auf dem Server",
+  "dictionary.keepOffline": "Für die Offline-Nutzung speichern",
+  "dictionary.offline": "Offline verfügbar",
+  "dictionary.saving": "Wird gespeichert · {percent}%",
+  "dictionary.unkeep": "Entfernen",
+  "dictionary.unkeepLabel": "{language} aus diesem Browser entfernen",
   "about.wiktionaryName": "Wiktionary",
   "about.wiktionary": "Die Wörterbücher des Lesers, aus dem Wiktionary über xxyzz/wiktionary_stardict (GPL-3.0 oder später). Die Inhalte des Wiktionary stehen unter CC BY-SA 4.0, von seinen Mitwirkenden.",
   "error.dictionaries_unavailable": "Die Liste der Wörterbücher ist noch nicht auf GitHub. Versuche es später erneut.",
@@ -1651,5 +1657,6 @@
   "error.dictionary_no_space": "Auf dem Server ist nicht genug Platz für dieses Wörterbuch.",
   "error.dictionary_not_found": "Dieses Wörterbuch ist nicht mehr in der Liste.",
   "error.dictionary_cannot_write": "Das Wörterbuch konnte nicht im Datenordner gespeichert werden. Prüfe dessen Berechtigungen.",
-  "error.dictionary_needs_curl": "Zum Laden von Wörterbüchern wird die PHP-Erweiterung curl benötigt."
+  "error.dictionary_needs_curl": "Zum Laden von Wörterbüchern wird die PHP-Erweiterung curl benötigt.",
+  "error.dictionary_storage_full": "In diesem Browser ist kein Platz mehr für dieses Wörterbuch."
 }

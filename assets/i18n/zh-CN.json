@@ -1642,6 +1642,12 @@
   "dictionary.copy": "复制",
   "dictionary.copied": "已复制",
   "dictionary.back": "返回",
+  "dictionary.serverOnly": "仅在服务器上",
+  "dictionary.keepOffline": "保存以便离线使用",
+  "dictionary.offline": "可离线使用",
+  "dictionary.saving": "正在保存 · {percent}%",
+  "dictionary.unkeep": "移除",
+  "dictionary.unkeepLabel": "从此浏览器移除{language}",
   "about.wiktionaryName": "维基词典",
   "about.wiktionary": "阅读器的词典来自维基词典，经由 xxyzz/wiktionary_stardict（GPL-3.0 或更高版本）。维基词典的内容由其贡献者以 CC BY-SA 4.0 授权。",
   "error.dictionaries_unavailable": "词典列表还不在 GitHub 上。请稍后再试。",
@@ -1651,5 +1657,6 @@
   "error.dictionary_no_space": "服务器空间不足，无法放入此词典。",
   "error.dictionary_not_found": "此词典已不在列表中。",
   "error.dictionary_cannot_write": "无法将词典保存到数据文件夹。请检查其权限。",
-  "error.dictionary_needs_curl": "下载词典需要 PHP 的 curl 扩展。"
+  "error.dictionary_needs_curl": "下载词典需要 PHP 的 curl 扩展。",
+  "error.dictionary_storage_full": "此浏览器没有足够的空间保存这本词典。"
 }

@@ -4,6 +4,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Added
+
+- **Dictionaries can be kept in the browser for offline use.** They still live on the server, and Settings › Dictionaries now says so under each language: "Only on the server", with "Keep for offline use", or, once saved, "Available offline", with "Remove". Keeping a language downloads its dictionaries into this browser with their progress (Cancel stops it), and anyone can do it, not only administrators. The reader then finds words in that copy, in a few milliseconds, whenever it holds the book's language, and with no connection at all; otherwise it asks the server as before. The copy follows the server's updates and removals, and signing out deletes it.
+
 ## [0.28.0] - 2026-12-05
 
 ### Added

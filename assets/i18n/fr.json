@@ -1642,6 +1642,12 @@
   "dictionary.copy": "Copier",
   "dictionary.copied": "Copié",
   "dictionary.back": "Retour",
+  "dictionary.serverOnly": "Seulement sur le serveur",
+  "dictionary.keepOffline": "Garder pour un usage hors ligne",
+  "dictionary.offline": "Disponible hors ligne",
+  "dictionary.saving": "Enregistrement · {percent}%",
+  "dictionary.unkeep": "Retirer",
+  "dictionary.unkeepLabel": "Retirer {language} de ce navigateur",
   "about.wiktionaryName": "Wiktionnaire",
   "about.wiktionary": "Les dictionnaires du lecteur, issus du Wiktionnaire via xxyzz/wiktionary_stardict (GPL-3.0 ou ultérieure). Le contenu du Wiktionnaire est sous CC BY-SA 4.0, par ses contributeurs.",
   "error.dictionaries_unavailable": "La liste des dictionnaires n’est pas encore sur GitHub. Réessayez plus tard.",
@@ -1651,5 +1657,6 @@
   "error.dictionary_no_space": "Il n’y a pas assez d’espace sur le serveur pour ce dictionnaire.",
   "error.dictionary_not_found": "Ce dictionnaire n’est plus dans la liste.",
   "error.dictionary_cannot_write": "Impossible d’enregistrer le dictionnaire dans le dossier de données. Vérifiez ses permissions.",
-  "error.dictionary_needs_curl": "Télécharger des dictionnaires nécessite l’extension curl de PHP."
+  "error.dictionary_needs_curl": "Télécharger des dictionnaires nécessite l’extension curl de PHP.",
+  "error.dictionary_storage_full": "Ce navigateur n'a plus de place pour garder ce dictionnaire."
 }

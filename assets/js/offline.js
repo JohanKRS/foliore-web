@@ -10,10 +10,12 @@
 //   app/views/service-worker.js).
 //
 // Everything kept belongs to the signed-in account: signing out, or another
-// account signing in, deletes it. "Settings > App" turns keeping books off.
+// account signing in, deletes it (the dictionaries kept for offline use too,
+// see offline-dictionaries.js). "Settings > App" turns keeping books off.
 
 import { useEffect, useState } from './lib.js';
 import { api, setCsrf } from './api.js';
+import { forgetKeptDictionaries } from './offline-dictionaries.js';
 
 const BOOKS = 'foliore-books';
 const DATA = 'foliore-data';
@@ -153,7 +155,7 @@ export async function forgetBooks() {
   if (hasCaches()) await caches.delete(BOOKS).catch(() => {});
 }
 
-/** Deletes everything kept for the account: books, lists, covers and places. */
+/** Deletes everything kept for the account: books, lists, covers, places and dictionaries. */
 export async function forgetAccount() {
   write(ACCOUNT_KEY, null);
   try {
@@ -166,6 +168,7 @@ export async function forgetAccount() {
   if (hasCaches()) {
     await Promise.all([caches.delete(BOOKS), caches.delete(DATA)].map((done) => done.catch(() => {})));
   }
+  await forgetKeptDictionaries().catch(() => {});
 }
 
 /**

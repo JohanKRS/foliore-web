@@ -72,6 +72,28 @@ others only when those have nothing. The definitions come in the reader's
 own language first, then in the order of Settings. Their HTML keeps only text,
 lists and tables, and links to other words, which open in the card.
 
+## In the browser, for offline use
+
+The dictionaries live on the server, and the reader asks it for each word.
+Under each language, Settings › Dictionaries says where it is: **Only on the
+server**, with **Keep for offline use**, or **Available offline**, with
+**Remove**. Anyone can keep a language in their own browser: its dictionaries
+are downloaded with `GET device/dictionaries` and `device/dictionary-file`
+(the files a lookup needs: `.ifo`, `.idx`, `.syn` and `.dict.dz`), shown with
+their progress, and kept in IndexedDB (`foliore-dictionaries`) in pieces of
+8 MB, beside the same two indexes, worked out in the browser
+(`assets/js/offline-dictionaries.js`). The browser is asked to keep them
+(`navigator.storage.persist()`). When the server updates or removes a
+dictionary, the copy here follows on the next visit to Settings ›
+Dictionaries, or within six hours of opening Foliore.
+
+The reader then looks words up in this copy when it holds the book's language
+and has the word, and always when there is no connection; otherwise it asks
+the server, which may have more. The lookup is the server's, rewritten for the
+browser (`assets/js/stardict.js`, with the same tests in
+`tests/reader/stardict.test.mjs`): the same words, forms, order and cleaned
+definitions, in a few milliseconds. Signing out deletes the copy.
+
 ## API
 
 - `GET dictionaries[&catalog=1[&refresh=1]]`: `installed` (each with `id`,
@@ -102,4 +124,5 @@ A device (docs/devices.md) may also use:
 
 The server asks GitHub for the catalog and the dictionaries an administrator
 adds; nothing from the library goes with them. Words looked up are read in the
-dictionaries on the server and go nowhere else.
+dictionaries on the server, or in the copy kept in the browser, and go nowhere
+else.
