@@ -4,6 +4,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Fixed
+
+- **On a phone, the header and the bottom bar of Conversations stay put again.** Since 0.25.0, a conversation with a long title (a question to the library, a series with a long name) made the page wider than the screen: the browser let it slide sideways, and the header and the bottom bar slid in and out with the scroll. A long title now ends in "…" before the time, as it did.
+
 ## [0.31.0] - 2026-12-05
 
 ### Added
