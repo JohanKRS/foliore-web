@@ -59,12 +59,35 @@ final class ReadingController
     {
         Guard::session($this->app, $request);
         $data = $request->json();
-        $ids = $data['ids'] ?? null;
-        if (!is_array($ids) || $ids === [] || count($ids) > 10000) {
-            throw new HttpError(400, 'invalid_field', 'ids must be a list of books.', ['field' => 'ids']);
-        }
         if (!is_bool($data['finished'] ?? null)) {
             throw new HttpError(400, 'invalid_field', 'finished must be true or false.', ['field' => 'finished']);
+        }
+        return $this->mark($data['ids'] ?? null, $data['finished'] ? 'read' : 'unread');
+    }
+
+    /**
+     * POST reading/status { ids, status }: marks books read, abandoned
+     * (started and left: they keep their place) or unread (their progress and
+     * place go). Answers as reading/finished.
+     */
+    public function status(Request $request): Response
+    {
+        Guard::session($this->app, $request);
+        $data = $request->json();
+        $status = $data['status'] ?? null;
+        if (!in_array($status, self::STATUSES, true)) {
+            throw new HttpError(400, 'invalid_field', 'status must be read, abandoned or unread.', ['field' => 'status']);
+        }
+        return $this->mark($data['ids'] ?? null, $status);
+    }
+
+    /** What a book can be marked, by hand. */
+    public const STATUSES = ['read', 'abandoned', 'unread'];
+
+    private function mark(mixed $ids, string $status): Response
+    {
+        if (!is_array($ids) || $ids === [] || count($ids) > 10000) {
+            throw new HttpError(400, 'invalid_field', 'ids must be a list of books.', ['field' => 'ids']);
         }
         $bookIds = [];
         foreach (array_values($ids) as $id) {
@@ -82,13 +105,13 @@ final class ReadingController
             $books[] = ['id' => $id, 'originalHashSha256' => $hashes[$id]];
         }
         $reading = $this->reading();
-        Database::transaction($this->app->pdo(), function () use ($books, $reading, $data): void {
+        Database::transaction($this->app->pdo(), function () use ($books, $reading, $status): void {
             foreach ($books as $book) {
-                if ($data['finished']) {
-                    $reading->markFinished($book['id'], $book['originalHashSha256']);
-                } else {
-                    $reading->markUnread($book['id']);
-                }
+                match ($status) {
+                    'read' => $reading->markFinished($book['id'], $book['originalHashSha256']),
+                    'abandoned' => $reading->markAbandoned($book['id'], $book['originalHashSha256']),
+                    default => $reading->markUnread($book['id']),
+                };
             }
         });
         $activity = $reading->activity($hashes);

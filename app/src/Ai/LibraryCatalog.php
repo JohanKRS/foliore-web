@@ -175,7 +175,10 @@ final class LibraryCatalog
         }
         $reading = $item['reading'] ?? null;
         if (is_array($reading)) {
-            if (($reading['finishedAt'] ?? null) !== null) {
+            if (($reading['abandonedAt'] ?? null) !== null) {
+                $parts[] = 'abandoned' . (is_float($reading['fraction'] ?? null) && $reading['fraction'] > 0 ? ' at ' . (int) floor($reading['fraction'] * 100) . '%' : '')
+                    . ($reading['lastReadAt'] > 0 ? ' (last ' . gmdate('Y-m-d', intdiv((int) $reading['lastReadAt'], 1000)) . ')' : '');
+            } elseif (($reading['finishedAt'] ?? null) !== null) {
                 $on = $reading['readOn'] ?? $reading['finishedAt'];
                 $parts[] = 'read ' . gmdate('Y-m-d', intdiv((int) $on, 1000));
             } elseif (is_float($reading['fraction'] ?? null) && $reading['fraction'] > 0) {

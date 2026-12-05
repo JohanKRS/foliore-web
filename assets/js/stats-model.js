@@ -9,9 +9,10 @@ const FINISHED = 0.995;
 
 // The same reading states as books.js and the library's filters.
 const finished = (book) => Boolean(book.reading && book.reading.finishedAt);
+const abandoned = (book) => Boolean(book.reading && book.reading.abandonedAt);
 const reread = (book) => finished(book) && book.reading.lastReadAt > book.reading.finishedAt && !(book.reading.fraction >= FINISHED);
 const beingRead = (book) => Boolean(book.reading && book.reading.lastReadAt && !(book.reading.fraction >= FINISHED)
-  && (!finished(book) || reread(book)));
+  && (!finished(book) || reread(book)) && !abandoned(book));
 
 const pad = (value) => String(value).padStart(2, '0');
 
@@ -45,6 +46,15 @@ export function publishedYear(book) {
 export function finishedOn(book) {
   if (!finished(book) || !(book.reading.readOn > 0)) return null;
   return book.reading.readOn;
+}
+
+/**
+ * When a book abandoned was left: the last time it was read here (none for a
+ * book never opened here).
+ */
+export function leftOn(book) {
+  if (!abandoned(book) || !(book.reading.lastReadAt > 0)) return null;
+  return book.reading.lastReadAt;
 }
 
 /** Counts by key, largest first, then by name. @return list<{ key, label, count, books }> */
@@ -136,6 +146,20 @@ export function libraryStats(books, time = [], now = Date.now(), locale = 'en') 
     years.get(year)[date.getMonth()].push(entry);
   }
 
+  // Books abandoned, the last left first, and by the year and month they were left (when that is known).
+  const abandonedBooks = list.filter(abandoned)
+    .sort((a, b) => (b.reading.lastReadAt || 0) - (a.reading.lastReadAt || 0) || b.reading.abandonedAt - a.reading.abandonedAt);
+  const left = new Map();
+  for (const book of abandonedBooks) {
+    const at = leftOn(book);
+    if (at === null) continue;
+    const date = new Date(at);
+    const year = date.getFullYear();
+    if (!left.has(year)) left.set(year, Array.from({ length: 12 }, () => []));
+    left.get(year)[date.getMonth()].push({ book, at });
+  }
+  for (const months of left.values()) for (const month of months) month.sort((a, b) => a.at - b.at);
+
   // The hours read, by day, by hour of the day and by book.
   const days = new Map();
   const hours = Array.from({ length: 24 }, () => 0);
@@ -216,12 +240,14 @@ export function libraryStats(books, time = [], now = Date.now(), locale = 'en') 
     finished: finishedBooks.length,
     undated: finishedBooks.length - dated.length,
     reading: list.filter(beingRead).sort((a, b) => b.reading.lastReadAt - a.reading.lastReadAt),
+    abandoned: abandonedBooks,
     authors: ranked(authors, locale),
     series: seriesList,
     languages: ranked(languages, locale),
     tags: ranked(tags, locale),
     published: years_.sort((a, b) => a.year - b.year),
     years,
+    left,
     time: {
       total,
       lastWeek,

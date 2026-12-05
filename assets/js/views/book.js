@@ -15,7 +15,7 @@ import { Cover, libraryHome } from './library.js';
 import { sendToKindle } from '../kindle.js';
 import { KindleProgress, KindleResult, kindleFailure } from './kindle.js';
 import { ShareFlow } from './share.js';
-import { isFinished, isReread, knownBook, loadDetails, markFinished, onBooksChanged, prefetchDetails, rateBooks, rememberDetails, setReadOn } from '../books.js';
+import { isReread, knownBook, loadDetails, markReading, onBooksChanged, prefetchDetails, rateBooks, readState, rememberDetails, setReadOn } from '../books.js';
 import { RatingInput } from './rating.js';
 import { ReadMark } from './read-on.js';
 import { dialogOpen, nothingFocused, shortcut, typing, usingKeyboard } from '../keys.js';
@@ -376,10 +376,12 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     const text = run.em ? html`<em>${run.text}</em>` : run.text;
     return run.strong ? html`<strong>${text}</strong>` : text;
   });
-  // Read or not, by hand: not read, its progress and its place go, and it opens from the start.
-  const finished = isFinished(book);
-  const toggleFinished = () => run('finished', async () => {
-    const reading = await markFinished([book.id], !finished);
+  // Read, abandoned or not, by hand: not read, its progress and its place go, and it opens from the start;
+  // abandoned, it keeps them.
+  const state = readState(book);
+  const finished = state === 'read';
+  const markAs = (status) => run('finished', async () => {
+    const reading = await markReading([book.id], status);
     updated({ ...book, reading: reading[book.id] || null });
   });
   // When the reading ended: the day the person gives, or no known date.
@@ -402,7 +404,10 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
   }
   keys.current.rate = rate;
   keys.current.rating = book.rating ?? null;
-  const readLabel = t(book.reading?.fraction != null && (!finished || isReread(book)) ? 'book.continueReading' : 'reader.read');
+  // A book abandoned goes on from where it was left, if it was opened here.
+  const resumable = book.reading?.fraction != null
+    && (state === 'abandoned' ? book.reading.lastReadAt > 0 : !finished || isReread(book));
+  const readLabel = t(resumable ? 'book.continueReading' : 'reader.read');
   const exportLabel = busy === 'download' ? t('book.preparing') : t('book.export');
 
   // The bottom bar, between Library and the account: Kindle, Read and Share.
@@ -410,16 +415,18 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     { icon: 'mail', label: t('kindle.button'), onClick: sendKindle, disabled: working },
     {
       icon: 'read', label: readLabel, href: readHref, primary: true, cover: coverUrl(book.id, book.cover),
-      // A book read shows no progress around its cover, as in the library.
-      progress: finished && !isReread(book) ? null : book.reading?.fraction ?? null,
+      // A book read, or abandoned, shows no progress around its cover, as in the library.
+      progress: finished && !isReread(book) || state === 'abandoned' ? null : book.reading?.fraction ?? null,
     },
     { icon: 'share', label: t('share.button'), onClick: share, disabled: working },
   ];
 
   // On a computer Read stands in the middle of the header, where the library's search is, and the rest
   // are icons after Library: Read or not, then sending it out, from Kindle to the file itself.
-  // Read, wherever it stands: a book read opens its day there.
-  const readMark = { finished, value: book.reading?.readOn ?? null, disabled: working, onToggle: toggleFinished, onChange: changeReadOn };
+  // Read, wherever it stands: a book read opens its day there, one abandoned its other marks.
+  const readMark = {
+    state, value: book.reading?.readOn ?? null, leftOn: book.reading?.lastReadAt || null, disabled: working, onMark: markAs, onChange: changeReadOn,
+  };
   const headerRead = html`<${ChromeTextButton} icon="read" label=${readLabel} href=${readHref} pill />`;
   const headerActions = html`
     <${ReadMark} variant="header" ...${readMark} />
@@ -445,7 +452,7 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
                 <span class="icon icon-bookmark" aria-label=${t('edit.field.series')}></span><span>${series}</span>
               </p>`}
             <${RatingInput} className="headline-rating" value=${book.rating ?? null} onChange=${rate} />
-            ${wide && finished && html`<${ReadMark} variant="line" ...${readMark} />`}
+            ${wide && state !== 'unread' && html`<${ReadMark} variant="line" ...${readMark} />`}
           </div>
           ${!wide && html`<${ReadMark} variant="toggle" ...${readMark} />`}
         </div>

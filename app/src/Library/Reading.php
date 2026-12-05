@@ -151,13 +151,19 @@ final class Reading
             if ($fresh !== null && $recordedAt !== null && (int) $fresh->int('clock') > $recordedAt) {
                 return false;
             }
-            return $this->mergeInTransaction(ReadingState::of([new JsonObject([
+            $saved = $this->mergeInTransaction(ReadingState::of([new JsonObject([
                 'bookId' => $bookId,
                 'contentHash' => $contentHash,
                 'locator' => $locator,
                 'clock' => new JsonNumber((string) $this->nextClock()),
                 'deviceId' => $this->deviceId,
             ])]));
+            // Reading on in a book abandoned takes the mark away; a place taken offline before it was marked does not.
+            if ($saved) {
+                $this->pdo->prepare('UPDATE reading_progress SET abandoned_at = NULL WHERE book_id = ? AND abandoned_at < ?')
+                    ->execute([$bookId, $recordedAt ?? ($this->nowMillis)() + 1]);
+            }
+            return $saved;
         });
     }
 
@@ -168,8 +174,9 @@ final class Reading
      * How far through the whole book the reader is, (chapter + progression)
      * / chapters as the reader's footer shows it, and when it was last open.
      * Kept for this library only, like ReadingStateRepository.saveProgress.
-     * Reaching the end marks the book read, once; reading on to the end from
-     * further back (again, after it was read) is when its reading ended.
+     * Reaching the end marks the book read, once (and no longer abandoned);
+     * reading on to the end from further back (again, after it was read) is
+     * when its reading ended.
      */
     public function saveProgress(string $bookId, string $contentHash, float $fraction): void
     {
@@ -183,7 +190,8 @@ final class Reading
         $this->pdo->prepare('INSERT INTO reading_progress (book_id, content_hash, fraction, read_at, finished_at, read_on) VALUES (?, ?, ?, ?, ?, NULL)
             ON CONFLICT (book_id) DO UPDATE SET content_hash = excluded.content_hash, fraction = excluded.fraction, read_at = excluded.read_at,
               finished_at = coalesce(reading_progress.finished_at, excluded.finished_at),
-              read_on = CASE WHEN excluded.finished_at IS NOT NULL AND reading_progress.fraction < ? THEN excluded.read_at ELSE reading_progress.read_on END')
+              read_on = CASE WHEN excluded.finished_at IS NOT NULL AND reading_progress.fraction < ? THEN excluded.read_at ELSE reading_progress.read_on END,
+              abandoned_at = CASE WHEN excluded.finished_at IS NOT NULL THEN NULL ELSE reading_progress.abandoned_at END')
             ->execute([$bookId, $contentHash, $fraction, $now, $finished, self::FINISHED]);
     }
 
@@ -223,6 +231,28 @@ final class Reading
         return $rows;
     }
 
+    /**
+     * Where the person is with a book, from its reading activity (see
+     * activity): abandoned, read, being read (opened and not at its end, or
+     * read and opened again since) or unread, as the library's filters say.
+     *
+     * @param array{fraction: ?float, lastReadAt: int, finishedAt: ?int, readOn: ?int, abandonedAt: ?int}|null $activity
+     */
+    public static function status(?array $activity): string
+    {
+        if ($activity === null) {
+            return 'unread';
+        }
+        if ($activity['abandonedAt'] !== null) {
+            return 'abandoned';
+        }
+        $atEnd = ($activity['fraction'] ?? 0.0) >= self::FINISHED;
+        if ($activity['finishedAt'] !== null) {
+            return $activity['lastReadAt'] > $activity['finishedAt'] && !$atEnd ? 'reading' : 'read';
+        }
+        return $activity['lastReadAt'] > 0 && !$atEnd ? 'reading' : 'unread';
+    }
+
     /** A book read here this recently, and not to its end, is finished when it is marked read. */
     public const BEING_READ_MS = 30 * 86_400_000;
 
@@ -230,7 +260,8 @@ final class Reading
      * Marks the book read by hand: its progress is full, and when it was last
      * read stays as it was (0 for a book never opened here). When its reading
      * ended is known only for a book being read here: then, now. A book read
-     * elsewhere or long ago keeps the date it had, or none.
+     * elsewhere or long ago keeps the date it had, or none. A book abandoned
+     * is no longer; how far it had been read is kept aside (see markAbandoned).
      */
     public function markFinished(string $bookId, string $contentHash): void
     {
@@ -238,8 +269,25 @@ final class Reading
         $this->pdo->prepare('INSERT INTO reading_progress (book_id, content_hash, fraction, read_at, finished_at, read_on) VALUES (?, ?, 1.0, 0, ?, NULL)
             ON CONFLICT (book_id) DO UPDATE SET content_hash = excluded.content_hash, fraction = 1.0, finished_at = excluded.finished_at,
               read_on = CASE WHEN reading_progress.fraction > 0 AND reading_progress.fraction < ? AND reading_progress.read_at >= ?
-                THEN excluded.finished_at ELSE reading_progress.read_on END')
-            ->execute([$bookId, $contentHash, $now, self::FINISHED, $now - self::BEING_READ_MS]);
+                THEN excluded.finished_at ELSE reading_progress.read_on END,
+              stopped_at = CASE WHEN reading_progress.fraction < ? THEN reading_progress.fraction ELSE reading_progress.stopped_at END,
+              abandoned_at = NULL')
+            ->execute([$bookId, $contentHash, $now, self::FINISHED, $now - self::BEING_READ_MS, self::FINISHED]);
+    }
+
+    /**
+     * Marks the book abandoned: started and left. It is no longer read, and
+     * keeps its place and how far it was read, or, for a book marked read by
+     * hand, how far it had been read before (nothing for a book never read
+     * here). When it was last read stays: that is when it was left.
+     */
+    public function markAbandoned(string $bookId, string $contentHash): void
+    {
+        $now = ($this->nowMillis)();
+        $this->pdo->prepare('INSERT INTO reading_progress (book_id, content_hash, fraction, read_at, finished_at, read_on, abandoned_at) VALUES (?, ?, 0.0, 0, NULL, NULL, ?)
+            ON CONFLICT (book_id) DO UPDATE SET content_hash = excluded.content_hash, finished_at = NULL, abandoned_at = excluded.abandoned_at,
+              fraction = CASE WHEN reading_progress.fraction < ? THEN reading_progress.fraction ELSE coalesce(reading_progress.stopped_at, 0.0) END')
+            ->execute([$bookId, $contentHash, $now, self::FINISHED]);
     }
 
     /**
@@ -271,15 +319,16 @@ final class Reading
      * the progress read here (null when this edition was never opened here),
      * the last time the book was read anywhere, by this progress or the
      * newest saved position, when it was marked read (null when it is not),
-     * and when its reading ended (null when that is not known). Books never
-     * read nor marked read are left out.
+     * when its reading ended (null when that is not known) and when it was
+     * marked abandoned (null when it is not). Books never read nor marked are
+     * left out.
      *
      * @param array<string, string> $hashes the content hash of each book, by id
-     * @return array<string, array{fraction: ?float, lastReadAt: int, finishedAt: ?int, readOn: ?int}>
+     * @return array<string, array{fraction: ?float, lastReadAt: int, finishedAt: ?int, readOn: ?int, abandonedAt: ?int}>
      */
     public function activity(array $hashes): array
     {
-        $progress = $this->pdo->query('SELECT book_id, content_hash, fraction, read_at, finished_at, read_on FROM reading_progress');
+        $progress = $this->pdo->query('SELECT book_id, content_hash, fraction, read_at, finished_at, read_on, abandoned_at FROM reading_progress');
         $positions = $this->pdo->query("SELECT book_id, record_json FROM reading_record WHERE kind = 'position'");
         return $this->collect($hashes, $progress, $positions);
     }
@@ -287,11 +336,11 @@ final class Reading
     /**
      * The same for one book, reading only its own rows (a book's page asks for it).
      *
-     * @return array{fraction: ?float, lastReadAt: int, finishedAt: ?int, readOn: ?int}|null
+     * @return array{fraction: ?float, lastReadAt: int, finishedAt: ?int, readOn: ?int, abandonedAt: ?int}|null
      */
     public function activityOf(string $bookId, string $contentHash): ?array
     {
-        $progress = $this->pdo->prepare('SELECT book_id, content_hash, fraction, read_at, finished_at, read_on FROM reading_progress WHERE book_id = ?');
+        $progress = $this->pdo->prepare('SELECT book_id, content_hash, fraction, read_at, finished_at, read_on, abandoned_at FROM reading_progress WHERE book_id = ?');
         $progress->execute([$bookId]);
         $positions = $this->pdo->prepare("SELECT book_id, record_json FROM reading_record WHERE kind = 'position' AND book_id = ?");
         $positions->execute([$bookId]);
@@ -302,7 +351,7 @@ final class Reading
      * @param array<string, string> $hashes
      * @param iterable<array<string, mixed>> $progress rows of reading_progress
      * @param iterable<array<string, mixed>> $positions position rows of reading_record
-     * @return array<string, array{fraction: ?float, lastReadAt: int, finishedAt: ?int, readOn: ?int}>
+     * @return array<string, array{fraction: ?float, lastReadAt: int, finishedAt: ?int, readOn: ?int, abandonedAt: ?int}>
      */
     private function collect(array $hashes, iterable $progress, iterable $positions): array
     {
@@ -315,6 +364,7 @@ final class Reading
                     'lastReadAt' => (int) $row['read_at'],
                     'finishedAt' => $row['finished_at'] === null ? null : (int) $row['finished_at'],
                     'readOn' => $row['finished_at'] === null || $row['read_on'] === null ? null : (int) $row['read_on'],
+                    'abandonedAt' => $row['abandoned_at'] === null ? null : (int) $row['abandoned_at'],
                 ];
             }
         }
@@ -330,9 +380,10 @@ final class Reading
                 'lastReadAt' => max($activity[$bookId]['lastReadAt'] ?? 0, $clock),
                 'finishedAt' => $activity[$bookId]['finishedAt'] ?? null,
                 'readOn' => $activity[$bookId]['readOn'] ?? null,
+                'abandonedAt' => $activity[$bookId]['abandonedAt'] ?? null,
             ];
         }
-        return array_filter($activity, static fn (array $entry): bool => $entry['lastReadAt'] > 0 || $entry['finishedAt'] !== null);
+        return array_filter($activity, static fn (array $entry): bool => $entry['lastReadAt'] > 0 || $entry['finishedAt'] !== null || $entry['abandonedAt'] !== null);
     }
 
     /** ReadingStateRepository.addBookmark: one bookmark per point of the book. */

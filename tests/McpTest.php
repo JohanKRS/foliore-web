@@ -84,7 +84,7 @@ final class McpTest extends TestCase
         $this->assertSame('2025-06-18', $this->rpc($app, $token, 'initialize', ['protocolVersion' => '1999-01-01'])['result']['protocolVersion']);
 
         $tools = array_column($this->rpc($app, $token, 'tools/list')['result']['tools'], null, 'name');
-        $this->assertSame(['list_books', 'get_book', 'update_book', 'update_books', 'metadata_standard', 'fill_details', 'generate_covers', 'find_covers',
+        $this->assertSame(['list_books', 'get_book', 'update_book', 'update_books', 'set_reading', 'metadata_standard', 'fill_details', 'generate_covers', 'find_covers',
             'check_request', 'list_covers', 'use_cover', 'set_cover'], array_keys($tools));
         $this->assertSame(['book_id'], $tools['update_book']['inputSchema']['required']);
         $this->assertTrue($tools['list_books']['annotations']['readOnlyHint']);
@@ -140,6 +140,20 @@ final class McpTest extends TestCase
         $this->assertSame(2, $together['updated']);
         $this->assertSame([[1, 'Os Mapas'], [2, 'Os Mapas']], array_map(static fn (array $item): array => [$item['series_index'], $item['series_name']], $together['books']));
         $this->assertSame([$first, $second], array_column(self::content($tool('list_books', ['series' => 'os mapas', 'sort' => 'series']))['books'], 'id'));
+
+        // Where the person is with each book: listed, filtered and marked.
+        $this->assertSame(['unread', 'unread'], array_column(self::content($tool('list_books'))['books'], 'reading'));
+        $this->assertSame(['status' => 'unread', 'percent' => null, 'last_read_on' => null, 'read_on' => null], self::content($tool('get_book', ['book_id' => $first, 'include_cover' => false]))['reading']);
+        $call('POST', 'reading/position', ['id' => $first, 'fraction' => 0.42]);
+        $this->assertSame('reading', self::content($tool('get_book', ['book_id' => $first, 'include_cover' => false]))['reading']['status']);
+        $marked = self::content($tool('set_reading', ['book_ids' => [$first, $second], 'reading' => 'abandoned']));
+        $this->assertSame([['abandoned', 42], ['abandoned', null]], array_map(static fn (array $item): array => [$item['status'], $item['percent']], $marked['books']));
+        $this->assertSame([$first, $second], array_column(self::content($tool('list_books', ['reading' => 'abandoned', 'sort' => 'series']))['books'], 'id'));
+        self::content($tool('set_reading', ['book_ids' => [$second], 'reading' => 'read']));
+        $this->assertSame([$second], array_column(self::content($tool('list_books', ['reading' => 'read']))['books'], 'id'));
+        $this->assertSame([], self::content($tool('list_books', ['reading' => 'reading']))['books'], 'an abandoned book is not being read');
+        $this->assertTrue($tool('set_reading', ['book_ids' => [$first], 'reading' => 'finished'])['isError']);
+        $this->assertTrue($tool('list_books', ['reading' => 'started'])['isError']);
 
         $standard = self::content($tool('metadata_standard'));
         $this->assertTrue(str_contains($standard['rules'], 'Tags follow the Thema subject categories'));

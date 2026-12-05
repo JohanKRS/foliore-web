@@ -8,7 +8,7 @@ import { test } from 'node:test';
 
 process.env.TZ = 'America/Sao_Paulo';
 const source = readFileSync(new URL('../../assets/js/stats-model.js', import.meta.url), 'utf8');
-const { libraryStats, publishedYear, dayKey, shiftDay, finishedOn, yearRows } = await import(`data:text/javascript,${encodeURIComponent(source)}`);
+const { libraryStats, publishedYear, dayKey, shiftDay, finishedOn, leftOn, yearRows } = await import(`data:text/javascript,${encodeURIComponent(source)}`);
 
 const at = (year, month, day, hour = 12, minute = 0) => new Date(year, month - 1, day, hour, minute).getTime();
 const hour = (ms) => Math.floor(ms / 3_600_000);
@@ -53,6 +53,31 @@ test('the books read, being read, and when they were read to their end', () => {
   assert.deepEqual(stats.years.get(2026).map((month) => month.map((entry) => entry.book.id)),
     [[], [], ['g'], [], [], [], [], [], [], [], ['a'], []]);
   assert.deepEqual(stats.years.get(2025)[0].map((entry) => entry.book.id), ['f']);
+});
+
+test('books abandoned: out of those being read, by the month they were left', () => {
+  const left = [
+    ...books,
+    // Started here, then left.
+    { id: 'h', title: 'H', authors: ['Ana'], reading: { fraction: 0.18, lastReadAt: at(2026, 3, 9, 21), finishedAt: null, abandonedAt: at(2026, 4, 1) } },
+    { id: 'i', title: 'I', authors: [], reading: { fraction: 0.3, lastReadAt: at(2026, 11, 2), finishedAt: null, abandonedAt: at(2026, 11, 3) } },
+    // Left elsewhere, never opened here: no month.
+    { id: 'j', title: 'J', authors: [], reading: { fraction: 0, lastReadAt: 0, finishedAt: null, abandonedAt: at(2026, 12, 1) } },
+  ];
+  const stats = libraryStats(left, time, now, 'pt-BR');
+  assert.equal(stats.finished, 4, 'not read');
+  assert.deepEqual(stats.reading.map((book) => book.id), ['f', 'b'], 'not being read');
+  assert.deepEqual(stats.abandoned.map((book) => book.id), ['i', 'h', 'j'], 'the last left first');
+  assert.equal(leftOn(left[7]), at(2026, 3, 9, 21));
+  assert.equal(leftOn(left[9]), null);
+  assert.equal(leftOn(books[1]), null, 'only books abandoned');
+  assert.deepEqual([...stats.left.keys()], [2026]);
+  assert.deepEqual(stats.left.get(2026).map((month) => month.map((entry) => entry.book.id)),
+    [[], [], ['h'], [], [], [], [], [], [], [], ['i'], []]);
+  assert.deepEqual(stats.years.get(2026).map((month) => month.map((entry) => entry.book.id)),
+    [[], [], ['g'], [], [], [], [], [], [], [], ['a'], []], 'the books read stay as they were');
+  assert.deepEqual(libraryStats(books, time, now).abandoned, []);
+  assert.equal(libraryStats(books, time, now).left.size, 0);
 });
 
 test('authors, series, languages and genres', () => {
