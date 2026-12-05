@@ -155,7 +155,6 @@ export function ReaderView({ id, account: who }) {
   const topBar = useRef(null);
   const bottomBar = useRef(null);
   const host = useRef(null);
-  const page = useRef(null);
   const frame = useRef(null);
   const latest = useRef({});
   const pending = useRef({ locator: null, fraction: null, timer: null });
@@ -167,11 +166,11 @@ export function ReaderView({ id, account: who }) {
 
   latest.current = { publication, nav, locator, prefs, highlight, pageInfo, dialog, chrome, selection, chatOpen };
 
-  // Android's own bars go with the reader's, in the installed app.
-  const system = useSystemFullscreen({ immersive: !chrome, holdPages: prefs.mode === 'pages', page, onLeft: () => setChrome(true) });
-  /** The bars away, from a tap or a key: Android's too, which only a gesture can ask for. */
+  // In the installed app the reader has the whole screen, without Android's bars, from the first touch.
+  const enterFullscreen = useSystemFullscreen({ immersive: !chrome, onLeft: () => setChrome(true) });
+  /** The bars away, from a tap or a key, which can also start the whole screen. */
   function hideChrome() {
-    system.enter();
+    enterFullscreen();
     setChrome(false);
   }
 
@@ -269,6 +268,7 @@ export function ReaderView({ id, account: who }) {
       onPosition: (value, page, pages, user, token) => position(value, page, pages, user, token),
       onChapter: (direction) => chapter(direction),
       onToggleChrome: () => (latest.current.chrome ? hideChrome() : setChrome(true)),
+      onGesture: () => enterFullscreen(),
       onLink: (href) => openLink(href),
       onKey: (event) => readerKey(event),
       onError: (error) => setFailure(error),
@@ -691,8 +691,7 @@ export function ReaderView({ id, account: who }) {
         <${BarButton} icon="fullscreen" label=${t('reader.fullscreen')} disabled=${!ready} onClick=${() => { hideChrome(); frame.current?.focus(); }} />
       </header>
 
-      <div class=${`reader-page ${system.held ? 'held' : ''}`} ref=${page}
-        style=${system.held ? { '--held-width': `${system.held.width}px`, '--held-height': `${system.held.height}px` } : null}>
+      <div class="reader-page">
         <div class="reader-host" ref=${host}></div>
         ${!ready && html`<div class="reader-loading" role="status"><span class="spinner" aria-hidden="true"></span><span>${t('reader.loading')}</span></div>`}
         ${canAsk && selection && html`<${AskButton} passage=${selection} width=${host.current?.clientWidth || 0} onAsk=${() => askAbout(selection)} />`}
