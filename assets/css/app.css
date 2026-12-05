@@ -3005,20 +3005,17 @@ html:has(.sheet-layer) {
 
 /*
  * The strip on a computer: the version, an update, the Trash and the
- * connection at its left, and Continue reading with the book being read.
- * FOOTER_BOOK in chrome.js says where the book stands: at the strip's right
- * end (book-right), with Continue reading before it and its progress running
- * back to the middle, the percent right at the page's centre; or at the
- * page's centre (book-center), with Continue reading after it and its
- * progress running on to the strip's right end. Its cover is as wide as
+ * connection at its left, and the book being read right at the page's
+ * centre, with Continue reading after it and its progress running on to the
+ * strip's right end, in any window's width. Its cover is as wide as
  * Foliore's icon (32 px) and as high as its own proportions make it
  * (--medal-height, from chrome.js), its foot 5 px over the strip's bottom, so
  * a longer cover stands higher over the hairline. The strip rises around it
  * as the phone's bar does around its book (see .nav-medal): a rim of the
  * strip's glass 5 px around the cover, round at the top and curving into the
  * strip at its foot, with the hairline going up and over it. Its shapes
- * (--rim, --rim-line, --rim-rise) are drawn in chrome.js for that height;
- * --rim-at and --rim-left place them.
+ * (--rim, --rim-line, --rim-rise) are drawn in chrome.js for that height and
+ * centred on the strip, 54 px wide.
  */
 .footer-strip .footer-row {
   position: relative;
@@ -3031,7 +3028,7 @@ html:has(.sheet-layer) {
   min-width: 0;
 }
 
-/* The left side stops short of the middle, where the book or the percent is. */
+/* The left side stops short of the book in the middle. */
 .footer-strip.has-medal .footer-info {
   max-width: calc(50% - 44px);
 }
@@ -3047,16 +3044,19 @@ html:has(.sheet-layer) {
   top: 0;
   right: 28px;
   bottom: 0;
+  left: calc(50% - 16px);
   display: flex;
   align-items: center;
   gap: 14px;
   min-width: 0;
+  padding-left: 44px;
   color: inherit;
   text-decoration: none;
 }
 
 .footer-medal {
   position: absolute;
+  left: 0;
   bottom: 5px;
   display: grid;
   place-items: center;
@@ -3121,12 +3121,11 @@ html:has(.sheet-layer) {
 }
 
 .footer-progress-track {
-  --track: color-mix(in srgb, var(--line) 85%, transparent);
   flex: 1;
   min-width: 40px;
   height: 3px;
   border-radius: 2px;
-  background: linear-gradient(to right, var(--brass) calc(var(--read, 0) * 100%), var(--track) 0);
+  background: linear-gradient(to right, var(--brass) calc(var(--read, 0) * 100%), color-mix(in srgb, var(--line) 85%, transparent) 0);
 }
 
 .footer-percent {
@@ -3136,60 +3135,13 @@ html:has(.sheet-layer) {
   text-align: right;
 }
 
-/* At the right end, under the account: the percent centred on the page, the progress from Continue reading back to it. */
-.footer-strip.book-right {
-  --rim-at: calc(100% - 17px);
-  --rim-left: calc(100% - 71px);
-}
-
-.book-right .footer-continue {
-  left: calc(50% - 20px);
-  flex-direction: row-reverse;
-  padding-right: 44px;
-}
-
-.book-right .footer-medal {
-  right: 0;
-}
-
-.book-right .footer-progress {
-  flex-direction: row-reverse;
-}
-
-.book-right .footer-progress-track {
-  background: linear-gradient(to left, var(--brass) calc(var(--read, 0) * 100%), var(--track) 0);
-}
-
-.book-right .footer-percent {
-  width: 40px;
-  text-align: center;
-}
-
-/* In the page's centre: Continue reading and the progress after it, to the strip's right end. */
-.footer-strip.book-center {
-  --rim-at: 50%;
-  --rim-left: calc(50% - 27px);
-}
-
-.book-center .footer-continue {
-  left: calc(50% - 16px);
-  padding-left: 44px;
-}
-
-.book-center .footer-medal {
-  left: 0;
-}
-
 .footer-strip.has-medal {
   background: none;
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
 
-/*
- * Positions in two values: mask-position has no three-value form ("right 17px top"), and Firefox would drop the whole mask.
- * A percentage there places the image's own point on the strip's (50% centres it), so --rim-at is not --rim-left.
- */
+/* Positions in two values: mask-position has no three-value form ("center top"), and Firefox would drop the whole mask. 50% centres it. */
 .footer-strip.has-medal::before {
   content: '';
   position: absolute;
@@ -3199,10 +3151,10 @@ html:has(.sheet-layer) {
   backdrop-filter: blur(24px) saturate(1.1);
   -webkit-backdrop-filter: blur(24px) saturate(1.1);
   -webkit-mask:
-    var(--rim) var(--rim-at) 0 / 54px calc(var(--rim-rise) + 1px) no-repeat,
+    var(--rim) 50% 0 / 54px calc(var(--rim-rise) + 1px) no-repeat,
     linear-gradient(#000, #000) left bottom / 100% calc(100% - var(--rim-rise)) no-repeat;
   mask:
-    var(--rim) var(--rim-at) 0 / 54px calc(var(--rim-rise) + 1px) no-repeat,
+    var(--rim) 50% 0 / 54px calc(var(--rim-rise) + 1px) no-repeat,
     linear-gradient(#000, #000) left bottom / 100% calc(100% - var(--rim-rise)) no-repeat;
   pointer-events: none;
 }
@@ -3210,13 +3162,13 @@ html:has(.sheet-layer) {
 .footer-strip.has-medal .bar-line {
   --hairline: color-mix(in srgb, var(--line) 58%, transparent);
   position: relative;
-  background: linear-gradient(to right, var(--hairline) var(--rim-left), transparent 0, transparent calc(var(--rim-left) + 54px), var(--hairline) 0);
+  background: linear-gradient(to right, var(--hairline) calc(50% - 27px), transparent 0, transparent calc(50% + 27px), var(--hairline) 0);
 }
 
 .footer-strip.has-medal .bar-line::before {
   content: '';
   position: absolute;
-  left: var(--rim-left);
+  left: calc(50% - 27px);
   bottom: 0;
   width: 54px;
   height: calc(var(--rim-rise) + 1px);
