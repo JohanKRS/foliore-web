@@ -4,6 +4,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Fixed
+
+- **Claude shows Foliore's own icon beside the connector.** Claude takes a connector's icon only when it is written into the connector's answer, never from an address, so a Foliore on a subdomain (books.example.com) showed the main site's icon (example.com's) instead. The connector now sends its logo inline too, as a small picture, before the addresses other clients use. Claude keeps the icon it got when the connector was added: remove the connector in Claude and add it again to see Foliore's.
+
 ## [0.26.0] - 2026-12-05
 
 ### Changed

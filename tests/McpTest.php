@@ -75,11 +75,22 @@ final class McpTest extends TestCase
         $this->assertSame('2025-11-25', $result['protocolVersion']);
         $this->assertSame(['tools' => ['listChanged' => false]], $result['capabilities']);
         $this->assertSame(['foliore', 'Foliore'], [$result['serverInfo']['name'], $result['serverInfo']['title']]);
-        // The connector's picture: Foliore's logo at its public address, with the sizes on the newest protocol only.
-        $icon = $result['serverInfo']['icons'][0];
+        // The connector's picture: first Foliore's logo written inline, the only kind Claude shows (a PNG of
+        // 64 to 128 px under 10 KB, the whole serverInfo under about 16,000 characters), then the logo at
+        // its public address for other clients, with the sizes on the newest protocol only.
+        [$inline, $icon] = $result['serverInfo']['icons'];
+        $this->assertTrue(str_starts_with($inline['src'], 'data:image/png;base64,'), substr($inline['src'], 0, 40));
+        $this->assertSame(['image/png', ['128x128']], [$inline['mimeType'], $inline['sizes']]);
+        $png = base64_decode(substr($inline['src'], strlen('data:image/png;base64,')), true);
+        $this->assertTrue(is_string($png) && strlen($png) < 10 * 1024, 'an inline PNG under 10 KB');
+        $this->assertSame("\x89PNG\r\n\x1a\n", substr($png, 0, 8));
+        $this->assertSame([128, 128], array_values(unpack('N2', substr($png, 16, 8))));
+        $this->assertTrue(strlen(json_encode($result['serverInfo'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)) < 16000, 'serverInfo under 16,000 characters');
         $this->assertTrue(str_starts_with($icon['src'], 'https://books.example.org/library/assets/img/icon-512.png?v='), $icon['src']);
         $this->assertSame(['image/png', ['512x512']], [$icon['mimeType'], $icon['sizes']]);
-        $this->assertFalse(isset($this->rpc($app, $token, 'initialize', ['protocolVersion' => '2025-03-26'])['result']['serverInfo']['icons'][0]['sizes']));
+        $older = $this->rpc($app, $token, 'initialize', ['protocolVersion' => '2025-03-26'])['result']['serverInfo']['icons'];
+        $this->assertTrue(str_starts_with($older[0]['src'], 'data:image/png;base64,'));
+        $this->assertSame([false, false], [isset($older[0]['sizes']), isset($older[1]['sizes'])]);
         $this->assertTrue(str_contains($result['instructions'], 'check_request'));
         $this->assertSame('2025-06-18', $this->rpc($app, $token, 'initialize', ['protocolVersion' => '1999-01-01'])['result']['protocolVersion']);
 
