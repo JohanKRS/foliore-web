@@ -11,7 +11,7 @@ export class ReaderFrame {
   /**
    * @param {HTMLElement} host where the frame goes
    * @param {object} events onPosition(locator, page, pages, user, token), onChapter(direction), onToggleChrome(),
-   *   onLink(href), onImage(src, alt), onKey(event) for the keys the book leaves alone, onError(error), onSelection(passage or null)
+   *   onLink(href), onImage(src, alt) when imageOpenLabel is given, onKey(event) for the keys the book leaves alone, onError(error), onSelection(passage or null)
    */
   constructor(host, publication, scripts, events, { title = '', imageOpenLabel = '' } = {}) {
     this.host = host;
@@ -211,7 +211,7 @@ export class ReaderFrame {
         const block = [...doc.querySelectorAll('.foliore-chapter')].find((element) => element.dataset.href === data.chapter) || doc;
         const image = block.querySelectorAll('img,svg image')[number(data.index, -1)];
         const src = image && (image.currentSrc || image.getAttribute('src') || image.getAttribute('href') || image.getAttribute('xlink:href'));
-        if (src) this.events.onImage(src, image.getAttribute('alt') || '');
+        if (src) this.events.onImage?.(src, image.getAttribute('alt') || '');
         break;
       }
       default:

@@ -129,7 +129,6 @@ export function ReaderView({ id, account: who }) {
   const [chrome, setChrome] = useState(true);
   const [dialog, setDialog] = useState(null);
   const [linkText, setLinkText] = useState(null);
-  const [image, setImage] = useState(null);
   const [highlight, setHighlight] = useState('');
   const [slider, setSlider] = useState(null);
   const [offline, setOffline] = useState(false);
@@ -261,11 +260,10 @@ export function ReaderView({ id, account: who }) {
       onChapter: (direction) => chapter(direction),
       onToggleChrome: () => setChrome((value) => !value),
       onLink: (href) => openLink(href),
-      onImage: (src, alt) => { setImage({ src, alt }); setDialog('image'); },
       onKey: (event) => readerKey(event),
       onError: (error) => setFailure(error),
       onSelection: (passage) => setSelection(passage),
-    }, { title: book?.title || t('reader.title'), imageOpenLabel: t('reader.imageOpen') });
+    }, { title: book?.title || t('reader.title') });
     frame.current = controller;
     return () => {
       controller.dispose();
@@ -766,10 +764,6 @@ export function ReaderView({ id, account: who }) {
           </div>
         <//>`}
 
-      ${dialog === 'image' && image && html`
-        <${Dialog} title=${image.alt || t('reader.imageOpen')} onClose=${() => setDialog(null)} className="reader-dialog image">
-          <div class="reader-image"><img src=${image.src} alt=${image.alt} /></div>
-        <//>`}
       ${shortcutsList}
     </div>`;
 }

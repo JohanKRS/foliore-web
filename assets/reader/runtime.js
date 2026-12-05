@@ -31,14 +31,20 @@
   let pendingTimer = 0, owed = 0, owedAt = 0, stepTimer = 0, fillFrame = 0;
   // The cover opens no viewer: it is the book's first page, where a tap turns the page.
   const isCover = image => !!image.closest?.('[data-foliore-cover]');
-  function label(image) { if (!isCover(image)) image.setAttribute('aria-label', [options.imageOpenLabel, image.getAttribute('alt')].filter(Boolean).join(': ')); }
+  // Images open in a viewer only when the host names one (imageOpenLabel); otherwise a tap on one is a tap on the page.
+  const viewer = () => !!options.imageOpenLabel;
+  function mark(image) {
+    if (isCover(image) || !viewer()) return;
+    image.setAttribute('role', 'button'); image.setAttribute('tabindex', '0');
+    image.setAttribute('aria-label', [options.imageOpenLabel, image.getAttribute('alt')].filter(Boolean).join(': '));
+  }
   function prepareBlock(block, href) {
     block.classList.add('foliore-chapter'); block.dataset.href = href || '';
     if (!fixed) block.querySelectorAll('table').forEach(table => {
       const frame = document.createElement('div'); frame.className = 'foliore-table'; table.replaceWith(frame); frame.append(table);
     });
     const images = [...block.querySelectorAll('img,svg image')];
-    images.forEach(image => { if (isCover(image)) return; image.setAttribute('role', 'button'); image.setAttribute('tabindex', '0'); label(image); });
+    images.forEach(mark);
     chapters.set(block, {images, text:null, nodes:null, dispose:null});
   }
   function activateBlock(block) {
@@ -82,6 +88,7 @@
   }
   const scrollTo = (x, y, smooth = false) => scroller().scrollTo({left:x, top:y, behavior:smooth ? 'smooth' : 'instant'});
   function openImage(target) {
+    if (!viewer()) return false;
     const image = target.closest?.('img,image'), block = image?.closest?.('.foliore-chapter');
     const index = block ? chapters.get(block)?.images.indexOf(image) ?? -1 : -1;
     if (index < 0 || isCover(image)) return false;
@@ -246,7 +253,7 @@
     const version = ++layoutVersion;
     options = settings; suppress = true; ready = false;
     if (!flowing() && blocks().length > 1) keepOne(blockFor(loc?.href) || blockFor(previous?.href) || primary);
-    blocks().forEach(block => chapters.get(block)?.images.forEach(label));
+    blocks().forEach(block => chapters.get(block)?.images.forEach(mark));
     const width = fixed ? innerWidth : viewport.clientWidth, height = fixed ? innerHeight : viewport.clientHeight;
     const palette = {paper:['#f7f2e8','#302b24'], light:['#ffffff','#202020'], dark:[options.darker ? '#0f1110' : '#191c1b','#e4e3dd']}[options.theme] || ['#f7f2e8','#302b24'];
     const m = Math.max(options.margin, (width - 720) / 2), vertical = options.margin;
