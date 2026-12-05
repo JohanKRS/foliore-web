@@ -16,14 +16,17 @@ use Foliore\Update\UpdateError;
 
 /**
  * The reader's dictionaries (docs/dictionaries.md): Settings › Dictionaries,
- * where administrators choose the languages of the definitions and add or
- * remove the languages of words; the lookup of a word for the reader; and
- * the files a device (Foliore for Kindle) takes for KOReader.
+ * where administrators add or remove the languages of words, each with the
+ * languages of its definitions they tick; the lookup of a word for the
+ * reader; and the files a device (Foliore for Kindle) takes for KOReader.
  *
  * A language of words added means one dictionary for each language of the
- * definitions chosen that the catalog has (fr-pt and fr-en for French with
- * Portuguese and English). The page asks for each with dictionaries/install,
- * which runs in the background: a large one takes a minute or two.
+ * definitions ticked (fr-pt and fr-en for French with Portuguese and
+ * English). The page asks for each with dictionaries/install, which runs in
+ * the background: a large one takes a minute or two. The languages of the
+ * definitions "chosen" follow what is ticked: they are what a language added
+ * brings at first (from Settings or the reader), and the order of the
+ * reader's tabs.
  */
 final class DictionariesController
 {
@@ -85,6 +88,7 @@ final class DictionariesController
                 throw new HttpError(404, 'dictionary_not_found', "The list of dictionaries has no $id.");
             }
             Dictionaries::of($this->app)->install($entry, new GitHub($this->app->updateFetch), $this->app->now());
+            $this->follow($entry['definitions'], null);
         } catch (DictionaryError $error) {
             throw new HttpError($error->status, $error->errorCode, $error->getMessage());
         } catch (UpdateError $error) {
@@ -99,7 +103,10 @@ final class DictionariesController
         Guard::admin($this->app, $request);
         $id = Guard::string($request->json(), 'id', 64);
         try {
-            Dictionaries::of($this->app)->remove($id);
+            $dictionaries = Dictionaries::of($this->app);
+            $gone = $dictionaries->installed()[$id]['definitions'] ?? null;
+            $dictionaries->remove($id);
+            $this->follow(null, $gone);
         } catch (DictionaryError $error) {
             throw new HttpError($error->status, $error->errorCode, $error->getMessage());
         }
@@ -211,6 +218,31 @@ final class DictionariesController
     }
 
     /**
+     * The definitions chosen follow what administrators tick: a language of
+     * the definitions added joins them (after the others), and one whose last
+     * dictionary went leaves them; with no dictionary left, or none of them
+     * left, they stay as they were.
+     */
+    private function follow(?string $added, ?string $removed): void
+    {
+        $chosen = $this->chosen();
+        $next = $chosen;
+        if ($added !== null && in_array($added, self::DEFINITIONS, true) && !in_array($added, $next, true)) {
+            $next[] = $added;
+        }
+        $here = array_column(Dictionaries::of($this->app)->installed(), 'definitions');
+        if ($removed !== null && $here !== [] && !in_array($removed, $here, true)) {
+            $left = array_values(array_filter($next, static fn (string $code): bool => $code !== $removed));
+            if ($left !== []) {
+                $next = $left;
+            }
+        }
+        if ($next !== $chosen) {
+            $this->app->instanceSettings()->set(self::DEFINITIONS_KEY, json_encode($next, JSON_THROW_ON_ERROR));
+        }
+    }
+
+    /**
      * The order of the definitions for this reader: the language of their
      * Foliore first, then the others chosen.
      *
@@ -237,15 +269,17 @@ final class DictionariesController
     {
         $catalog = (new Catalog($this->app->instanceSettings(), new GitHub($this->app->updateFetch)))->saved() ?? [];
         $chosen = $this->chosen();
-        $ids = [];
-        $size = 0;
-        foreach ($catalog as $entry) {
-            if (Dictionaries::wordsFor($words, [$entry['words']]) !== [] && in_array($entry['definitions'], $chosen, true)) {
-                $ids[] = $entry['id'];
-                $size += $entry['size'];
-            }
+        $all = array_values(array_filter($catalog, static fn (array $entry): bool => Dictionaries::wordsFor($words, [$entry['words']]) !== []));
+        // As when it is added in Settings: the definitions chosen it has, else English, else its biggest.
+        $picked = array_values(array_filter($all, static fn (array $entry): bool => in_array($entry['definitions'], $chosen, true)));
+        if ($picked === []) {
+            $picked = array_values(array_filter($all, static fn (array $entry): bool => $entry['definitions'] === 'en'));
         }
-        return ['words' => $words, 'size' => $size, 'ids' => $ids, 'admin' => $admin];
+        if ($picked === [] && $all !== []) {
+            usort($all, static fn (array $a, array $b): int => $b['bytes'] <=> $a['bytes']);
+            $picked = [$all[0]];
+        }
+        return ['words' => $words, 'size' => array_sum(array_column($picked, 'size')), 'ids' => array_column($picked, 'id'), 'admin' => $admin];
     }
 
     /**

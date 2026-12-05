@@ -11459,66 +11459,60 @@ a.tile.away .tile-text {
 }
 
 /* Settings › Dictionaries (views/dictionaries.js). */
-.dict-definitions {
-  position: relative;
-  display: grid;
-  gap: 8px;
-  margin-bottom: 18px;
-}
-
 .dict-label {
   font-size: 0.95rem;
   font-weight: 600;
   color: var(--muted);
 }
 
-.dict-chips {
-  position: relative;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+/* What the two languages are: the books' words, and the language they're explained in. */
+.dict-intro {
+  max-width: 62ch;
+  margin: -4px 0 14px;
+  color: var(--muted);
+  font-size: 0.92rem;
+  text-wrap: pretty;
 }
 
-.dict-chip {
-  height: 40px;
-  padding: 0 18px;
-  border: 1px solid color-mix(in srgb, var(--brass) 55%, transparent);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--brass) 16%, transparent);
-  color: var(--brass-ink);
+/* A language's definitions: the line opens a box for each language they can be in. */
+.dict-defs-line {
+  position: relative;
+}
+
+.dict-defs {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
   font: inherit;
-  font-weight: 500;
+  font-size: 0.9rem;
+  text-align: start;
   cursor: pointer;
 }
 
-.dict-chip.add {
-  width: 40px;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  border-color: var(--field-line);
-  background: transparent;
+.dict-defs:hover {
   color: var(--ink);
 }
 
-.dict-chip .icon {
-  width: 20px;
-  height: 20px;
+.dict-defs .icon {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  margin-inline-start: 2px;
+  vertical-align: -4px;
 }
 
-.dict-chip:disabled {
-  opacity: 0.6;
-  cursor: default;
+.dict-defs[aria-expanded="true"] .icon {
+  transform: rotate(180deg);
 }
 
-.dict-menu {
+.dict-pick {
   position: absolute;
   top: calc(100% + 6px);
-  left: 0;
+  left: -8px;
   z-index: 5;
   display: grid;
-  min-width: 200px;
+  width: min(360px, calc(100vw - 32px));
   padding: 6px;
   border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
   border-radius: var(--radius);
@@ -11526,21 +11520,73 @@ a.tile.away .tile-text {
   box-shadow: var(--shadow);
 }
 
-.dict-menu button {
+.dict-def {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   min-height: 40px;
-  padding: 0 12px;
-  border: 0;
+  padding: 0 10px;
   border-radius: 8px;
-  background: none;
-  color: var(--ink);
-  font: inherit;
-  text-align: start;
+  font-weight: 500;
   cursor: pointer;
 }
 
-.dict-menu button:hover,
-.dict-menu button:focus-visible {
+.dict-def:hover {
   background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+
+.dict-def input {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+.dict-def .name {
+  flex: 1;
+  min-width: 0;
+}
+
+.dict-def .size {
+  color: var(--muted);
+  font-size: 0.92rem;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.dict-def .size.working {
+  color: var(--brass-ink);
+}
+
+.dict-def:has(input:disabled) {
+  cursor: default;
+}
+
+.dict-pick hr,
+.dict-pick-list hr,
+.dict-add-open hr {
+  height: 0;
+  margin: 4px 8px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+}
+
+.dict-pick-dialog .dict-label {
+  display: block;
+  margin: 0 0 6px;
+}
+
+.dict-pick-list {
+  display: grid;
+}
+
+.dict-pick-list .dict-def {
+  min-height: 50px;
+  padding: 0 4px;
+  font-size: 1.02rem;
 }
 
 .dict-list {
@@ -11705,6 +11751,41 @@ a.tile.away .tile-text {
 
 .dict-add-dialog .dialog-body {
   min-height: min(60dvh, 520px);
+}
+
+/* A language chosen to add: its boxes under it, then the button. */
+.dict-list.choose li.open {
+  display: block;
+}
+
+.dict-list.choose li.open .dict-choice {
+  width: 100%;
+}
+
+.dict-add-open {
+  display: grid;
+  gap: 2px;
+  padding: 0 4px 14px 58px;
+}
+
+.dict-add-open .dict-def {
+  min-height: 36px;
+  padding: 0 6px;
+}
+
+.dict-add-open .button {
+  justify-self: start;
+  margin-top: 10px;
+}
+
+@media (max-width: 839px) {
+  .dict-add-open {
+    padding-inline-start: 4px;
+  }
+
+  .dict-add-open .dict-def {
+    min-height: 46px;
+  }
 }
 
 .shares-list {
