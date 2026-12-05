@@ -43,11 +43,16 @@ export function registerServiceWorker(isSignedIn = () => false) {
   });
 }
 
+let seenInstalled = false;
+
 /** True when this page runs as the installed app, in its own window. */
 export function runsInstalled() {
-  return window.matchMedia('(display-mode: standalone)').matches
+  const installed = window.matchMedia('(display-mode: standalone)').matches
     || window.matchMedia('(display-mode: window-controls-overlay)').matches
     || navigator.standalone === true;
+  if (installed) seenInstalled = true;
+  // The reader's full screen (views/reader-fullscreen.js) reads as display-mode fullscreen while it lasts.
+  return installed || (seenInstalled && Boolean(document.fullscreenElement));
 }
 
 /** iPhone and iPad install from the Share menu: Safari has no install event. */

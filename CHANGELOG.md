@@ -10,6 +10,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ### Changed
 
+- **The reader's full screen hides Android's bars too, in the installed app.** On a phone or tablet, when the reader's bars go away (a tap in the middle of the page, F or the full-screen button), the status bar and the navigation bar go with them, and they all come back together. Android's Back brings them back as well. With pages, the text stays on the same pages while the screen grows and shrinks. The browser shows its own short notice on how to leave the full screen each time it starts; a browser tab, a computer, iPhone and iPad keep things as they were.
 - **Editing several books says plainly what the shared fields do.** The section is now "Edit all at once", and its empty fields say "Change in all" instead of "Each book keeps its own", which read like a value. Where that does not fit on one line, as on most phones, they say "For all". The language field no longer keeps room for a dropdown arrow there, so its hint fits like the others'.
 
 ## [0.27.0] - 2026-12-05
