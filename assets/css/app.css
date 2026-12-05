@@ -11479,6 +11479,79 @@ a.tile.away .tile-text {
   background: color-mix(in srgb, var(--ink) 10%, transparent);
 }
 
+/* Where a language's dictionaries are: on the server only, or also in this browser. */
+.dict-where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin-top: 4px;
+  font-size: 0.9rem;
+}
+
+.dict-where .where {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+
+.dict-where .where .icon {
+  width: 18px;
+  height: 18px;
+}
+
+.dict-where .where.here {
+  color: var(--brass-ink);
+}
+
+.dict-where .link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brass-ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dict-where .link.quiet {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.dict-where .link:hover,
+.dict-where .link:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.dict-where .dict-progress {
+  flex-basis: 100%;
+  margin: 4px 0 0;
+}
+
+.dict-progress.steady span {
+  animation: none;
+  transition: width 0.3s ease;
+}
+
+.dict-list li:has(.dict-where) {
+  align-items: flex-start;
+}
+
+.dict-list li:has(.dict-where) > .button {
+  margin-top: 4px;
+}
+
+.icon-cloud {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM19 18H6c-2.21 0-4-1.79-4-4 0-2.05 1.53-3.76 3.56-3.97l1.07-.11.5-.95C8.08 7.14 9.94 6 12 6c2.62 0 4.88 1.86 5.39 4.43l.3 1.5 1.53.11c1.56.1 2.78 1.41 2.78 2.96 0 1.65-1.35 3-3 3z'/%3E%3C/svg%3E");
+}
+
+.icon-download-done {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 18h14v2H5v-2zm4.6-2.7L5 10.7l2-1.9 2.6 2.6L17 4l2 2-9.4 9.3z'/%3E%3C/svg%3E");
+}
+
 .dict-search {
   width: 100%;
   box-sizing: border-box;

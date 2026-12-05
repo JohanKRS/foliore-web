@@ -1,7 +1,8 @@
 // The dictionary in the reader (docs/dictionaries.md): a card under the word
 // double-clicked on a computer, a sheet from the bottom for the word held on
 // a touch screen. The definitions come from the server's dictionaries
-// (Wiktionary, GET dictionary/lookup), one tab per language of the
+// (Wiktionary, GET dictionary/lookup) or from those this browser keeps for
+// offline use (offline-dictionaries.js), one tab per language of the
 // definitions; a word linked in a definition opens in its place. When the
 // book's language has no dictionary, an administrator can download it here.
 // On a touch screen the word's edges can be pulled over a passage: the sheet
@@ -12,17 +13,35 @@ import { api } from '../api.js';
 import { errorText, language, t } from '../i18n.js';
 import { formatBytes } from '../format.js';
 import { useSheetDrag } from './sheet.js';
+import { lookupKept } from '../offline-dictionaries.js';
 
 const CARD_WIDTH = 380;
 const CARD_GAP = 12;
 const MARGIN = 16;
 const cache = new Map();
 
+/**
+ * A word's definitions: from the dictionaries this browser keeps when they
+ * are of the book's language and have the word (or when there is no
+ * connection), else from the server.
+ */
+async function ask(word, lang) {
+  const kept = await lookupKept(word, lang).catch(() => null);
+  const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  if (kept && (offline || (kept.covered && kept.results.length))) return { word: kept.word, results: kept.results, missing: null };
+  try {
+    return await api('dictionary/lookup', undefined, { word, lang: lang || '' });
+  } catch (error) {
+    if (error.code !== 'network_error' || !kept || (!kept.covered && !kept.results.length)) throw error;
+    return { word: kept.word, results: kept.results, missing: null };
+  }
+}
+
 /** The definitions of a word, kept for the rest of the visit (the last 60 words). */
 export function lookupWord(word, lang) {
   const key = `${lang || ''}\n${word}`;
   if (!cache.has(key)) {
-    const asked = api('dictionary/lookup', undefined, { word, lang: lang || '' });
+    const asked = ask(word, lang);
     asked.catch(() => cache.delete(key));
     cache.set(key, asked);
     if (cache.size > 60) cache.delete(cache.keys().next().value);

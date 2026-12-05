@@ -1659,6 +1659,12 @@
   "dictionary.copy": "コピー",
   "dictionary.copied": "コピーしました",
   "dictionary.back": "戻る",
+  "dictionary.serverOnly": "サーバーのみ",
+  "dictionary.keepOffline": "オフライン用に保存",
+  "dictionary.offline": "オフラインで利用可能",
+  "dictionary.saving": "保存中 · {percent}%",
+  "dictionary.unkeep": "削除",
+  "dictionary.unkeepLabel": "このブラウザから{language}を削除",
   "about.wiktionaryName": "ウィクショナリー",
   "about.wiktionary": "リーダーの辞書は、xxyzz/wiktionary_stardict（GPL-3.0 以降）を通じたウィクショナリーのものです。ウィクショナリーの内容は寄稿者による CC BY-SA 4.0 です。",
   "error.dictionaries_unavailable": "辞書の一覧はまだ GitHub にありません。後でもう一度お試しください。",
@@ -1668,5 +1674,6 @@
   "error.dictionary_no_space": "サーバーにこの辞書のための空き容量がありません。",
   "error.dictionary_not_found": "この辞書はもう一覧にありません。",
   "error.dictionary_cannot_write": "データフォルダーに辞書を保存できませんでした。フォルダーの権限を確認してください。",
-  "error.dictionary_needs_curl": "辞書のダウンロードには PHP の curl 拡張機能が必要です。"
+  "error.dictionary_needs_curl": "辞書のダウンロードには PHP の curl 拡張機能が必要です。",
+  "error.dictionary_storage_full": "このブラウザにはこの辞書を保存する空き容量がありません。"
 }

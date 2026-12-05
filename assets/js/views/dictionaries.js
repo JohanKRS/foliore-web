@@ -3,6 +3,8 @@
 // dictionaries it brought (fr-pt and fr-en for French, with definitions in
 // Portuguese and English). Administrators add and remove them; the server
 // downloads each from the dictionaries' release on GitHub, in the background.
+// Under each language, where it is: only on the server, or also kept in this
+// browser for offline use (offline-dictionaries.js), which anyone can choose.
 
 import { html, useEffect, useRef, useState } from '../lib.js';
 import { api } from '../api.js';
@@ -11,6 +13,7 @@ import { formatBytes } from '../format.js';
 import { ConfirmDialog, Dialog, Notice } from './common.js';
 import { usePopover } from './popover.js';
 import { dictionaryLanguageName, forgetLookups } from './dictionary.js';
+import { canKeepDictionaries, dropLanguage, keepLanguage, keptDictionaries, onKeptDictionaries, syncKept } from '../offline-dictionaries.js';
 
 /** The languages the catalog has definitions in: Foliore's own (DictionariesController::DEFINITIONS). */
 const DEFINITIONS = ['en', 'pt', 'es', 'fr', 'de', 'it', 'ja', 'zh'];
@@ -60,6 +63,17 @@ export function DictionariesSection() {
     api('dictionaries', undefined, { catalog: 1 }).then(setData, setError);
   }, []);
 
+  // What this browser keeps: followed while the page is open; a visit also resumes a saving and takes updates.
+  const [here, setHere] = useState(null);
+  useEffect(() => {
+    if (!canKeepDictionaries()) return undefined;
+    const follow = () => keptDictionaries().then(setHere, () => {});
+    follow();
+    const stop = onKeptDictionaries(follow);
+    syncKept().catch(() => {});
+    return stop;
+  }, []);
+
   const admin = Boolean(data?.admin);
   const installed = data?.installed || [];
   const catalog = data?.catalog || [];
@@ -79,6 +93,7 @@ export function DictionariesSection() {
         setBusy({ what, done: index + 1, total: ids.length });
       }
       forgetLookups();
+      syncKept().catch(() => {});
     } catch (failure) {
       setError(failure);
     } finally {
@@ -91,6 +106,7 @@ export function DictionariesSection() {
     for (const id of ids) next = await api('dictionaries/remove', { id });
     setData({ ...next, catalog: data.catalog });
     forgetLookups();
+    syncKept().catch(() => {});
   }
 
   /** A language of the definitions added: its dictionaries for the languages already here. */
@@ -128,6 +144,7 @@ export function DictionariesSection() {
       </h2>
       ${info && html`<p class="small muted">${t('dictionary.what')}</p>`}
       ${error && html`<${Notice} tone="danger">${errorText(error)}<//>`}
+      ${here?.error && html`<${Notice} tone="danger">${errorText(here.error)}<//>`}
       ${data?.catalogError && admin && html`<${Notice} tone="warning">${errorText({ code: data.catalogError })}<//>`}
       ${!data && !error && html`<p class="muted">${t('status.loading')}</p>`}
       ${data && admin && html`
@@ -164,6 +181,7 @@ export function DictionariesSection() {
                   <strong>${group.name}</strong>
                   <span>${describe(group)}</span>
                   ${working && html`<div class="dict-progress" role="progressbar" aria-label=${t('dictionary.downloading')}><span></span></div>`}
+                  ${here && html`<${KeptHere} words=${group.words} here=${here} />`}
                 </div>
                 ${admin && stale.length > 0 && html`
                   <button type="button" class="button small" disabled=${Boolean(busy)}
@@ -211,6 +229,39 @@ export function DictionariesSection() {
             setDropping(null);
           }} />`}
     </section>`;
+}
+
+/**
+ * Where a language's dictionaries are: only on the server, being saved in
+ * this browser, or available offline here.
+ */
+function KeptHere({ words, here }) {
+  const kept = here.languages.includes(words);
+  const language = dictionaryLanguageName(words, true);
+  if (here.ready.includes(words)) {
+    return html`
+      <div class="dict-where">
+        <span class="where here"><span class="icon icon-download-done" aria-hidden="true"></span>${t('dictionary.offline')}</span>
+        <button type="button" class="link quiet" aria-label=${t('dictionary.unkeepLabel', { language })}
+          onClick=${() => dropLanguage(words)}>${t('dictionary.unkeep')}</button>
+      </div>`;
+  }
+  if (kept && here.busy) {
+    const saving = here.saving?.words === words ? here.saving : null;
+    const percent = saving && saving.total ? Math.min(99, Math.floor((saving.done * 100) / saving.total)) : 0;
+    return html`
+      <div class="dict-where">
+        <span class="where here">${t('dictionary.saving', { percent })}</span>
+        <button type="button" class="link quiet" onClick=${() => dropLanguage(words)}>${t('action.cancel')}</button>
+        <div class="dict-progress steady" role="progressbar" aria-valuenow=${percent} aria-valuemin="0" aria-valuemax="100"
+          aria-label=${t('dictionary.saving', { percent })}><span style=${{ width: `${percent}%` }}></span></div>
+      </div>`;
+  }
+  return html`
+    <div class="dict-where">
+      <span class="where"><span class="icon icon-cloud" aria-hidden="true"></span>${t('dictionary.serverOnly')}</span>
+      <button type="button" class="link" onClick=${() => keepLanguage(words).catch(() => {})}>${t('dictionary.keepOffline')}</button>
+    </div>`;
 }
 
 /** The languages that can be added: those the catalog has dictionaries of, with definitions in the languages chosen. */
