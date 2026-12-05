@@ -38,6 +38,8 @@
   --nav-muted: #49463f;
   --field-line: #d3c4ad;
   --chrome: rgba(248, 243, 234, 0.8);
+  /* The header's fields (search, account, a book's Read): the field's colour over the header's glass, half see-through, so they show what scrolls behind half as much as the header. */
+  --chrome-field: color-mix(in srgb, var(--surface) 50%, transparent);
   --shadow: 0 1px 2px rgba(36, 35, 31, 0.06), 0 8px 28px rgba(36, 35, 31, 0.08);
   --radius: 8px;
   --bottom-bar: 64px;
@@ -2547,7 +2549,8 @@ html:has(.sheet-layer) {
     padding: 0 22px 0 18px;
     border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
     border-radius: 20px;
-    background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+    /* 6 % of the accent in a half see-through field tints it as 12 % did the solid one. */
+    background: color-mix(in srgb, var(--accent) 6%, var(--chrome-field));
     line-height: 38px;
   }
 
@@ -2557,7 +2560,7 @@ html:has(.sheet-layer) {
 
   .chrome-text-button.chrome-pill-button:disabled {
     border-color: color-mix(in srgb, var(--line) 85%, transparent);
-    background: var(--surface);
+    background: var(--chrome-field);
   }
 
   .bottom-bar {
@@ -2598,7 +2601,7 @@ html:has(.sheet-layer) {
     padding: 0 6px 0 12px;
     border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
     border-radius: 20px;
-    background: var(--surface);
+    background: var(--chrome-field);
     color: var(--nav-muted);
     font-weight: 400;
     cursor: text;
@@ -2737,7 +2740,7 @@ html:has(.sheet-layer) {
   padding: 0 8px 0 4px;
   border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
   border-radius: 20px;
-  background: var(--surface);
+  background: var(--chrome-field);
   color: var(--ink);
   font: inherit;
   font-size: 14px;
