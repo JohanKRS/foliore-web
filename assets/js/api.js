@@ -2,6 +2,8 @@
 // JSON body (which a page on another site cannot send without asking first),
 // plus the session's CSRF token once signed in.
 
+import { noteServerVersion } from './version.js';
+
 let csrfToken = null;
 let signedOut = null;
 
@@ -40,6 +42,7 @@ async function send(url, options) {
     if (error.name === 'AbortError') throw error;
     throw new ApiError(0, 'network_error', error.message);
   }
+  noteServerVersion(response);
   let data;
   try {
     data = await response.json();

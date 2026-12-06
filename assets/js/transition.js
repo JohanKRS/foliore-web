@@ -9,6 +9,8 @@
 
 let token = 0;
 let waiting = null;
+// How long the browser may take to start a slide before the screen changes without it.
+const STUCK_MS = 1500;
 let systemAnimates = false;
 
 // A back swipe the browser animates itself should not be animated twice.
@@ -67,17 +69,39 @@ export function navigate(direction, update) {
   const root = document.documentElement;
   const mine = ++token;
   root.dataset.navigation = direction;
-  const transition = document.startViewTransition(() => new Promise((resolve) => {
-    const done = () => {
-      clearTimeout(timer);
-      if (waiting === done) waiting = null;
-      resolve();
-    };
-    const timer = setTimeout(done, 600);
-    waiting = done;
+  // The next screen shows once, whether the browser or the watch below shows it.
+  let shown = false;
+  const show = () => {
+    if (shown) return;
+    shown = true;
     update();
-  }));
+  };
+  let transition;
+  try {
+    transition = document.startViewTransition(() => new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        if (waiting === done) waiting = null;
+        resolve();
+      };
+      const timer = setTimeout(done, 600);
+      waiting = done;
+      show();
+    }));
+  } catch {
+    delete root.dataset.navigation;
+    show();
+    return;
+  }
+  // A browser that never gets to the slide (a page left half asleep in the background) must not keep the screen from
+  // changing: after a moment it changes without the slide.
+  const watch = setTimeout(() => {
+    if (shown) return;
+    transition.skipTransition();
+    show();
+  }, STUCK_MS);
   transition.finished.finally(() => {
+    clearTimeout(watch);
     if (token === mine) delete root.dataset.navigation;
   });
 }

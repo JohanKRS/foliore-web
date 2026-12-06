@@ -194,12 +194,15 @@ final class ApiTest extends TestCase
         [$app] = $this->installed();
         $page = $app->handle(new Request('GET', [], ['REQUEST_METHOD' => 'GET', 'SCRIPT_NAME' => '/index.php'], []));
         $this->assertSame(200, $page->status);
-        $this->assertSame(1, preg_match('/<html lang="pt-BR" data-theme="dark" data-dark="standard" data-assets="[0-9a-f]{12}" data-page="app">/', $page->body));
+        $this->assertSame(1, preg_match('/<html lang="pt-BR" data-theme="dark" data-dark="standard" data-assets="[0-9a-f]{12}" data-version="[^"]+" data-page="app">/', $page->body));
         $this->assertTrue(str_contains($page->body, 'assets/js/main.js?v='));
         // A dark theme chosen in Settings: one colour for the browser's bar, whatever the system's.
         $this->assertTrue(str_contains($page->body, '<meta name="theme-color" content="#111411">'));
         $this->assertTrue(str_contains($page->body, '<link rel="manifest" href="index.php?pwa=manifest" crossorigin="use-credentials">'));
         $this->assertFalse(str_contains($page->body, '<script>'), 'no inline scripts');
+        // The page and every JSON answer name the version, so a page opened before an update can tell.
+        $this->assertTrue(str_contains($page->body, 'data-version="' . \Foliore\Version::VERSION . '"'));
+        $this->assertSame(\Foliore\Version::VERSION, $this->request($app, 'GET', 'state')->headers['X-Foliore-Version'] ?? null);
     }
 
     public function testInstalledAppOpensInTheAccountsTheme(): void
