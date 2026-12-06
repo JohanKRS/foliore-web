@@ -14,7 +14,7 @@ import { Notice, PhpMissingNotice, Snackbar } from './common.js';
 import { ChromeContext, openSettingsAt } from './chrome.js';
 import { BookView } from './book.js';
 import {
-  LibraryView, booksBeingRead, cameFromStats, coverShape, forgetLibraryPlace, forgetSeriesHome, libraryNeighbours, returningFrom,
+  LibraryView, booksBeingRead, cameFromStats, coverShape, forgetLibraryPlace, forgetSeriesHome, libraryNeighbours, openingBook, returningFrom,
 } from './library.js';
 import { DuplicatesDialog, UploadPanel } from './import.js';
 import { useShortcutsList } from './shortcuts.js';
@@ -234,7 +234,10 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
       // The server was updated since this page opened: the next screen comes with the new version's scripts.
       if (reloadIfOutdated()) return;
       const next = routeFromHash();
-      if (shown.current.page === 'book' && (next.page === 'library' || next.page === 'series')) returningFrom(shown.current.id);
+      const shelf = (page) => page === 'library' || page === 'series';
+      if (shown.current.page === 'book' && shelf(next.page)) returningFrom(shown.current.id);
+      // From the list, the book opened; from anywhere else (the statistics, Conversations), none.
+      if (next.page === 'book' && shown.current.page !== 'book') openingBook(shelf(shown.current.page) ? next.id : null);
       // A book opened from another screen goes back to the library, not to a series seen before.
       if (next.page !== 'book' && next.page !== 'library' && next.page !== 'series') forgetSeriesHome();
       // A book or a series opened from the statistics goes back there (and to the place there it was opened from)
