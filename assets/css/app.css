@@ -7017,6 +7017,22 @@ a.tile.away .tile-text {
   }
 }
 
+/*
+ * On a computer the line between the two columns is the page's middle: under
+ * the header's diamond and over the book in the strip. The cover's column
+ * reaches half a pixel into the other, so that its 1 px border is centred on
+ * the middle rather than just left of it.
+ */
+@media (min-width: 840px) and (hover: hover), (min-width: 840px) and (orientation: landscape) {
+  .book-page {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .book-side {
+    margin-right: -0.5px;
+  }
+}
+
 /* Online metadata */
 
 .lookup-dialog {
