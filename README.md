@@ -256,7 +256,7 @@ Claude, or another assistant that speaks [MCP](https://modelcontextprotocol.io),
 
 The Kindle then downloads the covers, each book’s prepared EPUB (again only when its text or cover changes) and the dictionaries, and keeps the place, ratings, books read or abandoned and reading time in step with the web. With an AI key on the account, it talks with the AI about the library and about the book it reads, and applies nothing the AI proposes. It changes no book and no setting.
 
-Each device is listed with when it was last used. **Rename** gives it a name of its own, to tell two Kindles apart, and **Disconnect** ends its sign-in and has it erase its copy of the library. It needs Foliore Web 0.28 or later; the details are in [docs/devices.md](docs/devices.md), and the installation in [its guide](https://github.com/JohanKRS/foliore-kindle/blob/main/docs/INSTALL.md).
+Each device is listed with when it was last used. **Rename** gives it a name of its own, to tell two Kindles apart, and **Disconnect** ends its sign-in and has it erase its copy of the library. The details are in [docs/devices.md](docs/devices.md), and the installation in [its guide](https://github.com/JohanKRS/foliore-kindle/blob/main/docs/INSTALL.md).
 
 ### Send to Kindle
 
@@ -608,7 +608,7 @@ O [Foliore para Kindle](https://github.com/JohanKRS/foliore-kindle) é um app pa
 
 Aí o Kindle baixa as capas, o EPUB preparado de cada livro (de novo só quando o texto ou a capa mudam) e os dicionários, e mantém o ponto de leitura, as notas, os livros lidos ou abandonados e o tempo de leitura em sintonia com a web. Com uma chave de IA na conta, ele conversa com a IA sobre a biblioteca e sobre o livro que está lendo, e não aplica nada do que a IA propõe. Ele não muda nenhum livro nem nenhuma configuração.
 
-Cada aparelho aparece com o último uso. **Renomear** dá um nome próprio a ele, para diferenciar dois Kindles, e **Desconectar** encerra o acesso e faz ele apagar a cópia da biblioteca. Precisa do Foliore Web 0.28 ou mais novo; os detalhes estão em [docs/devices.md](docs/devices.md), e a instalação [no guia dele](https://github.com/JohanKRS/foliore-kindle/blob/main/docs/INSTALL.md).
+Cada aparelho aparece com o último uso. **Renomear** dá um nome próprio a ele, para diferenciar dois Kindles, e **Desconectar** encerra o acesso e faz ele apagar a cópia da biblioteca. Os detalhes estão em [docs/devices.md](docs/devices.md), e a instalação [no guia dele](https://github.com/JohanKRS/foliore-kindle/blob/main/docs/INSTALL.md).
 
 #### Enviar para o Kindle
 
