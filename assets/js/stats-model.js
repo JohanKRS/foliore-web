@@ -272,19 +272,73 @@ export function libraryStats(books, time = [], now = Date.now(), locale = 'en') 
   };
 }
 
+/** The books in their decades, oldest first: each decade's first year (start), its books and their years. */
+function decades(entries) {
+  const list = [];
+  entries.forEach((entry, index) => {
+    const start = Math.floor(entry.year / 10) * 10;
+    let decade = list[list.length - 1];
+    if (!decade || decade.start !== start) list.push((decade = { start, entries: [], years: [] }));
+    decade.entries.push({ ...entry, index });
+    if (decade.years[decade.years.length - 1] !== entry.year) decade.years.push(entry.year);
+  });
+  return list;
+}
+
 /**
- * The years of publication down a phone's screen: rows of a year or a few each (as few as keep the chart
- * under 36 rows), each with its books, oldest first, and their place in the list (index); the rows at round
- * years, some rows apart, carry their year (label).
+ * The years of publication across a wide screen, decade by decade: a column for each year with books, the
+ * decades side by side (each with room for a few columns at least, its name under its middle), a mark between
+ * two decades in a row (seps) and a break where decades without books were left out (breaks); the decades
+ * without books take no room, however many. Where things fall runs from 0 to 1; room is the columns' count.
  */
-export function yearRows(entries) {
-  const first = entries[0].year;
-  const last = entries[entries.length - 1].year;
-  const step = [1, 2, 5, 10, 20, 25, 50, 100].find((size) => Math.floor(last / size) - Math.floor(first / size) < 36) || 200;
-  const label = [5, 10, 20, 50, 100, 200, 500, 1000].find((size) => size >= step * 3 && size % step === 0) || step * 5;
-  const from = Math.floor(first / step) * step;
+export function decadeScale(entries, { least = 3, breakRoom = 3 } = {}) {
+  const list = decades(entries);
+  const columns = new Map();
+  const labels = [];
+  const seps = [];
+  const breaks = [];
+  let room = 0;
+  list.forEach((decade, i) => {
+    if (i > 0 && decade.start - list[i - 1].start > 10) {
+      breaks.push(room + breakRoom / 2);
+      room += breakRoom;
+    } else if (i > 0) {
+      seps.push(room);
+    }
+    const width = Math.max(least, decade.years.length);
+    const pad = (width - decade.years.length) / 2;
+    decade.years.forEach((year, k) => columns.set(year, room + pad + k + 0.5));
+    labels.push({ year: decade.start, at: room + width / 2 });
+    room += width;
+  });
+  return {
+    room,
+    position: (year) => columns.get(year) / room,
+    labels: labels.map((label) => ({ year: label.year, at: label.at / room })),
+    seps: seps.map((at) => at / room),
+    breaks: breaks.map((at) => at / room),
+  };
+}
+
+/**
+ * The years of publication down a phone's screen, as decadeScale has them across: a row for each year with
+ * books (year), with its books, oldest first, and their place in the list (index), in their decades (decade,
+ * named on its middle row: label); sep marks the first row of a decade that follows the one before it, and
+ * a row with gap set stands where decades without books were left out.
+ */
+export function decadeRows(entries) {
   const rows = [];
-  for (let start = from; start <= last; start += step) rows.push({ start, label: start % label === 0, entries: [] });
-  entries.forEach((entry, index) => rows[Math.floor((entry.year - from) / step)].entries.push({ ...entry, index }));
+  decades(entries).forEach((decade, i, list) => {
+    const gap = i > 0 && decade.start - list[i - 1].start > 10;
+    if (gap) rows.push({ gap: true, entries: [] });
+    const middle = Math.floor((decade.years.length - 1) / 2);
+    decade.years.forEach((year, k) => rows.push({
+      year,
+      decade: decade.start,
+      label: k === middle,
+      sep: k === 0 && i > 0 && !gap,
+      entries: decade.entries.filter((entry) => entry.year === year),
+    }));
+  });
   return rows;
 }

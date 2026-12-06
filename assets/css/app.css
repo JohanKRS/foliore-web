@@ -13647,7 +13647,7 @@ a.stats-person:hover strong {
   font-size: 14px;
 }
 
-/* Year of publication: a dot per book, piled by year, as wide as a year leaves room for. */
+/* Year of publication: a dot per book, piled by year, the years with books side by side in their decades, as wide as a year leaves room for. */
 .stats-timeline-plot {
   container-type: inline-size;
   --dot-max: 7px;
@@ -13687,6 +13687,44 @@ a.stats-person:hover strong {
   outline: none;
 }
 
+/* Where decades without books were left out: the axis cut by two strokes. */
+.stats-timeline-break {
+  position: absolute;
+  bottom: -5px;
+  width: 10px;
+  height: 9px;
+  transform: translateX(-50%);
+  background: var(--bg);
+}
+
+.stats-timeline-break::before,
+.stats-timeline-break::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--muted);
+  transform: skewX(-25deg);
+}
+
+.stats-timeline-break::before {
+  left: 2px;
+}
+
+.stats-timeline-break::after {
+  right: 2px;
+}
+
+/* Between two decades in a row: a notch under the axis. */
+.stats-timeline-sep {
+  position: absolute;
+  bottom: -5px;
+  width: 1px;
+  height: 5px;
+  background: var(--line);
+}
+
 .stats-timeline-axis {
   position: relative;
   height: 20px;
@@ -13720,7 +13758,7 @@ a.stats-person:hover strong {
   text-align: right;
 }
 
-/* On a phone or a tablet held upright: the years down the screen; a touch shows the nearest book in a card, a finger held runs through them. */
+/* On a phone or a tablet held upright: the years with books down the screen, in their decades; a touch shows the nearest book in a card, a finger held runs through them. */
 .stats-years-down {
   list-style: none;
   margin: 4px 0 0;
@@ -13761,6 +13799,46 @@ a.stats-person:hover strong {
   min-height: 15px;
   padding: 2px 0 2px 10px;
   border-left: 1px solid var(--line);
+}
+
+/* Between two decades in a row: a notch by the line. */
+.stats-years-row.sep {
+  position: relative;
+}
+
+.stats-years-row.sep::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 39px;
+  width: 5px;
+  height: 1px;
+  background: var(--line);
+}
+
+/* Where decades without books were left out: the line cut by two strokes. */
+.stats-years-gap {
+  position: relative;
+  height: 12px;
+}
+
+.stats-years-gap::before,
+.stats-years-gap::after {
+  content: '';
+  position: absolute;
+  left: 39px;
+  width: 11px;
+  height: 1px;
+  background: var(--muted);
+  transform: skewY(-25deg);
+}
+
+.stats-years-gap::before {
+  top: 3px;
+}
+
+.stats-years-gap::after {
+  bottom: 3px;
 }
 
 .stats-years-down .stats-dot {

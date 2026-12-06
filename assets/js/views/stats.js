@@ -10,7 +10,7 @@ import { api } from '../api.js';
 import { errorText, language, t } from '../i18n.js';
 import { authorsLabel, coverUrl, placeholderTone } from '../format.js';
 import { languageName } from '../languages.js';
-import { DAY_MS, dayKey, libraryStats, shiftDay, yearRows } from '../stats-model.js';
+import { DAY_MS, dayKey, decadeRows, decadeScale, libraryStats, shiftDay } from '../stats-model.js';
 import { Notice } from './common.js';
 import { BottomBar, Ornament, TopChrome, useWide } from './chrome.js';
 import { Cover, backToStats, seriesHref } from './library.js';
@@ -661,37 +661,55 @@ function Collection({ stats, tone, tip, wide, kept }) {
       : html`<${TouchTimeline} entries=${published} tone=${tone} kept=${kept} />`)}`;
 }
 
-/** When the books came out: one dot per book, piled by year, the axis marked by decade or more. */
+// The room a decade's name needs under the chart, in pixels.
+const LABEL_ROOM = 44;
+
+/**
+ * When the books came out: one dot per book, piled by year, the years with books side by side in their
+ * decades, the decades without books left out (a break where they were), so that one old book does not
+ * squeeze the others to a side.
+ */
 function Timeline({ entries, tone, tip }) {
-  const from = Math.floor(entries[0].year / 10) * 10;
-  const to = Math.floor(entries[entries.length - 1].year / 10) * 10 + 10;
-  // A pile per year; the axis keeps its decades.
+  const scale = decadeScale(entries);
+  const plot = useRef(null);
+  const [width, setWidth] = useState(1000);
+  useLayoutEffect(() => {
+    const element = plot.current;
+    if (!element) return undefined;
+    const observer = new ResizeObserver(() => setWidth(element.clientWidth - 32));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  // A pile per year.
   const years = new Map();
   for (const entry of entries) {
     if (!years.has(entry.year)) years.set(entry.year, []);
     years.get(entry.year).push(entry);
   }
-  const span = Math.max(10, to - from);
-  const position = (year) => `${((year - from) / span) * 100}%`;
-  const step = span > 300 ? 100 : span > 120 ? 50 : span > 50 ? 20 : 10;
-  const ticks = [];
-  for (let year = Math.ceil(from / step) * step; year <= to; year += step) ticks.push(year);
+  // The decades' names, but one that would run into the one before it.
+  const labels = [];
+  for (const label of scale.labels) {
+    if (labels.length === 0 || (label.at - labels[labels.length - 1].at) * width >= LABEL_ROOM) labels.push(label);
+  }
+  const position = (at) => `${at * 100}%`;
   const oldest = entries[0];
   const newest = entries[entries.length - 1];
   const tallest = Math.max(...[...years.values()].map((list) => list.length));
   return html`
     <${Section} title=${t('stats.published')} className="stats-timeline">
-      <div class="stats-timeline-plot" style=${{ '--years': span, '--rows': Math.max(4, tallest) }}>
+      <div class="stats-timeline-plot" ref=${plot} style=${{ '--years': Math.max(10, scale.room), '--rows': Math.max(4, tallest) }}>
         <div class="stats-timeline-chart">
           ${[...years.entries()].map(([year, list]) => html`
-            <span key=${year} class="stats-timeline-year" style=${{ left: position(year + 0.5) }}>
+            <span key=${year} class="stats-timeline-year" style=${{ left: position(scale.position(year)) }}>
               ${list.map(({ book }) => html`
                 <a key=${book.id} class="stats-dot" href=${`#/book/${encodeURIComponent(book.id)}`} style=${{ '--tone': tone(book) }}
                   aria-label=${`${book.title}, ${year}`} ...${tip.props(html`<${BookTip} book=${book} lines=${[String(year)]} />`)}></a>`)}
             </span>`)}
+          ${scale.seps.map((at) => html`<span key=${`s${at}`} class="stats-timeline-sep" style=${{ left: position(at) }}></span>`)}
+          ${scale.breaks.map((at) => html`<span key=${`b${at}`} class="stats-timeline-break" style=${{ left: position(at) }}></span>`)}
         </div>
         <div class="stats-timeline-axis" aria-hidden="true">
-          ${ticks.map((year) => html`<span key=${year} style=${{ left: position(year) }}>${year}</span>`)}
+          ${labels.map(({ year, at }) => html`<span key=${year} style=${{ left: position(at) }}>${year}</span>`)}
         </div>
       </div>
       <p class="stats-ends">
@@ -702,7 +720,7 @@ function Timeline({ entries, tone, tip }) {
 }
 
 // ---- The years of publication on a phone or a tablet held upright ----
-// The chart runs down the screen, a row for a year or a few, with dots a finger can see. A touch on it
+// The chart runs down the screen, a row for each year with books, in their decades, with dots a finger can see. A touch on it
 // shows the nearest book in a card of covers; a finger held on it (or moved sideways) runs through the
 // books, and once it lets go the card's covers slide through all of them, in the order they came out.
 
@@ -887,14 +905,16 @@ function TouchTimeline({ entries, tone, kept }) {
       href=${`#/book/${encodeURIComponent(book.id)}`} draggable="false" aria-label=${`${book.title}, ${year}`}
       style=${{ '--tone': tone(book) }}></a>`;
 
-  const rows = yearRows(entries);
+  const rows = decadeRows(entries);
   const chosenRow = chosen >= 0 ? rows.findIndex((row) => row.entries.some((entry) => entry.index === chosen)) : -1;
+  // The chosen book's year names its row, in place of its decade.
+  const chosenDecade = chosenRow >= 0 ? rows[chosenRow].decade : null;
   return html`
     <${Section} title=${t('stats.published')} className="stats-timeline">
       <ol class="stats-years-down" ref=${chart}>
-        ${rows.map((row, i) => html`
-          <li key=${row.start} class=${`stats-years-row ${i === chosenRow ? 'chosen' : ''}`}>
-            <span class="stats-years-label">${i === chosenRow ? entries[chosen].year : row.label ? row.start : ''}</span>
+        ${rows.map((row, i) => row.gap ? html`<li key=${`gap${i}`} class="stats-years-gap" aria-hidden="true"></li>` : html`
+          <li key=${row.year} class=${`stats-years-row ${row.sep ? 'sep' : ''} ${i === chosenRow ? 'chosen' : ''}`}>
+            <span class="stats-years-label">${i === chosenRow ? row.year : row.label && row.decade !== chosenDecade ? row.decade : ''}</span>
             <span class="stats-years-dots">${row.entries.map(dot)}</span>
           </li>`)}
       </ol>

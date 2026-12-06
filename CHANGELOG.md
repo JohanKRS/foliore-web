@@ -4,6 +4,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Changed
+
+- **The year of publication leaves out the decades without books.** One book much older than the rest (a novel from 1864 in a library of the last seventy years) pressed every other year into a corner of the chart. On a computer, the years with books now stand side by side in their decades, each decade named under its middle and marked off from the next, and the decades without any book take no room: two strokes cut the axis where they were. On a phone, a tablet held upright and the Kindle, the chart runs down the screen the same way, a row for each year with books, the decade named beside its middle row.
+
 ### Fixed
 
 - **The header and the bottom bar stay frosted while the screen slides.** Going from a book back to the library (or from the library to a book), the bars lost their blur for as long as the page slid and showed the covers and the text behind them sharp, then blurred them all at once when it stopped. On a phone or a tablet this happened to the bottom bar with a book in its middle, and on a computer to the header (since its glass goes around the diamond) and to the bottom strip with the book being read. The blur now stays the whole way, around the book's rim and the diamond too.
