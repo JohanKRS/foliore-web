@@ -4,6 +4,8 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-06
+
 ### Changed
 
 - **The header moves with the page between the library and a book.** On a computer, going from the library to a book's page, Library jumped aside to make room for the book's actions, and showed twice for a moment as one header faded into the other. Library now slides to its new place with the page, the library's actions fade out and the book's pop in beside the ✦ one after the other, the ✦ and the account staying where they are; the same the other way back.
@@ -14,6 +16,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 ### Fixed
 
 - **Tips in Statistics stay wide enough near the right side of the page.** On a computer, the tip of a book near the right end of Year of publication (and of the other charts) shrank to the room left there, so a title and its author ran one word to a line. A tip is now as wide as its words, up to its usual width, and moves left to stay in view.
+- **The place read on a Kindle reaches the server.** Foliore for Kindle before 0.3.4 wrote its reading times as decimals, so the server refused every place, progress and reading time it sent, and the web never knew where a book was left on the Kindle. They are now accepted.
 
 ## [0.34.3] - 2026-12-06
 
