@@ -4,6 +4,12 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [0.34.3] - 2026-12-06
+
+### Changed
+
+- **The reader keeps Android's status bar in the installed app.** Since 0.28.0 the first touch in the reader on a phone or tablet hid the status bar and the navigation bar as well, and the browser laid its notice on how to leave the full screen over the page for a few seconds. The reader no longer asks the browser for its full screen: the status bar stays, as it did before, and the reader's own bars still go away and come back with a tap.
+
 ## [0.34.2] - 2026-12-06
 
 ### Changed
