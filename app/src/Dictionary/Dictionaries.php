@@ -226,8 +226,9 @@ final class Dictionaries
     /**
      * The definitions of $word: first in the dictionaries for the book's
      * $language, and in the others only when those have nothing. Each
-     * dictionary that has the word gives its entries, in the order of
-     * $definitions (languages of definitions, the reader's first).
+     * dictionary that has the word gives its entries: those defined in the
+     * book's own language first, then in the order of $definitions
+     * (languages of definitions, the reader's first).
      *
      * @param list<string> $definitions
      * @return array{word: string, results: list<array{id: string, words: string, definitions: string, entries: list<array{word: string, html: string}>}>}
@@ -241,6 +242,8 @@ final class Dictionaries
         }
         $available = array_values(array_unique(array_column($installed, 'words')));
         $preferred = self::wordsFor($language, $available);
+        $own = self::wordsFor($language, array_values(array_unique(array_column($installed, 'definitions'))));
+        $definitions = array_values(array_unique([...$own, ...$definitions]));
         $results = $this->search($word, array_filter($installed, static fn (array $meta): bool => in_array($meta['words'], $preferred, true)), $definitions, $limit);
         if ($results === []) {
             $results = $this->search($word, array_filter($installed, static fn (array $meta): bool => !in_array($meta['words'], $preferred, true)), $definitions, $limit);

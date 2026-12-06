@@ -443,8 +443,9 @@ async function completeKept() {
 /**
  * A word's definitions in the dictionaries kept here, as the server gives
  * them: first those of the book's language, the others only when those have
- * nothing; "covered" says whether some are of the book's language. Null
- * when this browser keeps none.
+ * nothing, and those defined in the book's language before the others;
+ * "covered" says whether some are of the book's language. Null when this
+ * browser keeps none.
  */
 export async function lookupKept(word, language, limit = 6) {
   word = cleanWord(word);
@@ -454,7 +455,8 @@ export async function lookupKept(word, language, limit = 6) {
   const covered = !language || preferred.length > 0;
   if (!metas.length) return null;
   if (!word) return { word, results: [], covered };
-  const order = readKept().order;
+  const own = wordsFor(language, [...new Set(metas.map((meta) => meta.definitions))]);
+  const order = [...new Set([...own, ...readKept().order])];
   const search = async (list) => {
     const rank = (meta) => (order.includes(meta.definitions) ? order.indexOf(meta.definitions) : order.length);
     const sorted = [...list].sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id));

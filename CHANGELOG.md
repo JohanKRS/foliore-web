@@ -7,6 +7,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 ### Changed
 
 - **The reader's full-screen button gives the book the whole screen on a computer.** It used to hide the reader's own bars only, which a click in the middle of the page already does. It now also puts the browser in full screen, without its tabs and address bar, and becomes Exit full screen while it lasts; Esc, or the browser's own way out, gives the window back and brings the bars with it.
+- **The dictionary opens on the book's own language.** A word of an English book now shows its English definition first, then the translation in your language; before, the tab in your language came first. The same with the dictionaries kept for offline use.
 
 ### Removed
 

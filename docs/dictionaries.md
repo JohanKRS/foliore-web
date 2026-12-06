@@ -60,8 +60,8 @@ account's language and English. A language of definitions ticked joins them,
 and one whose last dictionary is taken out leaves them (unless nothing would
 be left), so a language added later, from Settings or from the reader's card,
 brings the same ones; when it has none of them, English, or else its biggest.
-They are also the order of the reader's tabs, after the reader's own
-language.
+They are also the order of the reader's tabs, after the book's language and
+the reader's own.
 
 Each goes to `data/dictionaries/<id>/` after its SHA-256 is checked against
 the catalog and its ZIP's entries are checked (only the dictionary's own files
@@ -78,8 +78,9 @@ through the other forms (plurals, conjugations: *correndo* → *correr*), and
 without an elided article (*l'homme*), a possessive (*Dickens's*) or a pronoun
 after a hyphen (*disse-me*). The dictionaries of the book's language come
 first (the language of the passage, when it has one, or the book's); the
-others only when those have nothing. The definitions come in the reader's
-own language first, then in the order of Settings. Their HTML keeps only text,
+others only when those have nothing. The definitions written in the book's
+language come first (an English word explained in English), then those in the
+reader's own language, then in the order of Settings. Their HTML keeps only text,
 lists and tables, and links to other words, which open in the card.
 
 ## In the browser, for offline use
