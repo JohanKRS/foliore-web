@@ -20,6 +20,7 @@ final class UpdateTest extends TestCase
 {
     private const NEW = '0.99.0';
     private const RELEASES = 'https://api.github.com/repos/JohanKRS/foliore-web/releases?per_page=100';
+    private const MANIFEST = 'https://github.com/JohanKRS/foliore-web/releases/latest/download/releases.json';
     private const TABLE = 'update_test_marker';
 
     private int $now = 1_800_000_000;
@@ -31,6 +32,9 @@ final class UpdateTest extends TestCase
     private string $offered = self::NEW;
     /** @var list<string> */
     private array $asked = [];
+    /** What the fake GitHub answers for releases.json: a status and a body (null: the list of releases.json). */
+    private int $manifestStatus = 200;
+    private ?string $manifestBody = null;
 
     public function tearDown(): void
     {
@@ -46,6 +50,10 @@ final class UpdateTest extends TestCase
         $app = new App($this->root, fn (): int => $this->now);
         $app->updateFetch = function (string $url, ?string $saveTo): array {
             $this->asked[] = $url;
+            if ($url === self::MANIFEST) {
+                return ['status' => $this->manifestStatus, 'body' => $this->manifestBody
+                    ?? json_encode(['format' => 1, 'repository' => 'JohanKRS/foliore-web', 'releases' => [$this->release()]], JSON_THROW_ON_ERROR)];
+            }
             if ($url === self::RELEASES) {
                 return ['status' => 200, 'body' => json_encode([$this->release()], JSON_THROW_ON_ERROR)];
             }
@@ -290,6 +298,7 @@ final class UpdateTest extends TestCase
         $release = $status['releases'][0];
         $this->assertSame([self::NEW, true, '8.1'], [$release['version'], $release['newer'], $release['php']]);
         $this->assertSame("### Added\n\n- A test.", $release['notes'], 'the notes, without the hidden line');
+        $this->assertSame([self::MANIFEST, self::MANIFEST], $this->asked, 'releases.json, never the API and its 60 requests an hour');
         $this->assertTrue($status['ready']['ok'], json_encode($status['ready']));
         $this->assertSame(1, $status['ready']['accounts']);
 
@@ -299,6 +308,76 @@ final class UpdateTest extends TestCase
         $memberCookies = [Sessions::COOKIE => (string) self::cookieValue($member, Sessions::COOKIE)];
         $this->assertSame(403, $this->request($this->app(), 'GET', 'updates', null, $memberCookies)->status);
         $this->assertFalse(array_key_exists('update', self::body($this->request($this->app(), 'GET', 'state', null, $memberCookies))));
+    }
+
+    public function testWithoutReleasesJsonTheListComesFromGitHubsApi(): void
+    {
+        [$cookies, $csrf] = $this->installedSite();
+        // A latest release made before releases.json, or by hand; then a file of a format this version doesn't know;
+        // then one that lists nothing it can show.
+        foreach ([[404, ''], [200, '{"format": 2, "releases": []}'], [200, '{"format": 1, "releases": [{"tag_name": "dictionaries"}]}'],
+            [200, 'not JSON']] as [$this->manifestStatus, $this->manifestBody]) {
+            $this->asked = [];
+            $status = $this->check($cookies, $csrf);
+            $this->assertSame([self::NEW, true], [$status['releases'][0]['version'], $status['releases'][0]['newer']]);
+            $this->assertSame([self::MANIFEST, self::RELEASES], $this->asked, (string) $this->manifestBody);
+        }
+
+        // The API's own limit still says when to try again.
+        $app = $this->app();
+        $app->updateFetch = static fn (string $url, ?string $saveTo): array => $url === self::MANIFEST ? ['status' => 404]
+            : ['status' => 403, 'body' => '{}', 'headers' => ['x-ratelimit-remaining' => '0', 'x-ratelimit-reset' => '1800003600']];
+        $limited = $this->request($app, 'POST', 'updates/check', [], $cookies, $csrf);
+        $this->assertSame(503, $limited->status, $limited->body);
+        $this->assertSame('github_rate_limited', self::body($limited)['error']['code'] ?? null, $limited->body);
+    }
+
+    /** tools/releases-json.php, as the release workflow runs it: the list GitHub's API gives, plus the release being made. */
+    public function testReleasesJsonListsWhatGitHubsApiListsWithTheNewRelease(): void
+    {
+        $dir = $this->temporaryDir();
+        mkdir("$dir/dist");
+        foreach (['foliore-web-0.99.0.zip', 'foliore-web-docker-0.99.0.zip'] as $zip) {
+            file_put_contents("$dir/dist/$zip", "bytes of $zip");
+            file_put_contents("$dir/dist/$zip.sha256", hash('sha256', "bytes of $zip") . "  $zip\n");
+        }
+        file_put_contents("$dir/dist/notes.md", "### Fixed\n\n- Something.\n\n<!-- foliore-web: php>=8.2 -->\n");
+        $old = static fn (string $version, array $extra = []): array => $extra + [
+            'tag_name' => "v$version", 'draft' => false, 'prerelease' => false, 'published_at' => '2026-12-01T10:00:00Z',
+            'html_url' => "https://github.com/JohanKRS/foliore-web/releases/tag/v$version", 'body' => "### Added\n\n- $version.",
+            'author' => ['login' => 'github-actions[bot]'], 'assets' => [
+                ['name' => "foliore-web-$version.zip", 'size' => 10, 'digest' => 'sha256:' . str_repeat('a', 64), 'uploader' => [],
+                    'browser_download_url' => "https://github.com/JohanKRS/foliore-web/releases/download/v$version/foliore-web-$version.zip"],
+                ['name' => 'releases.json', 'size' => 10, 'digest' => null,
+                    'browser_download_url' => "https://github.com/JohanKRS/foliore-web/releases/download/v$version/releases.json"],
+            ],
+        ];
+        // gh api --paginate --slurp: one list per page.
+        $pages = [[$old('0.9.0'), $old('0.10.0'), $old('0.11.0-beta', ['prerelease' => true]), $old('dictionaries', ['tag_name' => 'dictionaries', 'prerelease' => true])],
+            [$old('0.12.0', ['draft' => true]), $old('0.99.0', ['body' => 'a run that stopped halfway'])]];
+        file_put_contents("$dir/pages.json", json_encode($pages, JSON_THROW_ON_ERROR));
+        exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__) . '/tools/releases-json.php') . ' ' . escapeshellarg("$dir/pages.json")
+            . ' 0.99.0 ' . escapeshellarg("$dir/dist") . ' JohanKRS/foliore-web 2>&1', $output, $code);
+        $this->assertSame(0, $code, implode("\n", $output));
+
+        $manifest = json_decode((string) file_get_contents("$dir/dist/releases.json"), true);
+        $this->assertSame([1, 'JohanKRS/foliore-web'], [$manifest['format'], $manifest['repository']]);
+        $list = \Foliore\Update\Releases::parse($manifest['releases']);
+        $this->assertSame(['0.99.0', '0.10.0', '0.9.0'], array_column($list, 'version'), 'no draft, pre-release or other tag; the new one once');
+        $this->assertSame(['8.2', "### Fixed\n\n- Something."], [$list[0]['php'], $list[0]['notes']]);
+        $this->assertSame([
+            'name' => 'foliore-web-0.99.0.zip',
+            'url' => 'https://github.com/JohanKRS/foliore-web/releases/download/v0.99.0/foliore-web-0.99.0.zip',
+            'size' => strlen('bytes of foliore-web-0.99.0.zip'),
+            'sha256' => hash('sha256', 'bytes of foliore-web-0.99.0.zip'),
+            'sha256Url' => 'https://github.com/JohanKRS/foliore-web/releases/download/v0.99.0/foliore-web-0.99.0.zip.sha256',
+        ], $list[0]['server']);
+        $this->assertSame(hash('sha256', 'bytes of foliore-web-docker-0.99.0.zip'), $list[0]['docker']['sha256']);
+        $this->assertSame(str_repeat('a', 64), $list[1]['server']['sha256'], "GitHub's digest of an older release");
+        $this->assertSame(\Foliore\Update\Releases::parse(array_merge(...$pages))[1], $list[1], 'an older release reads as it does from the API');
+        $this->assertSame(['tag_name', 'draft', 'prerelease', 'published_at', 'html_url', 'body', 'assets'], array_keys($manifest['releases'][1]),
+            'only what the updater reads');
+        $this->assertSame(["foliore-web-0.10.0.zip"], array_column($manifest['releases'][1]['assets'], 'name'));
     }
 
     public function testAnUpdateReplacesTheCodeAndKeepsEveryLibrary(): void

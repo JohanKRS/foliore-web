@@ -4,6 +4,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Fixed
+
+- **Settings › Updates no longer depends on GitHub's API.** GitHub's API answers a server without a token only 60 times an hour, and on shared hosting every site on the same address counts towards that limit, so checking for a new version could fail with "GitHub asks this server to wait". Every release now carries a small `releases.json` with the list of versions, their notes and the SHA-256 of their ZIPs, and the updater reads it from the latest release's download link, which has no such limit. Each download is still checked against its SHA-256 before anything changes. When the latest release has no such file, the updater asks GitHub's API as before.
+
 ## [0.35.0] - 2026-12-06
 
 ### Changed

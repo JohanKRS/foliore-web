@@ -7,11 +7,17 @@ namespace Foliore\Update;
 use Foliore\Storage\Settings;
 
 /**
- * The repository's releases, as GitHub lists them, kept in the main
- * database's settings so the page shows them without asking GitHub again.
- * GitHub answers a server without a token 60 times an hour, which a shared
- * host may share with other sites: the list is asked when an administrator
- * says so, and once a day when the daily check is on.
+ * The repository's releases, kept in the main database's settings so the
+ * page shows them without asking GitHub again. The list is asked when an
+ * administrator says so, and once a day when the daily check is on.
+ *
+ * It comes from releases.json, which each release carries (the release
+ * workflow writes it with tools/releases-json.php): the address
+ * releases/latest/download/releases.json is an ordinary download, with no
+ * limit. GitHub's API answers a server without a token only 60 times an hour,
+ * a limit a shared host shares with every other site on its address, so it is
+ * asked only when the latest release has no such file (a release made before
+ * it, or by hand) or the file can't be read.
  *
  * A release here: version, publishedAt, url, notes (the CHANGELOG's section,
  * in Markdown), php (the oldest PHP it runs on), and server and docker, its
@@ -21,6 +27,9 @@ final class Releases
 {
     public const REPOSITORY = 'JohanKRS/foliore-web';
     public const AUTO_KEY = 'updates.autoCheck';
+    /** The release's own list of releases, an asset of every release since it was added. */
+    public const MANIFEST = 'releases.json';
+    public const MANIFEST_FORMAT = 1;
     private const LIST_KEY = 'updates.releases';
     private const CHECKED_KEY = 'updates.checkedAt';
     private const TRIED_KEY = 'updates.triedAt';
@@ -101,11 +110,61 @@ final class Releases
     }
 
     /**
-     * Asks GitHub for the list again and keeps it.
+     * Asks GitHub for the list again and keeps it: the latest release's
+     * releases.json, or GitHub's API when that can't be had.
      *
      * @return list<array<string, mixed>>
      */
     public function refresh(int $now): array
+    {
+        $list = $this->fromManifest() ?? $this->fromApi($now);
+        $this->settings->set(self::LIST_KEY, json_encode($list, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+        $this->settings->set(self::CHECKED_KEY, (string) $now);
+        return $list;
+    }
+
+    public function manifestUrl(): string
+    {
+        return 'https://github.com/' . $this->repository . '/releases/latest/download/' . self::MANIFEST;
+    }
+
+    /**
+     * The latest release's releases.json, read as GitHub's API would list the
+     * same releases. Null, to ask the API instead, when it is missing, can't
+     * be fetched or read, or lists no release that can be shown.
+     *
+     * @return list<array<string, mixed>>|null
+     */
+    private function fromManifest(): ?array
+    {
+        try {
+            $answer = $this->github->get($this->manifestUrl(), 4 * 1024 * 1024, 15);
+        } catch (UpdateError $error) {
+            error_log('[Foliore] ' . self::MANIFEST . ' could not be read, so GitHub\'s API is asked: ' . $error->getMessage());
+            return null;
+        }
+        if ($answer['status'] !== 200) {
+            if ($answer['status'] !== 404) {
+                error_log('[Foliore] GitHub answered ' . $answer['status'] . ' for ' . self::MANIFEST . ', so its API is asked.');
+            }
+            return null;
+        }
+        $json = json_decode($answer['body'], true);
+        if (!is_array($json) || ($json['format'] ?? null) !== self::MANIFEST_FORMAT || !is_array($json['releases'] ?? null)
+            || !array_is_list($json['releases'])) {
+            error_log('[Foliore] ' . self::MANIFEST . ' is not a list of releases this version reads, so GitHub\'s API is asked.');
+            return null;
+        }
+        $list = self::parse($json['releases']);
+        return $list === [] ? null : $list;
+    }
+
+    /**
+     * GitHub's API, as the updater asked before releases.json.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function fromApi(int $now): array
     {
         $answer = $this->github->get('https://api.github.com/repos/' . $this->repository . '/releases?per_page=' . self::MAX_RELEASES, 8 * 1024 * 1024);
         if (in_array($answer['status'], [403, 429], true) && (($answer['headers']['x-ratelimit-remaining'] ?? '') === '0' || $answer['status'] === 429)) {
@@ -119,15 +178,14 @@ final class Releases
         if (!is_array($json) || !array_is_list($json)) {
             throw new UpdateError('github_unreachable', 'GitHub\'s answer was not a list of releases.', [], 502);
         }
-        $list = self::parse($json);
-        $this->settings->set(self::LIST_KEY, json_encode($list, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
-        $this->settings->set(self::CHECKED_KEY, (string) $now);
-        return $list;
+        return self::parse($json);
     }
 
     /**
      * GitHub's releases, as kept here: published versions only (no drafts,
-     * pre-releases or other tags), newest first.
+     * pre-releases or other tags), newest first. releases.json lists them in
+     * the API's own shape, with only the fields read here, and goes through
+     * the same checks (addresses on GitHub only, a digest that is a SHA-256).
      *
      * @param list<mixed> $releases
      * @return list<array<string, mixed>>
