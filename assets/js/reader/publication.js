@@ -4,6 +4,7 @@
 // its scripts, forms and anything that could reach outside the book; its
 // files become blob: addresses, since the frame has no other way to them.
 
+import { bookFraction, sectionWeights } from './progress-model.js';
 import { ZipArchive } from './zip.js';
 
 const XML_BYTES = 16 * 1024 * 1024;
@@ -99,6 +100,7 @@ export class Publication {
     this.chapters = new Map();
     this.fragments = new Map();
     this.textCache = new Map();
+    this.weights = sectionWeights([]);
   }
 
   sectionIndex(href) {
@@ -214,6 +216,16 @@ export class Publication {
       return { ...section, title: tocTitles.get(section.href) || String(index + 1) };
     });
     if (!this.toc.length) this.toc = this.sections.map((section) => ({ title: section.title, href: section.href, fragment: null, depth: 0 }));
+    this.weights = sectionWeights(this.sections.map((section) => this.zip.size(section.href)));
+  }
+
+  /**
+   * How far through the book (0 to 1) a place progression into a section is,
+   * each section weighing as much as its file (progress-model.js); null for a
+   * section not in the book.
+   */
+  fraction(section, progression) {
+    return bookFraction(this.weights, section, progression);
   }
 
   /** EPUB 3.3 §4.4: fonts obfuscated with the IDPF algorithm are restored in memory only. */

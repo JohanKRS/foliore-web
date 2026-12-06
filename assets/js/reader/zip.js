@@ -61,6 +61,11 @@ export class ZipArchive {
     return this.entries.has(name);
   }
 
+  /** An entry's size unpacked, from the archive's directory (0 when the archive does not have it). */
+  size(name) {
+    return this.entries.get(name)?.size || 0;
+  }
+
   /** An entry's bytes, or null when the archive does not have it. */
   async read(name, limit = ENTRY_BYTES) {
     const entry = this.entries.get(name);

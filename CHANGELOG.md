@@ -13,6 +13,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 - **No full-screen button in the reader on a phone or a tablet.** It did the same as a tap in the middle of the page. The system's full screen stays off there, as since 0.34.3.
 
+### Fixed
+
+- **The percent read counts the book's text, not its parts.** Every part of an EPUB (the cover, the copyright page, the dedication, the contents, each chapter) counted the same, so a book with many short pages before its first chapter showed far too much read: a book of 38 parts, seven of them before the prologue, was at 24% a few pages into its second chapter, where it really is at 4%. Each part now weighs as much as its file in the EPUB, as Readium counts it, in the reader's footer, the library's progress and the question about a place read on another device. Foliore for Kindle counts the same way from its next version, so both show the same percent. A book being read shows its new percent once a page is turned.
+
 ## [0.35.1] - 2026-12-06
 
 ### Fixed
