@@ -11,6 +11,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 ### Fixed
 
 - **No background left behind on the header's buttons on a phone or a tablet.** After a tap on Organize, + or any other button of the header, a round background stayed on it until the next tap elsewhere. Now only the icon's color changes while a button is on (Organize open), as on a computer.
+- **Back from a book, the library is exactly where it was left.** A book opened while it was only partly on the screen (half under the bottom bar, or at the window's foot) came back centred, with the whole list moved. Coming back from the book that was opened, the list now stays at the very place it was left, on a phone, a tablet and a computer, also after reading it. Only when the arrow keys went on to other books does the library bring the last one into view, as before.
 
 ## [0.33.1] - 2026-12-06
 

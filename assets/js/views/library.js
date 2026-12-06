@@ -117,6 +117,7 @@ export function forgetLibraryPlace() {
   fromStats = false;
   placeEpoch += 1;
   savePlace(0);
+  openingBook(null);
 }
 
 // The proportions of the covers that have arrived, kept in this browser. A cover starts as 2:3 and takes
@@ -407,10 +408,34 @@ export function libraryNeighbours(books, id) {
   return { previous: order[at - 1]?.id ?? null, next: order[at + 1]?.id ?? null };
 }
 
-// The book whose page was left for the library: its cover is brought into view
-// (the arrows may have gone far from where the library was left) and, when the
-// way back was the keyboard, it gets the focus, to go on from there.
+// The book whose page was left for the library: when the arrows went on to
+// another book, its cover is brought into view (they may have gone far from where
+// the library was left); back from the very book opened from the list, the list
+// stays exactly where it was left. When the way back was the keyboard, the book
+// gets the focus, to go on from there. The book opened is kept for the session
+// too, as the place is, because reading it loads another page.
+const OPENED = 'foliore.library.opened';
 let leftBook = null;
+let openedBook = sessionText(OPENED);
+
+function sessionText(key) {
+  try {
+    return sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+/** The book about to open from the list (the library or a series' screen), or null for one opened elsewhere. */
+export function openingBook(id) {
+  openedBook = id;
+  try {
+    if (id) sessionStorage.setItem(OPENED, id);
+    else sessionStorage.removeItem(OPENED);
+  } catch {
+    // Private windows may refuse; it then lasts until the page closes.
+  }
+}
 
 export function returningFrom(id) {
   leftBook = id;
@@ -1077,16 +1102,18 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
     if (!late.current || window.scrollY === 0) window.scrollTo(0, place);
   }, [Boolean(books)]);
 
-  // Back from a book's page: that book in view (or the stack it is in), and under the keyboard if the
-  // keyboard brought the library back.
+  // Back from a book's page: the list where it was left, or, when the arrows went on to another book, that
+  // book in view (or the stack it is in); and the book under the keyboard if the keyboard brought the library back.
   useLayoutEffect(() => {
     if (!books) return;
     const id = leftBook;
     leftBook = null;
+    const opened = openedBook;
+    if (id) openingBook(null);
     const entry = id && entries.find((one) => idsOf(one).includes(id));
     const item = entry && [...document.querySelectorAll('.book-grid .tile-item')].find((tile) => tile.dataset.key === entry.key);
     if (!item) return;
-    bringIntoView(item, true);
+    if (id !== opened) bringIntoView(item, true);
     if (usingKeyboard()) item.querySelector('.tile')?.focus({ preventScroll: true });
   }, [Boolean(books)]);
 
