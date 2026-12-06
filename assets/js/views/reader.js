@@ -22,7 +22,6 @@ import { useChatBeside } from './ai-chat.js';
 import { ReaderChat } from './reader-chat.js';
 import { dialogOpen, typing } from '../keys.js';
 import { useShortcutsList } from './shortcuts.js';
-import { useSystemFullscreen } from './reader-fullscreen.js';
 import { DictionaryCard, DictionarySheet, WordMark } from './dictionary.js';
 
 const PREFERENCES_KEY = 'foliore.reader.preferences';
@@ -190,14 +189,6 @@ export function ReaderView({ id, account: who }) {
 
   latest.current = { publication, nav, locator, prefs, highlight, pageInfo, dialog, chrome, selection, chatOpen, word };
 
-  // In the installed app the reader has the whole screen, without Android's bars, from the first touch.
-  const enterFullscreen = useSystemFullscreen({ immersive: !chrome, onLeft: () => setChrome(true) });
-  /** The bars away, from a tap or a key, which can also start the whole screen. */
-  function hideChrome() {
-    enterFullscreen();
-    setChrome(false);
-  }
-
   useEffect(() => {
     document.documentElement.dataset.theme = prefs.theme === 'dark' ? 'dark' : 'light';
     // The browser's bar takes the page's colour, as the app's status bar does.
@@ -304,8 +295,7 @@ export function ReaderView({ id, account: who }) {
     const controller = new ReaderFrame(host.current, publication, scripts.current || SCRIPTS(), {
       onPosition: (value, page, pages, user, token) => position(value, page, pages, user, token),
       onChapter: (direction) => chapter(direction),
-      onToggleChrome: () => (latest.current.chrome ? hideChrome() : setChrome(true)),
-      onGesture: () => enterFullscreen(),
+      onToggleChrome: () => setChrome((value) => !value),
       onLink: (href) => openLink(href),
       onKey: (event) => readerKey(event),
       onError: (error) => setFailure(error),
@@ -559,10 +549,8 @@ export function ReaderView({ id, account: who }) {
       case 'F':
         if (!now.publication) break;
         event.preventDefault();
-        if (now.chrome) {
-          hideChrome();
-          frame.current?.focus();
-        } else setChrome(true);
+        setChrome(!now.chrome);
+        if (now.chrome) frame.current?.focus();
         break;
       case '/':
         if (!now.publication) break;
@@ -804,7 +792,7 @@ export function ReaderView({ id, account: who }) {
           </button>`}
         <${BarButton} icon="search" label=${t('reader.search')} disabled=${!ready} onClick=${() => setDialog('search')} />
         <${BarButton} icon="text" label=${t('reader.settings')} onClick=${() => setDialog('settings')} />
-        <${BarButton} icon="fullscreen" label=${t('reader.fullscreen')} disabled=${!ready} onClick=${() => { hideChrome(); frame.current?.focus(); }} />
+        <${BarButton} icon="fullscreen" label=${t('reader.fullscreen')} disabled=${!ready} onClick=${() => { setChrome(false); frame.current?.focus(); }} />
       </header>
 
       <div class="reader-page">
