@@ -651,9 +651,11 @@ function FooterStrip({ chrome, active, online, onLeave, reading }) {
     const root = document.documentElement.style;
     root.setProperty('--strip-rim', rim['--rim']);
     root.setProperty('--strip-rim-rise', rim['--rim-rise']);
+    root.setProperty('--strip-rim-width', rim['--rim-width']);
     return () => {
       root.removeProperty('--strip-rim');
       root.removeProperty('--strip-rim-rise');
+      root.removeProperty('--strip-rim-width');
     };
   }, [rim?.['--rim']]);
   return html`
@@ -682,18 +684,20 @@ function FooterStrip({ chrome, active, online, onLeave, reading }) {
 }
 
 /*
- * The book in the strip is as wide as Foliore's icon in the header, and as
- * high as its cover's own proportions make it (2:3 until they are known, a
- * book without a cover 2:3 too). Its foot stays where it is: a longer cover
- * stands higher over the strip.
+ * The book in the strip is 48 px wide, and as high as its cover's own
+ * proportions make it (2:3 until they are known, a book without a cover 2:3
+ * too). Its foot stays where it is: a longer cover stands higher over the strip.
  */
-const MEDAL_WIDTH = 32;
+const MEDAL_WIDTH = 48;
 const MEDAL_RIM = 5;
 const MEDAL_FOOT = 6;
-const MEDAL_LOW = 32;
-const MEDAL_HIGH = 64;
-// The strip's row is 33 px and the cover's foot 5 px over its bottom, so the rim rises (height - 24) px over the hairline.
-const MEDAL_SUNK = 24;
+// From a square to twice as high as wide.
+const MEDAL_LOW = MEDAL_WIDTH;
+const MEDAL_HIGH = 2 * MEDAL_WIDTH;
+// The strip's height (--bottom-bar on a computer, app.css).
+const STRIP = 42;
+// The strip's row is (STRIP - 1) px and the cover's foot 5 px over its bottom, so the rim rises (height - SUNK) px over the hairline.
+const MEDAL_SUNK = STRIP - 10;
 
 function medalHeight(shape) {
   const [width, height] = String(shape || '').split('/').map(Number);
@@ -730,6 +734,8 @@ function medalRim(height) {
     + `A${num(top - 0.5)} ${num(top - 0.5)} 0 0 1 ${num(right - 0.5)} ${num(top)}V${num(rise - foot)}`
     + `A${num(foot + 0.5)} ${num(foot + 0.5)} 0 0 0 ${num(right + foot)} ${num(rise + 0.5)}H${width}`;
   return {
+    '--medal-width': `${MEDAL_WIDTH}px`,
+    '--rim-width': `${width}px`,
     '--medal-height': `${height}px`,
     '--rim-rise': `${rise}px`,
     '--rim': svgUrl(width, rise + 1, `<path d='${glass}'/>`),

@@ -2432,7 +2432,9 @@ html:has(.sheet-layer) {
 
 @media (min-width: 840px) and (hover: hover), (min-width: 840px) and (orientation: landscape) {
   :root {
-    --bottom-bar: 34px;
+    --bottom-bar: 42px;
+    /* Where the icon of the strip's button stands, right of the page's middle: the book page's details start there too. */
+    --strip-inset: 44px;
   }
 
   /*
@@ -2676,10 +2678,10 @@ html:has(.sheet-layer) {
     :root[data-navigation] .footer-strip.has-medal {
       padding-top: var(--rim-rise);
       -webkit-mask:
-        var(--rim) 50% 0 / 54px calc(var(--rim-rise) + 1px) no-repeat,
+        var(--rim) 50% 0 / var(--rim-width) calc(var(--rim-rise) + 1px) no-repeat,
         linear-gradient(#000, #000) left bottom / 100% calc(100% - var(--rim-rise)) no-repeat;
       mask:
-        var(--rim) 50% 0 / 54px calc(var(--rim-rise) + 1px) no-repeat,
+        var(--rim) 50% 0 / var(--rim-width) calc(var(--rim-rise) + 1px) no-repeat,
         linear-gradient(#000, #000) left bottom / 100% calc(100% - var(--rim-rise)) no-repeat;
     }
 
@@ -3104,15 +3106,15 @@ html:has(.sheet-layer) {
  * The strip on a computer: the version, an update, the Trash and the
  * connection at its left, and the book being read right at the page's
  * centre, with Continue reading after it and its progress running on to the
- * strip's right end, in any window's width. Its cover is as wide as
- * Foliore's icon (32 px) and as high as its own proportions make it
+ * strip's right end, in any window's width. Its cover is --medal-width wide
+ * (48 px) and as high as its own proportions make it
  * (--medal-height, from chrome.js), its foot 5 px over the strip's bottom, so
  * a longer cover stands higher over the hairline. The strip rises around it
  * as the phone's bar does around its book (see .nav-medal): a rim of the
  * strip's glass 5 px around the cover, round at the top and curving into the
  * strip at its foot, with the hairline going up and over it. Its shapes
  * (--rim, --rim-line, --rim-rise) are drawn in chrome.js for that height and
- * centred on the strip, 54 px wide.
+ * centred on the strip, --rim-width wide (the cover and 11 px on each side).
  */
 .footer-strip .footer-row {
   position: relative;
@@ -3127,7 +3129,7 @@ html:has(.sheet-layer) {
 
 /* The left side stops short of the book in the middle. */
 .footer-strip.has-medal .footer-info {
-  max-width: calc(50% - 44px);
+  max-width: calc(50% - var(--rim-width) / 2 - 17px);
 }
 
 .footer-info .footer-version {
@@ -3141,12 +3143,13 @@ html:has(.sheet-layer) {
   top: 0;
   right: 28px;
   bottom: 0;
-  left: calc(50% - 16px);
+  left: calc(50% - var(--medal-width) / 2);
   display: flex;
   align-items: center;
   gap: 14px;
   min-width: 0;
-  padding-left: 44px;
+  /* The button's icon (past its 1 px border and 11 px padding) on the line where a book page's details start. */
+  padding-left: calc(var(--medal-width) / 2 + var(--strip-inset) - 12px);
   color: inherit;
   text-decoration: none;
 }
@@ -3157,7 +3160,7 @@ html:has(.sheet-layer) {
   bottom: 5px;
   display: grid;
   place-items: center;
-  width: 32px;
+  width: var(--medal-width);
   height: var(--medal-height, 48px);
   overflow: hidden;
   border-radius: 2.5px;
@@ -3187,20 +3190,21 @@ html:has(.sheet-layer) {
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 6px;
-  height: 22px;
-  padding: 0 10px 0 8px;
+  gap: 7px;
+  height: 28px;
+  padding: 0 13px 0 11px;
   border: 1px solid var(--line);
   border-radius: 999px;
   color: var(--accent);
+  font-size: 13.5px;
   font-weight: 600;
   white-space: nowrap;
   transition: background-color 120ms var(--fast-out-slow-in), border-color 120ms var(--fast-out-slow-in);
 }
 
 .footer-continue-label .icon {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
 }
 
 .footer-continue:hover .footer-continue-label,
@@ -3248,10 +3252,10 @@ html:has(.sheet-layer) {
   backdrop-filter: blur(24px) saturate(1.1);
   -webkit-backdrop-filter: blur(24px) saturate(1.1);
   -webkit-mask:
-    var(--rim) 50% 0 / 54px calc(var(--rim-rise) + 1px) no-repeat,
+    var(--rim) 50% 0 / var(--rim-width) calc(var(--rim-rise) + 1px) no-repeat,
     linear-gradient(#000, #000) left bottom / 100% calc(100% - var(--rim-rise)) no-repeat;
   mask:
-    var(--rim) 50% 0 / 54px calc(var(--rim-rise) + 1px) no-repeat,
+    var(--rim) 50% 0 / var(--rim-width) calc(var(--rim-rise) + 1px) no-repeat,
     linear-gradient(#000, #000) left bottom / 100% calc(100% - var(--rim-rise)) no-repeat;
   pointer-events: none;
 }
@@ -3259,15 +3263,15 @@ html:has(.sheet-layer) {
 .footer-strip.has-medal .bar-line {
   --hairline: color-mix(in srgb, var(--line) 58%, transparent);
   position: relative;
-  background: linear-gradient(to right, var(--hairline) calc(50% - 27px), transparent 0, transparent calc(50% + 27px), var(--hairline) 0);
+  background: linear-gradient(to right, var(--hairline) calc(50% - var(--rim-width) / 2), transparent 0, transparent calc(50% + var(--rim-width) / 2), var(--hairline) 0);
 }
 
 .footer-strip.has-medal .bar-line::before {
   content: '';
   position: absolute;
-  left: calc(50% - 27px);
+  left: calc(50% - var(--rim-width) / 2);
   bottom: 0;
-  width: 54px;
+  width: var(--rim-width);
   height: calc(var(--rim-rise) + 1px);
   background: var(--hairline);
   -webkit-mask: var(--rim-line) center / 100% 100% no-repeat;
@@ -3620,10 +3624,10 @@ html:has(.sheet-layer) {
   backdrop-filter: blur(24px) saturate(1.1);
   -webkit-backdrop-filter: blur(24px) saturate(1.1);
   -webkit-mask:
-    var(--strip-rim) 50% 0 / 54px calc(100% - var(--bottom-bar) - env(safe-area-inset-bottom, 0px) + 1px) no-repeat,
+    var(--strip-rim) 50% 0 / var(--strip-rim-width) calc(100% - var(--bottom-bar) - env(safe-area-inset-bottom, 0px) + 1px) no-repeat,
     linear-gradient(#000, #000) left bottom / 100% calc(var(--bottom-bar) + env(safe-area-inset-bottom, 0px)) no-repeat;
   mask:
-    var(--strip-rim) 50% 0 / 54px calc(100% - var(--bottom-bar) - env(safe-area-inset-bottom, 0px) + 1px) no-repeat,
+    var(--strip-rim) 50% 0 / var(--strip-rim-width) calc(100% - var(--bottom-bar) - env(safe-area-inset-bottom, 0px) + 1px) no-repeat,
     linear-gradient(#000, #000) left bottom / 100% calc(var(--bottom-bar) + env(safe-area-inset-bottom, 0px)) no-repeat;
 }
 
@@ -7106,6 +7110,29 @@ a.tile.away .tile-text {
 
   .book-side {
     margin-right: -0.5px;
+  }
+
+  /*
+   * The details keep clear of the book standing in the middle of the strip, in
+   * line with the button after it, and fade out as they reach it (the strip's
+   * glass over the page's own colour). At the end of the page their last line
+   * stands above the fade.
+   */
+  .book-main {
+    padding-left: var(--strip-inset);
+    padding-bottom: calc(var(--bottom-bar) + 72px + env(safe-area-inset-bottom));
+  }
+
+  .book-page::after {
+    content: '';
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 50%;
+    z-index: 19;
+    height: calc(var(--bottom-bar) + env(safe-area-inset-bottom) + 64px);
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--bg) 0%, transparent), var(--bg) 64px);
+    pointer-events: none;
   }
 }
 
