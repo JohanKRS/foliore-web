@@ -69,6 +69,7 @@ export function navigate(direction, update) {
   const root = document.documentElement;
   const mine = ++token;
   root.dataset.navigation = direction;
+  delete root.dataset.sliding;
   // The next screen shows once, whether the browser or the watch below shows it.
   let shown = false;
   const show = () => {
@@ -79,6 +80,9 @@ export function navigate(direction, update) {
   let transition;
   try {
     transition = document.startViewTransition(() => new Promise((resolve) => {
+      // The browser has its picture of the old screen by now (the frame it took it in is shown as it is): from here the
+      // bars may hand their tint to the slide's glass (see the bars' glass in app.css).
+      if (token === mine) root.dataset.sliding = '';
       const done = () => {
         clearTimeout(timer);
         if (waiting === done) waiting = null;
@@ -90,6 +94,7 @@ export function navigate(direction, update) {
     }));
   } catch {
     delete root.dataset.navigation;
+    delete root.dataset.sliding;
     show();
     return;
   }
@@ -106,7 +111,9 @@ export function navigate(direction, update) {
     clearTimeout(watch);
     if (token !== mine) return;
     requestAnimationFrame(() => {
-      if (token === mine) delete root.dataset.navigation;
+      if (token !== mine) return;
+      delete root.dataset.navigation;
+      delete root.dataset.sliding;
     });
   });
 }

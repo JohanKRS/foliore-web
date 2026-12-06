@@ -2,6 +2,12 @@
 
 All notable changes to Foliore Web are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.33.1] - 2026-12-06
+
+### Fixed
+
+- **The bottom bar no longer flashes as the screen starts to slide, and its foot stays dark on a phone.** Since 0.33.0, the moment the page started to slide (to a book or back to the library), the bottom bar showed for one frame without its dark tint, only the blurred covers behind it. The tint now leaves the bar only after that frame, when the slide's own glass takes it over. And the lighter line one or two pixels high under the phone's bottom bar while the page slid (since 0.32.1) is gone: the glass of the slide goes a little past the bar's foot, so it reaches the screen's edge.
+
 ## [0.33.0] - 2026-12-06
 
 ### Changed
