@@ -63,7 +63,10 @@ final class DictionaryTest extends TestCase
         // English words in a Portuguese book are found in the English dictionaries when Portuguese has none.
         $english = self::body($call('GET', 'dictionary/lookup', null, ['word' => 'dog', 'lang' => 'pt']));
         $this->assertSame([['en-en', 'en']], array_map(static fn (array $r): array => [$r['id'], $r['words']], $english['results']));
-        $this->assertSame('<p>to move <span class="ipa">/ɹʌn/</span></p>', self::body($call('GET', 'dictionary/lookup', null, ['word' => 'run', 'lang' => 'en-US']))['results'][1]['entries'][0]['html']);
+        // A word of an English book: its English definitions first, then the reader's language.
+        $run = self::body($call('GET', 'dictionary/lookup', null, ['word' => 'run', 'lang' => 'en-US']))['results'];
+        $this->assertSame(['en-en', 'en-pt'], array_column($run, 'id'));
+        $this->assertSame('<p>to move <span class="ipa">/ɹʌn/</span></p>', $run[0]['entries'][0]['html']);
         // An elided article and a curly apostrophe.
         $this->assertSame('homme', self::body($call('GET', 'dictionary/lookup', null, ['word' => 'l’homme', 'lang' => 'fr']))['results'][0]['entries'][0]['word']);
         // A book in a language with no dictionary: what could be added (here, nothing the catalog has).
