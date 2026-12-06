@@ -2,6 +2,16 @@
 
 All notable changes to Foliore Web are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- **The header's ✦ takes its color only while in use.** It is now in the color of the header's other icons, and turns brass while its list or sheet is open or the AI is at work.
+
+### Fixed
+
+- **No background left behind on the header's buttons on a phone or a tablet.** After a tap on Organize, + or any other button of the header, a round background stayed on it until the next tap elsewhere. Now only the icon's color changes while a button is on (Organize open), as on a computer.
+
 ## [0.33.1] - 2026-12-06
 
 ### Fixed

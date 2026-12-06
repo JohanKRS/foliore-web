@@ -961,8 +961,11 @@ button.ghost:hover {
   height: 21px;
 }
 
-.chrome-button:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--ink) 7%, transparent);
+/* No background, as on a computer: the pointer only deepens the icon's color; a touch leaves nothing behind. */
+@media (hover: hover) and (pointer: fine) {
+  .chrome-button:hover:not(:disabled) {
+    color: var(--ink);
+  }
 }
 
 .chrome-button[aria-pressed='true'],
@@ -2552,9 +2555,13 @@ html:has(.sheet-layer) {
     color: var(--ink);
   }
 
-  .top-chrome.wide .chrome-button[aria-pressed='true'],
   .top-chrome.wide .chrome-button.accent {
     color: var(--accent);
+  }
+
+  /* On (Organize open), in the same brown as on a phone: the accent's is too close to the other icons' to be seen. */
+  .top-chrome.wide .chrome-button[aria-pressed='true'] {
+    color: var(--primary);
   }
 
   .chrome-page-title {
@@ -12236,14 +12243,31 @@ a.tile.away .tile-text {
   border: 0;
   border-radius: 50%;
   background: transparent;
-  color: var(--brass);
+  color: color-mix(in srgb, var(--ink) 82%, transparent);
   cursor: pointer;
 }
 
+.top-chrome.wide .ai-activity {
+  color: var(--nav-muted);
+}
+
+/* In the color of the header's other icons; brass only while in use: its list or sheet open, or the AI at work. */
+.ai-activity.in-use,
+.top-chrome.wide .ai-activity.in-use {
+  color: var(--brass);
+}
+
 /* Like the header's other icons, no background: the pointer only deepens its color. */
-.ai-activity:hover,
-.ai-activity.open {
-  color: color-mix(in srgb, var(--brass) 70%, var(--ink));
+@media (hover: hover) and (pointer: fine) {
+  .ai-activity:hover,
+  .top-chrome.wide .ai-activity:hover {
+    color: var(--ink);
+  }
+
+  .ai-activity.in-use:hover,
+  .top-chrome.wide .ai-activity.in-use:hover {
+    color: color-mix(in srgb, var(--brass) 70%, var(--ink));
+  }
 }
 
 .ai-activity .icon {
