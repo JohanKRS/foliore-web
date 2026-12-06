@@ -17,10 +17,12 @@
 // desktop apps have it: Foliore and the screen's name on the left; Library, the
 // screen's own actions, the AI's work (see ai-activity.js) and the account's
 // menu (All covers, the Conversations, Settings, Install and Sign out) on the
-// right. A thin strip at the bottom has the book being read on its left, its
-// cover standing up out of the strip as on the phone's bar, with Continue
-// reading and how far it was read; on its right the connection, the version
-// and the Trash. Both edges line up with the library's grid.
+// right. A thin strip at the bottom has the connection, the version and the
+// Trash on its left and, at the page's centre, the book being read, its cover
+// standing up out of the strip as on the phone's bar, with Continue reading and
+// how far it was read. On a book's page that is the book itself, as the phone's
+// bar has it: Start reading, or Continue reading. Both edges line up with the
+// library's grid.
 
 import { ROOMY, WIDE, assetUrl, createContext, html, useContext, useEffect, useLayoutEffect, useMedia, useRef, useState } from '../lib.js';
 import { api } from '../api.js';
@@ -161,15 +163,15 @@ function SearchRow({ title, search }) {
 
 /**
  * The book page's top bar: Back on the left, the screen's name in the middle.
- * On a wide screen it is the same header as everywhere else, with Read in the
- * middle (lead) and the book's actions on the right; onLeave may stop a move
- * away (unsaved changes ask first).
+ * On a wide screen it is the same header as everywhere else, with the book's
+ * actions on the right (Read is the book in the strip at the bottom, see
+ * BottomBar); onLeave may stop a move away (unsaved changes ask first).
  */
-export function BackChrome({ title, onBack, actions, lead = null, onLeave, backHref = '#/library' }) {
+export function BackChrome({ title, onBack, actions, onLeave, backHref = '#/library' }) {
   const wide = useWide();
   const roomy = useRoomy();
   const chrome = useContext(ChromeContext);
-  if (wide && chrome) return html`<${WideChrome} page="book" title=${title} actions=${actions} lead=${lead} onLeave=${onLeave} />`;
+  if (wide && chrome) return html`<${WideChrome} page="book" title=${title} actions=${actions} onLeave=${onLeave} />`;
   return html`
     <header class="top-chrome back">
       <div class="top-chrome-row">
@@ -186,8 +188,8 @@ export function BackChrome({ title, onBack, actions, lead = null, onLeave, backH
 /**
  * The wide header: Foliore, which also goes back to the library, the screen's
  * name (Settings, the Trash, a book), the screen's main thing in the middle
- * (the library's search, a book's Read), then on the right Library, the
- * screen's actions, the AI's work and the account's menu.
+ * (the library's search), then on the right Library, the screen's actions,
+ * the AI's work and the account's menu.
  */
 function WideChrome({ page, title, actions, lead = null, children, onLeave, selection = null, back = '' }) {
   const chrome = useContext(ChromeContext);
@@ -370,12 +372,11 @@ function SteadyLabel({ text }) {
  * The wide header's text action, with no background: a link (href), a submit
  * button for a form (form) or a button (onClick). The hover makes it bold.
  */
-export function ChromeTextButton({ icon, label, href, form, onClick, disabled = false, danger = false, pill = false }) {
+export function ChromeTextButton({ icon, label, href, form, onClick, disabled = false, danger = false }) {
   const inside = html`<span class=${`icon icon-${icon}`} aria-hidden="true"></span><${SteadyLabel} text=${label} />`;
-  const shape = pill ? 'chrome-pill-button' : '';
-  if (href) return html`<a class=${`chrome-text-button ${shape}`} href=${href}>${inside}</a>`;
+  if (href) return html`<a class="chrome-text-button" href=${href}>${inside}</a>`;
   return html`
-    <button type=${form ? 'submit' : 'button'} form=${form} class=${`chrome-text-button ${shape} ${danger ? 'danger' : ''}`}
+    <button type=${form ? 'submit' : 'button'} form=${form} class=${`chrome-text-button ${danger ? 'danger' : ''}`}
       disabled=${disabled} onClick=${onClick}>${inside}</button>`;
 }
 
@@ -429,13 +430,16 @@ function barAction(action, index) {
  * opens its menu: Settings, the Trash, Install and Sign out. onLeave, when
  * given, may stop a move to another screen (a book with unsaved changes asks
  * first). On a computer the navigation is in the header, and this is a thin
- * strip with the connection, the version and the Trash.
+ * strip with the connection, the version, the Trash and, in the middle, the
+ * book being read or, on a book's page, the book itself (book: { id, title,
+ * cover, shape, fraction, label }, label being Start reading's, Continue
+ * reading's or Read again's key; fraction null for no progress to show).
  *
  * While books are being chosen, the bar holds what to do with them instead of
  * the tabs (selection: { label, actions }, see TopChrome). Each action is
  * { icon, label, short, title, href, form, onClick, disabled, danger, primary, cover, progress }.
  */
-export function BottomBar({ active, actions = null, selection = null, onLeave }) {
+export function BottomBar({ active, actions = null, book = null, selection = null, onLeave }) {
   const wide = useWide();
   const chrome = useContext(ChromeContext);
   const online = useOnline();
@@ -444,7 +448,7 @@ export function BottomBar({ active, actions = null, selection = null, onLeave })
   const selected = useRef(false);
   if (selection) selected.current = true;
   if (wide && chrome) {
-    return html`<${FooterStrip} chrome=${chrome} active=${active} online=${online} onLeave=${onLeave} reading=${actions ? null : chrome.reading} />`;
+    return html`<${FooterStrip} chrome=${chrome} active=${active} online=${online} onLeave=${onLeave} reading=${actions ? book : chrome.reading} />`;
   }
   const account = (chrome && chrome.account) || {};
   const name = account.username || '';
@@ -623,8 +627,8 @@ function AccountSheet({ chrome, active, from, onClose, onLeave }) {
 
 /**
  * The wide screens' bottom strip: the book being read (reading, as the frame
- * has it; not on a book's page, which has its own Read), whether there is a
- * connection (only when there is none), the version and the Trash with its count.
+ * has it; on a book's page, the book itself), whether there is a connection
+ * (only when there is none), the version and the Trash with its count.
  */
 function FooterStrip({ chrome, active, online, onLeave, reading }) {
   const count = chrome.trashCount || 0;
@@ -735,19 +739,22 @@ function medalRim(height) {
  * Continue reading in the wide screens' strip: the cover standing up out of
  * the strip at the page's centre, with the strip's rim and hairline around it
  * as on the phone's bar, then a quiet Continue reading and how far the book
- * was read, on to the strip's right end.
+ * was read, on to the strip's right end. On a book's page, the book's own
+ * Start reading, Continue reading or Read again (reading.label).
  */
 function FooterContinue({ reading, onShape }) {
   const fraction = typeof reading.fraction === 'number' ? Math.min(1, Math.max(0, reading.fraction)) : null;
+  const label = reading.label || 'nav.continueReading';
   return html`
     <a class="footer-continue" href=${`index.php?read=${encodeURIComponent(reading.id)}`}
-      aria-label=${t('book.continueTitle', { title: reading.title })} title=${reading.title}>
+      aria-label=${t(label === 'nav.continueReading' ? 'book.continueTitle' : 'book.openReader', { title: reading.title })}
+      title=${reading.title}>
       <span class=${`footer-medal ${reading.cover ? 'has-cover' : ''}`} aria-hidden="true">
         ${reading.cover ? html`<img src=${reading.cover} alt="" draggable=${false}
           onLoad=${(event) => onShape(reading.cover, event.currentTarget)} />` : html`<span class="icon icon-read"></span>`}
       </span>
       <span class="footer-continue-label" aria-hidden="true">
-        <span class="icon icon-read"></span>${t('nav.continueReading')}
+        <span class="icon icon-read"></span>${t(label)}
       </span>
       ${fraction !== null && html`
         <span class="footer-progress" aria-hidden="true">

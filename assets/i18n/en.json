@@ -661,6 +661,8 @@
   "nav.covers": "All covers",
   "nav.settings": "Settings",
   "nav.continueReading": "Continue reading",
+  "nav.startReading": "Start reading",
+  "nav.readAgain": "Read again",
   "nav.trash": "Trash",
   "nav.conversations": "Conversations",
   "conversations.activity": "The AI's work",

@@ -2599,27 +2599,6 @@ html:has(.sheet-layer) {
     margin-right: 6px;
   }
 
-  /* A book's Read (or Save) in the middle of the header: the search's pill, in the accent. */
-  .chrome-text-button.chrome-pill-button {
-    min-height: 40px;
-    height: 40px;
-    padding: 0 22px 0 18px;
-    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
-    border-radius: 20px;
-    /* 6 % of the accent in a half see-through field tints it as 12 % did the solid one. */
-    background: color-mix(in srgb, var(--accent) 6%, var(--chrome-field));
-    line-height: 38px;
-  }
-
-  .chrome-text-button.chrome-pill-button:hover:not(:disabled) {
-    border-color: color-mix(in srgb, var(--accent) 70%, transparent);
-  }
-
-  .chrome-text-button.chrome-pill-button:disabled {
-    border-color: color-mix(in srgb, var(--line) 85%, transparent);
-    background: var(--chrome-field);
-  }
-
   .bottom-bar {
     display: none;
   }
@@ -7035,6 +7014,22 @@ a.tile.away .tile-text {
   .book-main {
     width: min(100%, 760px);
     padding: 0 28px calc(var(--bottom-bar) + 32px + env(safe-area-inset-bottom));
+  }
+}
+
+/*
+ * On a computer the line between the two columns is the page's middle: under
+ * the header's diamond and over the book in the strip. The cover's column
+ * reaches half a pixel into the other, so that its 1 px border is centred on
+ * the middle rather than just left of it.
+ */
+@media (min-width: 840px) and (hover: hover), (min-width: 840px) and (orientation: landscape) {
+  .book-page {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .book-side {
+    margin-right: -0.5px;
   }
 }
 

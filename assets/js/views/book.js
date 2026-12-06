@@ -4,14 +4,14 @@ import { api, apiUrl } from '../api.js';
 import { errorText, t } from '../i18n.js';
 import { coverUrl, descriptionRuns, formatBytes, formatDate, formatDateTime, seriesLabel } from '../format.js';
 import { ConfirmDialog, Dialog, Notice } from './common.js';
-import { BackChrome, BottomBar, ChromeButton, ChromeTextButton, Ornament, useWide } from './chrome.js';
+import { BackChrome, BottomBar, ChromeButton, Ornament, useWide } from './chrome.js';
 import { MetaRow, draftFrom, metadataFrom } from './edit.js';
 import { EditDialog } from './edit-books.js';
 import { MetadataLookupDialog, applyLookup } from './lookup.js';
 import { applyPreview, useAiStatus } from './ai.js';
 import { AiCoverDialog } from './ai-covers.js';
 import { useOpening } from '../conversations.js';
-import { Cover, libraryHome } from './library.js';
+import { Cover, coverShape, libraryHome } from './library.js';
 import { sendToKindle } from '../kindle.js';
 import { KindleProgress, KindleResult, kindleFailure } from './kindle.js';
 import { ShareFlow } from './share.js';
@@ -108,8 +108,9 @@ function OriginalsDialog({ book, onChanged, onClose }) {
  * the book is about, its metadata, and the file. Edit opens the Edit dialog
  * (edit-books.js), where the details and the cover are changed and saved. On
  * a phone or tablet the bottom bar holds Kindle, Read and Share between
- * Library and the account, and Export is with the file; on a computer they
- * are all in the header.
+ * Library and the account, and Export is with the file; on a computer Kindle,
+ * Share and Export are in the header and Read is the book standing in the
+ * middle of the strip at the bottom, as on the phone's bar.
  *
  * From the keyboard, the arrows go to the book before or after this one in
  * the library's order (neighbours: { previous, next }), Esc back to the
@@ -409,25 +410,27 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     && (state === 'abandoned' ? book.reading.lastReadAt > 0 : !finished || isReread(book));
   const readLabel = t(resumable ? 'book.continueReading' : 'reader.read');
   const exportLabel = busy === 'download' ? t('book.preparing') : t('book.export');
+  // A book read, or abandoned, shows no progress around its cover, as in the library.
+  const progress = finished && !isReread(book) || state === 'abandoned' ? null : book.reading?.fraction ?? null;
 
   // The bottom bar, between Library and the account: Kindle, Read and Share.
   const barActions = [
     { icon: 'mail', label: t('kindle.button'), onClick: sendKindle, disabled: working },
-    {
-      icon: 'read', label: readLabel, href: readHref, primary: true, cover: coverUrl(book.id, book.cover),
-      // A book read, or abandoned, shows no progress around its cover, as in the library.
-      progress: finished && !isReread(book) || state === 'abandoned' ? null : book.reading?.fraction ?? null,
-    },
+    { icon: 'read', label: readLabel, href: readHref, primary: true, cover: coverUrl(book.id, book.cover), progress },
     { icon: 'share', label: t('share.button'), onClick: share, disabled: working },
   ];
+  // On a computer the book stands in the middle of the strip at the bottom, where the book being read is
+  // on the other screens: Start reading, Continue reading or, a book read, Read again.
+  const stripBook = {
+    id: book.id, title: book.title, cover: coverUrl(book.id, book.cover), shape: coverShape(book.cover), fraction: progress,
+    label: resumable ? 'nav.continueReading' : finished ? 'nav.readAgain' : 'nav.startReading',
+  };
 
-  // On a computer Read stands in the middle of the header, where the library's search is, and the rest
-  // are icons after Library: Read or not, then sending it out, from Kindle to the file itself.
+  // On a computer the rest are icons after Library: read or not, then sending it out, from Kindle to the file itself.
   // Read, wherever it stands: a book read opens its day there, one abandoned its other marks.
   const readMark = {
     state, value: book.reading?.readOn ?? null, leftOn: book.reading?.lastReadAt || null, disabled: working, onMark: markAs, onChange: changeReadOn,
   };
-  const headerRead = html`<${ChromeTextButton} icon="read" label=${readLabel} href=${readHref} pill />`;
   const headerActions = html`
     <${ReadMark} variant="header" ...${readMark} />
     <${ChromeButton} icon="mail" label=${t('kindle.button')} disabled=${working} onClick=${sendKindle} />
@@ -435,8 +438,7 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     <${ChromeButton} icon="download" label=${exportLabel} disabled=${working} onClick=${downloadEpub} />`;
 
   return html`
-    <${BackChrome} title=${t('edit.title')} backHref=${libraryHome()} actions=${wide ? headerActions : null}
-      lead=${wide ? headerRead : null} />
+    <${BackChrome} title=${t('edit.title')} backHref=${libraryHome()} actions=${wide ? headerActions : null} />
     <div class="book-page">
       <div class="book-side">
         <a class="book-cover" href=${readHref} aria-label=${t('book.openReader', { title: book.title })}>
@@ -531,7 +533,7 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     ${kindle && kindle.progress && html`<${KindleProgress} progress=${kindle.progress} />`}
     ${kindle && kindle.report && html`<${KindleResult} report=${kindle.report} onClose=${() => setKindle(null)} />`}
     ${sharing && html`<${ShareFlow} books=${sharing} onClose=${() => setSharing(null)} />`}
-    <${BottomBar} active="library" actions=${barActions} />
+    <${BottomBar} active="library" actions=${barActions} book=${stripBook} />
 
     ${dialog === 'lookup' && html`
       <${MetadataLookupDialog} bookId=${book.id} draft=${metadataFrom(draft, book)} aiReady=${aiReady || conversationId !== null}

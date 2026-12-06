@@ -661,6 +661,8 @@
   "nav.covers": "Toutes les couvertures",
   "nav.settings": "Paramètres",
   "nav.continueReading": "Reprendre la lecture",
+  "nav.startReading": "Commencer la lecture",
+  "nav.readAgain": "Relire",
   "nav.trash": "Corbeille",
   "nav.conversations": "Conversations",
   "conversations.activity": "Le travail de l’IA",

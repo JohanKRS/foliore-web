@@ -2,6 +2,13 @@
 
 All notable changes to Foliore Web are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.34.0] - 2026-12-06
+
+### Changed
+
+- **On a computer, a book's page reads from the strip at the bottom, as on a phone.** Read no longer stands in the middle of the header: the book itself stands in the middle of the strip, where Continue reading is on the other screens, with Start reading for a book not opened yet, Continue reading and how far it was read for one already started, and Read again for one already read. The header keeps the book's other actions.
+- **A book's two columns meet at the page's middle on a computer.** The line between the cover and the details stood a little left of the middle; it now runs exactly under the header's diamond and down to the book in the strip.
+
 ## [0.33.2] - 2026-12-06
 
 ### Changed
