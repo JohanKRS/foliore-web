@@ -6,5 +6,5 @@ namespace Foliore;
 
 final class Version
 {
-    public const VERSION = '0.34.0';
+    public const VERSION = '0.34.1';
 }
