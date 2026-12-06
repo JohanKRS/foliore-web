@@ -74,6 +74,11 @@ final class ServerTest extends TestCase
         $this->assertSame("./assets/vendor/preact/preact.module.js?v={$stamp[1]}", $imports['./assets/vendor/preact/preact.module.js']);
         $this->assertTrue(str_contains($body, "assets/js/main.js?v={$stamp[1]}"));
         $this->assertTrue(str_contains($body, "assets/css/app.css?v={$stamp[1]}"));
+        // A preload before the map has its imports resolved without it: they would load unstamped, from an old copy.
+        $map = strpos($body, '<script type="importmap"');
+        $preload = strpos($body, 'rel="modulepreload"');
+        $this->assertTrue($preload !== false && $map < $preload, 'the import map comes before every module preload');
+        $this->assertTrue($map < strpos($body, '<script type="module"'), 'and before the first module');
 
         // An updated asset changes the stamp; a second page gets a new nonce.
         [, $again, $second] = $this->fetch('GET', '/');

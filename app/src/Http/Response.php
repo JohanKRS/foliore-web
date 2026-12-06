@@ -6,6 +6,9 @@ namespace Foliore\Http;
 
 final class Response
 {
+    /** The version this server runs, on every JSON answer. */
+    public const VERSION_HEADER = 'X-Foliore-Version';
+
     /** @var array<string, string> */
     public array $headers = [];
     /** @var list<array{name: string, value: string, options: array<string, mixed>}> */
@@ -31,6 +34,8 @@ final class Response
             'application/json; charset=utf-8',
         );
         $response->headers['Cache-Control'] = 'no-store';
+        // A page opened before an update learns from any answer that the server runs another version (assets/js/version.js).
+        $response->headers[self::VERSION_HEADER] = \Foliore\Version::VERSION;
         return $response;
     }
 

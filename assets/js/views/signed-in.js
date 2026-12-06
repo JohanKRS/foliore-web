@@ -3,6 +3,7 @@ import { DATA_PROBE_TEXT, api, isPubliclyReadable, onSignedOut as whenSignedOut 
 import { language, t } from '../i18n.js';
 import { ebookFormat, useUploads } from '../uploads.js';
 import { navigate, routeDirection } from '../transition.js';
+import { reloadAfterFailedImport, reloadIfOutdated } from '../version.js';
 import { shortcut } from '../keys.js';
 import { coverUrl } from '../format.js';
 import { forgetBooks, forgetDetails, loadList, rememberSummaries } from '../books.js';
@@ -132,7 +133,8 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
     const loader = lazyLoaders[route.page];
     if (!loader || lazyViews[route.page]) return undefined;
     let alive = true;
-    loader().then(() => { if (alive) setLazyReady((v) => v + 1); }, () => {});
+    // A screen's script that cannot load (a page from before an update, half old and half new) loads the page again.
+    loader().then(() => { if (alive) setLazyReady((v) => v + 1); }, () => { if (alive) reloadAfterFailedImport(); });
     return () => { alive = false; };
   }, [route.page]);
 
@@ -229,6 +231,8 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
 
   useEffect(() => {
     const update = () => {
+      // The server was updated since this page opened: the next screen comes with the new version's scripts.
+      if (reloadIfOutdated()) return;
       const next = routeFromHash();
       if (shown.current.page === 'book' && (next.page === 'library' || next.page === 'series')) returningFrom(shown.current.id);
       // A book opened from another screen goes back to the library, not to a series seen before.

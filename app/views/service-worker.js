@@ -59,6 +59,8 @@ self.addEventListener('activate', (event) => {
       if (name.startsWith('foliore-shell-') && name !== SHELL) await caches.delete(name);
     }
     await self.clients.claim();
+    // Pages opened with other files (before an update) load again at their next screen (assets/js/version.js).
+    for (const client of await self.clients.matchAll({ type: 'window' })) client.postMessage({ foliore: 'assets', stamp: STAMP });
   })());
 });
 
@@ -154,13 +156,24 @@ async function cover(event) {
   return response;
 }
 
+/**
+ * A copy kept without the version the server named: given back without a
+ * connection, it must not tell the page that the server runs the version of
+ * the day it was kept (assets/js/version.js).
+ */
+function unversioned(response) {
+  const headers = new Headers(response.headers);
+  headers.delete('X-Foliore-Version');
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
 /** The server's answer, kept; the kept one only when the server cannot be reached. */
 async function data(event) {
   const request = event.request;
   try {
     const response = await fetch(request);
     if (response.ok) {
-      const copy = response.clone();
+      const copy = unversioned(response.clone());
       event.waitUntil(storeData(request, copy));
     }
     return response;

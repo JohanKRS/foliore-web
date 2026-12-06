@@ -14,9 +14,15 @@
 // at the first touch. The windows and sheets that Back closes keep their own
 // entries. A browser's tab keeps its history as it was, and so do browsers
 // without the Navigation API (it tells which screens are behind).
+// A move that was to go back but whose traversal the browser does not carry
+// out (it refuses it, or nothing happens) goes as in a browser instead: a tap
+// on Library is never lost, whatever the history holds after an update.
 
 import { runsInstalled } from './pwa.js';
 import { LIBRARY, backPlan, screenOf } from './back-model.js';
+
+// How long a traversal may take to start before the move goes as in a browser instead.
+const TRAVERSE_WAIT_MS = 1500;
 
 /**
  * The screen of a history entry. Foliore's pages send no referrer, so the
@@ -54,7 +60,38 @@ export function installAppBack() {
   mark();
   navigation.addEventListener('currententrychange', mark);
 
+  // The traversal (or replacement) a move became, until the browser takes it up: { key, url, timer }.
+  let pending = null;
+  // A move to let through as a browser does it, after its traversal did not happen.
+  let letThrough = null;
+  const settle = () => {
+    clearTimeout(pending?.timer);
+    pending = null;
+  };
+  /** The traversal did not happen: the move goes as a browser goes it, so that it is never lost. */
+  const fallBack = (move) => {
+    if (pending !== move) return;
+    settle();
+    letThrough = move.url;
+    location.assign(move.url);
+  };
+  window.addEventListener('pagehide', settle);
+
   navigation.addEventListener('navigate', (event) => {
+    if (pending) {
+      // The browser took the traversal up: from here it carries it, also to another page.
+      if (event.navigationType === 'traverse' && event.destination.key === pending.key) {
+        settle();
+        return;
+      }
+      // Another move came before it (a reload, another tap, Back): that one goes instead.
+      settle();
+    }
+    if (letThrough !== null) {
+      const through = event.destination.url === letThrough;
+      letThrough = null;
+      if (through) return;
+    }
     // A screen opened by a link or an address, not a window's own entry (history.pushState) nor Back itself.
     if (event.navigationType !== 'push' || !event.cancelable || !runsInstalled()) return;
     if (!event.hashChange && event.destination.sameDocument) return;
@@ -66,14 +103,28 @@ export function installAppBack() {
     if (!plan) return;
     event.preventDefault();
     const url = event.destination.url;
-    // After this navigation is let go.
+    const move = { key: plan === 'replace' ? null : entries[plan.to].key, url, timer: 0 };
+    pending = move;
+    // After this navigation is let go, unless another move came meanwhile (a reload, which this would cancel).
     setTimeout(() => {
-      if (plan === 'replace') location.replace(url);
-      else {
-        const { committed, finished } = navigation.traverseTo(entries[plan.to].key);
-        committed.catch(() => {});
-        finished.catch(() => {});
+      if (pending !== move) return;
+      if (plan === 'replace') {
+        settle();
+        location.replace(url);
+        return;
       }
+      let result;
+      try {
+        result = navigation.traverseTo(move.key);
+      } catch {
+        fallBack(move);
+        return;
+      }
+      result.committed.then(() => { if (pending === move) settle(); }, () => fallBack(move));
+      result.finished.catch(() => {});
+      // A browser that neither takes the traversal up nor refuses it (after an update, an entry it no longer
+      // knows how to go back to) would leave the tap doing nothing.
+      move.timer = setTimeout(() => fallBack(move), TRAVERSE_WAIT_MS);
     }, 0);
   });
 

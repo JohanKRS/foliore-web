@@ -14,10 +14,11 @@ if (!defined('FOLIORE_ROOT')) {
 }
 use Foliore\Pwa;
 use Foliore\Shell;
+use Foliore\Version;
 
 $v = rawurlencode($stamp);
 ?><!doctype html>
-<html lang="<?= Shell::e($language) ?>" data-theme="<?= Shell::e($theme) ?>" data-dark="<?= Shell::e($darkBackground) ?>" data-assets="<?= Shell::e($stamp) ?>" data-page="<?= Shell::e($page) ?>">
+<html lang="<?= Shell::e($language) ?>" data-theme="<?= Shell::e($theme) ?>" data-dark="<?= Shell::e($darkBackground) ?>" data-assets="<?= Shell::e($stamp) ?>" data-version="<?= Shell::e(Version::VERSION) ?>" data-page="<?= Shell::e($page) ?>">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -44,6 +45,10 @@ $v = rawurlencode($stamp);
 <link rel="manifest" href="index.php?pwa=manifest" crossorigin="use-credentials">
 <link rel="stylesheet" href="assets/css/app.css?v=<?= $v ?>">
 <link rel="preload" as="font" type="font/woff2" href="assets/fonts/cormorant-garamond-latin.woff2" crossorigin>
+<?php /* Before any module is fetched or preloaded: a browser resolves the modules a preloaded one imports as it
+   parses it, and an import map that comes after leaves those without the stamp (served from an old copy after an
+   update). */ ?>
+<script type="importmap" nonce="<?= Shell::e($nonce) ?>"><?= $importMap ?></script>
 <link rel="modulepreload" href="assets/js/main.js?v=<?= $v ?>">
 <link rel="modulepreload" href="assets/js/api.js?v=<?= $v ?>">
 <link rel="modulepreload" href="assets/js/lib.js?v=<?= $v ?>">
@@ -58,7 +63,6 @@ $v = rawurlencode($stamp);
 <link rel="modulepreload" href="assets/js/books.js?v=<?= $v ?>">
 <link rel="modulepreload" href="assets/js/offline.js?v=<?= $v ?>">
 <?php endif ?>
-<script type="importmap" nonce="<?= Shell::e($nonce) ?>"><?= $importMap ?></script>
 <script type="module" src="assets/js/main.js?v=<?= $v ?>"></script>
 </head>
 <body>

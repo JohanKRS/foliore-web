@@ -63,6 +63,28 @@ ends "Updating", writes `data/updates/rescued.json` and deletes itself.
 The steps after the swap run on the new version: the job file must stay
 readable by every later version.
 
+### Pages open during an update
+
+The page that ran the update loads itself again once the job is done (the
+address is changed with `history.replaceState`, not as a move to another
+screen: in the installed app that move would cancel the reload). Every other
+page that was open, on any device, still runs the old scripts, and in the
+installed app it can stay open for days. It changes over by itself at its
+next move to another screen, which then loads the page again on that screen
+(`assets/js/version.js`):
+
+- every JSON answer carries `X-Foliore-Version`, and the page has its own in
+  `data-version`;
+- a service worker of other files says so as it takes over (a `message` with
+  its stamp), for the files changed without a new version;
+- a screen's script that cannot load loads the page again, once.
+
+Every module the page loads carries the asset stamp: the import map comes
+before the module preloads, since a browser resolves the imports of a
+preloaded module as it parses it, and an import map that comes after them
+leaves those without the stamp, where an old copy kept by the previous
+service worker answers for them.
+
 ## Going back
 
 `updates/restore` takes a copy of the present first, then, in one request,

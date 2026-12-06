@@ -3,6 +3,7 @@
 // the browser's offer to install it.
 
 import { useEffect, useState } from './lib.js';
+import { noteAssets } from './version.js';
 
 let installEvent = null;
 const listeners = new Set();
@@ -27,6 +28,10 @@ window.addEventListener('appinstalled', () => {
  */
 export function registerServiceWorker(isSignedIn = () => false) {
   if (!('serviceWorker' in navigator) || !window.isSecureContext) return;
+  // A worker of a newer version says which files it keeps as it takes over: this page is then the old version's.
+  navigator.serviceWorker.addEventListener('message', (event) => {
+    if (event.data?.foliore === 'assets') noteAssets(event.data.stamp);
+  });
   if (!navigator.serviceWorker.controller) {
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (!isSignedIn()) return;
