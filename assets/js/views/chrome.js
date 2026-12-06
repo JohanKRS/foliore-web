@@ -432,8 +432,9 @@ function barAction(action, index) {
  * first). On a computer the navigation is in the header, and this is a thin
  * strip with the connection, the version, the Trash and, in the middle, the
  * book being read or, on a book's page, the book itself (book: { id, title,
- * cover, shape, fraction, label }, label being Start reading's, Continue
- * reading's or Read again's key; fraction null for no progress to show).
+ * cover, shape, fraction, label, href }, label being Start reading's, Continue
+ * reading's or Read again's key; fraction null for no progress to show; href
+ * the reader's address when it is not the plain one).
  *
  * While books are being chosen, the bar holds what to do with them instead of
  * the tabs (selection: { label, actions }, see TopChrome). Each action is
@@ -746,7 +747,7 @@ function FooterContinue({ reading, onShape }) {
   const fraction = typeof reading.fraction === 'number' ? Math.min(1, Math.max(0, reading.fraction)) : null;
   const label = reading.label || 'nav.continueReading';
   return html`
-    <a class="footer-continue" href=${`index.php?read=${encodeURIComponent(reading.id)}`}
+    <a class="footer-continue" href=${reading.href || `index.php?read=${encodeURIComponent(reading.id)}`}
       aria-label=${t(label === 'nav.continueReading' ? 'book.continueTitle' : 'book.openReader', { title: reading.title })}
       title=${reading.title}>
       <span class=${`footer-medal ${reading.cover ? 'has-cover' : ''}`} aria-hidden="true">

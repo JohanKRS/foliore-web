@@ -126,6 +126,15 @@ const openedForChat = (() => {
   return true;
 })();
 
+/** index.php?read=<book>&start=1: a book read to its end, read again from its start (Read again, on its page). */
+const openedFromStart = (() => {
+  const params = new URLSearchParams(location.search);
+  if (!params.has('start')) return false;
+  params.delete('start');
+  history.replaceState(history.state, '', `${location.pathname}?${params}${location.hash}`);
+  return true;
+})();
+
 export function ReaderView({ id, account: who }) {
   const account = who?.id || null;
   const [book, setBook] = useState(null);
@@ -256,10 +265,11 @@ export function ReaderView({ id, account: who }) {
         // The server's place, the latest from any browser, unless this one read further offline.
         const server = saved?.position;
         const left = placeHere(account, id);
-        let stored = placeToOpen(left, server);
+        // Read again, the book opens at its start, whatever place it was left at.
+        let stored = openedFromStart ? null : placeToOpen(left, server);
         let ask = null;
         // The server's place is behind the one left here: the book opens here and asks.
-        if (server?.locator && stored === server.locator && left?.locator && !samePlace(left.locator, server.locator)) {
+        if (!openedFromStart && server?.locator && stored === server.locator && left?.locator && !samePlace(left.locator, server.locator)) {
           const there = along(opening, server.locator);
           const mine = along(opening, left.locator);
           if (there !== null && mine !== null && percentOf(there) < percentOf(mine)) {

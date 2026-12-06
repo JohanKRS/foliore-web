@@ -193,7 +193,7 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
 
   // Read by the keys below, which are set up once.
   const keys = useRef({});
-  keys.current = { neighbours, canRead: Boolean(book && !book.trashedAt && !error) };
+  keys.current = { neighbours, canRead: Boolean(book && !book.trashedAt && !error), readHref: `index.php?read=${encodeURIComponent(id)}` };
 
   useEffect(() => {
     const go = (href, slide = null, replace = false) => {
@@ -224,7 +224,7 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
         now.rate(stars === now.rating ? null : stars);
       } else if (event.key === 'Enter' && !event.repeat && nothingFocused(event) && now.canRead) {
         event.preventDefault();
-        go(`index.php?read=${encodeURIComponent(id)}`);
+        go(now.readHref);
       }
     };
     window.addEventListener('keydown', key);
@@ -366,7 +366,6 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
   // The props every row takes: its value as text.
   const row = (name) => ({ id: `${ids}-${name}`, value: draft[name] });
 
-  const readHref = `index.php?read=${encodeURIComponent(book.id)}`;
   const firstAuthor = draft.authors.split(',').map((name) => name.trim()).find(Boolean);
   const seriesIndex = Number(draft.seriesIndex.trim().replace(',', '.'));
   const series = seriesLabel({ seriesName: draft.seriesName, seriesIndex: draft.seriesIndex.trim() !== '' && Number.isFinite(seriesIndex) ? seriesIndex : null });
@@ -409,6 +408,10 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
   const resumable = book.reading?.fraction != null
     && (state === 'abandoned' ? book.reading.lastReadAt > 0 : !finished || isReread(book));
   const readLabel = t(resumable ? 'book.continueReading' : 'reader.read');
+  // A book read to its end, and not opened again since, is read again from its start.
+  const again = finished && !resumable;
+  const readHref = `index.php?read=${encodeURIComponent(book.id)}${again ? '&start=1' : ''}`;
+  keys.current.readHref = readHref;
   const exportLabel = busy === 'download' ? t('book.preparing') : t('book.export');
   // A book read, or abandoned, shows no progress around its cover, as in the library.
   const progress = finished && !isReread(book) || state === 'abandoned' ? null : book.reading?.fraction ?? null;
@@ -422,8 +425,8 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
   // On a computer the book stands in the middle of the strip at the bottom, where the book being read is
   // on the other screens: Start reading, Continue reading or, a book read, Read again.
   const stripBook = {
-    id: book.id, title: book.title, cover: coverUrl(book.id, book.cover), shape: coverShape(book.cover), fraction: progress,
-    label: resumable ? 'nav.continueReading' : finished ? 'nav.readAgain' : 'nav.startReading',
+    id: book.id, title: book.title, cover: coverUrl(book.id, book.cover), shape: coverShape(book.cover), fraction: progress, href: readHref,
+    label: resumable ? 'nav.continueReading' : again ? 'nav.readAgain' : 'nav.startReading',
   };
 
   // On a computer the rest are icons after Library: read or not, then sending it out, from Kindle to the file itself.
