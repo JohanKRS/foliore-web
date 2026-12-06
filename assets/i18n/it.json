@@ -385,6 +385,8 @@
   "batch.tagsHint": "Sostituisce i tag dei libri selezionati. Separa i tag con virgole.",
   "book.about": "Informazioni sul libro",
   "book.continueReading": "Riprendi",
+  "book.startReading": "Inizia",
+  "book.readAgain": "Rileggi",
   "book.markRead": "Segna come letto",
   "book.markUnread": "Segna come non letto",
   "book.markAbandoned": "Segna come abbandonato",

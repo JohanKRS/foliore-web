@@ -4,6 +4,12 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [0.34.2] - 2026-12-06
+
+### Changed
+
+- **A book's page says how it will be read on a phone too.** The book in the middle of the bottom bar said Read for a book not opened yet and for one already read; it now says Start, Continue or Read again, as the strip at the bottom says it on a computer, in words short enough for the five labels of the bar.
+
 ## [0.34.1] - 2026-12-06
 
 ### Changed

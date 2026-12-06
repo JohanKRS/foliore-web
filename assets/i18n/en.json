@@ -385,6 +385,8 @@
   "batch.tagsHint": "Replaces the tags of the selected books. Separate tags with commas.",
   "book.about": "About this book",
   "book.continueReading": "Continue",
+  "book.startReading": "Start",
+  "book.readAgain": "Read again",
   "book.markRead": "Mark as read",
   "book.markUnread": "Mark as unread",
   "book.markAbandoned": "Mark as abandoned",
