@@ -100,15 +100,14 @@ const startOf = (href, progression = 0) => ({ href, progression, textOffset: 0, 
 
 /** Where the reader is in the whole book, as its footer counts it; null before the book is open. */
 function wholeBook({ publication, nav, locator }) {
-  const sections = publication?.sections;
-  if (!sections?.length || !nav) return null;
-  return Math.min(1, Math.max(0, (nav.section + (locator?.progression || 0)) / sections.length));
+  if (!publication?.sections?.length || !nav) return null;
+  return publication.fraction(nav.section, locator?.progression || 0);
 }
 const offlineError = (error) => error instanceof ApiError && error.status === 0;
 /** How far into the book a place is, as the footer counts it; null for a place not in it. */
 function along(publication, locator) {
   const section = publication.sectionIndex(locator?.href);
-  return section < 0 ? null : Math.min(1, Math.max(0, (section + (locator.progression || 0)) / publication.sections.length));
+  return section < 0 ? null : publication.fraction(section, locator.progression || 0);
 }
 const percentOf = (fraction) => Math.floor(fraction * 100);
 // The kinds of device the server names for a place (GET reading's position.from).
@@ -638,7 +637,7 @@ export function ReaderView({ id, account: who }) {
       if (latest.current.word) closeWord();
     }
     // Every measured place counts for the library's progress, as in the app; only the person's moves are positions.
-    pending.current.fraction = Math.min(1, Math.max(0, (section + value.progression) / sections.length));
+    pending.current.fraction = opened.fraction(section, value.progression);
     if (user || section !== current.section) {
       latest.current.nav = { ...current, section, locator: value, fragment: null, user: false };
       setNav((state) => (state && state.token === current.token ? { ...state, section, locator: value, fragment: null, user: false } : state));
@@ -809,7 +808,7 @@ export function ReaderView({ id, account: who }) {
   const fixed = Boolean(sections[section]?.fixed);
   const paginated = prefs.mode === 'pages' && !fixed;
   const progression = locator?.progression || 0;
-  const overall = sections.length ? Math.max(0, Math.min(100, Math.floor(((section + progression) / sections.length) * 100))) : 0;
+  const overall = sections.length ? percentOf(publication.fraction(section, progression) ?? 0) : 0;
   const ready = Boolean(publication && nav);
   const canAsk = ready && Boolean(ai?.hasOpenAiKey) && Boolean(tools);
   const chatShown = canAsk && chatOpen && chrome;
