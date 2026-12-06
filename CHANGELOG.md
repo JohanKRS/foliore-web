@@ -4,6 +4,14 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Changed
+
+- **The reader's full-screen button gives the book the whole screen on a computer.** It used to hide the reader's own bars only, which a click in the middle of the page already does. It now also puts the browser in full screen, without its tabs and address bar, and becomes Exit full screen while it lasts; Esc, or the browser's own way out, gives the window back and brings the bars with it.
+
+### Removed
+
+- **No full-screen button in the reader on a phone or a tablet.** It did the same as a tap in the middle of the page. The system's full screen stays off there, as since 0.34.3.
+
 ## [0.35.1] - 2026-12-06
 
 ### Fixed

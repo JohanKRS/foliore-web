@@ -7,8 +7,12 @@
 // moves there when its tab is shown again.
 // With an OpenAI key, a conversation about the book (reader-chat.js) opens
 // beside it, from the bar or from a passage selected.
+// On a computer the full-screen button gives the book the whole screen, the
+// browser's own full screen; Esc gives the window back. A phone or a tablet has
+// no such button: a tap in the middle of the page hides the bars, and the
+// system's full screen stays off there (its notice got in the way, 0.34.3).
 
-import { assetUrl, html, setThemeColor, useEffect, useMemo, useRef, useState } from '../lib.js';
+import { MOUSE, assetUrl, html, setThemeColor, useEffect, useMedia, useMemo, useRef, useState } from '../lib.js';
 import { ApiError, api, apiKeepalive } from '../api.js';
 import { keepBook, keptBook, placeHere, placeToOpen, rememberPlace, sendPending, touchBook, useOnline } from '../offline.js';
 import { errorText, t } from '../i18n.js';
@@ -145,6 +149,8 @@ export function ReaderView({ id, account: who }) {
   const [prefs, setPrefs] = useState(loadPreferences);
   const [bookmarks, setBookmarks] = useState([]);
   const [chrome, setChrome] = useState(true);
+  const computer = useMedia(MOUSE);
+  const [fullscreen, setFullscreen] = useState(() => Boolean(document.fullscreenElement));
   const [dialog, setDialog] = useState(null);
   const [linkText, setLinkText] = useState(null);
   const [highlight, setHighlight] = useState('');
@@ -188,6 +194,40 @@ export function ReaderView({ id, account: who }) {
   const scripts = useRef(null);
 
   latest.current = { publication, nav, locator, prefs, highlight, pageInfo, dialog, chrome, selection, chatOpen, word };
+
+  // The browser's full screen ended (Esc, or its own way out): the bars come back with the window.
+  useEffect(() => {
+    const changed = () => {
+      const on = Boolean(document.fullscreenElement);
+      setFullscreen(on);
+      if (!on) setChrome(true);
+    };
+    document.addEventListener('fullscreenchange', changed);
+    return () => {
+      document.removeEventListener('fullscreenchange', changed);
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    };
+  }, []);
+
+  /**
+   * The full-screen button, on a computer: the bars go and the browser gives
+   * the page the whole screen, or the window comes back. Where the browser
+   * refuses, the bars still go, as before.
+   */
+  function toggleFullscreen() {
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+      return;
+    }
+    setChrome(false);
+    frame.current?.focus();
+    if (!document.fullscreenEnabled) return;
+    try {
+      Promise.resolve(document.documentElement.requestFullscreen({ navigationUI: 'hide' })).catch(() => {});
+    } catch {
+      // An older browser without the promise, or one that throws: the bars are away all the same.
+    }
+  }
 
   useEffect(() => {
     document.documentElement.dataset.theme = prefs.theme === 'dark' ? 'dark' : 'light';
@@ -523,6 +563,7 @@ export function ReaderView({ id, account: who }) {
    * keys. Esc steps back
    * one thing at a time: the bars come back, then the passage selected is let
    * go, then the conversation closes, then the reader goes back to the book's page.
+   * In the browser's full screen Esc is the browser's: it ends the full screen.
    */
   function readerKey(event) {
     const now = latest.current;
@@ -563,6 +604,7 @@ export function ReaderView({ id, account: who }) {
         break;
       case 'Escape':
         event.preventDefault();
+        if (document.fullscreenElement) break;
         if (now.word) closeWord();
         else if (!now.chrome) setChrome(true);
         else if (now.selection) {
@@ -792,7 +834,9 @@ export function ReaderView({ id, account: who }) {
           </button>`}
         <${BarButton} icon="search" label=${t('reader.search')} disabled=${!ready} onClick=${() => setDialog('search')} />
         <${BarButton} icon="text" label=${t('reader.settings')} onClick=${() => setDialog('settings')} />
-        <${BarButton} icon="fullscreen" label=${t('reader.fullscreen')} disabled=${!ready} onClick=${() => { setChrome(false); frame.current?.focus(); }} />
+        ${computer && html`
+          <${BarButton} icon=${fullscreen ? 'fullscreen-exit' : 'fullscreen'} label=${fullscreen ? t('reader.exitFullscreen') : t('reader.fullscreen')}
+            disabled=${!ready} onClick=${toggleFullscreen} />`}
       </header>
 
       <div class="reader-page">

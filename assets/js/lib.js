@@ -20,6 +20,9 @@ export const WIDE = '(min-width: 840px) and (hover: hover), (min-width: 840px) a
  */
 export const ROOMY = '(min-width: 840px)';
 
+/** A computer: a mouse or a trackpad, which can hover. A phone or a tablet answers no, even turned sideways. */
+export const MOUSE = '(hover: hover) and (pointer: fine)';
+
 /** True while the media query matches, kept up to date as the window turns or changes size. */
 export function useMedia(query) {
   const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
