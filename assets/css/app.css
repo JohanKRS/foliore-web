@@ -13690,9 +13690,9 @@ a.stats-person:hover strong {
 /* Where decades without books were left out: the axis cut by two strokes. */
 .stats-timeline-break {
   position: absolute;
-  bottom: -5px;
-  width: 10px;
-  height: 9px;
+  bottom: -3px;
+  width: 6px;
+  height: 5px;
   transform: translateX(-50%);
   background: var(--bg);
 }
@@ -13704,16 +13704,16 @@ a.stats-person:hover strong {
   top: 0;
   bottom: 0;
   width: 1px;
-  background: var(--muted);
-  transform: skewX(-25deg);
+  background: color-mix(in srgb, var(--muted) 60%, transparent);
+  transform: skewX(-30deg);
 }
 
 .stats-timeline-break::before {
-  left: 2px;
+  left: 1px;
 }
 
 .stats-timeline-break::after {
-  right: 2px;
+  right: 1px;
 }
 
 /* Between two decades in a row: a notch under the axis. */
@@ -13819,26 +13819,26 @@ a.stats-person:hover strong {
 /* Where decades without books were left out: the line cut by two strokes. */
 .stats-years-gap {
   position: relative;
-  height: 12px;
+  height: 7px;
 }
 
 .stats-years-gap::before,
 .stats-years-gap::after {
   content: '';
   position: absolute;
-  left: 39px;
-  width: 11px;
+  left: 41.5px;
+  width: 6px;
   height: 1px;
-  background: var(--muted);
-  transform: skewY(-25deg);
+  background: color-mix(in srgb, var(--muted) 60%, transparent);
+  transform: skewY(-30deg);
 }
 
 .stats-years-gap::before {
-  top: 3px;
+  top: 1px;
 }
 
 .stats-years-gap::after {
-  bottom: 3px;
+  bottom: 1px;
 }
 
 .stats-years-down .stats-dot {
