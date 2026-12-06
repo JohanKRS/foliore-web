@@ -348,6 +348,11 @@ final class ReadingTest extends TestCase
             ['id' => $id, 'locator' => ['href' => 'OEBPS/text/chapter.xhtml', 'progression' => 0.1, 'textOffset' => 5, 'quote' => ''], 'at' => 1_700_000_000_000], $cookies, $csrf)), 'a newer place was saved since');
         $this->assertSame(90, self::body($this->request($app, 'GET', 'reading', null, $cookies, [], '203.0.113.7', ['id' => $id]))['position']['locator']['textOffset']);
         $this->assertSame('invalid_field', self::errorCode($this->request($app, 'POST', 'reading/position', ['id' => $id, 'at' => 'yesterday'], $cookies, $csrf)));
+        $this->assertSame('invalid_field', self::errorCode($this->request($app, 'POST', 'reading/position', ['id' => $id, 'at' => 1_700_000_000_000.5], $cookies, $csrf)));
+        // A Kindle on a 32-bit system writes the time as a decimal: a whole one is taken.
+        $kindle = self::body($this->request($app, 'POST', 'reading/position',
+            ['id' => $id, 'locator' => ['href' => 'OEBPS/text/chapter.xhtml', 'progression' => 0.9, 'textOffset' => 120, 'quote' => ''], 'at' => 2_000_000_000_000.0], $cookies, $csrf));
+        $this->assertTrue($kindle['saved'], 'a time in ms written as 1796588296000.0');
         $this->assertSame('not_found', self::errorCode($this->request($app, 'POST', 'reading/leave', ['id' => $id], $cookies, $csrf)), 'the reading channel is gone');
 
         // Read and not read, for one book or many chosen in the library.

@@ -217,6 +217,10 @@ final class ReadingController
             throw new HttpError(400, 'invalid_field', 'The reading progress is not valid.', ['field' => 'fraction']);
         }
         $at = $data['at'] ?? null;
+        // The Kindle's 32-bit JSON writes a time in ms as a decimal (1796588296000.0) before Foliore for Kindle 0.3.4.
+        if (is_float($at) && $at === floor($at) && $at > 0 && $at < 2 ** 53) {
+            $at = (int) $at;
+        }
         if ($at !== null && (!is_int($at) || $at <= 0)) {
             throw new HttpError(400, 'invalid_field', 'The time of the reading position is not valid.', ['field' => 'at']);
         }
