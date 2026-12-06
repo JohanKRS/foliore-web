@@ -7,11 +7,15 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 ### Changed
 
 - **The reader asks before going back to a place read on another device.** When a phone, a tablet, another computer or the Kindle saved a place behind the page open here (read further here before it came, as on a Kindle read with its Wi-Fi off), the book no longer jumps back to it. A note at the foot says "On your phone you stopped at 42%", with Stay at 58% and Go to 42%, and stays until one is chosen; staying makes this page the newest place for every device. The same happens when the book opens. A place further on still moves the book, as before. Each place saved now records the kind of device it came from.
+- **Library in the bottom bar and in the header has the same weight as the other names.** The screen that is open is now marked by the accent color alone, so "Library" (or the account, on its own screens) no longer turns bold on a phone, on a tablet held upright or in the computer's header. The pointer still makes a name in the header bold.
+- **The figures at the top of the statistics are centred.** Each number and its words now stand in the middle of their block, and the blocks fill the row evenly, so the row is centred on the page: on a computer, a tablet and a phone.
+- **The small diamond under the header is filled with the header's glass.** The diamond in the middle of the header's lower edge hangs halfway below it, and the books scrolling under that half showed through it as through a hole. The header's frosted glass now goes on around it, so the whole diamond is the same surface as the header, in the light and dark themes, on phones, tablets and computers. While books are being chosen or searched on a phone, the header still ends in a plain line.
 
 ### Fixed
 
 - **A place saved on another device while the reader was sending its progress is no longer missed.** The reader took that place for one it had already seen and stayed where it was until the next one came.
 - **On a computer, the marker and the ✓ of a book stay while the mouse is on its stars.** With Show › Rating, moving the mouse onto the stars at the foot of a cover hid the round marker at its top and the hollow ✓ after its title, as if the mouse had left the book. Everything that can be clicked on a book now shows for as long as the mouse is anywhere on it.
+- **On a phone, the header and the bottom bar of Conversations stay put again.** Since 0.25.0, a conversation with a long title (a question to the library, a series with a long name) made the page wider than the screen: the browser let it slide sideways, and the header and the bottom bar slid in and out with the scroll. A long title now ends in "…" before the time, as it did.
 
 ## [0.31.0] - 2026-12-05
 

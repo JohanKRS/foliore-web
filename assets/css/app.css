@@ -816,9 +816,36 @@ button.ghost:hover {
   z-index: 20;
   /* Under the status bar too, where the page is drawn there: the glass reaches the top of the screen. */
   padding-top: var(--safe-top);
+}
+
+/*
+ * The header's glass, under what is in it. It goes on past the header's edge
+ * around the ornament's diamond (see .chrome-ornament), so the diamond is
+ * filled with the same glass instead of showing the covers through it: a
+ * square of 12 px turned on its corner, a third of a pixel wider than the
+ * diamond's outline (8 px turned, 5.66 px from its middle to each corner),
+ * centred on the header's edge. Drawn here and not on the header itself: a mask
+ * there would cut what opens under it, and glass inside the header's own would
+ * blur only its tint.
+ */
+.top-chrome::before {
+  --diamond-drop: 6px;
+  --diamond-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M6 0 12 6 6 12 0 6z'/%3E%3C/svg%3E");
+  content: '';
+  position: absolute;
+  inset: 0 0 calc(-1 * var(--diamond-drop));
+  z-index: -1;
   background: var(--chrome);
   backdrop-filter: blur(24px) saturate(1.1);
   -webkit-backdrop-filter: blur(24px) saturate(1.1);
+  /* Positions in two values: Firefox drops a mask whose position has three. */
+  -webkit-mask:
+    var(--diamond-mask) 50% 100% / 12px 12px no-repeat,
+    linear-gradient(#000, #000) 0 0 / 100% calc(100% - var(--diamond-drop)) no-repeat;
+  mask:
+    var(--diamond-mask) 50% 100% / 12px 12px no-repeat,
+    linear-gradient(#000, #000) 0 0 / 100% calc(100% - var(--diamond-drop)) no-repeat;
+  pointer-events: none;
 }
 
 .top-chrome-row {
@@ -867,7 +894,7 @@ button.ghost:hover {
   text-align: center;
 }
 
-/* Sits on the chrome's lower edge, as the app offsets it by half its height. */
+/* Sits on the chrome's lower edge, as the app offsets it by half its height; the header's glass fills its diamond (.top-chrome::before). */
 .chrome-ornament {
   position: absolute;
   left: 0;
@@ -2159,9 +2186,9 @@ button.ghost:hover {
   color: var(--ink);
 }
 
+/* The tab of the screen open is marked by its color alone: its name keeps the weight of the others. */
 .nav-item.active {
   color: var(--accent);
-  font-weight: 700;
 }
 
 /* The account in the bottom bar: its initial as the tab's icon, grey until one of its screens is open. */
@@ -2398,7 +2425,8 @@ html:has(.sheet-layer) {
     --bottom-bar: 34px;
   }
 
-  .top-chrome.wide {
+  /* Named only while the screen changes, as the strip is: a named header would keep its glass (::before) from seeing the page. */
+  :root[data-navigation] .top-chrome.wide {
     view-transition-name: fl-header;
   }
 
@@ -2467,7 +2495,6 @@ html:has(.sheet-layer) {
 
   .app-tab.active {
     color: var(--accent);
-    font-weight: 700;
   }
 
   .chrome-text-button {
@@ -4877,15 +4904,23 @@ html:has(.dialog[open]) {
  * comes in with a short motion of its own, and the usual header and tabs fade
  * back when it ends. Nothing changes height, so the books stay where they are.
  */
-.top-chrome,
+.top-chrome::before,
 .bottom-bar {
   transition: background-color 220ms var(--fast-out-slow-in);
 }
 
-.top-chrome.selecting,
-.top-chrome.searching,
+.top-chrome.selecting::before,
+.top-chrome.searching::before,
 .bottom-bar.selecting {
   background: color-mix(in srgb, var(--accent) 9%, var(--chrome));
+}
+
+/* With no diamond, the glass stops at the header's edge. */
+.top-chrome.selecting::before,
+.top-chrome.searching::before {
+  bottom: 0;
+  -webkit-mask: none;
+  mask: none;
 }
 
 /* Under the tinted header the ornament is a plain hairline, on the header's own edge (without the diamond it has no height to centre). */
@@ -12504,6 +12539,9 @@ a.tile.away .tile-text {
 .conv-text {
   min-width: 0;
   display: grid;
+  /* A column no wider than the row: the title clips sideways (overflow: clip), which, unlike hidden, leaves it
+     as wide as its whole line, and a long one made the page wider than a phone, the bars sliding with the scroll. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
 }
 
@@ -12645,17 +12683,19 @@ a.tile.away .tile-text {
   margin: 4px 0 0;
 }
 
+/* Each number and its words centred in its block; the blocks fill the width, so the row is centred on the page. */
 .stats-figure {
   grid-column: span 2;
   display: flex;
   flex-direction: column-reverse;
   justify-content: flex-end;
-  padding: 2px 14px;
+  align-items: center;
+  padding: 2px 8px;
   border-left: 1px solid var(--line);
+  text-align: center;
 }
 
 .stats-figure:nth-child(3n + 1) {
-  padding-left: 0;
   border-left: 0;
 }
 
@@ -13827,18 +13867,17 @@ a.stats-person:hover strong {
     grid-column: auto;
     flex-direction: column-reverse;
     justify-content: flex-end;
-    align-items: stretch;
+    align-items: center;
     gap: 0;
   }
 
   .stats-figure,
   .stats-figure:nth-child(3n + 1) {
-    padding: 2px 22px;
+    padding: 2px 12px;
     border-left: 1px solid var(--line);
   }
 
   .stats-figure:first-child {
-    padding-left: 0;
     border-left: 0;
   }
 
