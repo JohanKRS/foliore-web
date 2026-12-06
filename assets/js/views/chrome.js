@@ -22,7 +22,7 @@
 // reading and how far it was read; on its right the connection, the version
 // and the Trash. Both edges line up with the library's grid.
 
-import { ROOMY, WIDE, assetUrl, createContext, html, useContext, useEffect, useMedia, useRef, useState } from '../lib.js';
+import { ROOMY, WIDE, assetUrl, createContext, html, useContext, useEffect, useLayoutEffect, useMedia, useRef, useState } from '../lib.js';
 import { api } from '../api.js';
 import { useAiStatus } from './ai.js';
 import { t } from '../i18n.js';
@@ -639,8 +639,20 @@ function FooterStrip({ chrome, active, online, onLeave, reading }) {
   const onShape = (src, image) => {
     if (image.naturalWidth && image.naturalHeight) setLoaded({ src, shape: `${image.naturalWidth}/${image.naturalHeight}` });
   };
+  const rim = reading ? medalRim(height) : undefined;
+  // The rise's outline on the page too, for the strip's glass while the screen changes (::view-transition-group(fl-footer.rim) in app.css).
+  useLayoutEffect(() => {
+    if (!rim) return undefined;
+    const root = document.documentElement.style;
+    root.setProperty('--strip-rim', rim['--rim']);
+    root.setProperty('--strip-rim-rise', rim['--rim-rise']);
+    return () => {
+      root.removeProperty('--strip-rim');
+      root.removeProperty('--strip-rim-rise');
+    };
+  }, [rim?.['--rim']]);
   return html`
-    <footer class=${`footer-strip ${reading ? 'has-medal' : ''}`} style=${reading ? medalRim(height) : undefined}>
+    <footer class=${`footer-strip ${reading ? 'has-medal' : ''}`} style=${rim}>
       <div class="bar-line"></div>
       <div class="footer-row">
         <span class="footer-info">

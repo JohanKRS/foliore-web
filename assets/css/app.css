@@ -40,6 +40,15 @@
   --chrome: rgba(248, 243, 234, 0.8);
   /* The header's fields (search, account, a book's Read): the field's colour over the header's glass, half see-through, so they show what scrolls behind half as much as the header. */
   --chrome-field: color-mix(in srgb, var(--surface) 50%, transparent);
+  /*
+   * Where the bars' glass goes past their edge, for the glass itself and for
+   * the move between screens (see the bars' glass at ::view-transition-group):
+   * the diamond under the header (.top-chrome::before) and the rise around the
+   * book in the phone's bar (.bottom-bar.has-medal::before, 58 by 21 px).
+   */
+  --diamond-drop: 6px;
+  --diamond-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M6 0 12 6 6 12 0 6z'/%3E%3C/svg%3E");
+  --bar-rim: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 58 21'%3E%3Cpath d='M0 20h.5A5.5 5.5 0 0 0 6 14.5V7a7 7 0 0 1 7-7h32a7 7 0 0 1 7 7v7.5a5.5 5.5 0 0 0 5.5 5.5h.5v1H0z'/%3E%3C/svg%3E");
   --shadow: 0 1px 2px rgba(36, 35, 31, 0.06), 0 8px 28px rgba(36, 35, 31, 0.08);
   /* The soft shadow under a book's cover, in the library and in the statistics. */
   --cover-shadow: 0 1px 2px rgba(36, 35, 31, 0.12), 0 6px 16px rgba(36, 35, 31, 0.1);
@@ -829,8 +838,6 @@ button.ghost:hover {
  * blur only its tint.
  */
 .top-chrome::before {
-  --diamond-drop: 6px;
-  --diamond-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M6 0 12 6 6 12 0 6z'/%3E%3C/svg%3E");
   content: '';
   position: absolute;
   inset: 0 0 calc(-1 * var(--diamond-drop));
@@ -2425,9 +2432,19 @@ html:has(.sheet-layer) {
     --bottom-bar: 34px;
   }
 
-  /* Named only while the screen changes, as the strip is: a named header would keep its glass (::before) from seeing the page. */
+  /*
+   * Named only while the screen changes, as the strip is: a named header would
+   * keep its glass (::before) from seeing the page. For that time the header
+   * carries the blur itself (see the bars' glass at ::view-transition-group).
+   */
   :root[data-navigation] .top-chrome.wide {
     view-transition-name: fl-header;
+    backdrop-filter: blur(24px) saturate(1.1);
+    -webkit-backdrop-filter: blur(24px) saturate(1.1);
+  }
+
+  :root[data-navigation] .top-chrome.wide:not(.selecting, .searching) {
+    view-transition-class: diamond;
   }
 
   .top-chrome.wide .top-chrome-row {
@@ -2616,6 +2633,12 @@ html:has(.sheet-layer) {
   /* Named only while the screen changes, as the phone's bar is: the glass around the book (::before) would see nothing behind it otherwise. */
   :root[data-navigation] .footer-strip {
     view-transition-name: fl-footer;
+  }
+
+  :root[data-navigation] .footer-strip.has-medal {
+    view-transition-class: rim;
+    backdrop-filter: blur(24px) saturate(1.1);
+    -webkit-backdrop-filter: blur(24px) saturate(1.1);
   }
 }
 
@@ -3221,6 +3244,13 @@ html:has(.sheet-layer) {
   view-transition-name: fl-bar;
 }
 
+/* For that time the bar with a book in it carries the blur itself: see the bars' glass at ::view-transition-group. */
+:root[data-navigation] .bottom-bar.has-medal:not(.offline) {
+  view-transition-class: rim;
+  backdrop-filter: blur(24px) saturate(1.1);
+  -webkit-backdrop-filter: blur(24px) saturate(1.1);
+}
+
 .bottom-nav > .nav-library {
   view-transition-name: fl-nav-1;
 }
@@ -3334,10 +3364,10 @@ html:has(.sheet-layer) {
   backdrop-filter: blur(24px) saturate(1.1);
   -webkit-backdrop-filter: blur(24px) saturate(1.1);
   -webkit-mask:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 58 21'%3E%3Cpath d='M0 20h.5A5.5 5.5 0 0 0 6 14.5V7a7 7 0 0 1 7-7h32a7 7 0 0 1 7 7v7.5a5.5 5.5 0 0 0 5.5 5.5h.5v1H0z'/%3E%3C/svg%3E") center top / 58px 21px no-repeat,
+    var(--bar-rim) center top / 58px 21px no-repeat,
     linear-gradient(#000, #000) left bottom / 100% calc(100% - 20px) no-repeat;
   mask:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 58 21'%3E%3Cpath d='M0 20h.5A5.5 5.5 0 0 0 6 14.5V7a7 7 0 0 1 7-7h32a7 7 0 0 1 7 7v7.5a5.5 5.5 0 0 0 5.5 5.5h.5v1H0z'/%3E%3C/svg%3E") center top / 58px 21px no-repeat,
+    var(--bar-rim) center top / 58px 21px no-repeat,
     linear-gradient(#000, #000) left bottom / 100% calc(100% - 20px) no-repeat;
   pointer-events: none;
 }
@@ -3500,6 +3530,63 @@ html:has(.sheet-layer) {
 :root[data-navigation='back']::view-transition-new(root),
 :root[data-navigation='previous']::view-transition-new(root) {
   animation: fl-from-start 360ms var(--fast-out-slow-in) both, fl-fade-in 180ms var(--fast-out-slow-in) both;
+}
+
+/*
+ * The bars' glass while the screen changes. A named element's picture is taken
+ * without what is behind it, so a blur inside it (the ::before that draws the
+ * glass with the rise around the book, or with the header's diamond) blurs
+ * nothing while the page moves under it, and only its tint shows. The
+ * element's own backdrop-filter is the exception: the transition puts that one
+ * on the element's group, behind its picture, over the moving page. So for that
+ * time the bar, the strip and the header carry the blur themselves, and where
+ * the new screen's glass goes past their edge (the rise, the diamond) the group
+ * grows to take it in and takes the glass's outline.
+ */
+::view-transition-group(fl-bar.rim) {
+  margin-top: -20px;
+  padding-top: 20px;
+  -webkit-mask:
+    var(--bar-rim) center top / 58px 21px no-repeat,
+    linear-gradient(#000, #000) left bottom / 100% calc(100% - 20px) no-repeat;
+  mask:
+    var(--bar-rim) center top / 58px 21px no-repeat,
+    linear-gradient(#000, #000) left bottom / 100% calc(100% - 20px) no-repeat;
+}
+
+::view-transition-image-pair(fl-bar.rim) {
+  top: 20px;
+}
+
+/* The strip's rise is as high as the book's cover makes it (chrome.js puts it on the page as --strip-rim). */
+::view-transition-group(fl-footer.rim) {
+  margin-top: calc(-1 * var(--strip-rim-rise));
+  padding-top: var(--strip-rim-rise);
+  -webkit-mask:
+    var(--strip-rim) 50% 0 / 54px calc(var(--strip-rim-rise) + 1px) no-repeat,
+    linear-gradient(#000, #000) left bottom / 100% calc(100% - var(--strip-rim-rise)) no-repeat;
+  mask:
+    var(--strip-rim) 50% 0 / 54px calc(var(--strip-rim-rise) + 1px) no-repeat,
+    linear-gradient(#000, #000) left bottom / 100% calc(100% - var(--strip-rim-rise)) no-repeat;
+}
+
+::view-transition-image-pair(fl-footer.rim) {
+  top: var(--strip-rim-rise);
+}
+
+/* A pixel past the header's edge, for the lower half of the ornament's hairline, which sits on that edge. */
+::view-transition-group(fl-header.diamond) {
+  padding-bottom: var(--diamond-drop);
+  -webkit-mask:
+    var(--diamond-mask) 50% 100% / 12px 12px no-repeat,
+    linear-gradient(#000, #000) 0 0 / 100% calc(100% - var(--diamond-drop) + 1px) no-repeat;
+  mask:
+    var(--diamond-mask) 50% 100% / 12px 12px no-repeat,
+    linear-gradient(#000, #000) 0 0 / 100% calc(100% - var(--diamond-drop) + 1px) no-repeat;
+}
+
+::view-transition-image-pair(fl-header.diamond) {
+  bottom: var(--diamond-drop);
 }
 
 /* The bar's glass grows or shrinks with it; only the new bar is drawn. */

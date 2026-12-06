@@ -2,6 +2,12 @@
 
 All notable changes to Foliore Web are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- **The header and the bottom bar stay frosted while the screen slides.** Going from a book back to the library (or from the library to a book), the bars lost their blur for as long as the page slid and showed the covers and the text behind them sharp, then blurred them all at once when it stopped. On a phone or a tablet this happened to the bottom bar with a book in its middle, and on a computer to the header (since its glass goes around the diamond) and to the bottom strip with the book being read. The blur now stays the whole way, around the book's rim and the diamond too.
+
 ## [0.32.0] - 2026-12-06
 
 ### Changed
