@@ -2,6 +2,12 @@
 
 All notable changes to Foliore Web are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- **The bottom bar keeps its dark tint while the screen slides.** Since 0.32.1, going back from a book to the library on a computer, the bottom strip was blurred but almost without its dark tint until the page stopped, and on a phone a lighter line one or two pixels high showed under the bottom bar. The tint is now drawn together with the blur, in exactly the same place, while the page slides, and comes back without fading when it stops.
+
 ## [0.32.1] - 2026-12-06
 
 ### Changed

@@ -100,8 +100,13 @@ export function navigate(direction, update) {
     transition.skipTransition();
     show();
   }, STUCK_MS);
+  // Kept one frame past the slide: the bars' tint comes back from the slide's own glass in that frame, and
+  // data-navigation keeps it from fading in as when books are chosen (see the bars' glass in app.css).
   transition.finished.finally(() => {
     clearTimeout(watch);
-    if (token === mine) delete root.dataset.navigation;
+    if (token !== mine) return;
+    requestAnimationFrame(() => {
+      if (token === mine) delete root.dataset.navigation;
+    });
   });
 }

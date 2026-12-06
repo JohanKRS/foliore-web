@@ -3589,6 +3589,36 @@ html:has(.sheet-layer) {
   bottom: var(--diamond-drop);
 }
 
+/*
+ * The bottom bar and the computer's strip take their tint to the group too,
+ * with the blur, so the two always cover the same place. Left in their
+ * pictures, the tint could end a pixel short of the blur at the screen's foot
+ * (a lighter line under the phone's bar), and some browsers drew the strip's
+ * picture without it (only the blur while the page slid). Only while the
+ * transition runs: :active-view-transition ends with it, in the same frame,
+ * where data-navigation is taken off a moment later. Only where groups can be
+ * told apart by their class (the rise and its outline above), so that a
+ * browser without classes keeps the tint where it was.
+ */
+@supports selector(:active-view-transition) and (view-transition-class: none) {
+  :root:active-view-transition .bottom-bar,
+  :root:active-view-transition .bottom-bar.has-medal:not(.offline)::before,
+  :root:active-view-transition .footer-strip,
+  :root:active-view-transition .footer-strip.has-medal::before {
+    background: none;
+  }
+
+  /* The bar's tint fades in and out when books are chosen, not when it goes to the group and comes back. */
+  :root[data-navigation] .bottom-bar {
+    transition: none;
+  }
+
+  ::view-transition-group(fl-bar),
+  ::view-transition-group(fl-footer) {
+    background: var(--chrome);
+  }
+}
+
 /* The bar's glass grows or shrinks with it; only the new bar is drawn. */
 ::view-transition-group(fl-bar) {
   animation-duration: 320ms;
