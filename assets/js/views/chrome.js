@@ -90,8 +90,8 @@ export function Ornament({ className = '' }) {
  * bottom bar). selection: { title, hint, closeLabel, onClose, all, actions },
  * all and each action being { icon, label, onClick, disabled, pressed, danger },
  * and on a computer key (kept while its icon changes), short (the word shown,
- * label then being its tip), labels (every word it can show, to keep the room
- * of the widest) and last (shown after the others).
+ * label then being its tip) and labels (every word it can show, to keep the
+ * room of the widest).
  *
  * On a phone a search takes the header over the same way: a button to close it
  * and the field where the title was. search: { query, label, placeholder,
@@ -212,7 +212,7 @@ function WideChrome({ page, title, actions, lead = null, children, onLeave, sele
           ${selection.hint && html`<p class="selection-hint"><span>${selection.hint}</span></p>`}
           <span class="chrome-spacer"></span>
           <div class="selection-actions" role="toolbar" aria-label=${selection.label}>
-            ${[selection.all, ...selection.actions.filter((action) => !action.last), ...selection.actions.filter((action) => action.last)].map((action) => html`
+            ${[selection.all, ...selection.actions].map((action) => html`
               <${ChromeTextButton} key=${action.key || action.icon} icon=${action.icon} label=${action.short || action.label}
                 title=${action.short && action.short !== action.label ? action.label : undefined} labels=${action.labels}
                 disabled=${action.disabled} danger=${action.danger} onClick=${action.onClick} />`)}
@@ -382,9 +382,10 @@ function SteadyLabel({ text, labels = null }) {
 }
 
 /**
- * The wide header's text action, with no background: a link (href), a submit
- * button for a form (form) or a button (onClick). The pointer only darkens it.
- * labels: every word it can show, so that it keeps the widest one's room.
+ * The wide header's text action, with no background, an icon over its name as
+ * in the bottom bar: a link (href), a submit button for a form (form) or a
+ * button (onClick). The pointer only darkens it. labels: every word it can
+ * show, so that it keeps the widest one's room.
  */
 export function ChromeTextButton({ icon, label, labels = null, title, href, form, onClick, disabled = false, danger = false }) {
   const inside = html`<span class=${`icon icon-${icon}`} aria-hidden="true"></span><${SteadyLabel} text=${label} labels=${labels} />`;

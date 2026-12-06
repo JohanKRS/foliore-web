@@ -2550,18 +2550,26 @@ html:has(.sheet-layer) {
     color: var(--accent);
   }
 
-  /* What to do with the books chosen: in the account pill's size, and only its color changes. */
+  /*
+   * What to do with the books chosen: in the bottom bar's shape, the icon over
+   * a small name, and only its color changes.
+   */
   .chrome-text-button {
-    gap: 7px;
-    min-height: 36px;
-    padding: 0 10px;
-    font-size: 14px;
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    min-width: 64px;
+    height: 50px;
+    min-height: 0;
+    padding: 0 6px;
+    font-size: 11px;
+    line-height: 14px;
     transition: color 120ms ease;
   }
 
   .chrome-text-button .icon {
-    width: 18px;
-    height: 18px;
+    width: 21px;
+    height: 21px;
   }
 
   .chrome-text-button:hover:not(:disabled) {
@@ -2580,7 +2588,7 @@ html:has(.sheet-layer) {
   /* A label whose other words (Read, Abandoned, Unread) keep their room, so that changing it moves nothing. */
   .steady-label {
     display: inline-grid;
-    justify-items: start;
+    justify-items: center;
   }
 
   .steady-label > * {
@@ -5374,6 +5382,7 @@ html:has(.dialog[open]) {
     flex: none;
     align-items: center;
     gap: 2px;
+    margin-right: -6px;
   }
 
   .selection-actions .chrome-text-button {
@@ -5397,19 +5406,10 @@ html:has(.dialog[open]) {
   }
 }
 
-/* A narrow window keeps only the actions' icons, and no tip. */
+/* A narrow window has no tip. */
 @media (max-width: 1120px) {
   .selection-hint {
     visibility: hidden;
-  }
-
-  .selection-actions .steady-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
 }
 

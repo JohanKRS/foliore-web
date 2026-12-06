@@ -1571,8 +1571,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
       { icon: 'mail', label: t('kindle.button'), disabled: none || working, onClick: sendSelected },
       { icon: 'share', label: t('share.button'), disabled: none || working, onClick: shareSelected },
       {
-        // On a computer it comes last: its word changes (Read, Abandoned, Unread) where nothing follows it.
-        key: 'reading', icon: nextAction.icon, label: t(nextAction.label), last: true,
+        key: 'reading', icon: nextAction.icon, label: t(nextAction.label),
         labels: ['book.finished', 'book.abandoned', 'book.unfinished'].map((key) => t(key)),
         disabled: none || working, onClick: () => finishSelected(nextState),
       },
