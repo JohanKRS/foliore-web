@@ -52,15 +52,33 @@ jobs:
       - name: Build the ZIPs
         if: steps.version.outputs.release == 'true'
         run: tools/build-release.sh "${{ steps.version.outputs.version }}"
+      # releases.json: the list Settings › Updates reads from
+      # releases/latest/download/, which has no limit, instead of GitHub's API
+      # (60 requests an hour for a server without a token). Without it the
+      # release still goes out: servers then ask the API, as before.
+      - name: Write releases.json
+        if: steps.version.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --slurp > dist/github-releases.json; then
+            php tools/releases-json.php dist/github-releases.json "$VERSION" dist "$GITHUB_REPOSITORY"
+          else
+            echo "::warning::GitHub's list of releases could not be read; this release goes out without releases.json."
+          fi
       - name: Publish the release
         if: steps.version.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          gh release create "v$VERSION" \
-            "dist/foliore-web-$VERSION.zip" "dist/foliore-web-$VERSION.zip.sha256" \
-            "dist/foliore-web-docker-$VERSION.zip" "dist/foliore-web-docker-$VERSION.zip.sha256" \
+          files=("dist/foliore-web-$VERSION.zip" "dist/foliore-web-$VERSION.zip.sha256"
+            "dist/foliore-web-docker-$VERSION.zip" "dist/foliore-web-docker-$VERSION.zip.sha256")
+          if [[ -s dist/releases.json ]]; then files+=(dist/releases.json); fi
+          # With files, gh publishes the release only once they are all up, so
+          # releases/latest never points to a release without its releases.json.
+          gh release create "v$VERSION" "${files[@]}" \
             --target "$GITHUB_SHA" \
             --title "Foliore Web $VERSION" \
             --notes-file dist/notes.md

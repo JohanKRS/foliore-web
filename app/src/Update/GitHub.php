@@ -7,10 +7,11 @@ namespace Foliore\Update;
 use Foliore\Version;
 
 /**
- * The few addresses the updater asks for: the repository's list of releases
- * on api.github.com and a release's ZIP, which github.com redirects to its
- * file storage. Only https addresses of GitHub are fetched, redirects
- * included, and every answer has a size limit.
+ * The few addresses the updater asks for: the latest release's
+ * releases.json and a release's ZIP, which github.com redirects to its file
+ * storage, and the repository's list of releases on api.github.com when
+ * releases.json can't be had. Only https addresses of GitHub are fetched,
+ * redirects included, and every answer has a size limit.
  */
 final class GitHub
 {

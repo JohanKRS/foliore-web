@@ -6,13 +6,25 @@ in `app/src/Update/`; the routes are in `Api/UpdatesController.php`.
 
 ## Releases
 
-- The list comes from `api.github.com/repos/JohanKRS/foliore-web/releases`
-  (published releases tagged `vX.Y.Z`; drafts and pre-releases are skipped)
-  and is kept in the main database's settings. GitHub is asked when an
-  administrator checks, and by the daily check (`POST updates/daily`, which
-  the page sends in the background when `state.updateCheckDue` says so; a
-  failed daily check waits an hour). Unauthenticated, GitHub allows 60
-  requests an hour per address.
+- The list comes from `releases.json`, an asset of every release, read at
+  `github.com/JohanKRS/foliore-web/releases/latest/download/releases.json`:
+  an ordinary download, with no limit on how often it is asked. The release
+  workflow writes it with `tools/releases-json.php` before publishing: the
+  published releases tagged `vX.Y.Z` (drafts, pre-releases and other tags,
+  such as `dictionaries`, are left out) in the shape of GitHub's API, with
+  only the fields the updater reads, plus the release being made, its
+  SHA-256 taken from the ZIPs just built. `gh release create` publishes the
+  release only once its files are all up, so the latest release always has
+  it. The list is kept in the main database's settings. GitHub is asked when
+  an administrator checks, and by the daily check (`POST updates/daily`,
+  which the page sends in the background when `state.updateCheckDue` says
+  so; a failed daily check waits an hour).
+- When the latest release has no `releases.json` (made before it existed,
+  or by hand), or the file can't be fetched or read, the list comes from
+  `api.github.com/repos/JohanKRS/foliore-web/releases`, as before. Without a
+  token GitHub's API allows 60 requests an hour per address, which a shared
+  host shares with every other site on it; versions up to 0.35.0 only ask
+  the API, so they reach the first version with `releases.json` through it.
 - A release must carry `foliore-web-<version>.zip`. Its SHA-256 is GitHub's
   asset `digest`, or the `.sha256` file next to it; without either the
   release is not installed.
