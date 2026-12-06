@@ -2452,6 +2452,39 @@ html:has(.sheet-layer) {
     view-transition-class: diamond;
   }
 
+  /*
+   * Between the library (or a series) and a book the header's right side
+   * changes with the page: Library slides to its new place, the actions that
+   * go fade out where they were and the new ones pop in, from the ✦ toward
+   * Library, as it moves aside for them. The ✦ and the account stay. For that
+   * time each of them is its own picture (see ::view-transition-group(fl-head-library));
+   * from a book to the next one nothing there changes, and the header stays one picture.
+   */
+  :root:is([data-navigation='forward'], [data-navigation='back']) .top-chrome.wide .app-tab {
+    view-transition-name: fl-head-library;
+  }
+
+  :root:is([data-navigation='forward'], [data-navigation='back']) .top-chrome.wide .chrome-actions > .ai-activity-menu {
+    view-transition-name: fl-head-ai;
+  }
+
+  :root:is([data-navigation='forward'], [data-navigation='back']) .top-chrome.wide .chrome-actions > :not(.ai-activity-menu) {
+    view-transition-name: match-element;
+    view-transition-class: head-action;
+  }
+
+  :root:is([data-navigation='forward'], [data-navigation='back']) .top-chrome.wide .chrome-actions > :nth-last-child(2 of :not(.ai-activity-menu)) {
+    view-transition-class: head-action second;
+  }
+
+  :root:is([data-navigation='forward'], [data-navigation='back']) .top-chrome.wide .chrome-actions > :nth-last-child(3 of :not(.ai-activity-menu)) {
+    view-transition-class: head-action third;
+  }
+
+  :root:is([data-navigation='forward'], [data-navigation='back']) .top-chrome.wide .chrome-actions > :nth-last-child(n + 4 of :not(.ai-activity-menu)) {
+    view-transition-class: head-action fourth;
+  }
+
   .top-chrome.wide .top-chrome-row {
     gap: 6px;
     padding: 0 28px;
@@ -2482,8 +2515,8 @@ html:has(.sheet-layer) {
 
   /*
    * The header's buttons have no background (only the account's pill has one):
-   * the pointer makes a name bold or an icon darker, and the page's own place
-   * is in the accent color.
+   * the pointer makes Library or an icon darker (a text action, as when books
+   * are chosen, bold), and the page's own place is in the accent color.
    */
   .app-tab,
   .chrome-text-button {
@@ -2509,10 +2542,8 @@ html:has(.sheet-layer) {
     height: 20px;
   }
 
-  .app-tab:hover,
-  .chrome-text-button:hover:not(:disabled) {
+  .app-tab:hover {
     color: var(--ink);
-    font-weight: 700;
   }
 
   .app-tab.active {
@@ -2524,7 +2555,7 @@ html:has(.sheet-layer) {
   }
 
   .chrome-text-button:hover:not(:disabled) {
-    color: var(--accent);
+    font-weight: 700;
   }
 
   .chrome-text-button:disabled {
@@ -3622,6 +3653,41 @@ html:has(.sheet-layer) {
 
 ::view-transition-image-pair(fl-header.diamond) {
   bottom: var(--diamond-drop);
+}
+
+/* The header's Library goes to its new place with the page, in the page's time. */
+::view-transition-group(fl-head-library) {
+  animation-duration: 360ms;
+  animation-timing-function: var(--fast-out-slow-in);
+}
+
+/* The header's actions that go fade out at once where they were... */
+::view-transition-old(.head-action) {
+  animation: fl-pop-out 140ms var(--fast-out-slow-in) both;
+}
+
+/* ...and the new ones pop in one after the other, from the ✦ toward Library, behind it as it moves aside. */
+::view-transition-new(.head-action) {
+  animation: fl-head-in 240ms var(--fast-out-slow-in) 100ms both;
+}
+
+::view-transition-new(.head-action.second) {
+  animation-delay: 140ms;
+}
+
+::view-transition-new(.head-action.third) {
+  animation-delay: 180ms;
+}
+
+::view-transition-new(.head-action.fourth) {
+  animation-delay: 220ms;
+}
+
+@keyframes fl-head-in {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
+  }
 }
 
 /*
@@ -14090,11 +14156,13 @@ a.stats-person:hover strong {
   white-space: nowrap;
 }
 
-/* The tip over what the pointer is on. */
+/* The tip over what the pointer is on. As wide as its words, up to 280 px: an absolute box near the right
+   of the page would otherwise shrink to the room left of it there, a word to a line (Tip then moves it in). */
 .stats-tip {
   position: absolute;
   z-index: 40;
-  max-width: 280px;
+  width: max-content;
+  max-width: min(280px, calc(100vw - 24px));
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -14137,6 +14205,7 @@ a.stats-person:hover strong {
   font-size: 15px;
   font-weight: 600;
   line-height: 1.2;
+  text-wrap: pretty;
 }
 
 .stats-tip .stars {
