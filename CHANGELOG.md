@@ -4,6 +4,11 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Changed
+
+- **A larger book in the strip at the bottom on a computer.** The book standing in the middle of the strip (Continue reading, and a book's own on its page) is 48 px wide instead of 32, the strip is a little taller (42 px) and its button a little larger. The button now starts where a book page's details start.
+- **A book's details keep clear of the strip on a computer.** They start further right of the page's middle, in line with the strip's button, and fade out as they reach the strip instead of running behind the book standing in it.
+
 ## [0.34.3] - 2026-12-06
 
 ### Changed
