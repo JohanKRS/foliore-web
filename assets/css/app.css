@@ -3596,15 +3596,17 @@ html:has(.sheet-layer) {
  * (a lighter line under the phone's bar), and some browsers drew the strip's
  * picture without it (only the blur while the page slid). Only while the
  * transition runs: :active-view-transition ends with it, in the same frame,
- * where data-navigation is taken off a moment later. Only where groups can be
- * told apart by their class (the rise and its outline above), so that a
- * browser without classes keeps the tint where it was.
+ * where data-navigation is taken off a moment later. And only once the old
+ * screen's picture is taken (data-sliding, from transition.js): the frame the
+ * browser takes it in is shown, and without its tint the bar flashed. Only
+ * where groups can be told apart by their class (the rise and its outline
+ * above), so that a browser without classes keeps the tint where it was.
  */
 @supports selector(:active-view-transition) and (view-transition-class: none) {
-  :root:active-view-transition .bottom-bar,
-  :root:active-view-transition .bottom-bar.has-medal:not(.offline)::before,
-  :root:active-view-transition .footer-strip,
-  :root:active-view-transition .footer-strip.has-medal::before {
+  :root[data-sliding]:active-view-transition .bottom-bar,
+  :root[data-sliding]:active-view-transition .bottom-bar.has-medal:not(.offline)::before,
+  :root[data-sliding]:active-view-transition .footer-strip,
+  :root[data-sliding]:active-view-transition .footer-strip.has-medal::before {
     background: none;
   }
 
@@ -3619,10 +3621,20 @@ html:has(.sheet-layer) {
   }
 }
 
-/* The bar's glass grows or shrinks with it; only the new bar is drawn. */
+/*
+ * The bar's glass grows or shrinks with it; only the new bar is drawn. The
+ * glass also goes a little past the bar's foot: on a phone (Chrome on Android)
+ * the group could end a pixel or two above the screen's edge, and the page
+ * sliding under it showed there as a lighter line. Past the edge it is not seen.
+ */
 ::view-transition-group(fl-bar) {
+  padding-bottom: 8px;
   animation-duration: 320ms;
   animation-timing-function: var(--fast-out-slow-in);
+}
+
+::view-transition-image-pair(fl-bar) {
+  bottom: 8px;
 }
 
 ::view-transition-old(fl-bar),
