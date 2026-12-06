@@ -8,6 +8,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 - **Read again starts a book read to its end from the beginning.** On the page of a book already read, Read again (and Read on a phone, the cover and Enter) opened it where it was left, at its last page; it now opens at its start. From then on the book shows Continue reading with how far the new reading went.
 
+### Fixed
+
+- **The book in the strip changes smoothly on a computer.** Going from the library to a book's page, some browsers drew the strip of the screen being left higher than its place for a moment, so the other book's cover and the corner of its button showed over the new ones. And when the two covers had different heights, the rise around them changed height at once. Now the strip being left fades out where it was, and the rise grows or shrinks from one cover's height to the other's while they cross-fade.
+
 ## [0.34.0] - 2026-12-06
 
 ### Changed

@@ -701,8 +701,9 @@ function medalHeight(shape) {
   return Math.min(MEDAL_HIGH, Math.max(MEDAL_LOW, Math.round(MEDAL_WIDTH * ratio)));
 }
 
+// Stretched to any height (the rise while the screen changes, see ::view-transition-group(fl-footer.rim)).
 const svgUrl = (width, height, body) => `url("data:image/svg+xml,${encodeURIComponent(
-  `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${width} ${height}'>${body}</svg>`)}")`;
+  `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${width} ${height}' preserveAspectRatio='none'>${body}</svg>`)}")`;
 const num = (value) => String(Math.round(value * 100) / 100);
 
 /**
