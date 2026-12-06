@@ -385,6 +385,8 @@
   "batch.tagsHint": "Ersetzt die Schlagwörter der ausgewählten Bücher. Schlagwörter mit Kommas trennen.",
   "book.about": "Über dieses Buch",
   "book.continueReading": "Weiter",
+  "book.startReading": "Beginnen",
+  "book.readAgain": "Erneut lesen",
   "book.markRead": "Als gelesen markieren",
   "book.markUnread": "Als ungelesen markieren",
   "book.markAbandoned": "Als abgebrochen markieren",

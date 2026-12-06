@@ -407,9 +407,13 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
   // A book abandoned goes on from where it was left, if it was opened here.
   const resumable = book.reading?.fraction != null
     && (state === 'abandoned' ? book.reading.lastReadAt > 0 : !finished || isReread(book));
-  const readLabel = t(resumable ? 'book.continueReading' : 'reader.read');
   // A book read to its end, and not opened again since, is read again from its start.
   const again = finished && !resumable;
+  // Start reading, Continue reading or Read again in the strip at the bottom on a computer; in the bar of a phone,
+  // where five labels share the width, one or two words: Start, Continue (as on the library's bar) or Read again.
+  const way = resumable ? 'continue' : again ? 'again' : 'start';
+  const readKey = { start: 'nav.startReading', continue: 'nav.continueReading', again: 'nav.readAgain' }[way];
+  const barReadKey = { start: 'book.startReading', continue: 'book.continueReading', again: 'book.readAgain' }[way];
   const readHref = `index.php?read=${encodeURIComponent(book.id)}${again ? '&start=1' : ''}`;
   keys.current.readHref = readHref;
   const exportLabel = busy === 'download' ? t('book.preparing') : t('book.export');
@@ -419,14 +423,13 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
   // The bottom bar, between Library and the account: Kindle, Read and Share.
   const barActions = [
     { icon: 'mail', label: t('kindle.button'), onClick: sendKindle, disabled: working },
-    { icon: 'read', label: readLabel, href: readHref, primary: true, cover: coverUrl(book.id, book.cover), progress },
+    { icon: 'read', label: t(barReadKey), href: readHref, primary: true, cover: coverUrl(book.id, book.cover), progress },
     { icon: 'share', label: t('share.button'), onClick: share, disabled: working },
   ];
-  // On a computer the book stands in the middle of the strip at the bottom, where the book being read is
-  // on the other screens: Start reading, Continue reading or, a book read, Read again.
+  // On a computer the book stands in the middle of the strip at the bottom, where the book being read is on the other screens.
   const stripBook = {
     id: book.id, title: book.title, cover: coverUrl(book.id, book.cover), shape: coverShape(book.cover), fraction: progress, href: readHref,
-    label: resumable ? 'nav.continueReading' : again ? 'nav.readAgain' : 'nav.startReading',
+    label: readKey,
   };
 
   // On a computer the rest are icons after Library: read or not, then sending it out, from Kindle to the file itself.
