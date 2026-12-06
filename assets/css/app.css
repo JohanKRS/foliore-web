@@ -2515,8 +2515,8 @@ html:has(.sheet-layer) {
 
   /*
    * The header's buttons have no background (only the account's pill has one):
-   * the pointer makes Library or an icon darker (a text action, as when books
-   * are chosen, bold), and the page's own place is in the accent color.
+   * the pointer only makes Library, an icon or a text action darker, and the
+   * page's own place is in the accent color.
    */
   .app-tab,
   .chrome-text-button {
@@ -2550,31 +2550,53 @@ html:has(.sheet-layer) {
     color: var(--accent);
   }
 
+  /*
+   * What to do with the books chosen: in the bottom bar's shape, the icon over
+   * a small name, and only its color changes.
+   */
   .chrome-text-button {
-    color: var(--accent);
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    min-width: 64px;
+    height: 50px;
+    min-height: 0;
+    padding: 0 6px;
+    font-size: 11px;
+    line-height: 14px;
+    transition: color 120ms ease;
+  }
+
+  .chrome-text-button .icon {
+    width: 21px;
+    height: 21px;
   }
 
   .chrome-text-button:hover:not(:disabled) {
-    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .chrome-text-button.danger:hover:not(:disabled) {
+    color: var(--danger);
   }
 
   .chrome-text-button:disabled {
-    color: var(--muted);
+    color: color-mix(in srgb, var(--nav-muted) 45%, transparent);
     cursor: default;
   }
 
-  /* The bold width is kept from the start, so the hover does not move anything. */
+  /* A label whose other words (Read, Abandoned, Unread) keep their room, so that changing it moves nothing. */
   .steady-label {
-    display: inline-flex;
-    flex-direction: column;
+    display: inline-grid;
+    justify-items: center;
   }
 
-  .steady-label::after {
-    content: attr(data-label);
-    height: 0;
-    overflow: hidden;
+  .steady-label > * {
+    grid-area: 1 / 1;
+  }
+
+  .steady-label > [aria-hidden] {
     visibility: hidden;
-    font-weight: 700;
     user-select: none;
     pointer-events: none;
   }
@@ -2820,8 +2842,7 @@ html:has(.sheet-layer) {
     margin-right: 14px;
   }
 
-  .app-tab,
-  .chrome-text-button {
+  .app-tab {
     padding: 0 8px;
   }
 
@@ -5313,6 +5334,7 @@ html:has(.dialog[open]) {
   }
 
   .top-chrome.wide .selection-title {
+    flex: none;
     padding-left: 10px;
     border-left: 0;
     font-size: 26px;
@@ -5320,16 +5342,39 @@ html:has(.dialog[open]) {
     line-height: 32px;
   }
 
+  /*
+   * The tip is whole or not there: where it does not fit beside the actions,
+   * it wraps under the empty first item, onto the line that is not shown.
+   */
   .selection-hint {
-    flex: 0 1 auto;
+    display: flex;
+    flex: 1 1 0;
+    flex-wrap: wrap;
     min-width: 0;
+    height: 20px;
     margin: 2px 0 0 20px;
+    padding-right: 24px;
     overflow: hidden;
     color: var(--muted);
     font-size: 13px;
-    text-overflow: ellipsis;
+    line-height: 20px;
     white-space: nowrap;
     animation: selection-fade 260ms var(--fast-out-slow-in) 120ms both;
+  }
+
+  .selection-hint::before {
+    content: '';
+    flex: none;
+    width: 1px;
+    height: 20px;
+  }
+
+  .selection-hint > span {
+    flex: none;
+  }
+
+  .selection-hint + .chrome-spacer {
+    display: none;
   }
 
   .selection-actions {
@@ -5337,6 +5382,7 @@ html:has(.dialog[open]) {
     flex: none;
     align-items: center;
     gap: 2px;
+    margin-right: -6px;
   }
 
   .selection-actions .chrome-text-button {
@@ -5358,32 +5404,12 @@ html:has(.dialog[open]) {
   .selection-actions .chrome-text-button:nth-child(n + 5) {
     animation-delay: 140ms;
   }
-
-  .chrome-text-button.danger:not(:disabled),
-  .chrome-text-button.danger:hover:not(:disabled) {
-    color: var(--danger);
-  }
 }
 
-/* A narrow window has no room for the tip, and a narrower one keeps only the actions' icons. */
-@media (max-width: 1480px) {
-  .selection-hint {
-    display: none;
-  }
-}
-
+/* A narrow window has no tip. */
 @media (max-width: 1120px) {
-  .selection-actions .chrome-text-button {
-    padding: 0 10px;
-  }
-
-  .selection-actions .steady-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+  .selection-hint {
+    visibility: hidden;
   }
 }
 

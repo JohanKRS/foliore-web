@@ -88,7 +88,10 @@ export function Ornament({ className = '' }) {
  * action mode does: a button to stop, how many are chosen and "select all";
  * on a computer the selection's actions too (on a phone they are in the
  * bottom bar). selection: { title, hint, closeLabel, onClose, all, actions },
- * all and each action being { icon, label, onClick, disabled, pressed, danger }.
+ * all and each action being { icon, label, onClick, disabled, pressed, danger },
+ * and on a computer key (kept while its icon changes), short (the word shown,
+ * label then being its tip) and labels (every word it can show, to keep the
+ * room of the widest).
  *
  * On a phone a search takes the header over the same way: a button to close it
  * and the field where the title was. search: { query, label, placeholder,
@@ -206,12 +209,13 @@ function WideChrome({ page, title, actions, lead = null, children, onLeave, sele
         <div class="top-chrome-row selection-row" key="selection">
           <${ChromeButton} icon="close" label=${selection.closeLabel} onClick=${selection.onClose} />
           <h1 class="chrome-page-title selection-title" role="status">${selection.title}</h1>
-          ${selection.hint && html`<p class="selection-hint">${selection.hint}</p>`}
+          ${selection.hint && html`<p class="selection-hint"><span>${selection.hint}</span></p>`}
           <span class="chrome-spacer"></span>
           <div class="selection-actions" role="toolbar" aria-label=${selection.label}>
             ${[selection.all, ...selection.actions].map((action) => html`
-              <${ChromeTextButton} key=${action.icon} icon=${action.icon} label=${action.label} disabled=${action.disabled}
-                danger=${action.danger} onClick=${action.onClick} />`)}
+              <${ChromeTextButton} key=${action.key || action.icon} icon=${action.icon} label=${action.short || action.label}
+                title=${action.short && action.short !== action.label ? action.label : undefined} labels=${action.labels}
+                disabled=${action.disabled} danger=${action.danger} onClick=${action.onClick} />`)}
           </div>
         </div>
         ${children}
@@ -363,21 +367,32 @@ function AccountMenu({ chrome, page, onLeave }) {
     </div>`;
 }
 
-/** A label that keeps its width when the hover makes it bold. */
-function SteadyLabel({ text }) {
-  return html`<span class="steady-label" data-label=${text}>${text}</span>`;
+/**
+ * A label that keeps the room of the widest of its other words (labels), so
+ * that changing it (Read, Abandoned, Unread) moves nothing beside it.
+ */
+function SteadyLabel({ text, labels = null }) {
+  const others = (labels || []).filter((label) => label !== text);
+  if (!others.length) return html`<span class="steady-label">${text}</span>`;
+  return html`
+    <span class="steady-label">
+      <span>${text}</span>
+      ${others.map((label) => html`<span key=${label} aria-hidden="true">${label}</span>`)}
+    </span>`;
 }
 
 /**
- * The wide header's text action, with no background: a link (href), a submit
- * button for a form (form) or a button (onClick). The hover makes it bold.
+ * The wide header's text action, with no background, an icon over its name as
+ * in the bottom bar: a link (href), a submit button for a form (form) or a
+ * button (onClick). The pointer only darkens it. labels: every word it can
+ * show, so that it keeps the widest one's room.
  */
-export function ChromeTextButton({ icon, label, href, form, onClick, disabled = false, danger = false }) {
-  const inside = html`<span class=${`icon icon-${icon}`} aria-hidden="true"></span><${SteadyLabel} text=${label} />`;
-  if (href) return html`<a class="chrome-text-button" href=${href}>${inside}</a>`;
+export function ChromeTextButton({ icon, label, labels = null, title, href, form, onClick, disabled = false, danger = false }) {
+  const inside = html`<span class=${`icon icon-${icon}`} aria-hidden="true"></span><${SteadyLabel} text=${label} labels=${labels} />`;
+  if (href) return html`<a class="chrome-text-button" href=${href} title=${title}>${inside}</a>`;
   return html`
     <button type=${form ? 'submit' : 'button'} form=${form} class=${`chrome-text-button ${danger ? 'danger' : ''}`}
-      disabled=${disabled} onClick=${onClick}>${inside}</button>`;
+      title=${title} disabled=${disabled} onClick=${onClick}>${inside}</button>`;
 }
 
 /** One of the header's icon buttons (40 px, a 21 px icon), named for screen readers. */
@@ -416,9 +431,9 @@ function barAction(action, index) {
     <span class="nav-icon">${mark}</span>
     <span class="nav-label">${action.short || action.label}</span>`;
   const label = action.short || action.title ? action.title || action.label : undefined;
-  if (action.href) return html`<a key=${action.icon} class=${className} href=${action.href} aria-label=${label}>${inside}</a>`;
+  if (action.href) return html`<a key=${action.key || action.icon} class=${className} href=${action.href} aria-label=${label}>${inside}</a>`;
   return html`
-    <button key=${action.icon} type=${action.form ? 'submit' : 'button'} form=${action.form} class=${className}
+    <button key=${action.key || action.icon} type=${action.form ? 'submit' : 'button'} form=${action.form} class=${className}
       aria-label=${label} disabled=${action.disabled} onClick=${action.onClick}>${inside}</button>`;
 }
 

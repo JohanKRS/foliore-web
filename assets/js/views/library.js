@@ -1015,7 +1015,9 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
   // A series' covers or a batch opened again from the AI's list: its own dialog, on the books still here.
   const [reopened, setReopened] = useState(null);
   const [notice, setNotice] = useState(null);
-  const [marking, setMarking] = useState(false);
+  // Marks from the selection's button, sent one after the other (see finishSelected).
+  const marks = useRef(Promise.resolve());
+  const markTurn = useRef(0);
   const [kindle, setKindle] = useState(null);
   // The books being shared (see share.js), from the tap on Share until its menu or dialog closes.
   const [sharing, setSharing] = useState(null);
@@ -1440,19 +1442,36 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
    * place go: they open from the start). The choosing goes on, so that they can
    * be marked again.
    */
-  async function finishSelected(status) {
+  function finishSelected(status) {
     setNotice(null);
-    setMarking(true);
+    const ids = selectedIds;
     const shown = new Set(visible.map((book) => book.id));
-    setHeld((current) => new Set([...(current || []), ...selectedIds.filter((id) => shown.has(id))]));
-    try {
-      await markReading(selectedIds, status);
-      await onReload();
-    } catch (failure) {
-      setNotice({ tone: 'danger', text: errorText(failure) });
-    } finally {
-      setMarking(false);
-    }
+    setHeld((current) => new Set([...(current || []), ...ids.filter((id) => shown.has(id))]));
+    // The books and the button show the new mark at once; the server's turns follow one another, and the last one reloads.
+    setMarked((current) => {
+      const next = new Map(current);
+      for (const id of ids) next.set(id, status);
+      return next;
+    });
+    const turn = ++markTurn.current;
+    marks.current = marks.current.then(async () => {
+      try {
+        await markReading(ids, status);
+      } catch (failure) {
+        setNotice({ tone: 'danger', text: errorText(failure) });
+      }
+      if (turn !== markTurn.current) return;
+      try {
+        await onReload();
+      } catch {
+        // The library keeps what it had; the next reload brings the marks.
+      }
+      setMarked((current) => {
+        const next = new Map(current);
+        for (const id of ids) next.delete(id);
+        return next;
+      });
+    });
   }
 
   /** Shares the selection: the phone's share menu, or a link to copy (see share.js). The choosing ends. */
@@ -1526,10 +1545,10 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
 
   // While books are being chosen the header counts them and the bars hold what to do with them (see TopChrome).
   const none = selected.size === 0;
-  const working = Boolean(kindle && kindle.progress) || Boolean(sharing) || marking;
+  const working = Boolean(kindle && kindle.progress) || Boolean(sharing);
   // Read; Abandoned when every book chosen is read already; Not read when every one is abandoned: the mark's turns.
   const byId = useMemo(() => new Map((books || []).map((book) => [book.id, book])), [books]);
-  const states = new Set(selectedIds.map((id) => readState(byId.get(id))));
+  const states = new Set(selectedIds.map((id) => (marked.has(id) ? marked.get(id) : readState(byId.get(id)))));
   const nextState = !none && states.size === 1 ? NEXT_READ_STATE[[...states][0]] : 'read';
   const nextAction = {
     read: { icon: 'done-outline', label: 'book.finished' },
@@ -1543,7 +1562,8 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
     closeLabel: t('library.cancelBatch'),
     onClose: endBatch,
     all: {
-      icon: 'select-all', label: t(allShownSelected ? 'batch.clearSelection' : 'batch.selectVisible'),
+      key: 'all', icon: 'select-all', label: t(allShownSelected ? 'batch.clearSelection' : 'batch.selectVisible'),
+      labels: [t('batch.selectVisible'), t('batch.clearSelection')],
       pressed: allShownSelected, disabled: !visible.length, onClick: selectVisible,
     },
     actions: [
@@ -1551,7 +1571,8 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
       { icon: 'mail', label: t('kindle.button'), disabled: none || working, onClick: sendSelected },
       { icon: 'share', label: t('share.button'), disabled: none || working, onClick: shareSelected },
       {
-        icon: nextAction.icon, label: t(nextAction.label),
+        key: 'reading', icon: nextAction.icon, label: t(nextAction.label),
+        labels: ['book.finished', 'book.abandoned', 'book.unfinished'].map((key) => t(key)),
         disabled: none || working, onClick: () => finishSelected(nextState),
       },
       { icon: 'delete', label: t('action.delete'), danger: true, disabled: none || working, onClick: trashSelected },
