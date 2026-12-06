@@ -7,6 +7,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 ### Changed
 
 - **Library in the bottom bar and in the header has the same weight as the other names.** The screen that is open is now marked by the accent color alone, so "Library" (or the account, on its own screens) no longer turns bold on a phone, on a tablet held upright or in the computer's header. The pointer still makes a name in the header bold.
+- **The figures at the top of the statistics are centred.** Each number and its words now stand in the middle of their block, and the blocks fill the row evenly, so the row is centred on the page: on a computer, a tablet and a phone.
 
 ### Fixed
 

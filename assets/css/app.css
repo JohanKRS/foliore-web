@@ -12647,17 +12647,19 @@ a.tile.away .tile-text {
   margin: 4px 0 0;
 }
 
+/* Each number and its words centred in its block; the blocks fill the width, so the row is centred on the page. */
 .stats-figure {
   grid-column: span 2;
   display: flex;
   flex-direction: column-reverse;
   justify-content: flex-end;
-  padding: 2px 14px;
+  align-items: center;
+  padding: 2px 8px;
   border-left: 1px solid var(--line);
+  text-align: center;
 }
 
 .stats-figure:nth-child(3n + 1) {
-  padding-left: 0;
   border-left: 0;
 }
 
@@ -13829,18 +13831,17 @@ a.stats-person:hover strong {
     grid-column: auto;
     flex-direction: column-reverse;
     justify-content: flex-end;
-    align-items: stretch;
+    align-items: center;
     gap: 0;
   }
 
   .stats-figure,
   .stats-figure:nth-child(3n + 1) {
-    padding: 2px 22px;
+    padding: 2px 12px;
     border-left: 1px solid var(--line);
   }
 
   .stats-figure:first-child {
-    padding-left: 0;
     border-left: 0;
   }
 
