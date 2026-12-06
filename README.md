@@ -199,8 +199,6 @@ Foliore can keep a library for everyone at home. The installer makes the first a
 
 Administrators can also rename accounts, make them administrators or users, reset a forgotten password and delete an account with its library. In **Settings → Profile**, each person can choose a photo for their account, shown in the menu and in the bar at the bottom in place of their initial. Signing in takes the user name and the password. The details are in [docs/accounts.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/accounts.md).
 
-Updating from 0.1.0 turns its password into the administrator **admin**, with the same password, library and signed-in browsers.
-
 ### Forgot the password
 
 If there are other accounts, ask an administrator to reset it in **Settings → Accounts**. At the next sign-in you choose a new password and type your **recovery key** to keep your books, or start over with an empty library on this server.
@@ -550,8 +548,6 @@ Cada parte com mais detalhes. O [guia no site](https://foliore.johankrs.com/guid
 O Foliore pode guardar uma biblioteca para cada pessoa da casa. O instalador cria a primeira conta, de administrador. Em **Configurações → Contas**, um administrador pode criar contas para outras pessoas, cada uma com a própria biblioteca, Kindle e IA. Uma conta nova começa com uma senha provisória; no primeiro acesso a pessoa escolhe a própria senha, que tranca os livros dela e gera a chave de recuperação dela, então nem os administradores conseguem abrir os livros dos outros.
 
 Os administradores também podem renomear contas, tornar administrador ou usuário, redefinir uma senha esquecida e excluir uma conta com a biblioteca dela. Em **Configurações → Perfil**, cada pessoa pode escolher uma foto para a conta, que aparece no menu e na barra de baixo no lugar da inicial. Para entrar, digite o usuário e a senha. Os detalhes estão em [docs/accounts.md](https://github.com/JohanKRS/foliore-web/blob/main/docs/accounts.md).
-
-Ao atualizar da 0.1.0, a senha dela vira o administrador **admin**, com a mesma senha, a mesma biblioteca e os mesmos navegadores conectados.
 
 #### Esqueci a senha
 
