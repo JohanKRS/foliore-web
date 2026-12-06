@@ -8,6 +8,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 - **Library in the bottom bar and in the header has the same weight as the other names.** The screen that is open is now marked by the accent color alone, so "Library" (or the account, on its own screens) no longer turns bold on a phone, on a tablet held upright or in the computer's header. The pointer still makes a name in the header bold.
 - **The figures at the top of the statistics are centred.** Each number and its words now stand in the middle of their block, and the blocks fill the row evenly, so the row is centred on the page: on a computer, a tablet and a phone.
+- **The small diamond under the header is filled with the header's glass.** The diamond in the middle of the header's lower edge hangs halfway below it, and the books scrolling under that half showed through it as through a hole. The header's frosted glass now goes on around it, so the whole diamond is the same surface as the header, in the light and dark themes, on phones, tablets and computers. While books are being chosen or searched on a phone, the header still ends in a plain line.
 
 ### Fixed
 
