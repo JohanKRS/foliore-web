@@ -5393,7 +5393,8 @@ a.tile.away .tile-text {
     transition: opacity 120ms var(--fast-out-slow-in), background-color 120ms var(--fast-out-slow-in);
   }
 
-  .book-grid:not(.selecting) .tile:hover .tile-check,
+  /* The whole book, not only its link: the rating stars beside the link keep the mouse on the book. */
+  .book-grid:not(.selecting) .tile-item:hover .tile-check,
   .book-grid:not(.selecting) .tile:focus-visible .tile-check {
     opacity: 0.85;
   }
@@ -5495,7 +5496,7 @@ a.tile.away .tile-text {
   transition: opacity 120ms var(--fast-out-slow-in), color 120ms var(--fast-out-slow-in), transform 120ms var(--fast-out-slow-in);
 }
 
-.book-grid:not(.selecting) .tile:hover .tile-done.unread {
+.book-grid:not(.selecting) .tile-item:hover .tile-done.unread {
   opacity: 0.7;
 }
 
