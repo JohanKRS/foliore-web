@@ -12503,6 +12503,9 @@ a.tile.away .tile-text {
 .conv-text {
   min-width: 0;
   display: grid;
+  /* A column no wider than the row: the title clips sideways (overflow: clip), which, unlike hidden, leaves it
+     as wide as its whole line, and a long one made the page wider than a phone, the bars sliding with the scroll. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
 }
 

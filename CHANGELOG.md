@@ -11,6 +11,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 ### Fixed
 
 - **On a computer, the marker and the ✓ of a book stay while the mouse is on its stars.** With Show › Rating, moving the mouse onto the stars at the foot of a cover hid the round marker at its top and the hollow ✓ after its title, as if the mouse had left the book. Everything that can be clicked on a book now shows for as long as the mouse is anywhere on it.
+- **On a phone, the header and the bottom bar of Conversations stay put again.** Since 0.25.0, a conversation with a long title (a question to the library, a series with a long name) made the page wider than the screen: the browser let it slide sideways, and the header and the bottom bar slid in and out with the scroll. A long title now ends in "…" before the time, as it did.
 
 ## [0.31.0] - 2026-12-05
 
