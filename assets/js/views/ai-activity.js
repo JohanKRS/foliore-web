@@ -239,6 +239,22 @@ export function openFrom(conversation, onLeave) {
 // own box: the sheet is drawn by AiSheet, beside the bottom bar, and the ✦ asks it to open.
 const sheetOpeners = new Set();
 const openSheet = () => sheetOpeners.forEach((open) => open(true));
+// Whether that sheet is open, for the ✦ to take its color meanwhile.
+const sheetWatchers = new Set();
+let sheetShown = false;
+function showSheet(shown) {
+  sheetShown = shown;
+  sheetWatchers.forEach((watch) => watch(shown));
+}
+function useSheetShown() {
+  const [shown, setShown] = useState(sheetShown);
+  useEffect(() => {
+    sheetWatchers.add(setShown);
+    setShown(sheetShown);
+    return () => sheetWatchers.delete(setShown);
+  }, []);
+  return shown;
+}
 
 /**
  * The header's ✦: a ring while the AI works, a dot when something came that
@@ -256,12 +272,15 @@ export function AiActivity({ books, onLeave, sheet = false }) {
   // On an upright tablet, touched: the tap outside only closes the list, and Back closes it too.
   const touch = !useMedia(WIDE);
   const close = usePopover(open && !sheet, setOpen, root, touch);
+  const sheetOpen = useSheetShown();
 
   // With an API key it is always there: the conversation about the library starts from it.
   if (!ai?.hasApiKey) return null;
   const working = list.filter((one) => one.status === 'working');
   const fresh = list.some((one) => one.status !== 'working' && isNew(one));
   const label = working.length ? t('conversations.activityWorking', { count: working.length }) : t('conversations.activity');
+  // Brass only while in use: its list or sheet open, or the AI at work; otherwise in the header's other icons' color.
+  const inUse = (sheet ? sheetOpen : open) || working.length > 0;
 
   /** Closes the list (taking its entry out of the history), then does then() once that is done. */
   function closeThen(then) {
@@ -283,7 +302,7 @@ export function AiActivity({ books, onLeave, sheet = false }) {
 
   return html`
     <div class="ai-activity-menu" ref=${root}>
-      <button type="button" class=${`ai-activity ${open ? 'open' : ''}`} aria-haspopup="dialog" aria-expanded=${sheet ? undefined : open}
+      <button type="button" class=${`ai-activity ${open ? 'open' : ''} ${inUse ? 'in-use' : ''}`} aria-haspopup="dialog" aria-expanded=${sheet ? undefined : open}
         aria-label=${label} title=${label} onClick=${() => (sheet ? openSheet() : open ? close() : setOpen(true))}>
         ${working.length > 0 && html`<${Ring} fraction=${fractionOfAll(working)} />`}
         <span class="icon icon-auto-awesome" aria-hidden="true"></span>
@@ -309,6 +328,10 @@ export function AiSheet({ books, onLeave }) {
     sheetOpeners.add(setOpen);
     return () => sheetOpeners.delete(setOpen);
   }, []);
+  useEffect(() => {
+    showSheet(open);
+    return () => { if (open) showSheet(false); };
+  }, [open]);
   if (!open) return null;
   return html`
     <${WorkSheet} conversations=${shownFirst(list || [], 4)} byId=${byId} onClose=${() => setOpen(false)}
