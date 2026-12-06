@@ -4,6 +4,11 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Changed
+
+- **The header moves with the page between the library and a book.** On a computer, going from the library to a book's page, Library jumped aside to make room for the book's actions, and showed twice for a moment as one header faded into the other. Library now slides to its new place with the page, the library's actions fade out and the book's pop in beside the ✦ one after the other, the ✦ and the account staying where they are; the same the other way back.
+- **Library no longer turns bold under the pointer.** In the header on a computer it now only darkens, as the icons beside it do.
+
 ### Fixed
 
 - **Tips in Statistics stay wide enough near the right side of the page.** On a computer, the tip of a book near the right end of Year of publication (and of the other charts) shrank to the room left there, so a title and its author ran one word to a line. A tip is now as wide as its words, up to its usual width, and moves left to stay in view.
