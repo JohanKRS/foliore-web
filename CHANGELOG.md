@@ -2,6 +2,12 @@
 
 All notable changes to Foliore Web are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- **Read again starts a book read to its end from the beginning.** On the page of a book already read, Read again (and Read on a phone, the cover and Enter) opened it where it was left, at its last page; it now opens at its start. From then on the book shows Continue reading with how far the new reading went.
+
 ## [0.34.0] - 2026-12-06
 
 ### Changed
