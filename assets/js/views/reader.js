@@ -102,6 +102,14 @@ function wholeBook({ publication, nav, locator }) {
   return Math.min(1, Math.max(0, (nav.section + (locator?.progression || 0)) / sections.length));
 }
 const offlineError = (error) => error instanceof ApiError && error.status === 0;
+/** How far into the book a place is, as the footer counts it; null for a place not in it. */
+function along(publication, locator) {
+  const section = publication.sectionIndex(locator?.href);
+  return section < 0 ? null : Math.min(1, Math.max(0, (section + (locator.progression || 0)) / publication.sections.length));
+}
+const percentOf = (fraction) => Math.floor(fraction * 100);
+// The kinds of device the server names for a place (GET reading's position.from).
+const FROM = new Set(['phone', 'tablet', 'computer', 'kindle']);
 
 let tokens = 0;
 const navigation = (section, locator, fragment = null, user = false) => ({ section, locator, fragment, user, token: (tokens += 1) });
@@ -150,6 +158,8 @@ export function ReaderView({ id, account: who }) {
   const [bars, setBars] = useState({ top: 0, bottom: 0 });
   // Moved to where another browser left the book: where this one was, to go back.
   const [moved, setMoved] = useState(null);
+  // A place read elsewhere that is behind this one: asked about, until answered.
+  const [asking, setAsking] = useState(null);
   const ai = useAiStatus();
   const beside = useChatBeside();
   // "?" lists the keyboard shortcuts; readerKey passes it on, also from the book's frame.
@@ -245,9 +255,21 @@ export function ReaderView({ id, account: who }) {
         opened = opening;
         // The server's place, the latest from any browser, unless this one read further offline.
         const server = saved?.position;
-        const stored = placeToOpen(placeHere(account, id), server);
+        const left = placeHere(account, id);
+        let stored = placeToOpen(left, server);
+        let ask = null;
+        // The server's place is behind the one left here: the book opens here and asks.
+        if (server?.locator && stored === server.locator && left?.locator && !samePlace(left.locator, server.locator)) {
+          const there = along(opening, server.locator);
+          const mine = along(opening, left.locator);
+          if (there !== null && mine !== null && percentOf(there) < percentOf(mine)) {
+            stored = left.locator;
+            ask = { from: server.from, section: opening.sectionIndex(server.locator.href), locator: server.locator, percent: percentOf(there) };
+          }
+        }
         known.current = { clock: server?.clock || 0, sent: stored, asked: Date.now() };
         setMoved(null);
+        setAsking(ask);
         const section = Math.max(0, opening.sectionIndex(stored?.href));
         const start = stored && stored.href === opening.sections[section].href ? stored : startOf(opening.sections[section].href);
         furthest.current = null;
@@ -413,6 +435,7 @@ export function ReaderView({ id, account: who }) {
    * meanwhile (a phone, another computer). The server keeps the latest place
    * saved anywhere; when it is newer than any this reader saw and is not this
    * reader's own, the book moves there, with a way back for a few seconds.
+   * A place behind this page is asked about instead: stay here or go there.
    */
   async function catchUp() {
     const { publication: opened, nav: current, locator: here } = latest.current;
@@ -434,10 +457,44 @@ export function ReaderView({ id, account: who }) {
     if (samePlace(server.locator, known.current.sent) || pending.current.locator || latest.current.nav !== current) return;
     const section = opened.sectionIndex(server.locator.href);
     if (section < 0) return;
+    // Behind this page (read further here before it came): asked, unless both show the same percent.
+    const there = along(opened, server.locator);
+    const mine = wholeBook(latest.current);
+    if (mine !== null && section + (server.locator.progression || 0) < current.section + ((here || current.locator)?.progression || 0)) {
+      if (percentOf(there) < percentOf(mine)) {
+        setMoved(null);
+        setAsking({ from: server.from, section, locator: server.locator, percent: percentOf(there) });
+      } else {
+        keepHere();
+      }
+      return;
+    }
+    setAsking(null);
     known.current.sent = server.locator;
     setMoved({ section: current.section, locator: here || current.locator });
     setLocator(server.locator);
     setNav(navigation(section, server.locator));
+  }
+
+  /** This page stays: sent now as the newest place, ahead of the one read elsewhere. */
+  function keepHere() {
+    setAsking(null);
+    const here = latest.current.locator;
+    if (!here) return;
+    clearTimeout(pending.current.timer);
+    pending.current.locator = here;
+    pending.current.fraction = wholeBook(latest.current);
+    sendPlace();
+  }
+
+  /** To the place read elsewhere, which the server already has. */
+  function goThere() {
+    const there = asking;
+    setAsking(null);
+    if (!there) return;
+    known.current.sent = there.locator;
+    setLocator(there.locator);
+    setNav(navigation(there.section, there.locator));
   }
 
   /** Back to where this reader was before it moved to the other browser's place. */
@@ -551,33 +608,37 @@ export function ReaderView({ id, account: who }) {
       readTime.current.moved = Date.now();
     }
     clearTimeout(pending.current.timer);
-    pending.current.timer = setTimeout(() => {
-      const { locator: last, fraction } = pending.current;
-      pending.current.locator = null;
-      pending.current.fraction = null;
-      if (!last && fraction === null) return;
-      const seconds = takeReadTime();
-      if (navigator.onLine === false) {
+    pending.current.timer = setTimeout(sendPlace, SAVE_DELAY_MS);
+  }
+
+  /** Sends the place waiting (and the time read), or keeps it in this browser without a connection. */
+  function sendPlace() {
+    const { locator: last, fraction } = pending.current;
+    pending.current.locator = null;
+    pending.current.fraction = null;
+    if (!last && fraction === null) return;
+    const seconds = takeReadTime();
+    if (navigator.onLine === false) {
+      rememberPlace(account, id, { locator: last, fraction, seconds }, true);
+      return;
+    }
+    rememberPlace(account, id, { locator: last, fraction }, false);
+    if (last) known.current.sent = last;
+    api('reading/position', { id, ...(last && { locator: last }), ...(fraction !== null && { fraction }), ...(seconds && { seconds }) }).then((result) => {
+      setOffline(false);
+      // The clock of this place; a send without one answers with another browser's newer place, still to catch up with.
+      if (last && typeof result?.clock === 'number') known.current.clock = Math.max(known.current.clock, result.clock);
+    }, (error) => {
+      if (offlineError(error)) {
+        // The connection went: the place waits in this browser.
         rememberPlace(account, id, { locator: last, fraction, seconds }, true);
+        setOffline(true);
         return;
       }
-      rememberPlace(account, id, { locator: last, fraction }, false);
-      if (last) known.current.sent = last;
-      api('reading/position', { id, ...(last && { locator: last }), ...(fraction !== null && { fraction }), ...(seconds && { seconds }) }).then((result) => {
-        setOffline(false);
-        if (typeof result?.clock === 'number') known.current.clock = Math.max(known.current.clock, result.clock);
-      }, (error) => {
-        if (offlineError(error)) {
-          // The connection went: the place waits in this browser.
-          rememberPlace(account, id, { locator: last, fraction, seconds }, true);
-          setOffline(true);
-          return;
-        }
-        pending.current.locator ??= last;
-        pending.current.fraction ??= fraction;
-        readTime.current.ms += seconds * 1000;
-      });
-    }, SAVE_DELAY_MS);
+      pending.current.locator ??= last;
+      pending.current.fraction ??= fraction;
+      readTime.current.ms += seconds * 1000;
+    });
   }
 
   function go(section, target = null, fragment = null) {
@@ -769,7 +830,16 @@ export function ReaderView({ id, account: who }) {
           </div>`}
       </footer>
 
-      ${moved && html`
+      ${asking && html`
+        <${Snackbar}>
+          <p>${t(`reader.elsewhere.${FROM.has(asking.from) ? asking.from : 'other'}`, { percent: t('reader.percent', { percent: asking.percent }) })}</p>
+          <div class="snackbar-actions">
+            <button type="button" class="button small" onClick=${keepHere}>${t('reader.stayAt', { percent: t('reader.percent', { percent: overall }) })}</button>
+            <button type="button" class="button small" onClick=${goThere}>${t('reader.goTo', { percent: t('reader.percent', { percent: asking.percent }) })}</button>
+          </div>
+        <//>`}
+
+      ${moved && !asking && html`
         <${Snackbar} onClose=${() => setMoved(null)}>
           <p>${t('reader.movedHere')}</p>
           <div class="snackbar-actions">

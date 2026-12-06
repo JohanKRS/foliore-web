@@ -153,6 +153,8 @@ final class DevicesTest extends TestCase
         $this->assertSame(200, $again->status);
         $book = array_column(self::body($again)['books'], null, 'id')[$first];
         $this->assertSame([$locator, 0.25], [$book['position']['locator'], $book['reading']['fraction']]);
+        // Named as a Kindle's, for a reader elsewhere that asks before going back to it.
+        $this->assertSame('kindle', $book['position']['from']);
         $this->assertSame(4, self::body($this->device($app, $token, 'POST', 'books/rating', ['ids' => [$first], 'rating' => 4]))['ratings'][$first]);
 
         // The file is the prepared EPUB, with its version as ETag.
