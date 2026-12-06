@@ -8,6 +8,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 - **The figures at the top of the statistics are centred.** Each number and its words now stand in the middle of their block, and the blocks fill the row evenly, so the row is centred on the page: on a computer, a tablet and a phone.
 
+### Fixed
+
+- **On a computer, the marker and the ✓ of a book stay while the mouse is on its stars.** With Show › Rating, moving the mouse onto the stars at the foot of a cover hid the round marker at its top and the hollow ✓ after its title, as if the mouse had left the book. Everything that can be clicked on a book now shows for as long as the mouse is anywhere on it.
+
 ## [0.31.0] - 2026-12-05
 
 ### Added
