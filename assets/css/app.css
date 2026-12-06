@@ -2647,6 +2647,32 @@ html:has(.sheet-layer) {
     backdrop-filter: blur(24px) saturate(1.1);
     -webkit-backdrop-filter: blur(24px) saturate(1.1);
   }
+
+  /*
+   * Once the old screen's picture is taken (data-sliding, from transition.js),
+   * the strip with a book takes its rise inside its own box: the strip grows
+   * upwards by the rise, its content stays where it was, and the strip is cut
+   * to the glass's outline as its ::before is. Its picture then has nothing
+   * outside its box, which some browsers drew out of place (the book and the
+   * Continue button cut off and higher while the page slid back), and its
+   * group needs no room made for the rise (see the bars' glass at
+   * ::view-transition-group).
+   */
+  @supports (view-transition-class: none) {
+    :root[data-sliding] .footer-strip.has-medal {
+      padding-top: var(--rim-rise);
+      -webkit-mask:
+        var(--rim) 50% 0 / 54px calc(var(--rim-rise) + 1px) no-repeat,
+        linear-gradient(#000, #000) left bottom / 100% calc(100% - var(--rim-rise)) no-repeat;
+      mask:
+        var(--rim) 50% 0 / 54px calc(var(--rim-rise) + 1px) no-repeat,
+        linear-gradient(#000, #000) left bottom / 100% calc(100% - var(--rim-rise)) no-repeat;
+    }
+
+    :root[data-sliding] .footer-strip.has-medal::before {
+      inset: 0;
+    }
+  }
 }
 
 /*
@@ -3565,10 +3591,19 @@ html:has(.sheet-layer) {
   top: 20px;
 }
 
-/* The strip's rise is as high as the book's cover makes it (chrome.js puts it on the page as --strip-rim). */
+/*
+ * The strip with a book has its rise inside its box by now (data-sliding), so
+ * its group only takes the outline, as high as the book's cover makes it
+ * (chrome.js puts it on the page as --strip-rim). The group stays at the new
+ * strip's size the whole time, rather than growing from the old strip's (which
+ * has no rise) and sliding the outline up, so it keeps the blur itself instead
+ * of taking it from the old strip; the old strip fades out at the foot, where
+ * it was.
+ */
 ::view-transition-group(fl-footer.rim) {
-  margin-top: calc(-1 * var(--strip-rim-rise));
-  padding-top: var(--strip-rim-rise);
+  animation-name: none;
+  backdrop-filter: blur(24px) saturate(1.1);
+  -webkit-backdrop-filter: blur(24px) saturate(1.1);
   -webkit-mask:
     var(--strip-rim) 50% 0 / 54px calc(var(--strip-rim-rise) + 1px) no-repeat,
     linear-gradient(#000, #000) left bottom / 100% calc(100% - var(--strip-rim-rise)) no-repeat;
@@ -3577,8 +3612,9 @@ html:has(.sheet-layer) {
     linear-gradient(#000, #000) left bottom / 100% calc(100% - var(--strip-rim-rise)) no-repeat;
 }
 
-::view-transition-image-pair(fl-footer.rim) {
-  top: var(--strip-rim-rise);
+::view-transition-old(fl-footer.rim) {
+  inset-block-start: auto;
+  inset-block-end: 0;
 }
 
 /* A pixel past the header's edge, for the lower half of the ornament's hairline, which sits on that edge. */
