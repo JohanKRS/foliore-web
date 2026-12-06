@@ -802,6 +802,7 @@
   "reader.fontSerif": "Serifenschrift",
   "reader.fontSize": "Textgröße",
   "reader.fullscreen": "Vollbild",
+  "reader.exitFullscreen": "Vollbild beenden",
   "reader.justify": "Blocksatz",
   "reader.lineHeight": "Zeilenabstand",
   "reader.linkUnavailable": "Dieser Link ist im Buch nicht verfügbar.",
