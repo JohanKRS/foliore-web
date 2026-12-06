@@ -7,11 +7,13 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 ### Changed
 
 - **Library in the bottom bar and in the header has the same weight as the other names.** The screen that is open is now marked by the accent color alone, so "Library" (or the account, on its own screens) no longer turns bold on a phone, on a tablet held upright or in the computer's header. The pointer still makes a name in the header bold.
+- **The figures at the top of the statistics are centred.** Each number and its words now stand in the middle of their block, and the blocks fill the row evenly, so the row is centred on the page: on a computer, a tablet and a phone.
 - **The small diamond under the header is filled with the header's glass.** The diamond in the middle of the header's lower edge hangs halfway below it, and the books scrolling under that half showed through it as through a hole. The header's frosted glass now goes on around it, so the whole diamond is the same surface as the header, in the light and dark themes, on phones, tablets and computers. While books are being chosen or searched on a phone, the header still ends in a plain line.
 
 ### Fixed
 
 - **On a computer, the marker and the ✓ of a book stay while the mouse is on its stars.** With Show › Rating, moving the mouse onto the stars at the foot of a cover hid the round marker at its top and the hollow ✓ after its title, as if the mouse had left the book. Everything that can be clicked on a book now shows for as long as the mouse is anywhere on it.
+- **On a phone, the header and the bottom bar of Conversations stay put again.** Since 0.25.0, a conversation with a long title (a question to the library, a series with a long name) made the page wider than the screen: the browser let it slide sideways, and the header and the bottom bar slid in and out with the scroll. A long title now ends in "…" before the time, as it did.
 
 ## [0.31.0] - 2026-12-05
 
