@@ -2159,9 +2159,9 @@ button.ghost:hover {
   color: var(--ink);
 }
 
+/* The tab of the screen open is marked by its color alone: its name keeps the weight of the others. */
 .nav-item.active {
   color: var(--accent);
-  font-weight: 700;
 }
 
 /* The account in the bottom bar: its initial as the tab's icon, grey until one of its screens is open. */
@@ -2467,7 +2467,6 @@ html:has(.sheet-layer) {
 
   .app-tab.active {
     color: var(--accent);
-    font-weight: 700;
   }
 
   .chrome-text-button {
