@@ -14064,11 +14064,13 @@ a.stats-person:hover strong {
   white-space: nowrap;
 }
 
-/* The tip over what the pointer is on. */
+/* The tip over what the pointer is on. As wide as its words, up to 280 px: an absolute box near the right
+   of the page would otherwise shrink to the room left of it there, a word to a line (Tip then moves it in). */
 .stats-tip {
   position: absolute;
   z-index: 40;
-  max-width: 280px;
+  width: max-content;
+  max-width: min(280px, calc(100vw - 24px));
   padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -14111,6 +14113,7 @@ a.stats-person:hover strong {
   font-size: 15px;
   font-weight: 600;
   line-height: 1.2;
+  text-wrap: pretty;
 }
 
 .stats-tip .stars {

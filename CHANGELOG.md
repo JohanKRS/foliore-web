@@ -4,6 +4,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Fixed
+
+- **Tips in Statistics stay wide enough near the right side of the page.** On a computer, the tip of a book near the right end of Year of publication (and of the other charts) shrank to the room left there, so a title and its author ran one word to a line. A tip is now as wide as its words, up to its usual width, and moves left to stay in view.
+
 ## [0.34.3] - 2026-12-06
 
 ### Changed
