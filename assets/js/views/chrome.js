@@ -433,7 +433,7 @@ function barAction(action, index) {
  * strip with the connection, the version, the Trash and, in the middle, the
  * book being read or, on a book's page, the book itself (book: { id, title,
  * cover, shape, fraction, label }, label being Start reading's, Continue
- * reading's or Read's key; fraction null for no progress to show).
+ * reading's or Read again's key; fraction null for no progress to show).
  *
  * While books are being chosen, the bar holds what to do with them instead of
  * the tabs (selection: { label, actions }, see TopChrome). Each action is
@@ -740,7 +740,7 @@ function medalRim(height) {
  * the strip at the page's centre, with the strip's rim and hairline around it
  * as on the phone's bar, then a quiet Continue reading and how far the book
  * was read, on to the strip's right end. On a book's page, the book's own
- * Start reading, Continue reading or Read (reading.label).
+ * Start reading, Continue reading or Read again (reading.label).
  */
 function FooterContinue({ reading, onShape }) {
   const fraction = typeof reading.fraction === 'number' ? Math.min(1, Math.max(0, reading.fraction)) : null;

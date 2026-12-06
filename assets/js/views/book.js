@@ -420,10 +420,10 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     { icon: 'share', label: t('share.button'), onClick: share, disabled: working },
   ];
   // On a computer the book stands in the middle of the strip at the bottom, where the book being read is
-  // on the other screens: Start reading, Continue reading or, a book read, Read.
+  // on the other screens: Start reading, Continue reading or, a book read, Read again.
   const stripBook = {
     id: book.id, title: book.title, cover: coverUrl(book.id, book.cover), shape: coverShape(book.cover), fraction: progress,
-    label: resumable ? 'nav.continueReading' : finished ? 'reader.read' : 'nav.startReading',
+    label: resumable ? 'nav.continueReading' : finished ? 'nav.readAgain' : 'nav.startReading',
   };
 
   // On a computer the rest are icons after Library: read or not, then sending it out, from Kindle to the file itself.
