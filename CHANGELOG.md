@@ -4,8 +4,13 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Changed
+
+- **The reader asks before going back to a place read on another device.** When a phone, a tablet, another computer or the Kindle saved a place behind the page open here (read further here before it came, as on a Kindle read with its Wi-Fi off), the book no longer jumps back to it. A note at the foot says "On your phone you stopped at 42%", with Stay at 58% and Go to 42%, and stays until one is chosen; staying makes this page the newest place for every device. The same happens when the book opens. A place further on still moves the book, as before. Each place saved now records the kind of device it came from.
+
 ### Fixed
 
+- **A place saved on another device while the reader was sending its progress is no longer missed.** The reader took that place for one it had already seen and stayed where it was until the next one came.
 - **On a computer, the marker and the ✓ of a book stay while the mouse is on its stars.** With Show › Rating, moving the mouse onto the stars at the foot of a cover hid the round marker at its top and the hollow ✓ after its title, as if the mouse had left the book. Everything that can be clicked on a book now shows for as long as the mouse is anywhere on it.
 
 ## [0.31.0] - 2026-12-05

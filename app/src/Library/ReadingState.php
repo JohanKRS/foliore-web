@@ -55,6 +55,9 @@ final class ReadingState
      * @param list<JsonObject> $positions
      * @param list<JsonObject> $bookmarks
      */
+    /** The kinds of device a place can come from (Reading::from names them). */
+    public const FROM = ['phone', 'tablet', 'computer', 'kindle'];
+
     public static function of(array $positions = [], array $bookmarks = []): self
     {
         return self::read(new JsonObject(['readingState' => new JsonObject(['positions' => $positions, 'bookmarks' => $bookmarks])]));
@@ -129,13 +132,19 @@ final class ReadingState
         if ($locator === null) {
             return null;
         }
-        return new JsonObject([
+        $record = [
             'bookId' => $item->get('bookId'),
             'contentHash' => $item->get('contentHash'),
             'locator' => $locator,
             'clock' => new JsonNumber((string) $clock),
             'deviceId' => $item->get('deviceId'),
-        ]);
+        ];
+        // The kind of device it was read on, when known, for a reader that asks before going back to it.
+        $from = $item->get('from');
+        if (is_string($from) && in_array($from, self::FROM, true)) {
+            $record['from'] = $from;
+        }
+        return new JsonObject($record);
     }
 
     private static function bookmark(JsonObject $item): ?JsonObject

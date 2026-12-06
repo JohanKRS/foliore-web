@@ -281,6 +281,24 @@ final class ReadingTest extends TestCase
         ], $dates);
     }
 
+    public function testTheKindOfDeviceAPlaceComesFrom(): void
+    {
+        $agents = [
+            'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36' => 'phone',
+            'Mozilla/5.0 (Android 14; Mobile; rv:133.0) Gecko/133.0 Firefox/133.0' => 'phone',
+            'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1' => 'phone',
+            'Mozilla/5.0 (Linux; Android 14; SM-X710) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36' => 'tablet',
+            'Mozilla/5.0 (iPad; CPU OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1' => 'tablet',
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1' => 'tablet',
+            'Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0' => 'computer',
+            'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15' => 'computer',
+        ];
+        foreach ($agents as $agent => $kind) {
+            $this->assertSame($kind, Reading::from('browser', $agent), $agent);
+        }
+        $this->assertSame('kindle', Reading::from('device', 'LuaSocket'));
+    }
+
     public function testTheReaderApi(): void
     {
         [$app, $cookies, $csrf] = $this->installedWithBook();
@@ -296,6 +314,8 @@ final class ReadingTest extends TestCase
         $this->assertTrue($first['saved']);
         // The answer carries the kept position's clock, as GET reading shows it, for an open reader to compare.
         $this->assertSame(self::body($this->request($app, 'GET', 'reading', null, $cookies, [], '203.0.113.7', ['id' => $id]))['position']['clock'], $first['clock']);
+        // And the kind of device it was read on (a browser without a phone's or tablet's user agent: a computer).
+        $this->assertSame('computer', self::body($this->request($app, 'GET', 'reading', null, $cookies, [], '203.0.113.7', ['id' => $id]))['position']['from']);
         $this->assertSame(['saved' => false, 'clock' => $first['clock']], self::body($this->request($app, 'POST', 'reading/position', ['id' => $id, 'locator' => $locator], $cookies, $csrf)), 'the same place again');
         $this->assertSame('invalid_field', self::errorCode($this->request($app, 'POST', 'reading/position', ['id' => $id, 'locator' => ['href' => '../../etc']], $cookies, $csrf)));
         $this->assertSame('book_not_found', self::errorCode($this->request($app, 'POST', 'reading/position', ['id' => 'nope', 'locator' => $locator], $cookies, $csrf)));

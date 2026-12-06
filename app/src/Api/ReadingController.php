@@ -42,11 +42,12 @@ final class ReadingController
      */
     public function position(Request $request): Response
     {
-        Guard::session($this->app, $request);
+        $session = Guard::session($this->app, $request);
         $data = $request->json();
         $book = $this->book($data['id'] ?? null);
-        $save = function () use ($book, $data): array {
-            $saved = $this->save($book, $data);
+        $from = Reading::from((string) $session['kind'], $request->userAgent());
+        $save = function () use ($book, $data, $from): array {
+            $saved = $this->save($book, $data, $from);
             $kept = $this->reading()->position($book['id'], $book['originalHashSha256']);
             return ['saved' => $saved, 'clock' => $kept === null ? null : (int) $kept->int('clock')];
         };
@@ -207,7 +208,7 @@ final class ReadingController
      * @param array{id: string, originalHashSha256: string} $book
      * @param array<string, mixed> $data
      */
-    private function save(array $book, array $data): bool
+    private function save(array $book, array $data, ?string $from = null): bool
     {
         $reading = $this->reading();
         $locator = isset($data['locator']) ? $this->locator($data['locator']) : null;
@@ -223,7 +224,7 @@ final class ReadingController
         if ($seconds !== null && (!is_int($seconds) || $seconds < 0 || $seconds > Reading::MAX_REPORTED_SECONDS)) {
             throw new HttpError(400, 'invalid_field', 'The reading time is not valid.', ['field' => 'seconds']);
         }
-        $saved = $locator !== null && $reading->savePosition($book['id'], $book['originalHashSha256'], $locator, $at);
+        $saved = $locator !== null && $reading->savePosition($book['id'], $book['originalHashSha256'], $locator, $at, $from);
         if ($fraction !== null) {
             $reading->saveProgress($book['id'], $book['originalHashSha256'], (float) $fraction);
         }

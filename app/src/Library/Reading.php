@@ -134,7 +134,7 @@ final class Reading
      * read without a connection was taken: it is dropped when a newer one was
      * saved since, from this browser or another.
      */
-    public function savePosition(string $bookId, string $contentHash, JsonObject $locator, ?int $recordedAt = null): bool
+    public function savePosition(string $bookId, string $contentHash, JsonObject $locator, ?int $recordedAt = null, ?string $from = null): bool
     {
         $current = $this->position($bookId, $contentHash);
         if ($current !== null && Json::equals($current->object('locator'), $locator)) {
@@ -143,7 +143,7 @@ final class Reading
         if ($current !== null && $recordedAt !== null && (int) $current->int('clock') > $recordedAt) {
             return false;
         }
-        return Database::transaction($this->pdo, function () use ($bookId, $contentHash, $locator, $recordedAt): bool {
+        return Database::transaction($this->pdo, function () use ($bookId, $contentHash, $locator, $recordedAt, $from): bool {
             $fresh = $this->position($bookId, $contentHash);
             if ($fresh !== null && Json::equals($fresh->object('locator'), $locator)) {
                 return false;
@@ -151,13 +151,17 @@ final class Reading
             if ($fresh !== null && $recordedAt !== null && (int) $fresh->int('clock') > $recordedAt) {
                 return false;
             }
-            $saved = $this->mergeInTransaction(ReadingState::of([new JsonObject([
+            $record = [
                 'bookId' => $bookId,
                 'contentHash' => $contentHash,
                 'locator' => $locator,
                 'clock' => new JsonNumber((string) $this->nextClock()),
                 'deviceId' => $this->deviceId,
-            ])]));
+            ];
+            if ($from !== null) {
+                $record['from'] = $from;
+            }
+            $saved = $this->mergeInTransaction(ReadingState::of([new JsonObject($record)]));
             // Reading on in a book abandoned takes the mark away; a place taken offline before it was marked does not.
             if ($saved) {
                 $this->pdo->prepare('UPDATE reading_progress SET abandoned_at = NULL WHERE book_id = ? AND abandoned_at < ?')
@@ -165,6 +169,27 @@ final class Reading
             }
             return $saved;
         });
+    }
+
+    /**
+     * The kind of device a request comes from, as a reader names it when it asks
+     * before going back to a place read there: a device signed in with a code
+     * (the Kindle app), or a browser's phone, tablet or computer, by its user agent.
+     */
+    public static function from(string $sessionKind, string $userAgent): string
+    {
+        if ($sessionKind === 'device') {
+            return 'kindle';
+        }
+        if (preg_match('/iPad|Tablet|PlayBook|Silk|Kindle/i', $userAgent) === 1
+            || (stripos($userAgent, 'Android') !== false && stripos($userAgent, 'Mobile') === false)
+            || (stripos($userAgent, 'Macintosh') !== false && stripos($userAgent, 'Mobile/') !== false)) {
+            return 'tablet';
+        }
+        if (preg_match('/Mobi|iPhone|iPod|Android|Windows Phone/i', $userAgent) === 1) {
+            return 'phone';
+        }
+        return 'computer';
     }
 
     /** From here on, a book read this far is read: the reader is at its end. */
@@ -495,6 +520,9 @@ final class Reading
             'clock' => (int) $record->int('clock'),
             'deviceId' => (string) $record->get('deviceId'),
         ];
+        if ($record->has('from')) {
+            $out['from'] = (string) $record->get('from');
+        }
         if ($record->has('id')) {
             $out = ['id' => (string) $record->get('id'), 'title' => (string) $record->get('title')] + $out;
         }
