@@ -4,6 +4,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [0.32.1] - 2026-12-06
 
+### Changed
+
+- **The year of publication leaves out the decades without books.** One book much older than the rest (a novel from 1864 in a library of the last seventy years) pressed every other year into a corner of the chart. On a computer, the years with books now stand side by side in their decades, each decade named under its middle and marked off from the next, and the decades without any book take no room: two strokes cut the axis where they were. On a phone, a tablet held upright and the Kindle, the chart runs down the screen the same way, a row for each year with books, the decade named beside its middle row.
+
 ### Fixed
 
 - **Library always opens in the installed app, also after an update.** Back in the installed app goes back to the library the app opened on instead of adding it again; when the browser did not carry that step out (as after an update, with history from the old version), the tap on Library did nothing until the app was closed. A step that does not happen now goes as in a browser, a moment later, so Library (and every other Back) always gets there. Likewise, a slide between screens that the browser never starts no longer keeps the screen from changing.

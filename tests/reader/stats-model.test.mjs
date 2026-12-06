@@ -8,7 +8,7 @@ import { test } from 'node:test';
 
 process.env.TZ = 'America/Sao_Paulo';
 const source = readFileSync(new URL('../../assets/js/stats-model.js', import.meta.url), 'utf8');
-const { libraryStats, publishedYear, dayKey, shiftDay, finishedOn, leftOn, yearRows } = await import(`data:text/javascript,${encodeURIComponent(source)}`);
+const { libraryStats, publishedYear, dayKey, shiftDay, finishedOn, leftOn, decadeRows, decadeScale } = await import(`data:text/javascript,${encodeURIComponent(source)}`);
 
 const at = (year, month, day, hour = 12, minute = 0) => new Date(year, month - 1, day, hour, minute).getTime();
 const hour = (ms) => Math.floor(ms / 3_600_000);
@@ -151,28 +151,42 @@ test('the year published, and the calendar days whatever the clock changes', () 
   }
 });
 
-test('the years of publication down a phone: rows of a year or a few, round years named', () => {
+test('the years of publication across a wide screen: the years with books side by side, in their decades', () => {
   const entries = (years) => years.map((year, i) => ({ year, book: { id: String(i) } }));
 
-  // Thirty years: a row each, named every five.
-  const recent = yearRows(entries([1995, 2001, 2001, 2024]));
-  assert.equal(recent.length, 30);
-  assert.equal(recent[0].start, 1995);
-  assert.deepEqual(recent.filter((row) => row.label).map((row) => row.start), [1995, 2000, 2005, 2010, 2015, 2020]);
-  assert.deepEqual(recent[6].entries.map((entry) => entry.index), [1, 2]);
-  assert.equal(recent[29].entries[0].index, 3);
+  // One old book: the decades without books take no room, a break where they were.
+  const scale = decadeScale(entries([1864, 1935, 1939, 1953, 1953, 1958, 1961, 2026]));
+  // 1860s (3, at least), break (3), 1930s (3), break (3), 1950s (3), 1960s (3), break (3), 2020s (3).
+  assert.equal(scale.room, 24);
+  assert.equal(scale.position(1864), 1.5 / 24);
+  assert.equal(scale.position(1935), 7 / 24);
+  assert.equal(scale.position(1939), 8 / 24);
+  assert.equal(scale.position(1953), 13 / 24);
+  assert.equal(scale.position(1958), 14 / 24);
+  assert.deepEqual(scale.labels.map((label) => label.year), [1860, 1930, 1950, 1960, 2020]);
+  assert.deepEqual(scale.labels.map((label) => label.at * 24), [1.5, 7.5, 13.5, 16.5, 22.5]);
+  assert.deepEqual(scale.seps.map((at) => at * 24), [15]);
+  assert.deepEqual(scale.breaks.map((at) => at * 24), [4.5, 10.5, 19.5]);
 
-  // Two centuries: a row for each decade, named every fifty years, each book in its decade.
-  const old = yearRows(entries([1813, 1818, 1925, 2024]));
-  assert.equal(old.length, 22);
-  assert.equal(old[0].start, 1810);
-  assert.deepEqual(old[0].entries.map((entry) => entry.index), [0, 1]);
-  assert.deepEqual(old.filter((row) => row.label).map((row) => row.start), [1850, 1900, 1950, 2000]);
-  assert.equal(old.find((row) => row.start === 1920).entries[0].year, 1925);
+  // A decade with many years: a column each, nothing in between.
+  const busy = decadeScale(entries([2010, 2011, 2012, 2012, 2015, 2019, 2020]));
+  assert.equal(busy.room, 8);
+  assert.deepEqual([2010, 2011, 2012, 2015, 2019, 2020].map((year) => busy.position(year) * 8), [0.5, 1.5, 2.5, 3.5, 4.5, 6.5]);
+  assert.deepEqual(busy.breaks, []);
+});
 
-  // From antiquity: still a short chart.
-  const ancient = yearRows(entries([-750, 1605, 2020]));
-  assert.ok(ancient.length <= 36);
-  assert.equal(ancient.reduce((sum, row) => sum + row.entries.length, 0), 3);
-  assert.ok(ancient[0].start <= -750);
+test('the years of publication down a phone: a row for each year with books, in their decades', () => {
+  const entries = (years) => years.map((year, i) => ({ year, book: { id: String(i) } }));
+
+  const rows = decadeRows(entries([1864, 1935, 1939, 1953, 1953, 1958, 1961, 1962, 1967, 2026]));
+  assert.deepEqual(rows.map((row) => (row.gap ? 'gap' : row.year)), [1864, 'gap', 1935, 1939, 'gap', 1953, 1958, 1961, 1962, 1967, 'gap', 2026]);
+  assert.deepEqual(rows.filter((row) => row.label).map((row) => `${row.decade}:${row.year}`), ['1860:1864', '1930:1935', '1950:1953', '1960:1962', '2020:2026']);
+  assert.deepEqual(rows.filter((row) => row.sep).map((row) => row.year), [1961]);
+  assert.deepEqual(rows[5].entries.map((entry) => entry.index), [3, 4]);
+  assert.deepEqual(rows[1].entries, []);
+  assert.equal(rows[rows.length - 1].entries[0].index, 9);
+
+  // From antiquity: no room for the centuries between.
+  const ancient = decadeRows(entries([-750, 1605, 2020]));
+  assert.deepEqual(ancient.map((row) => (row.gap ? 'gap' : row.decade)), [-750, 'gap', 1600, 'gap', 2020]);
 });
