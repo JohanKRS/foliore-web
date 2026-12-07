@@ -83,17 +83,18 @@ On a phone, a tablet or a computer, Foliore goes on the home screen with its own
 
 ### On your Kindle too
 
-Got a jailbroken Kindle? [Foliore for Kindle](https://github.com/JohanKRS/foliore-kindle) turns it into one more place for your library. It opens as an app of its own and brings every book with it, with the covers and details just as you edited them. It reads without internet, and your place goes both ways: start a chapter on the Kindle at night and carry on on your phone the next day, on the same page.
+Any Kindle gets your books through [Send to Kindle](#send-to-kindle), Amazon’s service, with no jailbreak. On a jailbroken Kindle, [Foliore for Kindle](https://github.com/JohanKRS/foliore-kindle) goes beyond what the Kindle does by itself:
 
-- Hold a finger on a word to see its meaning, from your server’s dictionaries.
-- Ratings, books read or abandoned and reading time stay in step with the web, so the statistics count every page.
-- With an AI key on your account, ask about the book you are reading or about the whole library.
+- It opens your EPUBs as they are, with no conversion, with the covers, details, series and ratings you gave them in Foliore.
+- Your place goes both ways, even if you read with Wi-Fi off: start a chapter on the Kindle at night and carry on on your phone the next day, on the same page.
+- The pages you read on the Kindle count in the statistics, with the ratings, books read or abandoned and reading time in step with the web.
+- Hold a finger on a word to see its meaning, from your server’s dictionaries, offline. With an AI key on your account, ask about the book only as far as you have read.
 
 <p align="center">
   <img src="docs/images/kindle-en.webp" width="620" alt="Foliore for Kindle: the library with its covers on a Kindle, and a book open with a word’s definition">
 </p>
 
-Connect it in **Settings → Devices** with a six-digit code. It needs a jailbroken Kindle; the [install guide](https://github.com/JohanKRS/foliore-kindle/blob/main/docs/INSTALL.md) has the steps.
+Connect it in **Settings → Devices** with a six-digit code. The [install guide](https://github.com/JohanKRS/foliore-kindle/blob/main/docs/INSTALL.md) has the steps.
 
 ### Everything else a personal library needs
 
@@ -446,17 +447,18 @@ No celular, no tablet ou no computador, o Foliore vai para a tela inicial com o 
 
 #### No seu Kindle também
 
-Tem um Kindle com jailbreak? O [Foliore para Kindle](https://github.com/JohanKRS/foliore-kindle) faz dele mais um lugar da sua biblioteca. Ele abre como um app próprio e leva todos os livros, com as capas e os dados do jeito que você editou. Lê sem internet, e o ponto de leitura vai e volta: comece um capítulo no Kindle à noite e continue no celular no dia seguinte, na mesma página.
+Qualquer Kindle recebe os seus livros pelo [Enviar para o Kindle](#enviar-para-o-kindle), o serviço da Amazon, sem jailbreak. Num Kindle com jailbreak, o [Foliore para Kindle](https://github.com/JohanKRS/foliore-kindle) vai além do que o Kindle faz sozinho:
 
-- Segure o dedo numa palavra para ver o significado, com os dicionários do seu servidor.
-- Notas, livros lidos ou abandonados e o tempo de leitura ficam em sintonia com a web, e as estatísticas contam cada página.
-- Com uma chave de IA na conta, pergunte sobre o livro que está lendo ou sobre a biblioteca inteira.
+- Abre os seus EPUBs como eles são, sem conversão, com as capas, os dados, as séries e as notas que você deu no Foliore.
+- O ponto de leitura vai e volta, mesmo se você lê com o Wi-Fi desligado: comece um capítulo no Kindle à noite e continue no celular no dia seguinte, na mesma página.
+- As páginas lidas no Kindle contam nas estatísticas, com as notas, os livros lidos ou abandonados e o tempo de leitura em sintonia com a web.
+- Segure o dedo numa palavra para ver o significado, com os dicionários do seu servidor, sem internet. Com uma chave de IA na conta, pergunte sobre o livro só até onde você leu.
 
 <p align="center">
   <img src="docs/images/kindle-pt.webp" width="620" alt="O Foliore para Kindle: a biblioteca com as capas num Kindle, e um livro aberto com a definição de uma palavra">
 </p>
 
-Conecte em **Configurações → Aparelhos** com um código de seis dígitos. Precisa de um Kindle com jailbreak; o [guia de instalação](https://github.com/JohanKRS/foliore-kindle/blob/main/docs/INSTALL.md) tem o passo a passo.
+Conecte em **Configurações → Aparelhos** com um código de seis dígitos. O [guia de instalação](https://github.com/JohanKRS/foliore-kindle/blob/main/docs/INSTALL.md) tem o passo a passo.
 
 #### Tudo o que uma biblioteca pessoal precisa
 
