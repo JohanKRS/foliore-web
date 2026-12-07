@@ -108,7 +108,6 @@
   "ai.findDescription": "Procura na web capas publicadas deste livro e desta edição. As capas pertencem aos seus titulares, então use-as só na sua biblioteca pessoal.",
   "ai.findEmpty": "Nenhuma capa boa encontrada. Tente de novo ou preencha o ISBN e a editora antes.",
   "ai.findTitle": "Encontrar capas",
-  "ai.finding": "Procurando…",
   "ai.followReference": "Seguir o visual de “{title}”, gerado antes para esta série",
   "ai.referencesHint": "As que você escolher servem de referência: as capas novas seguem o visual delas.",
   "ai.referencesHeading": "No estilo destas capas",

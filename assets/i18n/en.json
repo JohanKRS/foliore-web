@@ -108,7 +108,6 @@
   "ai.findDescription": "Searches the web for published covers of this book and edition. Covers belong to their rights holders, so use them only in your personal library.",
   "ai.findEmpty": "No good covers found. Try again, or fill in the ISBN and publisher first.",
   "ai.findTitle": "Find covers",
-  "ai.finding": "Searching…",
   "ai.followReference": "Follow the look of “{title}”, generated earlier for this series",
   "ai.referencesHint": "The ones you choose are references: the new covers follow their look.",
   "ai.referencesHeading": "In the style of these covers",

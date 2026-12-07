@@ -1834,6 +1834,10 @@ final class AiController
         try {
             return $call();
         } catch (AiFailure $failure) {
+            // Stopped by the page, which no longer waits for the answer.
+            if ($failure->reason === 'stopped') {
+                throw new HttpError(409, 'request_stopped', 'The request was stopped.');
+            }
             error_log('[Foliore] AI request failed: ' . $failure->reason);
             [$status, $code] = match ($failure->reason) {
                 'rate_limited' => [429, 'ai_rate_limited'],

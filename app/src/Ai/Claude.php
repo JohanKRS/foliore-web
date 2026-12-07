@@ -372,12 +372,17 @@ final class Claude
             unset($body['output_config']);
         }
         $payload = $body === null ? null : json_encode($body, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        Heartbeat::tick();
+        // A stopped job asks nothing more, and keeps nothing it was answered.
+        if (!Heartbeat::tick()) {
+            throw AiFailure::stopped();
+        }
         ['status' => $status, 'body' => $text] = $this->post !== null
             ? ($this->post)($url, $this->apiKey, $payload, self::MAX_BODY_BYTES)
             : AiHttp::request($url, array_merge(['x-api-key: ' . $this->apiKey, 'anthropic-version: ' . self::VERSION],
                 $betas === [] ? [] : ['anthropic-beta: ' . implode(',', $betas)]), $payload, self::MAX_BODY_BYTES, 'Anthropic');
-        Heartbeat::tick();
+        if (!Heartbeat::tick()) {
+            throw AiFailure::stopped();
+        }
         if ($status < 200 || $status > 299) {
             throw AiFailure::fromAnthropic($status, $text);
         }

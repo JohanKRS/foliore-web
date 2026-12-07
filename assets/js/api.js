@@ -75,10 +75,17 @@ const FOLLOW_DELAYS = [1000, 1500, 2000, 3000];
 const FOLLOW_RETRIES = 6;
 const FOLLOW_RETRY_CODES = new Set(['network_error', 'bad_response', 'server_cut_off', 'server_busy']);
 
-async function follow(job) {
+// A job the page stops is stopped on the server too, which then asks the AI nothing more.
+function stopJob(job) {
+  apiKeepalive('jobs/cancel', { id: job.id });
+  return new DOMException('Stopped', 'AbortError');
+}
+
+async function follow(job, signal) {
   let failures = 0;
   for (let poll = 0; ; poll += 1) {
-    await pause(FOLLOW_DELAYS[Math.min(poll, FOLLOW_DELAYS.length - 1)]);
+    await pause(FOLLOW_DELAYS[Math.min(poll, FOLLOW_DELAYS.length - 1)], signal);
+    if (signal && signal.aborted) throw stopJob(job);
     let data;
     try {
       data = await send(apiUrl('jobs/result'), { method: 'POST', headers: postHeaders('application/json'), body: JSON.stringify({ id: job.id }) });
@@ -103,10 +110,18 @@ const RETRY_STATUSES = new Set([0, 500, 502, 503, 504, 508]);
 // Answers that may cost the server real work, which a repeat would only add to.
 const NO_RETRY = new Set(['books/read']);
 
-const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+// A wait that a signal ends early.
+const pause = (ms, signal) => new Promise((resolve) => {
+  const timer = setTimeout(resolve, ms);
+  if (signal) signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true });
+});
 
-/** GET without a body, POST with a JSON one. */
-export async function api(route, body, params = {}) {
+/**
+ * GET without a body, POST with a JSON one. With a signal (options.signal),
+ * a POST can be stopped: the answer is not waited for (AbortError), and the
+ * background job it started on the server is stopped too.
+ */
+export async function api(route, body, params = {}, { signal = null } = {}) {
   if (body === undefined) {
     const url = apiUrl(route, params);
     for (let attempt = 0; ; attempt += 1) {
@@ -121,8 +136,11 @@ export async function api(route, body, params = {}) {
     }
   }
   const headers = { ...postHeaders('application/json'), [BACKGROUND_HEADER]: '1' };
+  // Sent whole even when stopped on the way: its answer names the job to stop.
   const data = await send(apiUrl(route, params), { method: 'POST', headers, body: JSON.stringify(body) });
-  return data && data.background && data.background.id ? follow(data.background) : data;
+  const job = data && data.background && data.background.id ? data.background : null;
+  if (signal && signal.aborted) throw job ? stopJob(job) : new DOMException('Stopped', 'AbortError');
+  return job ? follow(job, signal) : data;
 }
 
 /**

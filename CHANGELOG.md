@@ -4,6 +4,11 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Fixed
+
+- **Find covers can be stopped and closed at any time.** While it searches, its button is Stop; closing it (the ×, Esc, a tap outside, or pulling it down on a phone) stops the search as well. The covers found so far stay, and one can be used before the search ends. The search ends on the server too, where the AI is asked nothing more.
+- **On a phone, pulling down a sheet opened over Edit closes only that sheet**, not Edit under it.
+
 ## [1.0.1] - 2026-12-07
 
 With Foliore for Kindle 1.1.0, whose Update now shows what a new version brings before it installs.

@@ -8,7 +8,8 @@ namespace Foliore\Ai;
  * Why an AI request did not give an answer (AiErrorCodes in the app):
  * rate_limited, key_rejected, quota, request_failed; anthropic_key_rejected
  * and anthropic_quota for Anthropic's key; openai_needed when a cover is to
- * be drawn with no OpenAI key. The detail is the provider's own message,
+ * be drawn with no OpenAI key; stopped when the page stopped the background
+ * job it ran in (jobs/cancel). The detail is the provider's own message,
  * shown under the explanation when there is no better one.
  */
 final class AiFailure extends \RuntimeException
@@ -16,6 +17,12 @@ final class AiFailure extends \RuntimeException
     public function __construct(public readonly string $reason, public readonly ?string $detail = null)
     {
         parent::__construct($reason . ($detail === null ? '' : ': ' . $detail));
+    }
+
+    /** The background job was stopped: its request to the AI ended there, or never started. */
+    public static function stopped(): self
+    {
+        return new self('stopped', 'The request was stopped.');
     }
 
     /** An error answer from OpenAI, by its status and error code. */

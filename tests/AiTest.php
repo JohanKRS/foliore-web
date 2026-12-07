@@ -19,6 +19,7 @@ use Foliore\Ai\ImageSizes;
 use Foliore\Ai\OpenAi;
 use Foliore\Library\Books;
 use Foliore\App;
+use Foliore\Background\Heartbeat;
 use Foliore\Background\Jobs;
 use Foliore\Background\Spawn;
 use Foliore\Security\Sessions;
@@ -1808,6 +1809,47 @@ final class AiTest extends TestCase
         $this->assertSame('job_not_found', self::errorCode($call('POST', 'jobs/result', ['id' => str_repeat('0', 32)])));
     }
 
+    public function testABackgroundRequestThePageStopsEndsOnTheServer(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
+        $database = Database::open($app->config()->databasePath());
+        $ask = ['id' => $bookId, 'metadata' => ['title' => 'A Test Book', 'authors' => ['Ada Lovelace']]];
+
+        // Only the session that asked stops a job, and only one that has not ended.
+        $app->jobProcess = function (string $id) use ($database): bool {
+            $database->prepare("UPDATE background_job SET state = 'running', runner = 'process', pid = ?, beat_at = ? WHERE id = ?")->execute([getmypid(), $this->now, $id]);
+            return true;
+        };
+        $id = self::body($this->request($app, 'POST', 'ai/find-covers', $ask, $cookies, $csrf + [Jobs::HEADER => '1']))['background']['id'];
+        [, $otherCookies, $otherCsrf] = $this->signIn($app);
+        $this->assertSame(['stopped' => false], self::body($this->request($app, 'POST', 'jobs/cancel', ['id' => $id], $otherCookies, $otherCsrf)));
+        $this->assertSame(['stopped' => true], self::body($call('POST', 'jobs/cancel', ['id' => $id])));
+        $this->assertSame(['stopped' => false], self::body($call('POST', 'jobs/cancel', ['id' => $id])));
+        $this->assertSame(['stopped' => false], self::body($call('POST', 'jobs/cancel', ['id' => 'not a job'])));
+
+        // Stopped while the AI searches: at its next beat the job keeps no answer and asks the AI nothing more.
+        $worker = new App($this->root, fn (): int => $this->now);
+        $worker->openAiPost = $app->openAiPost;
+        $app->jobProcess = fn (string $id, string $token): bool => (new Jobs($worker))->work($id, $token);
+        $this->sent = [];
+        $this->answers[] = function () use ($database): array {
+            $database->exec("UPDATE background_job SET state = 'cancelled' WHERE state = 'running'");
+            return ['status' => 200, 'body' => self::answer(['covers' => [['imageUrl' => 'https://images.example.org/cover.jpg', 'pageUrl' => null, 'source' => null, 'edition' => null]]])];
+        };
+        Heartbeat::$interval = 0.0;
+        try {
+            $started = $this->request($app, 'POST', 'ai/find-covers', $ask, $cookies, $csrf + [Jobs::HEADER => '1']);
+        } finally {
+            Heartbeat::$interval = 10.0;
+        }
+        $result = $call('POST', 'jobs/result', ['id' => self::body($started)['background']['id']]);
+        $this->assertSame(['request_stopped', 409], [self::errorCode($result), $result->status]);
+        $this->assertSame(1, count($this->sent), 'only the search was asked');
+        $this->assertFalse(Heartbeat::stopped(), 'the next job starts afresh');
+        $this->assertTrue(Heartbeat::tick());
+    }
+
     public function testABackgroundRequestRunsInARealSeparateProcess(): void
     {
         if (Spawn::unavailable() !== null || Spawn::missing() !== []) {
@@ -2590,7 +2632,9 @@ final class AiTest extends TestCase
                         'type' => 'invalid_request_error', 'param' => $number, 'code' => 'invalid_type']])];
                 }
             }
-            return array_shift($this->answers) ?? ['status' => 500, 'body' => '{"error":{"message":"No answer prepared"}}'];
+            // An answer may be a function, for what happens on the server while the AI answers.
+            $answer = array_shift($this->answers);
+            return $answer instanceof \Closure ? $answer() : ($answer ?? ['status' => 500, 'body' => '{"error":{"message":"No answer prepared"}}']);
         };
         $app->aiImageFetch = static fn (string $url): ?string => null;
         $response = $this->request($app, 'POST', 'install/finish', [

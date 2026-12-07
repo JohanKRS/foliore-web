@@ -108,7 +108,6 @@
   "ai.findDescription": "Cerca sul web le copertine pubblicate di questo libro e di questa edizione. Le copertine appartengono ai rispettivi titolari, quindi usale solo nella tua biblioteca personale.",
   "ai.findEmpty": "Nessuna buona copertina trovata. Riprova o compila prima ISBN ed editore.",
   "ai.findTitle": "Trova copertine",
-  "ai.finding": "Ricerca…",
   "ai.followReference": "Seguire lo stile di «{title}», generato prima per questa serie",
   "ai.referencesHint": "Quelle che scegli fanno da riferimento: le nuove copertine ne seguono lo stile.",
   "ai.referencesHeading": "Nello stile di queste copertine",

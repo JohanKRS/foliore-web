@@ -626,7 +626,12 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
   const [zoom, setZoom] = useState(null);
   const beside = useChatBeside();
   const alive = useRef(true);
-  useEffect(() => () => { alive.current = false; }, []);
+  // The search for published covers under way, to stop: its AbortController.
+  const finding = useRef(null);
+  useEffect(() => () => {
+    alive.current = false;
+    if (finding.current) finding.current.abort();
+  }, []);
   // The covers and the conversation are kept on the server, which draws and answers while the dialog is closed.
   const own = useConversation('covers', [bookId], { id: conversationId, off: Boolean(embed) });
   const { view, act, restart, loading } = embed ? embed.conversation : own;
@@ -659,8 +664,10 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
     // Finding is what the button says: it starts, the first time.
     if (which === 'find' && found === null) find();
   };
+  // Closing Find stops its search; the covers found so far stay for when it opens again. A cover being saved ends first.
   const closePanel = () => {
-    if (busy !== null) return;
+    if (busy === 'use') return;
+    stopFinding();
     setError(null);
     setPanel(null);
   };
@@ -786,43 +793,58 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
   }
 
   async function find() {
+    const search = new AbortController();
+    finding.current = search;
+    // Stopped (Stop, the dialog closed or this one gone): what comes after is let go.
+    const going = () => alive.current && !search.signal.aborted;
+    const asked = { signal: search.signal };
     setBusy('find');
     setError(null);
     setFound(null);
     choose('find', null);
     const kept = [];
     try {
-      const addresses = (await api('ai/find-covers', { id: bookId, metadata: draft })).found;
+      const addresses = (await api('ai/find-covers', { id: bookId, metadata: draft }, {}, asked)).found;
       const seen = new Set();
-      for (let index = 0; index < addresses.length && alive.current; index += 1) {
+      for (let index = 0; index < addresses.length && going(); index += 1) {
         setChecking({ done: index + 1, total: addresses.length });
         let candidate = null;
         try {
-          ({ candidate } = await api('ai/fetch-cover', { id: bookId, imageUrl: addresses[index].imageUrl }));
+          ({ candidate } = await api('ai/fetch-cover', { id: bookId, imageUrl: addresses[index].imageUrl }, {}, asked));
         } catch (failure) {
-          // One address that cannot be read is skipped; being signed out ends the search.
-          if (failure.code === 'not_signed_in') throw failure;
+          // One address that cannot be read is skipped; being signed out, or stopping, ends the search.
+          if (failure.code === 'not_signed_in' || failure.name === 'AbortError') throw failure;
         }
-        if (candidate && !seen.has(candidate.digest)) {
+        if (candidate && !seen.has(candidate.digest) && going()) {
           seen.add(candidate.digest);
           kept.push({ ...candidate, label: addresses[index].label });
-          if (alive.current) {
-            setFound([...kept]);
-            setSelected((current) => (current.find ? current : { ...current, find: candidate.id }));
-          }
+          setFound([...kept]);
+          setSelected((current) => (current.find ? current : { ...current, find: candidate.id }));
         }
       }
     } catch (failure) {
-      if (alive.current) setError(failure);
+      if (going()) setError(failure);
     }
-    if (!alive.current) return;
+    if (!going()) return;
+    finding.current = null;
     setFound([...kept]);
+    setChecking(null);
+    setBusy(null);
+  }
+
+  // Ends the search for published covers where it is: the covers found so far stay, and the server stops asking the AI.
+  function stopFinding() {
+    if (!finding.current) return;
+    finding.current.abort();
+    finding.current = null;
     setChecking(null);
     setBusy(null);
   }
 
   async function use() {
     const candidate = selected[mode];
+    // A cover found while the search goes on is used at once: the search ends there.
+    stopFinding();
     setBusy('use');
     setError(null);
     try {
@@ -926,7 +948,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
         <span class="icon icon-check" aria-hidden="true"></span>${t('ai.coverApplied')}
       </button>`
     : html`
-      <button type="button" class="button primary" disabled=${held || !selected[which]} onClick=${use}>
+      <button type="button" class="button primary" disabled=${(held && !(which === 'find' && busy === 'find')) || !selected[which]} onClick=${use}>
         ${busy === 'use' ? t('status.saving') : t('ai.useCover')}
       </button>`);
 
@@ -993,10 +1015,14 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
         </div>`}
       <div class="actions">
         <${AiDataNotice} compact kind="find" />
-        <button type="button" class="button" disabled=${held} onClick=${find}>
-          <span class="icon icon-image-search" aria-hidden="true"></span>
-          ${busy === 'find' ? t('ai.finding') : found && found.length ? t('ai.findAgain') : t('ai.find')}
-        </button>
+        ${busy === 'find' ? html`
+          <button type="button" class="button" onClick=${stopFinding}>
+            <span class="icon icon-stop" aria-hidden="true"></span>${t('ai.chatStop')}
+          </button>` : html`
+          <button type="button" class="button" disabled=${held} onClick=${find}>
+            <span class="icon icon-image-search" aria-hidden="true"></span>
+            ${found && found.length ? t('ai.findAgain') : t('ai.find')}
+          </button>`}
         ${useButton('find')}
       </div>
     <//>`;

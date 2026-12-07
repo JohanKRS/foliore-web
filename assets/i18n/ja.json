@@ -108,7 +108,6 @@
   "ai.findDescription": "この本とこの版の出版済みの表紙をウェブで探します。表紙の権利は各権利者にあるため、個人のライブラリ内でのみ使用してください。",
   "ai.findEmpty": "よい表紙が見つかりませんでした。もう一度試すか、先にISBNと出版社を入力してください。",
   "ai.findTitle": "表紙を探す",
-  "ai.finding": "検索中…",
   "ai.followReference": "このシリーズで以前に生成した「{title}」の雰囲気に合わせる",
   "ai.referencesHint": "選んだ表紙が参考になります。新しい表紙はその雰囲気にそろえます。",
   "ai.referencesHeading": "これらの表紙のスタイルで",

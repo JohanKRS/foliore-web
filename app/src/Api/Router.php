@@ -175,6 +175,7 @@ final class Router
         'POST ai/conversations/prompt' => [AiConversationController::class, 'prompt'],
         'POST ai/conversation-run' => [AiConversationController::class, 'run'],
         'POST jobs/result' => [Jobs::class, 'result'],
+        'POST jobs/cancel' => [Jobs::class, 'cancel'],
     ];
 
     /**

@@ -48,6 +48,8 @@ final class Jobs
     /** Jobs are deleted this long after they began, and their answers this long after they ended. */
     private const KEEP = 3600;
     private const KEEP_ANSWER = 900;
+    /** A job the page stopped; it still ends as done, with the answer nobody reads. */
+    private const CANCELLED = 'cancelled';
     /** What the job keeps of the request's server values: the site's address and the browser's language. */
     private const SERVER = ['REMOTE_ADDR', 'HTTP_HOST', 'SCRIPT_NAME', 'HTTPS', 'SERVER_PORT', 'HTTP_X_FORWARDED_PROTO', 'HTTP_USER_AGENT', 'HTTP_ACCEPT_LANGUAGE'];
 
@@ -178,6 +180,24 @@ final class Jobs
     }
 
     /**
+     * Stops a job of this session that has not ended: the page no longer
+     * waits for it. One not taken yet never runs; a running one ends its
+     * request to the AI at its next beat (within seconds).
+     */
+    public function cancel(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        $id = $request->json()['id'] ?? null;
+        $stopped = false;
+        if (is_string($id) && preg_match('/^[a-f0-9]{32}$/', $id) === 1) {
+            $statement = $this->app->instancePdo()->prepare('UPDATE background_job SET state = ? WHERE id = ? AND session_hash = ? AND state IN (?, ?)');
+            $statement->execute([self::CANCELLED, $id, $session['idHash'], 'waiting', 'running']);
+            $stopped = $statement->rowCount() === 1;
+        }
+        return Response::json(['stopped' => $stopped]);
+    }
+
+    /**
      * The separate process's side (app/job.php): takes the job made for the
      * session whose token came through its pipe, and runs it. False when there
      * was nothing to take.
@@ -263,6 +283,10 @@ final class Jobs
                 $keepalive();
             }
             $this->app->instancePdo()->prepare('UPDATE background_job SET beat_at = ? WHERE id = ?')->execute([$this->app->now(), $id]);
+            // Stopped by the page (cancel): the request to the AI ends now, and nothing more is asked.
+            if (($this->status($id)['state'] ?? null) === self::CANCELLED) {
+                Heartbeat::stop();
+            }
         });
         try {
             $response = $this->app->handle($request);

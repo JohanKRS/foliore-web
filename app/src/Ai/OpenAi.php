@@ -256,11 +256,16 @@ final class OpenAi
     {
         $multipart = $body !== null && ($form || array_filter($body, static fn (mixed $value): bool => $value instanceof \CURLStringFile) !== []);
         $payload = $body === null || $multipart ? $body : json_encode($body, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        Heartbeat::tick();
+        // A stopped job asks nothing more, and keeps nothing it was answered.
+        if (!Heartbeat::tick()) {
+            throw AiFailure::stopped();
+        }
         ['status' => $status, 'body' => $text] = $this->post !== null
             ? ($this->post)($url, $this->apiKey, $payload, $maxBytes)
             : self::curl($url, $this->apiKey, $payload, $maxBytes, $accept);
-        Heartbeat::tick();
+        if (!Heartbeat::tick()) {
+            throw AiFailure::stopped();
+        }
         if ($status < 200 || $status > 299) {
             throw AiFailure::fromResponse($status, $text);
         }

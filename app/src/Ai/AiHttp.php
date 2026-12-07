@@ -53,12 +53,9 @@ final class AiHttp
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_CONNECTTIMEOUT => 20,
             CURLOPT_TIMEOUT => $timeout,
-            // Called about once a second while the request waits: a background job shows it is alive.
+            // Called about once a second while the request waits: a background job shows it is alive, and ends the request once stopped.
             CURLOPT_NOPROGRESS => false,
-            CURLOPT_XFERINFOFUNCTION => static function (): int {
-                Heartbeat::tick();
-                return 0;
-            },
+            CURLOPT_XFERINFOFUNCTION => static fn (): int => Heartbeat::tick() ? 0 : 1,
             CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$body, &$tooLarge, $maxBytes): int {
                 if (strlen($body) + strlen($chunk) > $maxBytes) {
                     $tooLarge = true;
@@ -72,6 +69,9 @@ final class AiHttp
         $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
         $error = curl_error($handle);
         curl_close($handle);
+        if (Heartbeat::stopped()) {
+            throw AiFailure::stopped();
+        }
         if ($tooLarge) {
             throw new AiFailure('request_failed', 'The answer from ' . $provider . ' was too large.');
         }
