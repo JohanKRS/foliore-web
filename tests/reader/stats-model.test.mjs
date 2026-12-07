@@ -86,10 +86,28 @@ test('authors, series, languages and genres', () => {
     [['José Saramago', 2, 1], ['Ursula K. Le Guin', 2, 1], ['Ana', 1, 1], ['Frank Herbert', 1, 1]],
     'one name however it is written, each book once');
   assert.deepEqual(stats.series.map((entry) => [entry.label, entry.count, entry.read, entry.books.map((book) => book.id)]),
-    [['Terramar', 3, 1, ['d', 'c', 'e']], ['Duna', 1, 1, ['g']]], 'the one under way first, its books by volume');
+    [['Duna', 1, 1, ['g']], ['Terramar', 3, 1, ['d', 'c', 'e']]], 'the most complete first, its books by volume');
   assert.deepEqual(stats.languages.map((entry) => [entry.key, entry.count]), [['pt', 2], ['en', 1]]);
   assert.deepEqual(stats.tags.map((entry) => [entry.label, entry.count]), [['Ficção', 2], ['Clássico', 1]]);
   assert.deepEqual(stats.published.map((entry) => [entry.book.id, entry.year]), [['b', 1982], ['a', 1995]]);
+});
+
+test('series: the largest share read first, then the most books read, then one being read', () => {
+  const read = { fraction: 1, lastReadAt: at(2026, 3, 1), finishedAt: at(2026, 3, 1), readOn: at(2026, 3, 1) };
+  const open = { fraction: 0.3, lastReadAt: at(2026, 12, 1), finishedAt: null };
+  const shelf = [];
+  const add = (series, states) => states.forEach((reading, i) => shelf.push({ id: `${series}${i}`, title: `${series}${i}`, authors: [], seriesName: series, seriesIndex: i + 1, reading }));
+  add('Half of four', [read, read, null, null]);
+  add('All of two', [read, read]);
+  add('All of three', [read, read, read]);
+  add('Half of two', [read, null]);
+  add('Two of three', [read, read, open]);
+  add('Begun', [open, null]);
+  add('Untouched', [null, null]);
+  add('Also untouched', [null]);
+  const { series } = libraryStats(shelf, [], now, 'pt-BR');
+  assert.deepEqual(series.map((entry) => entry.label),
+    ['All of three', 'All of two', 'Two of three', 'Half of four', 'Half of two', 'Begun', 'Also untouched', 'Untouched']);
 });
 
 test('the time read: by day, hour and weekday, the week and the year', () => {

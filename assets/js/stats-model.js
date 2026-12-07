@@ -103,11 +103,10 @@ export function libraryStats(books, time = [], now = Date.now(), locale = 'en') 
   }
   const volume = (book) => (book.seriesIndex === null || book.seriesIndex === undefined || book.seriesIndex === '' ? Infinity : Number(book.seriesIndex));
   for (const entry of series.values()) entry.books.sort((a, b) => volume(a) - volume(b));
-  // Being read first, then finished, then not started; the most advanced first.
-  const seriesOrder = (entry) => (entry.reading > 0 || (entry.read > 0 && entry.read < entry.count) ? 0 : entry.read === entry.count ? 1 : 2);
+  // The most complete first: the largest share read, then the most books read, then one being read.
   const collator = new Intl.Collator(locale);
-  const seriesList = [...series.values()].sort((a, b) => seriesOrder(a) - seriesOrder(b)
-    || (b.read / b.count) - (a.read / a.count) || collator.compare(a.label, b.label));
+  const seriesList = [...series.values()].sort((a, b) => (b.read / b.count) - (a.read / a.count)
+    || b.read - a.read || b.reading - a.reading || collator.compare(a.label, b.label));
 
   // Languages and tags.
   const languages = new Map();
