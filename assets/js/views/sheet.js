@@ -30,6 +30,8 @@ function scrollerOf(target, sheet) {
 }
 
 const grabbed = (target) => Boolean(target.closest?.('.sheet-handle, [data-sheet-grab]'));
+// A sheet opened over another one (Find covers over Edit) is inside it on the page: its pulls are its own, not the one under it's too.
+const own = (target, sheet) => target.closest?.('[data-sheet-drag]') === sheet;
 const working = (target) => Boolean(target.closest?.('button, a, input, select, textarea, label, [contenteditable]'));
 
 /**
@@ -49,6 +51,7 @@ export function useSheetDrag(ref, dismiss, enabled = true) {
     if (!enabled || !sheet) return undefined;
     let drag = null;
     let touch = null;
+    sheet.dataset.sheetDrag = '';
 
     function begin(y) {
       drag = { from: y, y, at: performance.now(), speed: 0 };
@@ -93,7 +96,7 @@ export function useSheetDrag(ref, dismiss, enabled = true) {
 
     // The handle: a finger or the mouse, with nothing else of the page moving under it.
     function down(event) {
-      if (event.button !== 0 || !grabbed(event.target) || (working(event.target) && !event.target.closest('.sheet-handle'))) return;
+      if (event.button !== 0 || !own(event.target, sheet) || !grabbed(event.target) || (working(event.target) && !event.target.closest('.sheet-handle'))) return;
       sheet.setPointerCapture?.(event.pointerId);
       begin(event.clientY);
       drag.pointer = event.pointerId;
@@ -107,7 +110,7 @@ export function useSheetDrag(ref, dismiss, enabled = true) {
 
     // The rest of the sheet, by finger: a pull down where nothing above is left to scroll moves the sheet instead.
     function touchStart(event) {
-      if (event.touches.length !== 1 || drag || grabbed(event.target) || event.target.closest?.('input, textarea, select, [contenteditable]')) {
+      if (event.touches.length !== 1 || drag || !own(event.target, sheet) || grabbed(event.target) || event.target.closest?.('input, textarea, select, [contenteditable]')) {
         touch = null;
         return;
       }
@@ -145,6 +148,7 @@ export function useSheetDrag(ref, dismiss, enabled = true) {
     sheet.addEventListener('touchend', touchEnd);
     sheet.addEventListener('touchcancel', touchEnd);
     return () => {
+      delete sheet.dataset.sheetDrag;
       sheet.removeEventListener('pointerdown', down);
       sheet.removeEventListener('pointermove', pointerMove);
       sheet.removeEventListener('pointerup', up);

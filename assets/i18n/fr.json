@@ -108,7 +108,6 @@
   "ai.findDescription": "Recherche sur le Web les couvertures publiées de ce livre et de cette édition. Les couvertures appartiennent à leurs ayants droit : utilisez-les uniquement dans votre bibliothèque personnelle.",
   "ai.findEmpty": "Aucune bonne couverture trouvée. Réessayez ou renseignez d’abord l’ISBN et l’éditeur.",
   "ai.findTitle": "Trouver des couvertures",
-  "ai.finding": "Recherche…",
   "ai.followReference": "Suivre le style de « {title} », généré avant pour cette série",
   "ai.referencesHint": "Celles que vous choisissez servent de référence : les nouvelles couvertures suivent leur style.",
   "ai.referencesHeading": "Dans le style de ces couvertures",

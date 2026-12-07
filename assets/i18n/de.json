@@ -108,7 +108,6 @@
   "ai.findDescription": "Sucht im Web nach veröffentlichten Covern dieses Buchs und dieser Ausgabe. Cover gehören ihren Rechteinhabern, nutze sie also nur in deiner privaten Bibliothek.",
   "ai.findEmpty": "Keine guten Cover gefunden. Versuche es erneut oder trage zuerst ISBN und Verlag ein.",
   "ai.findTitle": "Cover finden",
-  "ai.finding": "Suche läuft…",
   "ai.followReference": "Dem Stil von „{title}“ folgen, früher für diese Reihe erzeugt",
   "ai.referencesHint": "Die gewählten dienen als Vorbild: Die neuen Cover folgen ihrem Look.",
   "ai.referencesHeading": "Im Stil dieser Cover",

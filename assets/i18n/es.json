@@ -108,7 +108,6 @@
   "ai.findDescription": "Busca en la web portadas publicadas de este libro y esta edición. Las portadas pertenecen a sus titulares, así que úsalas solo en tu biblioteca personal.",
   "ai.findEmpty": "No se encontraron buenas portadas. Inténtalo de nuevo o completa antes el ISBN y la editorial.",
   "ai.findTitle": "Encontrar portadas",
-  "ai.finding": "Buscando…",
   "ai.followReference": "Seguir el estilo de «{title}», generado antes para esta serie",
   "ai.referencesHint": "Las que elijas sirven de referencia: las portadas nuevas siguen su estilo.",
   "ai.referencesHeading": "Con el estilo de estas portadas",
