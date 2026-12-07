@@ -10783,6 +10783,152 @@ a.tile.away .tile-text {
   transform-origin: 0 0;
 }
 
+/*
+ * The progress bar at the page's edge when scrolling (reader-edge.js): between the bars, or the whole page without
+ * them; the percent under it in the footer's type. It is drawn only while shown, and takes the mouse at the edge so it
+ * shows when pointed at, and a finger only on its marker.
+ */
+.reader-edge {
+  position: absolute;
+  z-index: 3;
+  top: calc(var(--reader-top, 0px) + 14px);
+  right: max(4px, env(safe-area-inset-right));
+  bottom: calc(var(--reader-bottom, 0px) + 10px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  width: 20px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s ease, top 0.2s ease, bottom 0.2s ease;
+}
+
+.reader.immersive .reader-edge {
+  top: 14px;
+  bottom: calc(10px + env(safe-area-inset-bottom));
+}
+
+.reader-edge.shown {
+  opacity: 1;
+}
+
+.reader-edge-track {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  touch-action: none;
+}
+
+.reader-edge-line,
+.reader-edge-chapter {
+  position: absolute;
+  left: 50%;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+}
+
+.reader-edge-line {
+  top: 0;
+  bottom: 0;
+  background: color-mix(in srgb, var(--reader-ink) 12%, transparent);
+}
+
+.reader-edge-chapter {
+  background: color-mix(in srgb, var(--reader-ink) 35%, transparent);
+}
+
+.reader-edge-mark {
+  position: absolute;
+  left: 50%;
+  width: 6px;
+  height: 1px;
+  margin-left: -3px;
+  background: color-mix(in srgb, var(--reader-ink) 28%, transparent);
+}
+
+/* The marker is larger than it looks, for a finger. */
+.reader-edge-thumb {
+  position: absolute;
+  left: 50%;
+  width: 32px;
+  height: 48px;
+  margin: -24px 0 0 -16px;
+}
+
+.reader-edge-thumb::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 28px;
+  margin: -14px 0 0 -3px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--reader-ink) 60%, transparent);
+  box-shadow: 0 0 0 2px var(--reader-paper);
+  transition: width 0.15s ease, height 0.15s ease, margin 0.15s ease, background-color 0.15s ease;
+}
+
+.reader-edge.dragging .reader-edge-thumb::after {
+  width: 8px;
+  height: 40px;
+  margin: -20px 0 0 -4px;
+  background: var(--brass);
+}
+
+.reader-edge.shown .reader-edge-thumb {
+  pointer-events: auto;
+  cursor: grab;
+}
+
+.reader-edge.dragging .reader-edge-thumb {
+  cursor: grabbing;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .reader-edge-track {
+    pointer-events: auto;
+    cursor: pointer;
+  }
+
+  .reader-edge:hover {
+    opacity: 1;
+  }
+}
+
+.reader-edge-bubble {
+  position: absolute;
+  right: 26px;
+  max-width: min(70vw, 360px);
+  overflow: hidden;
+  padding: 0.45rem 0.75rem;
+  border-radius: 10px;
+  background: var(--reader-paper);
+  box-shadow: 0 4px 18px rgb(0 0 0 / 16%), 0 0 0 1px color-mix(in srgb, var(--reader-ink) 10%, transparent);
+  font-family: var(--sans);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+/* Over the text when the page runs under it, on a little of the page's paper. */
+.reader-edge-percent {
+  padding: 2px 3px;
+  border-radius: 4px;
+  background: var(--reader-paper);
+  font-family: var(--sans);
+  font-size: 0.75rem;
+  line-height: 1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
 /* The conversation about the book: a column at the right on a computer, a sheet from the bottom on a phone. */
 .reader {
   --reader-chat-width: clamp(340px, 31vw, 460px);

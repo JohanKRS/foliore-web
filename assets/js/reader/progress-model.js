@@ -35,3 +35,26 @@ export function bookFraction(weights, section, progression) {
   const fraction = weights.total > 0 ? (weights.starts[section] + weights.sizes[section] * part) / weights.total : (section + part) / count;
   return Math.min(1, Math.max(0, fraction));
 }
+
+/**
+ * The place a fraction of the book (0 to 1) falls on: its section and how far into it, the reverse of
+ * bookFraction. A section of no size is never landed in; null for a book with no sections.
+ */
+export function placeAt(weights, fraction) {
+  const count = weights.sizes.length;
+  if (!count) return null;
+  const value = Math.min(1, Math.max(0, Number(fraction) || 0));
+  if (!(weights.total > 0)) {
+    const section = Math.min(count - 1, Math.floor(value * count));
+    return { section, progression: Math.min(1, value * count - section) };
+  }
+  const at = value * weights.total;
+  let last = 0;
+  for (let section = 0; section < count; section += 1) {
+    const size = weights.sizes[section];
+    if (!size) continue;
+    last = section;
+    if (at < weights.starts[section] + size) return { section, progression: Math.min(1, Math.max(0, (at - weights.starts[section]) / size)) };
+  }
+  return { section: last, progression: 1 };
+}

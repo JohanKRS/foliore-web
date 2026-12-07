@@ -7,6 +7,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 ### Added
 
 - **Progress in the reading options: Book or Chapter.** With Book, the reader's footer shows the page among all the book's pages ("Page 34 of 656 · 4%"), as Foliore for Kindle does; with Chapter, the chapter's page and how far into the chapter ("Page 9 of 26 · 34% of the chapter"). To count the book's pages, every chapter is laid out in the background with the same options and window size, a book of 500 printed pages in about two seconds on a computer; until then the pages not counted yet are guessed from their size. The counts are kept in the browser for each book, window size and text options, so the book opens with them the next time. Scrolling keeps showing the chapter, with the book's or the chapter's percent.
+- **A progress bar at the page's edge when scrolling.** A thin line for the whole book, with a small mark where each chapter starts and the chapter being read a little darker, the marker where you are and the percent under it, in the footer's type. It shows with the bars and while the book scrolls, and on a computer when the mouse is at the edge. Drag the marker (on a computer, or click anywhere on the line) and the chapter's name shows beside it; let go and the book goes there. With Progress › Chapter it measures the chapter, without marks. It takes the place of the browser's own scrollbar, which measured only the chapters loaded around you, and turns off under Reading options › Progress bar.
 
 ## [0.36.0] - 2026-12-06
 

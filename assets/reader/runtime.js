@@ -28,7 +28,7 @@
   const blockFor = href => href ? blocks().find(block => block.dataset.href === href) || null : null;
   // ends: no chapter can join in that direction; pending: the chapter asked for and not answered yet.
   const ends = {'-1': false, '1': false}, pending = {'-1': null, '1': null};
-  let pendingTimer = 0, owed = 0, owedAt = 0, stepTimer = 0, fillFrame = 0;
+  let pendingTimer = 0, owed = 0, owedAt = 0, stepTimer = 0, fillFrame = 0, liveFrame = 0;
   // The cover opens no viewer: it is the book's first page, where a tap turns the page.
   const isCover = image => !!image.closest?.('[data-foliore-cover]');
   // Images open in a viewer only when the host names one (imageOpenLabel); otherwise a tap on one is a tap on the page.
@@ -456,6 +456,15 @@
     if (suppress || !ready) return;
     if (flowing() && e.target === viewport && !fillFrame) {
       fillFrame = requestAnimationFrame(() => { fillFrame = 0; fill(); });
+    }
+    // While scrolling, how far into its chapter the reading line is, each frame: the host's progress bar follows it.
+    if (flowing() && e.target === viewport && !liveFrame) {
+      liveFrame = requestAnimationFrame(() => {
+        liveFrame = 0;
+        const block = current(), {start, span} = extent(block), top = viewport.scrollTop;
+        const progression = span > 0 ? (top - start) / span : top >= start ? 1 : 0;
+        send({event:'scroll', href:block.dataset.href, progression:Math.max(0, Math.min(1, progression))});
+      });
     }
     if (paginated() && !e.target.closest?.('.foliore-table')) return;
     clearTimeout(timer); timer = setTimeout(() => { timer = 0; if (flowing()) trim(); report(true, true); }, 180);

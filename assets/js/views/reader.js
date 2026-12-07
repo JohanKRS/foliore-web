@@ -29,11 +29,14 @@ import { ReaderChat } from './reader-chat.js';
 import { dialogOpen, typing } from '../keys.js';
 import { useShortcutsList } from './shortcuts.js';
 import { DictionaryCard, DictionarySheet, WordMark } from './dictionary.js';
+import { EdgeBar } from './reader-edge.js';
 
 const PREFERENCES_KEY = 'foliore.reader.preferences';
 // Progress › Book or Chapter: what the footer's page and percent count. Kept apart from the
 // options that lay the text out, which the frame compares to lay the chapter out again.
 const SCOPE_KEY = 'foliore.reader.progress';
+// Reading options › Progress bar, at the page's edge when scrolling: on unless turned off.
+const EDGE_KEY = 'foliore.reader.progressBar';
 const COUNT_PAUSE_MS = 300;
 const SAVE_DELAY_MS = 1500;
 // Time spent reading, for the statistics: counted while the page is in view and the person moved in
@@ -110,6 +113,22 @@ function saveScope(value) {
   }
 }
 
+function loadEdge() {
+  try {
+    return localStorage.getItem(EDGE_KEY) !== 'off';
+  } catch {
+    return true;
+  }
+}
+
+function saveEdge(value) {
+  try {
+    localStorage.setItem(EDGE_KEY, value ? 'on' : 'off');
+  } catch {
+    // As with the options.
+  }
+}
+
 function savePreferences(value) {
   try {
     localStorage.setItem(PREFERENCES_KEY, JSON.stringify(value));
@@ -169,6 +188,7 @@ export function ReaderView({ id, account: who }) {
   const [pageInfo, setPageInfo] = useState({ page: 1, pages: 1, href: null });
   const [prefs, setPrefs] = useState(loadPreferences);
   const [scope, setScope] = useState(loadScope);
+  const [edge, setEdge] = useState(loadEdge);
   // Each chapter's pages, for Progress › Book (page-count.js); null where not counted yet.
   const [counts, setCounts] = useState(null);
   const [bookmarks, setBookmarks] = useState([]);
@@ -210,6 +230,8 @@ export function ReaderView({ id, account: who }) {
   const host = useRef(null);
   const frame = useRef(null);
   const counter = useRef(null);
+  // The progress bar's ear for the scroll, each frame (reader-edge.js).
+  const scrollFeed = useRef(null);
   const latest = useRef({});
   const pending = useRef({ locator: null, fraction: null, timer: null });
   // The reading time not yet sent, in milliseconds, and when the person last moved in the book.
@@ -373,6 +395,7 @@ export function ReaderView({ id, account: who }) {
       onSelection: (passage) => setSelection(passage),
       onWord: (found) => openWord(found),
       onWordMoved: (found) => setWord((now) => (now ? { ...now, ...found } : now)),
+      onScroll: (href, value) => scrollFeed.current?.(href, value),
       onPress: () => {
         if (!latest.current.word) return false;
         closeWord();
@@ -407,6 +430,11 @@ export function ReaderView({ id, account: who }) {
   }, [prefs, scope, publication]);
 
   useEffect(() => saveScope(scope), [scope]);
+  useEffect(() => saveEdge(edge), [edge]);
+  // The browser's own scrollbar gives way to the progress bar.
+  useEffect(() => {
+    frame.current?.scrollbar(edge && prefs.mode === 'scroll');
+  }, [edge, prefs.mode, publication]);
 
   useEffect(() => {
     if (nav && frame.current) frame.current.navigate(nav, prefs, highlight);
@@ -873,6 +901,7 @@ export function ReaderView({ id, account: who }) {
   const percentText = scope === 'chapter' ? t('reader.ofChapter', { text: t('reader.percent', { percent: ofChapter }) })
     : t('reader.percent', { percent: overall });
   const ready = Boolean(publication && nav);
+  const edgeShown = ready && edge && prefs.mode === 'scroll' && !fixed;
   const canAsk = ready && Boolean(ai?.hasOpenAiKey) && Boolean(tools);
   const chatShown = canAsk && chatOpen && chrome;
   latest.current.bookLanguage = book?.language || '';
@@ -909,6 +938,10 @@ export function ReaderView({ id, account: who }) {
           onMoved=${() => setShownWord((now) => (now ? { ...latest.current.word, lang: now.lang } : now))} />`}
         ${word && !word.touch && shownWord && html`
           <${DictionaryCard} word=${shownWord} host=${host.current} admin=${who?.role === 'admin'} onAsk=${askWord} onClose=${closeWord} />`}
+        ${edgeShown && html`
+          <${EdgeBar} publication=${publication} section=${section} progression=${progression} scope=${scope} chrome=${chrome} feed=${scrollFeed}
+            onGo=${(place) => go(place.section, startOf(sections[place.section].href, place.progression))}
+            onSeek=${(value) => frame.current?.seek(value)} />`}
       </div>
       ${word?.touch && shownWord && html`
         <${DictionarySheet} word=${shownWord} admin=${who?.role === 'admin'} onAsk=${askWord} onClose=${closeWord} />`}
@@ -985,7 +1018,7 @@ export function ReaderView({ id, account: who }) {
           }} />`}
 
       ${dialog === 'settings' && html`
-        <${SettingsDialog} value=${prefs} fixed=${fixed} scope=${scope} onScope=${setScope}
+        <${SettingsDialog} value=${prefs} fixed=${fixed} scope=${scope} onScope=${setScope} edge=${edge} onEdge=${setEdge}
           onChange=${(next) => setPrefs(normalize(next))} onClose=${() => setDialog(null)} />`}
 
       ${dialog === 'note' && html`
@@ -1136,7 +1169,7 @@ function SearchDialog({ publication, onOpen, onClear, onClose }) {
     <//>`;
 }
 
-function SettingsDialog({ value, fixed, scope, onScope, onChange, onClose }) {
+function SettingsDialog({ value, fixed, scope, onScope, edge, onEdge, onChange, onClose }) {
   const set = (changes) => onChange({ ...value, ...changes });
   const editable = !value.publisherStyles && !fixed;
   return html`
@@ -1148,6 +1181,8 @@ function SettingsDialog({ value, fixed, scope, onScope, onChange, onClose }) {
         options=${[['pages', 'reader.pages'], ['scroll', 'reader.scroll']].map(([v, key]) => ({ value: v, label: t(key) }))} />
       <${ChoiceGroup} name="reader-progress" label=${t('reader.progressScope')} value=${scope} onChange=${onScope}
         options=${[['book', 'reader.scopeBook'], ['chapter', 'reader.scopeChapter']].map(([v, key]) => ({ value: v, label: t(key) }))} />
+      ${value.mode === 'scroll' && !fixed && html`
+        <${Toggle} label=${t('reader.progressBar')} checked=${edge} onChange=${onEdge} />`}
       <${Toggle} label=${t('reader.publisherStyles')} checked=${value.publisherStyles} disabled=${fixed} onChange=${(publisherStyles) => set({ publisherStyles })} />
       ${fixed && html`<p class="hint">${t('reader.fixedLayout')}</p>`}
       <${ChoiceGroup} name="reader-font" label=${t('reader.font')} value=${value.font} disabled=${!editable} onChange=${(font) => set({ font })}
@@ -1161,7 +1196,7 @@ function SettingsDialog({ value, fixed, scope, onScope, onChange, onClose }) {
       <${Toggle} label=${t('reader.justify')} checked=${value.justify} disabled=${!editable} onChange=${(justify) => set({ justify })} />
       <p class="hint">${t('reader.settingsNote')}</p>
       <div class="actions">
-        <button type="button" class="button" onClick=${() => { onChange(DEFAULTS); onScope('book'); }}>${t('reader.resetSettings')}</button>
+        <button type="button" class="button" onClick=${() => { onChange(DEFAULTS); onScope('book'); onEdge(true); }}>${t('reader.resetSettings')}</button>
       </div>
     <//>`;
 }

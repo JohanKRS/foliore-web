@@ -869,6 +869,7 @@
   "reader.pages": "分页",
   "reader.percent": "{percent}%",
   "reader.previous": "上一页",
+  "reader.progressBar": "进度条",
   "reader.progressScope": "进度",
   "reader.publisherStyles": "使用书籍原始排版",
   "reader.read": "阅读",

@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 const source = readFileSync(new URL('../../assets/js/reader/progress-model.js', import.meta.url), 'utf8');
-const { bookFraction, sectionWeights } = await import(`data:text/javascript,${encodeURIComponent(source)}`);
+const { bookFraction, placeAt, sectionWeights } = await import(`data:text/javascript,${encodeURIComponent(source)}`);
 
 // The reading order of a real Calibre EPUB (Consider Phlebas, 38 sections), by the bytes of each file:
 // cover, praise, also by, copyright, epigraph, dedication, contents, prologue, then the chapters, and extras at the end.
@@ -61,4 +61,21 @@ test('without sizes, or with a file missing, every section still has its place',
   assert.equal(bookFraction(missing, 1, 0.5), 0.5);
   assert.equal(bookFraction(missing, 2, 1), 1);
   assert.deepEqual(sectionWeights([NaN, -5, 10]).sizes, [0, 0, 10]);
+});
+
+test('a fraction of the book falls back on the place it was counted from', () => {
+  const weights = sectionWeights(PHLEBAS);
+  for (const [section, progression] of [[0, 0], [9, 0.3], [13, 0.75], [24, 0.5], [37, 1]]) {
+    const place = placeAt(weights, bookFraction(weights, section, progression));
+    assert.equal(place.section, section);
+    assert.ok(Math.abs(place.progression - progression) < 1e-9, `${section} ${place.progression}`);
+  }
+  assert.deepEqual(placeAt(weights, 0), { section: 0, progression: 0 });
+  assert.deepEqual(placeAt(weights, 2), { section: 37, progression: 1 });
+});
+
+test('a section of no size is never landed in', () => {
+  const weights = sectionWeights([100, 0, 100]);
+  assert.deepEqual(placeAt(weights, 0.5), { section: 2, progression: 0 });
+  assert.equal(placeAt(sectionWeights([]), 0.5), null);
 });
