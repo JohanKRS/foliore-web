@@ -5378,16 +5378,21 @@ html:has(.dialog[open]) {
   }
 
   /*
-   * As in the bottom bar, every action has the same room (the widest name's),
-   * so their icons stand at even steps whatever word Read shows.
+   * The actions stand at even steps (--step, see SelectionActions): a long
+   * name may reach past its own column, toward a shorter one beside it.
    */
   .selection-actions {
     display: grid;
     flex: none;
-    grid-auto-columns: 1fr;
+    grid-auto-columns: var(--step, auto);
     grid-auto-flow: column;
     align-items: center;
-    margin-right: -2px;
+    margin-right: calc(-1 * var(--step-end, 0px));
+  }
+
+  .selection-actions .chrome-text-button {
+    min-width: 0;
+    padding: 0;
   }
 
   .selection-actions .chrome-text-button {
@@ -5411,16 +5416,10 @@ html:has(.dialog[open]) {
   }
 }
 
-/* A narrow window has no tip, and a narrower one no room for even steps: each action takes its own. */
+/* A narrow window has no tip. */
 @media (max-width: 1120px) {
   .selection-hint {
     visibility: hidden;
-  }
-}
-
-@media (max-width: 1000px) {
-  .selection-actions {
-    grid-auto-columns: auto;
   }
 }
 

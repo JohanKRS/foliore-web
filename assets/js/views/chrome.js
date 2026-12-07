@@ -211,12 +211,7 @@ function WideChrome({ page, title, actions, lead = null, children, onLeave, sele
           <h1 class="chrome-page-title selection-title" role="status">${selection.title}</h1>
           ${selection.hint && html`<p class="selection-hint"><span>${selection.hint}</span></p>`}
           <span class="chrome-spacer"></span>
-          <div class="selection-actions" role="toolbar" aria-label=${selection.label}>
-            ${[selection.all, ...selection.actions].map((action) => html`
-              <${ChromeTextButton} key=${action.key || action.icon} icon=${action.icon} label=${action.short || action.label}
-                title=${action.short && action.short !== action.label ? action.label : undefined} labels=${action.labels}
-                disabled=${action.disabled} danger=${action.danger} onClick=${action.onClick} />`)}
-          </div>
+          <${SelectionActions} label=${selection.label} actions=${[selection.all, ...selection.actions]} />
         </div>
         ${children}
         <${Ornament} className="chrome-ornament" />
@@ -364,6 +359,41 @@ function AccountMenu({ chrome, page, onLeave }) {
             <span class="icon icon-logout" aria-hidden="true"></span>${t('settings.signOut')}
           </button>
         </div>`}
+    </div>`;
+}
+
+/**
+ * The selection's actions on a computer, an icon over each name, at even
+ * steps: as close as the widest two names side by side allow, with 12 px
+ * between them, so that the bar is as short as it can be and its icons
+ * evenly spaced whatever word Read shows. The names are measured (with
+ * every word each can show) once the font is there, and again when they change.
+ */
+function SelectionActions({ label, actions }) {
+  const bar = useRef(null);
+  const [step, setStep] = useState(null);
+  const words = actions.map((action) => [action.short || action.label, ...(action.labels || [])].join('|')).join('/');
+  useLayoutEffect(() => {
+    let live = true;
+    const measure = () => {
+      if (!live || !bar.current) return;
+      const widths = [...bar.current.querySelectorAll('.steady-label')].map((name) => name.getBoundingClientRect().width);
+      let pair = 0;
+      for (let index = 1; index < widths.length; index += 1) pair = Math.max(pair, (widths[index - 1] + widths[index]) / 2);
+      const size = Math.ceil(Math.max(64, pair + 12));
+      // The last name ends where the header's edge is, as the account's pill does elsewhere.
+      setStep({ size, end: Math.max(0, (size - widths[widths.length - 1]) / 2) });
+    };
+    measure();
+    document.fonts?.ready.then(measure);
+    return () => { live = false; };
+  }, [words]);
+  return html`
+    <div ref=${bar} class="selection-actions" role="toolbar" aria-label=${label} style=${step ? { '--step': `${step.size}px`, '--step-end': `${step.end}px` } : undefined}>
+      ${actions.map((action) => html`
+        <${ChromeTextButton} key=${action.key || action.icon} icon=${action.icon} label=${action.short || action.label}
+          title=${action.short && action.short !== action.label ? action.label : undefined} labels=${action.labels}
+          disabled=${action.disabled} danger=${action.danger} onClick=${action.onClick} />`)}
     </div>`;
 }
 
