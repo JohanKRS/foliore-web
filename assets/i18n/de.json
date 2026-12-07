@@ -869,6 +869,7 @@
   "reader.pages": "Seiten",
   "reader.percent": "{percent}%",
   "reader.previous": "Zurück",
+  "reader.progressBar": "Fortschrittsleiste",
   "reader.progressScope": "Fortschritt",
   "reader.publisherStyles": "Buchformatierung verwenden",
   "reader.read": "Lesen",

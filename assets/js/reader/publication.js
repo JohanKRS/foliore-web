@@ -4,7 +4,7 @@
 // its scripts, forms and anything that could reach outside the book; its
 // files become blob: addresses, since the frame has no other way to them.
 
-import { bookFraction, sectionWeights } from './progress-model.js';
+import { bookFraction, placeAt, sectionWeights } from './progress-model.js';
 import { ZipArchive } from './zip.js';
 
 const XML_BYTES = 16 * 1024 * 1024;
@@ -226,6 +226,11 @@ export class Publication {
    */
   fraction(section, progression) {
     return bookFraction(this.weights, section, progression);
+  }
+
+  /** The section and how far into it a fraction of the book falls on, the reverse of fraction(). */
+  placeAt(fraction) {
+    return placeAt(this.weights, fraction);
   }
 
   /** EPUB 3.3 §4.4: fonts obfuscated with the IDPF algorithm are restored in memory only. */

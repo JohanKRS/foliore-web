@@ -869,6 +869,7 @@
   "reader.pages": "ページ",
   "reader.percent": "{percent}%",
   "reader.previous": "前へ",
+  "reader.progressBar": "進み具合のバー",
   "reader.progressScope": "進み具合",
   "reader.publisherStyles": "本の書式を使用",
   "reader.read": "読む",

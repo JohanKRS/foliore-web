@@ -19,7 +19,7 @@ export class ReaderFrame {
    *   onLink(href), onImage(src, alt) when imageOpenLabel is given, onKey(event) for the keys the book leaves alone, onError(error), onSelection(passage or null),
    *   onWord(word) for a word double-clicked, or held on a touch screen, and onWordMoved(word) as the text under a
    *   marked word moves, onPress() for each press in the book, true when it closed something (its click then does
-   *   nothing else)
+   *   nothing else), onScroll(href, progression) each frame while the reader scrolls
    */
   constructor(host, publication, scripts, events, { title = '', imageOpenLabel = '' } = {}) {
     this.host = host;
@@ -140,9 +140,34 @@ export class ReaderFrame {
     });
     this.loaded = true;
     this.appliedHighlight = '';
+    this.showScrollbar();
     this.fit();
     this.configure();
     if (document.activeElement === document.body || document.activeElement === this.frame) win.focus();
+  }
+
+  /**
+   * The browser's own scrollbar, hidden while the reader's progress bar stands at the page's edge: it measured only the
+   * chapters the scroll holds now.
+   */
+  scrollbar(hidden) {
+    this.scrollbarHidden = hidden;
+    this.showScrollbar();
+  }
+
+  showScrollbar() {
+    const doc = this.loaded && !this.disposed ? this.frame.contentDocument : null;
+    if (!doc) return;
+    let style = doc.getElementById('foliore-scrollbar');
+    if (!this.scrollbarHidden) {
+      style?.remove();
+      return;
+    }
+    if (style) return;
+    style = doc.createElement('style');
+    style.id = 'foliore-scrollbar';
+    style.textContent = '#foliore-viewport{scrollbar-width:none!important}#foliore-viewport::-webkit-scrollbar{display:none!important}';
+    doc.head.append(style);
   }
 
   /** Fixed-layout pages are scaled to fit, centred; reflowable chapters fill the frame. */
@@ -203,6 +228,11 @@ export class ReaderFrame {
           textOffset: Math.max(0, Math.floor(number(data.textOffset))),
           quote: String(data.quote ?? '').slice(0, 200),
         }, Math.max(1, Math.floor(number(data.page, 1))), Math.max(1, Math.floor(number(data.pages, 1))), Boolean(data.user), this.navigation.token);
+        break;
+      }
+      case 'scroll': {
+        const href = section(data.href);
+        if (href) this.events.onScroll?.(href, Math.min(1, Math.max(0, number(data.progression))));
         break;
       }
       case 'need':
