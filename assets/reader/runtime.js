@@ -271,7 +271,13 @@
     const media = fixed ? '' : `#foliore-content :is(div,section,article,figure,aside,blockquote){max-width:100%!important;min-width:0!important;box-sizing:border-box!important}#foliore-content img,#foliore-content svg{max-width:100%!important;max-width:min(100%,${mediaWidth}px)!important;object-fit:contain}#foliore-content img{height:auto!important;max-height:${mediaHeight}px!important}#foliore-content .foliore-table{overflow:auto!important;max-height:${mediaHeight}px!important;break-inside:avoid!important}#foliore-content table{max-width:100%}#foliore-content pre{white-space:pre-wrap;overflow-wrap:anywhere}${cover}`;
     const floats = !fixed && options.mode === 'pages' ? '#foliore-content .foliore-raised-image{margin-top:0!important;break-inside:avoid!important}' : '';
     const illustrationStyle = FolioreImageTone.css(options.theme, options.adaptIllustrations !== false, palette[0]);
-    style.textContent = `${colors}${joined}${layout}${typography}${media}${floats}${illustrationStyle}#foliore-content a[href]{color:${options.theme === 'dark' ? '#d7b17a' : '#95612c'}!important}::selection{background:#d7b17a66}#foliore-content mark.foliore-match{background:#e7c467!important;color:#211b12!important}`;
+    // Links in the reader's gold, or (Reading options › Links as plain text) like the words around them:
+    // no colour, underline, border, background, bold or italics of their own, the book's or the browser's
+    // (bold or italic words inside a link stay, and a note's number stays raised). They still open.
+    const linkStyle = options.plainLinks
+      ? '#foliore-content a[href],#foliore-content a[href] *{color:inherit!important;text-decoration:none!important;background:none!important;border-bottom:0!important;box-shadow:none!important;-webkit-tap-highlight-color:transparent}#foliore-content a[href]{font-weight:inherit!important;font-style:inherit!important}'
+      : `#foliore-content a[href]{color:${options.theme === 'dark' ? '#d7b17a' : '#95612c'}!important}`;
+    style.textContent = `${colors}${joined}${layout}${typography}${media}${floats}${illustrationStyle}${linkStyle}::selection{background:#d7b17a66}#foliore-content mark.foliore-match{background:#e7c467!important;color:#211b12!important}`;
     content.style.removeProperty('transform');
     page = 0;
     resetOuterScroll();

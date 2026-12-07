@@ -868,6 +868,7 @@
   "reader.pageProgress": "Progresso no capítulo",
   "reader.pages": "Páginas",
   "reader.percent": "{percent}%",
+  "reader.plainLinks": "Links como texto normal",
   "reader.previous": "Anterior",
   "reader.progressBar": "Barra de progresso",
   "reader.progressScope": "Progresso",

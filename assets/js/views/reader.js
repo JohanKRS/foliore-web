@@ -46,7 +46,7 @@ const READ_IDLE_MS = 5 * 60 * 1000;
 const MAX_READ_SECONDS = 3600;
 const DEFAULTS = {
   theme: 'paper', font: 'serif', fontSize: 20, lineHeight: 1.6, margin: 24, mode: 'pages',
-  publisherStyles: false, justify: false, adaptIllustrations: true,
+  publisherStyles: false, justify: false, adaptIllustrations: true, plainLinks: false,
 };
 const PAPER = { paper: '#f7f2e8', light: '#ffffff', dark: '#191c1b' };
 // The dark page with the darker background chosen in Settings; the same as runtime.js.
@@ -86,6 +86,7 @@ function normalize(value) {
     publisherStyles: p.publisherStyles === true,
     justify: p.justify === true,
     adaptIllustrations: p.adaptIllustrations !== false,
+    plainLinks: p.plainLinks === true,
   };
 }
 
@@ -463,7 +464,7 @@ export function ReaderView({ id, account: who }) {
     appliedPrefs.current = prefs;
     const sliderOnly = prev.theme === prefs.theme && prev.font === prefs.font && prev.mode === prefs.mode
       && prev.publisherStyles === prefs.publisherStyles && prev.justify === prefs.justify
-      && prev.adaptIllustrations === prefs.adaptIllustrations;
+      && prev.adaptIllustrations === prefs.adaptIllustrations && prev.plainLinks === prefs.plainLinks;
     if (!sliderOnly) {
       frame.current?.updateSettings(prefs, latest.current.nav?.locator);
       return undefined;
@@ -1194,6 +1195,7 @@ function SettingsDialog({ value, fixed, scope, onScope, edge, onEdge, onChange, 
       <${Range} label=${t('reader.margins')} min="8" max="64" step="1" value=${value.margin} disabled=${fixed} display=${`${value.margin}px`}
         onChange=${(margin) => set({ margin })} />
       <${Toggle} label=${t('reader.justify')} checked=${value.justify} disabled=${!editable} onChange=${(justify) => set({ justify })} />
+      <${Toggle} label=${t('reader.plainLinks')} checked=${value.plainLinks} onChange=${(plainLinks) => set({ plainLinks })} />
       <p class="hint">${t('reader.settingsNote')}</p>
       <div class="actions">
         <button type="button" class="button" onClick=${() => { onChange(DEFAULTS); onScope('book'); onEdge(true); }}>${t('reader.resetSettings')}</button>

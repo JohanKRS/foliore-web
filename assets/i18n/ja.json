@@ -868,6 +868,7 @@
   "reader.pageProgress": "章の進捗",
   "reader.pages": "ページ",
   "reader.percent": "{percent}%",
+  "reader.plainLinks": "リンクを通常の文字で表示",
   "reader.previous": "前へ",
   "reader.progressBar": "進み具合のバー",
   "reader.progressScope": "進み具合",

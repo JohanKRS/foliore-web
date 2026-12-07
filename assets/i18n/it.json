@@ -868,6 +868,7 @@
   "reader.pageProgress": "Avanzamento del capitolo",
   "reader.pages": "Pagine",
   "reader.percent": "{percent}%",
+  "reader.plainLinks": "Link come testo normale",
   "reader.previous": "Precedente",
   "reader.progressBar": "Barra di avanzamento",
   "reader.progressScope": "Avanzamento",
