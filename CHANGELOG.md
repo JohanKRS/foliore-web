@@ -11,6 +11,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ### Changed
 
+- **Find covers looks in the open catalogs first, with no AI and no key.** It shows the covers of the book's editions on Open Library, those in the book's language first, each with its publisher and year. With an AI key, Search with AI then looks for more on the web, and Stop stops it. Without a key, Find covers is in Edit › Covers too.
 - **Statistics list the most complete series first**: the largest share of their books read, then the most books read, then a series being read.
 
 ### Fixed

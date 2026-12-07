@@ -10341,6 +10341,18 @@ a.tile.away .tile-text {
   .own-covers-actions .label-short {
     display: inline;
   }
+
+  /* Find covers, first in the row, is its icon. */
+  .edit-dialog .own-covers-actions.actions.end > .button.lookup-start {
+    flex: 0 0 auto;
+    min-width: 2.75rem;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .own-covers-actions .lookup-start .icon {
+    margin: 0;
+  }
 }
 
 .cover-tile-actions {
