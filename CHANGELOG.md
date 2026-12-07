@@ -4,6 +4,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-07
+
+With Foliore for Kindle 1.1.0, whose Update now shows what a new version brings before it installs.
+
 ### Fixed
 
 - **The privacy policy says where the list of versions comes from.** Settings › About › Privacy still said the server asks GitHub's API (api.github.com) for new versions; since 0.35.1 it downloads the latest release's list from github.com and asks the API only when that file can't be had.
