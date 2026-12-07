@@ -12,11 +12,11 @@
 // no such button: a tap in the middle of the page hides the bars, and the
 // system's full screen stays off there (its notice got in the way, 0.34.3).
 
-import { MOUSE, assetUrl, html, setThemeColor, useEffect, useMedia, useMemo, useRef, useState } from '../lib.js';
+import { MOUSE, ROOMY, WIDE, assetUrl, html, setThemeColor, useEffect, useMedia, useMemo, useRef, useState } from '../lib.js';
 import { ApiError, api, apiKeepalive } from '../api.js';
 import { keepBook, keptBook, placeHere, placeToOpen, rememberPlace, sendPending, touchBook, useOnline } from '../offline.js';
 import { errorText, t } from '../i18n.js';
-import { ChoiceGroup, Dialog, Notice, Snackbar } from './common.js';
+import { Dialog, Notice, Snackbar } from './common.js';
 import { Publication, parseBookLink } from '../reader/publication.js';
 import { loadReading } from '../books.js';
 import { ReaderFrame } from '../reader/frame.js';
@@ -30,12 +30,13 @@ import { dialogOpen, typing } from '../keys.js';
 import { useShortcutsList } from './shortcuts.js';
 import { DictionaryCard, DictionarySheet, WordMark } from './dictionary.js';
 import { EdgeBar } from './reader-edge.js';
+import { usePopover } from './popover.js';
 
 const PREFERENCES_KEY = 'foliore.reader.preferences';
 // Progress › Book or Chapter: what the footer's page and percent count. Kept apart from the
 // options that lay the text out, which the frame compares to lay the chapter out again.
 const SCOPE_KEY = 'foliore.reader.progress';
-// Reading options › Progress bar, at the page's edge when scrolling: on unless turned off.
+// The progress bar's own switch before it became Reading options › Position › Bar: read once, as that bar's first value.
 const EDGE_KEY = 'foliore.reader.progressBar';
 const COUNT_PAUSE_MS = 300;
 const SAVE_DELAY_MS = 1500;
@@ -44,10 +45,20 @@ const SAVE_DELAY_MS = 1500;
 const READ_TICK_MS = 5000;
 const READ_IDLE_MS = 5 * 60 * 1000;
 const MAX_READ_SECONDS = 3600;
+// The space between lines and the margins, in three steps each, as Foliore for Kindle has them.
+const SPACING = { tight: 1.35, normal: 1.55, wide: 1.8 };
+const MARGINS = { narrow: 16, medium: 28, wide: 44 };
 const DEFAULTS = {
-  theme: 'paper', font: 'serif', fontSize: 20, lineHeight: 1.6, margin: 24, mode: 'pages',
+  theme: 'paper', font: 'serif', fontSize: 20, spacing: 'normal', margins: 'medium', mode: 'pages',
   publisherStyles: false, justify: false, adaptIllustrations: true, plainLinks: false,
+  // The reading line at the page's foot (Position): the chapter, the page, the percent and a bar of the progress.
+  // When scrolling, the bar is the one at the page's edge (reader-edge.js).
+  lineChapter: true, linePages: false, linePercent: true, lineBar: true,
 };
+// The options that only say what the reading line shows: the frame and the page count leave them out.
+const LINE_KEYS = ['lineChapter', 'linePages', 'linePercent', 'lineBar'];
+const MIN_SIZE = 12;
+const MAX_SIZE = 36;
 const PAPER = { paper: '#f7f2e8', light: '#ffffff', dark: '#191c1b' };
 // The dark page with the darker background chosen in Settings; the same as runtime.js.
 const DARKER_PAPER = '#0f1110';
@@ -72,30 +83,63 @@ function readerScripts() {
   return scriptTexts;
 }
 
-/** ReaderPreferences.normalized(). */
+/** The step of table nearest to a number (the space between lines or the margins, from before they had steps). */
+function nearest(table, value, fallback) {
+  const number = Number(value);
+  if (value === undefined || value === null || !Number.isFinite(number)) return fallback;
+  return Object.keys(table).reduce((best, key) => (Math.abs(table[key] - number) < Math.abs(table[best] - number) ? key : best), fallback);
+}
+
+/** ReaderPreferences.normalized(), with lineHeight and margin, in pixels and ems, for the frame. */
 function normalize(value) {
-  const p = { ...DEFAULTS, ...(value && typeof value === 'object' ? value : {}) };
+  const given = value && typeof value === 'object' ? value : {};
+  const p = { ...DEFAULTS, ...given };
   const clamp = (number, min, max, fallback) => (Number.isFinite(Number(number)) ? Math.min(max, Math.max(min, Number(number))) : fallback);
+  const spacing = Object.hasOwn(SPACING, given.spacing) ? given.spacing : nearest(SPACING, given.lineHeight, DEFAULTS.spacing);
+  const margins = Object.hasOwn(MARGINS, given.margins) ? given.margins : nearest(MARGINS, given.margin, DEFAULTS.margins);
   return {
     theme: ['paper', 'light', 'dark'].includes(p.theme) ? p.theme : 'paper',
     font: ['serif', 'sans-serif', 'monospace'].includes(p.font) ? p.font : 'serif',
-    fontSize: Math.round(clamp(p.fontSize, 12, 36, 20)),
-    lineHeight: Math.round(clamp(p.lineHeight, 1.2, 2.2, 1.6) * 10) / 10,
-    margin: Math.round(clamp(p.margin, 8, 64, 24)),
+    fontSize: Math.round(clamp(p.fontSize, MIN_SIZE, MAX_SIZE, 20)),
+    spacing,
+    margins,
+    lineHeight: SPACING[spacing],
+    margin: MARGINS[margins],
     mode: ['pages', 'scroll'].includes(p.mode) ? p.mode : 'pages',
     publisherStyles: p.publisherStyles === true,
     justify: p.justify === true,
     adaptIllustrations: p.adaptIllustrations !== false,
     plainLinks: p.plainLinks === true,
+    lineChapter: p.lineChapter !== false,
+    linePages: p.linePages === true,
+    linePercent: p.linePercent !== false,
+    lineBar: p.lineBar !== false,
   };
 }
 
+/** The options the frame lays the text out with: all but what the reading line shows. */
+function typesetOf(prefs) {
+  const options = { ...prefs };
+  for (const key of LINE_KEYS) delete options[key];
+  return options;
+}
+
 function loadPreferences() {
+  let stored = null;
   try {
-    return normalize(JSON.parse(localStorage.getItem(PREFERENCES_KEY) || 'null'));
+    stored = JSON.parse(localStorage.getItem(PREFERENCES_KEY) || 'null');
   } catch {
-    return normalize(null);
+    stored = null;
   }
+  // The progress bar's switch from before: off stays off.
+  if (stored && typeof stored === 'object' && stored.lineBar === undefined) {
+    try {
+      if (localStorage.getItem(EDGE_KEY) === 'off') stored.lineBar = false;
+    } catch {
+      // No storage: the default.
+    }
+  }
+  return normalize(stored);
 }
 
 function loadScope() {
@@ -114,21 +158,6 @@ function saveScope(value) {
   }
 }
 
-function loadEdge() {
-  try {
-    return localStorage.getItem(EDGE_KEY) !== 'off';
-  } catch {
-    return true;
-  }
-}
-
-function saveEdge(value) {
-  try {
-    localStorage.setItem(EDGE_KEY, value ? 'on' : 'off');
-  } catch {
-    // As with the options.
-  }
-}
 
 function savePreferences(value) {
   try {
@@ -188,15 +217,24 @@ export function ReaderView({ id, account: who }) {
   const [locator, setLocator] = useState(null);
   const [pageInfo, setPageInfo] = useState({ page: 1, pages: 1, href: null });
   const [prefs, setPrefs] = useState(loadPreferences);
+  // What the frame lays the text out with: the same object until one of those options changes.
+  const typesetKey = JSON.stringify(typesetOf(prefs));
+  const typeset = useMemo(() => typesetOf(prefs), [typesetKey]);
+  const edge = prefs.lineBar;
   const [scope, setScope] = useState(loadScope);
-  const [edge, setEdge] = useState(loadEdge);
   // Each chapter's pages, for Progress › Book (page-count.js); null where not counted yet.
   const [counts, setCounts] = useState(null);
   const [bookmarks, setBookmarks] = useState([]);
   const [chrome, setChrome] = useState(true);
   const computer = useMedia(MOUSE);
+  // The reading options: a window under Tт where there is room, the sheet on a phone.
+  const roomy = useMedia(ROOMY);
+  const wide = useMedia(WIDE);
+  const optionsRoot = useRef(null);
   const [fullscreen, setFullscreen] = useState(() => Boolean(document.fullscreenElement));
   const [dialog, setDialog] = useState(null);
+  const optionsWindow = roomy && dialog === 'settings';
+  const closeOptions = usePopover(optionsWindow, (open) => { if (!open) setDialog(null); }, optionsRoot, !wide);
   const [linkText, setLinkText] = useState(null);
   const [highlight, setHighlight] = useState('');
   const [slider, setSlider] = useState(null);
@@ -424,21 +462,20 @@ export function ReaderView({ id, account: who }) {
 
   useEffect(() => {
     if (!counter.current) return undefined;
-    const wanted = prefs.mode === 'pages' && scope === 'book' ? prefs : null;
+    const wanted = typeset.mode === 'pages' && scope === 'book' ? typeset : null;
     // A size dragged along its slider counts once it settles.
     const timer = setTimeout(() => counter.current?.count(wanted), wanted ? COUNT_PAUSE_MS : 0);
     return () => clearTimeout(timer);
-  }, [prefs, scope, publication]);
+  }, [typeset, scope, publication]);
 
   useEffect(() => saveScope(scope), [scope]);
-  useEffect(() => saveEdge(edge), [edge]);
   // The browser's own scrollbar gives way to the progress bar.
   useEffect(() => {
     frame.current?.scrollbar(edge && prefs.mode === 'scroll');
   }, [edge, prefs.mode, publication]);
 
   useEffect(() => {
-    if (nav && frame.current) frame.current.navigate(nav, prefs, highlight);
+    if (nav && frame.current) frame.current.navigate(nav, typeset, highlight);
     setSelection(null);
     closeWord();
   }, [nav && nav.token, publication]);
@@ -458,22 +495,21 @@ export function ReaderView({ id, account: who }) {
     return () => watch.disconnect();
   }, [Boolean(publication && nav)]);
 
-  const appliedPrefs = useRef(prefs);
+  const appliedPrefs = useRef(typeset);
   useEffect(() => {
     const prev = appliedPrefs.current;
-    appliedPrefs.current = prefs;
-    const sliderOnly = prev.theme === prefs.theme && prev.font === prefs.font && prev.mode === prefs.mode
-      && prev.publisherStyles === prefs.publisherStyles && prev.justify === prefs.justify
-      && prev.adaptIllustrations === prefs.adaptIllustrations && prev.plainLinks === prefs.plainLinks;
-    if (!sliderOnly) {
-      frame.current?.updateSettings(prefs, latest.current.nav?.locator);
+    appliedPrefs.current = typeset;
+    // The text's size, stepped quickly, is laid out once the steps pause.
+    const sizeOnly = Object.keys(typeset).every((key) => key === 'fontSize' || prev[key] === typeset[key]);
+    if (!sizeOnly) {
+      frame.current?.updateSettings(typeset, latest.current.nav?.locator);
       return undefined;
     }
     const timer = setTimeout(() => {
-      frame.current?.updateSettings(prefs, latest.current.nav?.locator);
+      frame.current?.updateSettings(typeset, latest.current.nav?.locator);
     }, 60);
     return () => clearTimeout(timer);
-  }, [prefs]);
+  }, [typeset]);
 
   // The reading time: what passed while the book was shown and used in the last few minutes,
   // counted every few seconds and as the place is sent.
@@ -903,6 +939,11 @@ export function ReaderView({ id, account: who }) {
     : t('reader.percent', { percent: overall });
   const ready = Boolean(publication && nav);
   const edgeShown = ready && edge && prefs.mode === 'scroll' && !fixed;
+  // The reading line at the page's foot (Position), as Foliore for Kindle's; its bar only with pages (scrolling has the edge's).
+  const lineText = [prefs.linePages && pageText, prefs.linePercent && percentText].filter(Boolean).join(' · ');
+  const lineBar = prefs.lineBar && paginated;
+  const lineShown = ready && (prefs.lineChapter || lineText !== '' || lineBar);
+  const lineFraction = (scope === 'chapter' ? ofChapter : overall) / 100;
   const canAsk = ready && Boolean(ai?.hasOpenAiKey) && Boolean(tools);
   const chatShown = canAsk && chatOpen && chrome;
   latest.current.bookLanguage = book?.language || '';
@@ -911,6 +952,7 @@ export function ReaderView({ id, account: who }) {
   return html`
     <div class=${`reader theme-${prefs.theme} ${chrome ? '' : 'immersive'} ${paginated ? 'paginated' : 'flowing'} ${chatShown && beside ? 'with-chat' : ''}`}
       style=${{ '--reader-paper': prefs.theme === 'dark' && document.documentElement.dataset.dark === 'darker' ? DARKER_PAPER : PAPER[prefs.theme],
+        '--reader-margin': `${prefs.margin}px`,
         '--reader-top': `${bars.top}px`, '--reader-bottom': `${bars.bottom}px` }}>
       <header class="reader-bar top" inert=${!chrome} ref=${topBar}>
         <a class="icon-button" href=${`./#/book/${encodeURIComponent(id)}`} aria-label=${t('reader.back')} title=${t('reader.back')}>
@@ -925,7 +967,18 @@ export function ReaderView({ id, account: who }) {
             <span class="icon icon-auto-awesome" aria-hidden="true"></span>
           </button>`}
         <${BarButton} icon="search" label=${t('reader.search')} disabled=${!ready} onClick=${() => setDialog('search')} />
-        <${BarButton} icon="text" label=${t('reader.settings')} onClick=${() => setDialog('settings')} />
+        <div class="reader-options-menu" ref=${optionsRoot}>
+          <button type="button" class=${`icon-button ${dialog === 'settings' ? 'on' : ''}`} aria-label=${t('reader.settings')} title=${t('reader.settings')}
+            aria-haspopup="dialog" aria-expanded=${roomy ? optionsWindow : undefined}
+            onClick=${() => (dialog !== 'settings' ? setDialog('settings') : roomy ? closeOptions() : setDialog(null))}>
+            <span class="icon icon-text" aria-hidden="true"></span>
+          </button>
+          ${optionsWindow && html`
+            <div class="reader-options" role="dialog" aria-label=${t('reader.settings')}>
+              <${ReadingOptions} value=${prefs} fixed=${fixed} scope=${scope} onScope=${setScope} columns=${2}
+                onChange=${(next) => setPrefs(normalize(next))} />
+            </div>`}
+        </div>
         ${computer && html`
           <${BarButton} icon=${fullscreen ? 'fullscreen-exit' : 'fullscreen'} label=${fullscreen ? t('reader.exitFullscreen') : t('reader.fullscreen')}
             disabled=${!ready} onClick=${toggleFullscreen} />`}
@@ -946,6 +999,10 @@ export function ReaderView({ id, account: who }) {
       </div>
       ${word?.touch && shownWord && html`
         <${DictionarySheet} word=${shownWord} admin=${who?.role === 'admin'} onAsk=${askWord} onClose=${closeWord} />`}
+
+      ${lineShown && html`
+        <${ReadingLine} title=${prefs.lineChapter ? sections[section]?.title || '' : null} text=${lineText} fraction=${lineFraction} bar=${lineBar}
+          onSwap=${() => setScope(scope === 'chapter' ? 'book' : 'chapter')} />`}
 
       <footer class="reader-bar bottom" inert=${!chrome} ref=${bottomBar}>
         ${ready && html`
@@ -1018,9 +1075,10 @@ export function ReaderView({ id, account: who }) {
             setDialog(null);
           }} />`}
 
-      ${dialog === 'settings' && html`
-        <${SettingsDialog} value=${prefs} fixed=${fixed} scope=${scope} onScope=${setScope} edge=${edge} onEdge=${setEdge}
-          onChange=${(next) => setPrefs(normalize(next))} onClose=${() => setDialog(null)} />`}
+      ${dialog === 'settings' && !roomy && html`
+        <${Dialog} label=${t('reader.settings')} onClose=${() => setDialog(null)} className="reader-dialog settings">
+          <${ReadingOptions} value=${prefs} fixed=${fixed} scope=${scope} onScope=${setScope} onChange=${(next) => setPrefs(normalize(next))} />
+        <//>`}
 
       ${dialog === 'note' && html`
         <${Dialog} title=${t('reader.note')} onClose=${() => setDialog(null)} className="reader-dialog small">
@@ -1170,52 +1228,103 @@ function SearchDialog({ publication, onOpen, onClear, onClose }) {
     <//>`;
 }
 
-function SettingsDialog({ value, fixed, scope, onScope, edge, onEdge, onChange, onClose }) {
+/**
+ * The reading options, as Foliore for Kindle's Tт draws them: each section's
+ * name over its choices, which are words (the one chosen in brass), switches
+ * under them, and Restore defaults. columns: 2 on a computer, the text's on
+ * the left and the page's on the right.
+ */
+function ReadingOptions({ value, fixed, scope, onScope, onChange, columns = 1 }) {
   const set = (changes) => onChange({ ...value, ...changes });
+  // The book's formatting keeps only the size and the margins chosen; a book laid out in fixed pages keeps neither.
   const editable = !value.publisherStyles && !fixed;
-  return html`
-    <${Dialog} title=${t('reader.settings')} onClose=${onClose} className="reader-dialog settings">
-      <${ChoiceGroup} name="reader-theme" label=${t('reader.theme')} value=${value.theme} onChange=${(theme) => set({ theme })}
-        options=${[['paper', 'reader.themePaper'], ['light', 'reader.themeLight'], ['dark', 'reader.themeDark']].map(([v, key]) => ({ value: v, label: t(key) }))} />
-      <${Toggle} label=${t('reader.adaptIllustrations')} checked=${value.adaptIllustrations} onChange=${(adaptIllustrations) => set({ adaptIllustrations })} />
-      <${ChoiceGroup} name="reader-mode" label=${t('reader.mode')} value=${value.mode} disabled=${fixed} onChange=${(mode) => set({ mode })}
-        options=${[['pages', 'reader.pages'], ['scroll', 'reader.scroll']].map(([v, key]) => ({ value: v, label: t(key) }))} />
-      <${ChoiceGroup} name="reader-progress" label=${t('reader.progressScope')} value=${scope} onChange=${onScope}
-        options=${[['book', 'reader.scopeBook'], ['chapter', 'reader.scopeChapter']].map(([v, key]) => ({ value: v, label: t(key) }))} />
-      ${value.mode === 'scroll' && !fixed && html`
-        <${Toggle} label=${t('reader.progressBar')} checked=${edge} onChange=${onEdge} />`}
-      <${Toggle} label=${t('reader.publisherStyles')} checked=${value.publisherStyles} disabled=${fixed} onChange=${(publisherStyles) => set({ publisherStyles })} />
-      ${fixed && html`<p class="hint">${t('reader.fixedLayout')}</p>`}
-      <${ChoiceGroup} name="reader-font" label=${t('reader.font')} value=${value.font} disabled=${!editable} onChange=${(font) => set({ font })}
-        options=${[['serif', 'reader.fontSerif'], ['sans-serif', 'reader.fontSans'], ['monospace', 'reader.fontMono']].map(([v, key]) => ({ value: v, label: t(key) }))} />
-      <${Range} label=${t('reader.fontSize')} min="12" max="36" step="1" value=${value.fontSize} disabled=${!editable} display=${`${value.fontSize}px`}
-        onChange=${(fontSize) => set({ fontSize })} />
-      <${Range} label=${t('reader.lineHeight')} min="1.2" max="2.2" step="0.1" value=${value.lineHeight} disabled=${!editable} display=${value.lineHeight.toFixed(1)}
-        onChange=${(lineHeight) => set({ lineHeight })} />
-      <${Range} label=${t('reader.margins')} min="8" max="64" step="1" value=${value.margin} disabled=${fixed} display=${`${value.margin}px`}
-        onChange=${(margin) => set({ margin })} />
-      <${Toggle} label=${t('reader.justify')} checked=${value.justify} disabled=${!editable} onChange=${(justify) => set({ justify })} />
-      <${Toggle} label=${t('reader.plainLinks')} checked=${value.plainLinks} onChange=${(plainLinks) => set({ plainLinks })} />
-      <p class="hint">${t('reader.settingsNote')}</p>
-      <div class="actions">
-        <button type="button" class="button" onClick=${() => { onChange(DEFAULTS); onScope('book'); onEdge(true); }}>${t('reader.resetSettings')}</button>
+  const size = html`
+    <section class=${`ro-row ro-size ${fixed ? 'disabled' : ''}`} role="group" aria-label=${t('reader.fontSize')}>
+      <h3>${t('reader.fontSize')}</h3>
+      <div class="ro-stepper">
+        <button type="button" class="ro-a small" aria-label=${t('reader.textSmaller')} disabled=${fixed || value.fontSize <= MIN_SIZE}
+          onClick=${() => set({ fontSize: value.fontSize - 1 })}>A</button>
+        <b aria-live="polite">${value.fontSize}</b>
+        <button type="button" class="ro-a large" aria-label=${t('reader.textLarger')} disabled=${fixed || value.fontSize >= MAX_SIZE}
+          onClick=${() => set({ fontSize: value.fontSize + 1 })}>A</button>
       </div>
-    <//>`;
+    </section>`;
+  const font = html`<${ChoiceRow} label=${t('reader.font')} value=${value.font} disabled=${!editable} onPick=${(v) => set({ font: v })}
+    choices=${[['serif', 'reader.fontSerif'], ['sans-serif', 'reader.fontSans'], ['monospace', 'reader.fontMono']]} typed />`;
+  const spacing = html`<${ChoiceRow} label=${t('reader.lineHeight')} value=${value.spacing} disabled=${!editable} onPick=${(v) => set({ spacing: v })}
+    choices=${[['tight', 'reader.spacingTight'], ['normal', 'reader.spacingNormal'], ['wide', 'reader.spacingWide']]} />`;
+  const margins = html`<${ChoiceRow} label=${t('reader.margins')} value=${value.margins} disabled=${fixed} onPick=${(v) => set({ margins: v })}
+    choices=${[['narrow', 'reader.marginsNarrow'], ['medium', 'reader.marginsMedium'], ['wide', 'reader.marginsWide']]} />`;
+  const theme = html`<${ChoiceRow} label=${t('reader.theme')} value=${value.theme} onPick=${(v) => set({ theme: v })}
+    choices=${[['paper', 'reader.themePaper'], ['light', 'reader.themeLight'], ['dark', 'reader.themeDark']]} />`;
+  const mode = html`<${ChoiceRow} label=${t('reader.mode')} value=${value.mode} disabled=${fixed} onPick=${(v) => set({ mode: v })}
+    choices=${[['pages', 'reader.pages'], ['scroll', 'reader.scroll']]} />`;
+  const line = html`<${ChoiceRow} label=${t('reader.line')} many=${value} onPick=${(key, on) => set({ [key]: on })}
+    choices=${[['lineChapter', 'reader.lineChapter'], ['linePages', 'reader.pages'], ['linePercent', 'reader.linePercent'], ['lineBar', 'reader.lineBar']]} />`;
+  const progress = html`<${ChoiceRow} label=${t('reader.progressScope')} value=${scope} onPick=${onScope}
+    choices=${[['book', 'reader.scopeBook'], ['chapter', 'reader.scopeChapter']]} />`;
+  const justify = html`<${SwitchRow} label=${t('reader.justify')} on=${value.justify} disabled=${!editable} onChange=${(on) => set({ justify: on })} />`;
+  const links = html`<${SwitchRow} label=${t('reader.plainLinks')} on=${value.plainLinks} onChange=${(on) => set({ plainLinks: on })} />`;
+  const publisher = html`<${SwitchRow} label=${t('reader.publisherStyles')} on=${value.publisherStyles} disabled=${fixed}
+    onChange=${(on) => set({ publisherStyles: on })} />`;
+  const illustrations = html`<${SwitchRow} label=${t('reader.adaptIllustrations')} on=${value.adaptIllustrations}
+    onChange=${(on) => set({ adaptIllustrations: on })} />`;
+  const reset = html`
+    <button type="button" class="ro-reset" onClick=${() => { onChange(DEFAULTS); onScope('book'); }}>${t('reader.resetSettings')}</button>`;
+  const note = fixed && html`<p class="ro-note">${t('reader.fixedLayout')}</p>`;
+  if (columns === 2) {
+    return html`
+      <div class="reading-options two">
+        <div class="ro-column">${size}${font}${spacing}${margins}${justify}${links}${publisher}</div>
+        <div class="ro-column">${theme}${mode}${line}${progress}${illustrations}${reset}${note}</div>
+      </div>`;
+  }
+  return html`
+    <div class="reading-options">
+      ${size}${font}${spacing}${margins}${theme}${mode}${line}${progress}${justify}${links}${publisher}${illustrations}${reset}${note}
+    </div>`;
 }
 
-function Toggle({ label, checked, onChange, disabled = false }) {
+/**
+ * A section of the reading options: its name over its choices, as words. value: the one chosen; or many: the
+ * options' object, where each choice is a key of its own, on or off. typed: each choice in its own type (the fonts).
+ */
+function ChoiceRow({ label, choices, value, many = null, disabled = false, typed = false, onPick }) {
   return html`
-    <label class=${`toggle ${disabled ? 'disabled' : ''}`}>
+    <section class=${`ro-row ${disabled ? 'disabled' : ''}`} role="group" aria-label=${label}>
+      <h3>${label}</h3>
+      <div class="ro-choices">
+        ${choices.map(([key, text]) => {
+          const on = many ? many[key] === true : value === key;
+          return html`
+            <button type="button" class=${`${on ? 'on' : ''} ${typed && key === 'monospace' ? 'mono' : ''}`} aria-pressed=${on} disabled=${disabled}
+              data-word=${t(text)} style=${typed ? { fontFamily: key } : null} onClick=${() => (many ? onPick(key, !on) : !on && onPick(key))}>${t(text)}</button>`;
+        })}
+      </div>
+    </section>`;
+}
+
+function SwitchRow({ label, on, disabled = false, onChange }) {
+  return html`
+    <button type="button" class=${`ro-switch ${disabled ? 'disabled' : ''}`} role="switch" aria-checked=${on} disabled=${disabled}
+      onClick=${() => onChange(!on)}>
       <span>${label}</span>
-      <input type="checkbox" role="switch" checked=${checked} disabled=${disabled} onChange=${(event) => onChange(event.currentTarget.checked)} />
-    </label>`;
+      <i class=${on ? 'on' : ''} aria-hidden="true"></i>
+    </button>`;
 }
 
-function Range({ label, min, max, step, value, display, onChange, disabled = false }) {
+/**
+ * The reading line at the page's foot, as Foliore for Kindle's: the chapter on the left; on the right the page and
+ * the percent, of the book or of the chapter; a thin bar over them. A tap swaps the book's progress and the chapter's.
+ */
+function ReadingLine({ title, text, fraction, bar, onSwap }) {
   return html`
-    <label class=${`range ${disabled ? 'disabled' : ''}`}>
-      <span class="range-label"><span>${label}</span><span class="muted">${display}</span></span>
-      <input type="range" min=${min} max=${max} step=${step} value=${value} disabled=${disabled}
-        onInput=${(event) => onChange(Number(event.currentTarget.value))} />
-    </label>`;
+    <button type="button" class="reader-line" aria-label=${t('reader.progressScope')} onClick=${onSwap}>
+      ${bar && html`<span class="reader-line-bar" aria-hidden="true"><span style=${{ width: `${Math.round(Math.min(1, Math.max(0, fraction)) * 1000) / 10}%` }}></span></span>`}
+      ${(title !== null || text) && html`
+        <span class="reader-line-text">
+          <span class="reader-line-title">${title || ''}</span>
+          ${text && html`<span class="reader-line-progress">${text}</span>`}
+        </span>`}
+    </button>`;
 }
