@@ -17,7 +17,7 @@ import { Cover } from './library.js';
 import { LanguageList, MetaRow, coverForUpload, draftFrom, fieldOf, metadataFrom } from './edit.js';
 import { AiChat, NewChatButton, useChatBeside } from './ai-chat.js';
 import { AiDataNotice, AiError, AiWorking, SourceSwitch, StylePicks, applyPreview, useLibraryPicks } from './ai.js';
-import { AiCoverDialog } from './ai-covers.js';
+import { AiCoverDialog, FindCoversDialog } from './ai-covers.js';
 import { CoverDropOverlay, CoverDropPanel, useDroppedCover, usePastedCover } from './cover-drop.js';
 import { shortDate } from './covers.js';
 import { BatchLookupDialog, MetadataLookupDialog, applyLookup } from './lookup.js';
@@ -301,8 +301,9 @@ const OWN_COVERS = 9;
  * and what is done by hand: an image sent (pasted, dropped or picked, it
  * joins them chosen), the whole history, the cover chosen used.
  */
-function OwnCovers({ book, cover, current, busy, fresh, onUpload, onHistory, onUsed }) {
+function OwnCovers({ book, draft, cover, current, busy, fresh, onUpload, onHistory, onUsed }) {
   const [list, setList] = useState(null);
+  const [finding, setFinding] = useState(false);
   const [picked, setPicked] = useState(null);
   const [using, setUsing] = useState(false);
   const [error, setError] = useState(null);
@@ -345,6 +346,9 @@ function OwnCovers({ book, cover, current, busy, fresh, onUpload, onHistory, onU
     </div></div>
     ${error && html`<${Notice} tone="danger">${errorText(error)}<//>`}
     <div class="actions end own-covers-actions">
+      <button type="button" class="button quiet lookup-start" aria-label=${t('ai.findTitle')} disabled=${busy || using} onClick=${() => setFinding(true)}>
+        <span class="icon icon-image-search" aria-hidden="true"></span><span class="label-long" aria-hidden="true">${t('ai.findTitle')}</span>
+      </button>
       <button type="button" class="button" disabled=${busy || using} onClick=${onUpload}>
         <span class="icon icon-upload" aria-hidden="true"></span>
         <span class="label-long">${t('edit.coverUpload')}</span><span class="label-short">${t('edit.coverUploadShort')}</span>
@@ -356,7 +360,10 @@ function OwnCovers({ book, cover, current, busy, fresh, onUpload, onHistory, onU
       <button type="button" class="button primary" disabled=${!picked || using || busy} onClick=${use}>
         ${using ? t('status.saving') : t('ai.useCover')}
       </button>
-    </div>`;
+    </div>
+    ${finding && html`
+      <${FindCoversDialog} bookId=${book.id} draft=${draft} onClose=${() => setFinding(false)}
+        onUsed=${(used) => { setFinding(false); onUsed(used); }} />`}`;
 }
 
 /** The phone's three tabs: the data, the covers and the conversation, with how many answers came since it was seen. */
@@ -905,7 +912,7 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
     ${aiCovers && !ready && !loadError && html`<${AiWorking} label=${t('status.loading')} />`}
     ${!aiCovers && (one
       ? html`
-        <${OwnCovers} book=${ordered[0]} cover=${covers.get(ordered[0].id)} current=${coverOf(ordered[0])} busy=${coverBusy !== null}
+        <${OwnCovers} book=${ordered[0]} draft=${metadataOf(ordered[0].id)} cover=${covers.get(ordered[0].id)} current=${coverOf(ordered[0])} busy=${coverBusy !== null}
           fresh=${justAdded} onUpload=${() => upload(ordered[0].id)} onHistory=${() => history(ordered[0].id)} onUsed=${coverChanged} />`
       : currentCovers)}
     ${coverError && html`<${Notice} tone="danger">${errorText(coverError)}<//>`}`;

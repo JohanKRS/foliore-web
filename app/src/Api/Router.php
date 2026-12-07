@@ -118,6 +118,7 @@ final class Router
         'POST metadata/search' => [MetadataController::class, 'search'],
         'POST metadata/resolve' => [MetadataController::class, 'resolve'],
         'GET metadata/cover' => [MetadataController::class, 'cover'],
+        'POST metadata/covers' => [MetadataController::class, 'covers'],
         'GET uploads' => [UploadController::class, 'pending'],
         'POST uploads/start' => [UploadController::class, 'start'],
         'POST uploads/part' => [UploadController::class, 'part'],

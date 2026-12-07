@@ -1,5 +1,7 @@
 // The app's cover dialog (CoverGenerationDialog) with an OpenAI API key:
-// find covers already published for the book, draw from one to four new
+// find covers already published for the book (FindCoversDialog, in the open
+// catalogs and, asked for, with the AI on the web; Edit offers it without a
+// key too), draw from one to four new
 // ones, or redraw the cover the book has at a better quality. A new cover
 // starts from what the AI learns about the book on the web and from the
 // style tags and notes the person chose, not from the cover in the library;
@@ -592,6 +594,164 @@ export const shapeOf = (ratio) => {
   return width > 0 && height > 0 ? width / height : 2 / 3;
 };
 
+/** Two lists of found covers as one: a cover found again (the same image) is kept once, where it was first. */
+const joinFound = (list, more) => {
+  const seen = new Set(list.map((candidate) => candidate.digest));
+  return [...list, ...more.filter((candidate) => !seen.has(candidate.digest) && seen.add(candidate.digest))];
+};
+
+/**
+ * Covers already published for one book. The open catalogs (Open Library,
+ * Internet Archive, BnF) are searched as it opens, with no AI; with an AI
+ * key, the AI can also search the web for more. Either search can be stopped,
+ * by Stop or by closing it; a cover found can be seen large and used at once.
+ */
+export function FindCoversDialog({ bookId, draft, onUsed, onClose }) {
+  const ai = useAiStatus();
+  const withAi = Boolean(ai && ai.hasApiKey);
+  const [found, setFound] = useState(null);
+  const [selected, setSelected] = useState(null);
+  // 'catalogs' or 'ai' while one searches, 'use' while a cover is saved.
+  const [busy, setBusy] = useState(null);
+  const [checking, setChecking] = useState(null);
+  const [error, setError] = useState(null);
+  const [zoom, setZoom] = useState(null);
+  const alive = useRef(true);
+  // The search under way, to stop: its AbortController.
+  const searching = useRef(null);
+
+  useEffect(() => {
+    searchCatalogs();
+    return () => {
+      alive.current = false;
+      if (searching.current) searching.current.abort();
+    };
+  }, []);
+
+  // Covers found are added to those in sight; the first one is chosen.
+  function add(more) {
+    setFound((list) => joinFound(list || [], more));
+    if (more.length) setSelected((current) => current || more[0].id);
+  }
+
+  function begin(kind) {
+    const search = new AbortController();
+    searching.current = search;
+    setBusy(kind);
+    setError(null);
+    return { going: () => alive.current && !search.signal.aborted, asked: { signal: search.signal } };
+  }
+
+  function end(going) {
+    if (!going()) return;
+    searching.current = null;
+    setChecking(null);
+    setBusy(null);
+  }
+
+  async function searchCatalogs() {
+    const { going, asked } = begin('catalogs');
+    try {
+      const { found: more } = await api('metadata/covers', { id: bookId, metadata: draft }, {}, asked);
+      if (going()) add(more);
+    } catch (failure) {
+      if (going()) setError(failure);
+    }
+    if (going()) setFound((list) => list || []);
+    end(going);
+  }
+
+  // The AI searches the web for the addresses of more covers; each one is downloaded and checked here.
+  async function searchWithAi() {
+    const { going, asked } = begin('ai');
+    try {
+      const addresses = (await api('ai/find-covers', { id: bookId, metadata: draft }, {}, asked)).found;
+      for (let index = 0; index < addresses.length && going(); index += 1) {
+        setChecking({ done: index + 1, total: addresses.length });
+        let candidate = null;
+        try {
+          ({ candidate } = await api('ai/fetch-cover', { id: bookId, imageUrl: addresses[index].imageUrl }, {}, asked));
+        } catch (failure) {
+          // One address that cannot be read is skipped; being signed out, or stopping, ends the search.
+          if (failure.code === 'not_signed_in' || failure.name === 'AbortError') throw failure;
+        }
+        if (candidate && going()) add([{ ...candidate, label: addresses[index].label }]);
+      }
+    } catch (failure) {
+      if (going()) setError(failure);
+    }
+    end(going);
+  }
+
+  // Ends the search where it is: what was found stays, and the server stops asking the AI.
+  function stop() {
+    if (!searching.current) return;
+    searching.current.abort();
+    searching.current = null;
+    setChecking(null);
+    setBusy(null);
+    setFound((list) => list || []);
+  }
+
+  // Closing stops the search; a cover being saved ends first.
+  function close() {
+    if (busy === 'use') return;
+    stop();
+    onClose();
+  }
+
+  async function use() {
+    stop();
+    setBusy('use');
+    setError(null);
+    try {
+      const { book } = await api('ai/use-cover', { id: bookId, candidate: selected });
+      if (alive.current) onUsed(book);
+    } catch (failure) {
+      if (!alive.current) return;
+      setError(failure);
+      setBusy(null);
+    }
+  }
+
+  const list = found || [];
+  const zoomItems = list.map((candidate) => ({ id: candidate.id, src: candidateUrl(bookId, candidate), label: candidate.label,
+    note: t('lookup.coverResolution', { width: candidate.width, height: candidate.height }) }));
+  const searchingNow = busy === 'catalogs' || busy === 'ai';
+  return html`
+    <${Dialog} title=${t('ai.findTitle')} onClose=${close} className="wide ai-cover-panel">
+      <p class="muted">${t('ai.findDescription')}</p>
+      ${busy === 'catalogs' && html`<${AiWorking} label=${t('ai.progressFinding')} />`}
+      ${busy === 'ai' && html`
+        <${AiWorking} label=${checking ? t('ai.checkingCovers', { done: checking.done, total: checking.total }) : t('ai.findingWithAi')} />`}
+      ${error && html`<${AiError} error=${error} />`}
+      ${found !== null && list.length === 0 && !searchingNow && !error && html`<p class="muted">${t('ai.findEmpty')}</p>`}
+      ${list.length > 0 && html`
+        <div class="cover-options">
+          ${list.map((candidate) => html`
+            <${CoverOption} key=${candidate.id} bookId=${bookId} label=${candidate.label}
+              note=${t('lookup.coverResolution', { width: candidate.width, height: candidate.height })} candidate=${candidate}
+              selected=${selected === candidate.id} onSelect=${() => setSelected(candidate.id)}
+              onZoom=${() => setZoom({ start: Math.max(0, list.findIndex((one) => one.id === candidate.id)) })} />`)}
+        </div>`}
+      <div class="actions">
+        ${withAi && html`<${AiDataNotice} compact kind="find" />`}
+        ${searchingNow ? html`
+          <button type="button" class="button" onClick=${stop}>
+            <span class="icon icon-stop" aria-hidden="true"></span>${t('ai.chatStop')}
+          </button>` : withAi && html`
+          <button type="button" class="button" disabled=${busy !== null} onClick=${searchWithAi}>
+            <span class="icon icon-auto-awesome" aria-hidden="true"></span>${t('ai.findWithAi')}
+          </button>`}
+        <button type="button" class="button primary" disabled=${busy === 'use' || !selected} onClick=${use}>
+          ${busy === 'use' ? t('status.saving') : t('ai.useCover')}
+        </button>
+      </div>
+      ${zoom && zoomItems.length > 0 && html`
+        <${Lightbox} items=${zoomItems} start=${zoom.start} selected=${selected} onClose=${() => setZoom(null)} onPick=${(id) => setSelected(id)} />`}
+    <//>`;
+}
+
 /**
  * New covers for one book, drawn by the AI with the conversation beside
  * them; from the row of covers, the cover as it is can also be improved,
@@ -612,11 +772,9 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
   const [reference, setReference] = useState(null);
   const references = useSeriesReferences([bookId], draft.seriesName);
   const [follow, setFollow] = useState(false);
-  const [found, setFound] = useState(null);
-  const [selected, setSelected] = useState({ generate: null, find: null });
+  const [selected, setSelected] = useState({ generate: null });
   const [busy, setBusy] = useState(null);
   const [sending, sendOnce] = useOneAtATime();
-  const [checking, setChecking] = useState(null);
   const [error, setError] = useState(null);
   const [ownMessage, setOwnMessage] = useState('');
   const [message, setMessage] = embed ? [embed.draft, embed.setDraft] : [ownMessage, setOwnMessage];
@@ -626,12 +784,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
   const [zoom, setZoom] = useState(null);
   const beside = useChatBeside();
   const alive = useRef(true);
-  // The search for published covers under way, to stop: its AbortController.
-  const finding = useRef(null);
-  useEffect(() => () => {
-    alive.current = false;
-    if (finding.current) finding.current.abort();
-  }, []);
+  useEffect(() => () => { alive.current = false; }, []);
   // The covers and the conversation are kept on the server, which draws and answers while the dialog is closed.
   const own = useConversation('covers', [bookId], { id: conversationId, off: Boolean(embed) });
   const { view, act, restart, loading } = embed ? embed.conversation : own;
@@ -640,13 +793,11 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
   const drawing = view ? view.drawing : [];
   // The version used as the book's cover from this conversation, kept with it.
   const appliedId = view ? view.applied : null;
-  // What the AI is doing on the server, or what this dialog is doing itself (finding, using a cover).
+  // What the AI is doing on the server, or what this dialog is doing itself (using a cover).
   const working = busy !== null || Boolean(view && view.busy);
   const aiBusy = view ? view.busy : null;
   // Only what this dialog does itself holds the choices: covers asked for while the AI works wait in line.
   const held = busy !== null;
-  // The covers in sight: the new ones, or those of the dialog open over them.
-  const mode = panel || 'generate';
 
   useEffect(() => {
     api('ai/reference', { id: bookId, seriesName: draft.seriesName })
@@ -668,16 +819,8 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
   const openPanel = (which) => {
     setError(null);
     setPanel(which);
-    // Finding is what the button says: it starts, the first time.
-    if (which === 'find' && found === null) find();
   };
-  // Closing Find stops its search; the covers found so far stay for when it opens again. A cover being saved ends first.
-  const closePanel = () => {
-    if (busy === 'use') return;
-    stopFinding();
-    setError(null);
-    setPanel(null);
-  };
+  const closePanel = () => setPanel(null);
 
   // The first cover of the newest round that is ready is selected, as is the newest one ready when the dialog opens;
   // a conversation opened again whose cover was used shows that one, as applied.
@@ -799,59 +942,8 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
     }
   }
 
-  async function find() {
-    const search = new AbortController();
-    finding.current = search;
-    // Stopped (Stop, the dialog closed or this one gone): what comes after is let go.
-    const going = () => alive.current && !search.signal.aborted;
-    const asked = { signal: search.signal };
-    setBusy('find');
-    setError(null);
-    setFound(null);
-    choose('find', null);
-    const kept = [];
-    try {
-      const addresses = (await api('ai/find-covers', { id: bookId, metadata: draft }, {}, asked)).found;
-      const seen = new Set();
-      for (let index = 0; index < addresses.length && going(); index += 1) {
-        setChecking({ done: index + 1, total: addresses.length });
-        let candidate = null;
-        try {
-          ({ candidate } = await api('ai/fetch-cover', { id: bookId, imageUrl: addresses[index].imageUrl }, {}, asked));
-        } catch (failure) {
-          // One address that cannot be read is skipped; being signed out, or stopping, ends the search.
-          if (failure.code === 'not_signed_in' || failure.name === 'AbortError') throw failure;
-        }
-        if (candidate && !seen.has(candidate.digest) && going()) {
-          seen.add(candidate.digest);
-          kept.push({ ...candidate, label: addresses[index].label });
-          setFound([...kept]);
-          setSelected((current) => (current.find ? current : { ...current, find: candidate.id }));
-        }
-      }
-    } catch (failure) {
-      if (going()) setError(failure);
-    }
-    if (!going()) return;
-    finding.current = null;
-    setFound([...kept]);
-    setChecking(null);
-    setBusy(null);
-  }
-
-  // Ends the search for published covers where it is: the covers found so far stay, and the server stops asking the AI.
-  function stopFinding() {
-    if (!finding.current) return;
-    finding.current.abort();
-    finding.current = null;
-    setChecking(null);
-    setBusy(null);
-  }
-
   async function use() {
-    const candidate = selected[mode];
-    // A cover found while the search goes on is used at once: the search ends there.
-    stopFinding();
+    const candidate = selected.generate;
     setBusy('use');
     setError(null);
     const own = ownId(candidate);
@@ -859,7 +951,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
       const { book } = own ? await api('covers/use', { id: own })
         : await api('ai/use-cover', { id: bookId, candidate, history: historyOf.get(candidate) });
       // A version drawn in the conversation is kept as applied there, so it is not offered again.
-      if (mode === 'generate' && !own) await act('applied', { candidate }).catch(() => {});
+      if (!own) await act('applied', { candidate }).catch(() => {});
       if (own) {
         embed.usedAdded(own);
         choose('generate', null);
@@ -883,18 +975,15 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
   // What the conversation's stop button stops: the research, the drawing and the answers of this dialog's covers.
   const stoppable = ['brief', 'themes', 'generate', 'chat'].includes(aiBusy);
   const historyOf = new Map(options.filter((option) => option.candidate).map((option) => [option.candidate.id, option.candidate.history]));
-  // An error of Find shows in its dialog; the screen shows its own and the conversation's.
-  const shownError = (panel ? null : error) || (view ? asError(view.error) : null);
+  // The screen shows its own error and the conversation's (Find shows its own in its dialog).
+  const shownError = error || (view ? asError(view.error) : null);
   // The version chosen is the book's cover from this conversation already: nothing to use.
-  const usedAlready = mode === 'generate' && Boolean(appliedId) && selected.generate === appliedId && busy !== 'use';
+  const usedAlready = Boolean(appliedId) && selected.generate === appliedId && busy !== 'use';
   const ready = options.filter((option) => drawing.includes(option.key) && ['done', 'failed'].includes(option.state)).length;
   // Every cover of the list in sight, to see large and go through.
-  const zoomItems = mode === 'generate'
-    ? options.filter((option) => option.candidate).map((option) => ({
-      id: option.candidate.id, src: candidateUrl(bookId, option.candidate), label: t('ai.versionNumber', { number: option.number }), note: optionNote(option),
-    }))
-    : (found || []).map((candidate) => ({ id: candidate.id, src: candidateUrl(bookId, candidate), label: candidate.label,
-      note: t('lookup.coverResolution', { width: candidate.width, height: candidate.height }) }));
+  const zoomItems = options.filter((option) => option.candidate).map((option) => ({
+    id: option.candidate.id, src: candidateUrl(bookId, option.candidate), label: t('ai.versionNumber', { number: option.number }), note: optionNote(option),
+  }));
   const openZoom = (id) => setZoom({ start: Math.max(0, zoomItems.findIndex((item) => item.id === id)) });
 
   // The conversation is beside the covers on a computer, and a tab on a phone once there is one.
@@ -955,15 +1044,15 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
   });
 
   const askLabel = options.length ? t('ai.regenerate') : t('ai.generateVersions', { count: choices.versions });
-  const useButton = (which) => (which === 'generate' && usedAlready
+  const useButton = usedAlready
     ? html`
       <button type="button" class="button primary" disabled>
         <span class="icon icon-check" aria-hidden="true"></span>${t('ai.coverApplied')}
       </button>`
     : html`
-      <button type="button" class="button primary" disabled=${(held && !(which === 'find' && busy === 'find')) || !selected[which]} onClick=${use}>
+      <button type="button" class="button primary" disabled=${held || !selected.generate} onClick=${use}>
         ${busy === 'use' ? t('status.saving') : t('ai.useCover')}
-      </button>`);
+      </button>`;
 
   // The book's cover as it is, first in the row, with what can be done with it under it.
   const current = html`
@@ -1012,43 +1101,23 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
           <${RedoButton} label=${t('ai.redoCurrent')} tip=${t('ai.redoCurrentHint')} disabled=${held || sending || pasted.working || loading}
             sizesFor=${() => api('ai/enhance-sizes', { id: bookId, ratio: choices.ratio })} onClick=${(scale) => generate({ current: true, scale })} />`}
         <${AskButton} label=${askLabel} queue=${Boolean(aiBusy)} disabled=${held || sending || pasted.working || loading} onClick=${generate} />
-        ${useButton('generate')}
+        ${useButton}
       </div>`;
 
-  // Covers already published, found on the web: the search starts as it opens.
+  // Covers already published, over the covers: a cover used from there is the book's, and Find closes.
   const findPanel = panel === 'find' && html`
-    <${Dialog} title=${t('ai.findTitle')} onClose=${closePanel} className="wide ai-cover-panel">
-      <p class="muted">${t('ai.findDescription')}</p>
-      ${busy === 'find' && html`
-        <${AiWorking} label=${checking ? t('ai.checkingCovers', { done: checking.done, total: checking.total }) : t('ai.progressFinding')} />`}
-      ${error && html`<${AiError} error=${error} />`}
-      ${found !== null && found.length === 0 && busy !== 'find' && html`<p class="muted">${t('ai.findEmpty')}</p>`}
-      ${found && found.length > 0 && html`
-        <div class="cover-options">
-          ${found.map((candidate) => html`
-            <${CoverOption} key=${candidate.id} bookId=${bookId} label=${candidate.label}
-              note=${t('lookup.coverResolution', { width: candidate.width, height: candidate.height })} candidate=${candidate}
-              selected=${selected.find === candidate.id} onSelect=${() => choose('find', candidate.id)} onZoom=${() => openZoom(candidate.id)} />`)}
-        </div>`}
-      <div class="actions">
-        <${AiDataNotice} compact kind="find" />
-        ${busy === 'find' ? html`
-          <button type="button" class="button" onClick=${stopFinding}>
-            <span class="icon icon-stop" aria-hidden="true"></span>${t('ai.chatStop')}
-          </button>` : html`
-          <button type="button" class="button" disabled=${held} onClick=${find}>
-            <span class="icon icon-image-search" aria-hidden="true"></span>
-            ${found && found.length ? t('ai.findAgain') : t('ai.find')}
-          </button>`}
-        ${useButton('find')}
-      </div>
-    <//>`;
+    <${FindCoversDialog} bookId=${bookId} draft=${draft} onClose=${closePanel}
+      onUsed=${(book) => {
+        setPanel(null);
+        onUsed(book);
+        if (!embed) onClose();
+      }} />`;
 
   const zoomed = html`
       ${zoom && zoomItems.length > 0 && html`
-        <${Lightbox} items=${zoomItems} start=${zoom.start} selected=${selected[mode]} onClose=${() => setZoom(null)}
+        <${Lightbox} items=${zoomItems} start=${zoom.start} selected=${selected.generate} onClose=${() => setZoom(null)}
           onPick=${(id) => {
-            choose(mode, id);
+            choose('generate', id);
             // Chosen from the conversation on a phone: the covers, with Use cover, come back in sight.
             if (onChatTab) showTab('main');
           }} />`}

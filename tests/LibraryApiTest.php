@@ -596,6 +596,61 @@ final class LibraryApiTest extends TestCase
         $this->assertSame(1, count(array_filter($asked, static fn (string $url): bool => $url === $coverUrl)));
     }
 
+    public function testPublishedCoversFromTheCatalogsWithNoAi(): void
+    {
+        [$app, $cookies, $csrf] = $this->installed();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Torto Arado', 'authors' => ['Itamar Vieira Junior']]))['bookId'];
+        $images = [
+            123 => self::jpeg(400, 600, [200, 120, 40]),
+            456 => self::jpeg(330, 500, [40, 120, 200]),
+            789 => self::jpeg(330, 500, [40, 120, 200]),
+            999 => self::jpeg(600, 400, [10, 10, 10]),
+        ];
+        $asked = [];
+        $app->metadataFetch = static function (string $url) use (&$asked, $images): string {
+            $asked[] = $url;
+            if (preg_match('~^https://covers\.openlibrary\.org/b/id/(\d+)-L\.jpg\?default=false$~', $url, $match) === 1 && isset($images[(int) $match[1]])) {
+                return $images[(int) $match[1]];
+            }
+            return match (true) {
+                str_starts_with($url, 'https://openlibrary.org/search.json') => '{"docs":[{"key":"/works/OL1W","title":"Torto Arado","author_name":["Itamar Vieira Junior"],'
+                    . '"editions":{"numFound":4,"docs":[{"key":"/books/OL1M","title":"Torto Arado","language":["por"],"publisher":["Todavia"],"publish_date":["2019"],"cover_i":123}]}}]}',
+                $url === 'https://openlibrary.org/works/OL1W/editions.json?limit=50' => json_encode(['entries' => [
+                    ['key' => '/books/OL2M', 'covers' => [999], 'languages' => [['key' => '/languages/por']], 'publishers' => ['Wide'], 'publish_date' => '2020'],
+                    ['key' => '/books/OL3M', 'covers' => [456], 'languages' => [['key' => '/languages/eng']], 'publishers' => ['Verso'], 'publish_date' => 'May 2023'],
+                    ['key' => '/books/OL4M', 'covers' => [-1]],
+                    ['key' => '/books/OL1M', 'covers' => [123], 'languages' => [['key' => '/languages/por']], 'publishers' => ['Todavia']],
+                    ['key' => '/books/OL5M', 'covers' => [789], 'languages' => [['key' => '/languages/por']], 'publishers' => ['Leya'], 'publish_date' => '2019'],
+                ]]),
+                str_starts_with($url, 'https://archive.org/advancedsearch.php') => '{"response":{"docs":[]}}',
+                str_starts_with($url, 'https://catalogue.bnf.fr/') => '<r xmlns:srw="http://www.loc.gov/zing/srw/"><srw:numberOfRecords>0</srw:numberOfRecords></r>',
+                default => throw new \Foliore\Metadata\HttpFailure(404),
+            };
+        };
+        $draft = ['title' => 'Torto Arado', 'authors' => ['Itamar Vieira Junior'], 'language' => 'pt-BR'];
+        $this->assertSame(401, $this->request($app, 'POST', 'metadata/covers', ['id' => $bookId, 'metadata' => $draft], [], $csrf)->status);
+        $this->assertSame('book_not_found', self::errorCode($this->request($app, 'POST', 'metadata/covers', ['id' => 'nope', 'metadata' => $draft], $cookies, $csrf)));
+        // No AI key is needed: the exact edition first, then the work's other editions in the book's language; a cover that is
+        // not cover-shaped, and the same image again, are left out.
+        $answer = $this->request($app, 'POST', 'metadata/covers', ['id' => $bookId, 'metadata' => $draft], $cookies, $csrf);
+        $this->assertSame(200, $answer->status, $answer->body);
+        $result = self::body($answer);
+        $this->assertSame('ready', $result['status']);
+        $this->assertSame([['Todavia, 2019', 400, 600], ['Leya, 2019', 330, 500]],
+            array_map(static fn (array $c): array => [$c['label'], $c['width'], $c['height']], $result['found']));
+        $this->assertSame(0, count(array_filter($asked, static fn (string $url): bool => !str_contains($url, 'openlibrary.org') && !str_contains($url, 'archive.org')
+            && !str_contains($url, 'bnf.fr'))), 'only the open catalogs are asked');
+        // A cover found is used like the AI's.
+        $before = self::body($this->request($app, 'GET', 'books/get', null, $cookies, [], '203.0.113.7', ['id' => $bookId]))['book']['coverFull'];
+        $used = $this->request($app, 'POST', 'ai/use-cover', ['id' => $bookId, 'candidate' => $result['found'][1]['id']], $cookies, $csrf);
+        $this->assertSame(200, $used->status, $used->body);
+        $this->assertFalse(self::body($used)['book']['coverFull'] === $before);
+
+        // Nothing found in the catalogs: empty, not an error.
+        $empty = self::body($this->request($app, 'POST', 'metadata/covers', ['id' => $bookId, 'metadata' => ['title' => 'Zzqx', 'authors' => []]], $cookies, $csrf));
+        $this->assertSame(['empty', []], [$empty['status'], $empty['found']]);
+    }
+
     public function testBatchEdit(): void
     {
         [$app, $cookies, $csrf] = $this->installed();

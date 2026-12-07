@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Foliore\Api;
 
+use Foliore\Ai\Candidates;
 use Foliore\App;
 use Foliore\Http\HttpError;
 use Foliore\Http\Request;
 use Foliore\Http\Response;
 use Foliore\Library\Books;
+use Foliore\Metadata\CoverSearch;
 use Foliore\Metadata\Enricher;
 use Foliore\Metadata\Fields;
 use Foliore\Metadata\HttpFailure;
@@ -43,6 +45,41 @@ final class MetadataController
             'status' => $result['status'],
             'candidates' => array_map([Lookup::class, 'export'], $result['candidates']),
         ]);
+    }
+
+    /**
+     * Published covers of the book from the same catalogs, with no AI: kept
+     * for a few hours like the AI's (ai/candidate shows one, ai/use-cover
+     * makes it the book's cover).
+     */
+    public function covers(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        $data = $request->json();
+        $bookId = (string) ($data['id'] ?? '');
+        $this->requireBook($bookId);
+        if (!is_array($data['metadata'] ?? null)) {
+            throw new HttpError(400, 'invalid_field', 'metadata must be an object.', ['field' => 'metadata']);
+        }
+        $draft = Fields::sanitize($data['metadata']);
+        if ($draft['title'] === '') {
+            throw new HttpError(400, 'title_required');
+        }
+        $result = (new CoverSearch($this->app->metadataFetcher()))->find($draft);
+        $key = Guard::libraryKey($this->app, $session);
+        $candidates = new Candidates($this->app->libraryDir());
+        $found = [];
+        foreach ($result['covers'] as $cover) {
+            $size = getimagesizefromstring($cover['bytes']);
+            $found[] = [
+                'id' => $candidates->put($bookId, $cover['bytes'], $key->publicKey, ['kind' => 'found']),
+                'digest' => hash('sha256', $cover['bytes']),
+                'width' => (int) $size[0],
+                'height' => (int) $size[1],
+                'label' => $cover['label'],
+            ];
+        }
+        return Response::json(['status' => $result['status'], 'found' => $found]);
     }
 
     /** One chosen result with its edition, work, series and a cover that fits. */
