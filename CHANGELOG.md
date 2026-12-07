@@ -4,6 +4,21 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-07
+
+Foliore Web 1.0, with Foliore for Kindle 1.0. What began as the web side of an Android app is now Foliore itself: a whole library for the browser, on your own server, read on a computer, a tablet, a phone and a jailbroken Kindle. Any 0.x version updates to it from Settings › Updates, as before, and nothing in the library changes on the way.
+
+### Foliore at 1.0
+
+- **Your EPUBs, your way.** Drag books onto the page: the covers, the details and the series come from the files, MOBI and AZW3 become EPUB, and open catalogs fill in what is missing. Search, filters, orders, series in stacks, editing many books at once, Replace EPUB and Clean EPUB, and a 30-day Trash.
+- **A reader in the browser.** Pages or scrolling, paper, light and dark, and the same reading options as on the Kindle; the contents, search, bookmarks and notes, a word's meaning from Wiktionary, and the last 20 books kept for reading offline. The place read follows you to every device.
+- **An app without a store.** Installed from the browser on a phone, a tablet or a computer, in its own window, with the book being read in the bar at the bottom.
+- **Foliore for Kindle.** Connected in Settings › Devices with a six-digit code, it keeps the whole library on the Kindle to read offline; the place read, the stars, Read and Abandoned and the reading time go both ways.
+- **Statistics.** The years, days and hours of reading, stars from 1 to 5, and the books read or abandoned.
+- **AI, only with your own key.** OpenAI's, and Anthropic's for Claude's writing: the details and the About of many books at once, covers for a whole series or redrawn from the ones you have, conversations about the book being read without spoiling what comes next, in writing or aloud, and about the whole library. An MCP connector lets other assistants work on the library too.
+- **For everyone at home.** An account for each person, each library encrypted with its own password; Send to Kindle by email and 7-day links to share a book.
+- **On your server, and nothing else.** PHP and SQLite on almost any host, installed by uploading a folder, updated in place with a copy to go back to, and no tracking.
+
 ### Added
 
 - **Progress in the reading options: Book or Chapter.** With Book, the reader's footer shows the page among all the book's pages ("Page 34 of 656 · 4%"), as Foliore for Kindle does; with Chapter, the chapter's page and how far into the chapter ("Page 9 of 26 · 34% of the chapter"). To count the book's pages, every chapter is laid out in the background with the same options and window size, a book of 500 printed pages in about two seconds on a computer; until then the pages not counted yet are guessed from their size. The counts are kept in the browser for each book, window size and text options, so the book opens with them the next time. Scrolling keeps showing the chapter, with the book's or the chapter's percent.

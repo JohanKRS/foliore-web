@@ -18,7 +18,7 @@ use Foliore\Version;
  */
 final class UpdateTest extends TestCase
 {
-    private const NEW = '0.99.0';
+    private const NEW = '99.0.0';
     private const RELEASES = 'https://api.github.com/repos/JohanKRS/foliore-web/releases?per_page=100';
     private const MANIFEST = 'https://github.com/JohanKRS/foliore-web/releases/latest/download/releases.json';
     private const TABLE = 'update_test_marker';
@@ -130,7 +130,7 @@ final class UpdateTest extends TestCase
     }
 
     /**
-     * The release ZIP: this code at version 0.99.0, with a migration that adds
+     * The release ZIP: this code at version 99.0.0, with a migration that adds
      * a table (or fails, to test undoing).
      */
     private function buildZip(string $migration = 'CREATE TABLE ' . self::TABLE . ' (id INTEGER PRIMARY KEY);', ?callable $change = null,
@@ -219,7 +219,7 @@ final class UpdateTest extends TestCase
 
     /**
      * Runs the update's steps up to (not including) $stop, or to the end.
-     * After the swap the "new version" answers: the steps after it run as 0.99.0.
+     * After the swap the "new version" answers: the steps after it run as 99.0.0.
      *
      * @return array<string, mixed> the last answer's job
      */
@@ -337,7 +337,7 @@ final class UpdateTest extends TestCase
     {
         $dir = $this->temporaryDir();
         mkdir("$dir/dist");
-        foreach (['foliore-web-0.99.0.zip', 'foliore-web-docker-0.99.0.zip'] as $zip) {
+        foreach (['foliore-web-99.0.0.zip', 'foliore-web-docker-99.0.0.zip'] as $zip) {
             file_put_contents("$dir/dist/$zip", "bytes of $zip");
             file_put_contents("$dir/dist/$zip.sha256", hash('sha256', "bytes of $zip") . "  $zip\n");
         }
@@ -354,25 +354,25 @@ final class UpdateTest extends TestCase
         ];
         // gh api --paginate --slurp: one list per page.
         $pages = [[$old('0.9.0'), $old('0.10.0'), $old('0.11.0-beta', ['prerelease' => true]), $old('dictionaries', ['tag_name' => 'dictionaries', 'prerelease' => true])],
-            [$old('0.12.0', ['draft' => true]), $old('0.99.0', ['body' => 'a run that stopped halfway'])]];
+            [$old('0.12.0', ['draft' => true]), $old('99.0.0', ['body' => 'a run that stopped halfway'])]];
         file_put_contents("$dir/pages.json", json_encode($pages, JSON_THROW_ON_ERROR));
         exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(dirname(__DIR__) . '/tools/releases-json.php') . ' ' . escapeshellarg("$dir/pages.json")
-            . ' 0.99.0 ' . escapeshellarg("$dir/dist") . ' JohanKRS/foliore-web 2>&1', $output, $code);
+            . ' 99.0.0 ' . escapeshellarg("$dir/dist") . ' JohanKRS/foliore-web 2>&1', $output, $code);
         $this->assertSame(0, $code, implode("\n", $output));
 
         $manifest = json_decode((string) file_get_contents("$dir/dist/releases.json"), true);
         $this->assertSame([1, 'JohanKRS/foliore-web'], [$manifest['format'], $manifest['repository']]);
         $list = \Foliore\Update\Releases::parse($manifest['releases']);
-        $this->assertSame(['0.99.0', '0.10.0', '0.9.0'], array_column($list, 'version'), 'no draft, pre-release or other tag; the new one once');
+        $this->assertSame(['99.0.0', '0.10.0', '0.9.0'], array_column($list, 'version'), 'no draft, pre-release or other tag; the new one once');
         $this->assertSame(['8.2', "### Fixed\n\n- Something."], [$list[0]['php'], $list[0]['notes']]);
         $this->assertSame([
-            'name' => 'foliore-web-0.99.0.zip',
-            'url' => 'https://github.com/JohanKRS/foliore-web/releases/download/v0.99.0/foliore-web-0.99.0.zip',
-            'size' => strlen('bytes of foliore-web-0.99.0.zip'),
-            'sha256' => hash('sha256', 'bytes of foliore-web-0.99.0.zip'),
-            'sha256Url' => 'https://github.com/JohanKRS/foliore-web/releases/download/v0.99.0/foliore-web-0.99.0.zip.sha256',
+            'name' => 'foliore-web-99.0.0.zip',
+            'url' => 'https://github.com/JohanKRS/foliore-web/releases/download/v99.0.0/foliore-web-99.0.0.zip',
+            'size' => strlen('bytes of foliore-web-99.0.0.zip'),
+            'sha256' => hash('sha256', 'bytes of foliore-web-99.0.0.zip'),
+            'sha256Url' => 'https://github.com/JohanKRS/foliore-web/releases/download/v99.0.0/foliore-web-99.0.0.zip.sha256',
         ], $list[0]['server']);
-        $this->assertSame(hash('sha256', 'bytes of foliore-web-docker-0.99.0.zip'), $list[0]['docker']['sha256']);
+        $this->assertSame(hash('sha256', 'bytes of foliore-web-docker-99.0.0.zip'), $list[0]['docker']['sha256']);
         $this->assertSame(str_repeat('a', 64), $list[1]['server']['sha256'], "GitHub's digest of an older release");
         $this->assertSame(\Foliore\Update\Releases::parse(array_merge(...$pages))[1], $list[1], 'an older release reads as it does from the API');
         $this->assertSame(['tag_name', 'draft', 'prerelease', 'published_at', 'html_url', 'body', 'assets'], array_keys($manifest['releases'][1]),
@@ -453,7 +453,7 @@ final class UpdateTest extends TestCase
         $response = $this->request($this->app(), 'POST', 'updates/restore', ['id' => $backup['id']], $cookies, $csrf);
         $this->assertSame(200, $response->status, $response->body);
         $token = self::body($response)['token'];
-        $this->running = Version::VERSION; // the page still runs on 0.99.0 until the swap; the steps don't care
+        $this->running = Version::VERSION; // the page still runs on 99.0.0 until the swap; the steps don't care
         $job = $this->runSteps($token);
         $this->assertTrue($job['done'], json_encode($job));
         $this->assertSame(Version::VERSION, $this->versionOnDisk());
@@ -568,11 +568,11 @@ final class UpdateTest extends TestCase
             $zip = new \ZipArchive();
             $zip->open($path, \ZipArchive::CREATE);
             foreach (['index.php', 'app/bootstrap.php', 'app/src/Version.php', 'assets/js/main.js'] as $file) {
-                $zip->addFromString('foliore-web/' . $file, $file === 'app/src/Version.php' ? "public const VERSION = '0.99.0';" : '');
+                $zip->addFromString('foliore-web/' . $file, $file === 'app/src/Version.php' ? "public const VERSION = '99.0.0';" : '');
             }
             $zip->addFromString($name, '<?php');
             $zip->close();
-            $error = $this->assertThrows(UpdateError::class, static fn () => (new ReleaseArchive($path))->files('0.99.0'));
+            $error = $this->assertThrows(UpdateError::class, static fn () => (new ReleaseArchive($path))->files('99.0.0'));
             $this->assertSame('release_damaged', $error->errorCode, $name);
         }
     }
@@ -835,7 +835,7 @@ final class UpdateTest extends TestCase
         $this->assertSame('repair', $this->status($cookies)['job']['kind'] ?? null, 'the same version still offers Try again');
 
         // A newer version uploaded by hand: trying the fix again would put the old version's files back.
-        $this->running = '0.99.1';
+        $this->running = '99.0.1';
         $status = $this->status($cookies);
         $this->assertSame(null, $status['job']);
         $this->assertSame([], $this->leftovers());
