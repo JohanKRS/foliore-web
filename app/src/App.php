@@ -52,6 +52,8 @@ final class App
     /** Tests answer OpenAI here (see Ai\OpenAi) and the covers it finds (see Ai\CoverDownload). */
     public ?\Closure $openAiPost = null;
     public ?\Closure $aiImageFetch = null;
+    /** Tests answer another server's share links here (see Sharing\ShareLink). */
+    public ?\Closure $shareFetch = null;
     /** Tests answer GitHub here (see Update\GitHub), and say which version the code "runs" after an update. */
     public ?\Closure $updateFetch = null;
     public ?string $versionForTests = null;

@@ -4,6 +4,11 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Added
+
+- **Paste a cover.** In Edit on one book, Ctrl+V of an image (outside the fields), or an image dropped anywhere on Edit, adds it to the book's covers: it joins the options in Covers, already chosen, and Use cover makes it the cover. Upload image opens a panel with the book's name to paste, drop or choose an image; on a phone, Paste and Choose image. With several books, each book's panel takes a paste, and an image dropped on a book's cover becomes its cover. The covers sent stay in the book's cover history as Sent.
+- **Import books from a Foliore share link.** The library's + opens Import books: drop books or folders there, choose files, or paste a share link from any Foliore to see its books and import them all into the library. Links from the same server are read directly; another server's only over public HTTPS.
+
 ### Fixed
 
 - **Find covers can be stopped and closed at any time.** While it searches, its button is Stop; closing it (the ×, Esc, a tap outside, or pulling it down on a phone) stops the search as well. The covers found so far stay, and one can be used before the search ends. The search ends on the server too, where the AI is asked nothing more.

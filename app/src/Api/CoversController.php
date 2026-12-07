@@ -11,6 +11,7 @@ use Foliore\Http\Request;
 use Foliore\Http\Response;
 use Foliore\Library\Books;
 use Foliore\Library\CoverHistory;
+use Foliore\Library\Importer;
 use Foliore\Storage\BlobStore;
 
 /**
@@ -184,6 +185,40 @@ final class CoversController
         });
         (new BlobStore($pdo, $this->app->libraryDir()))->deleteUnused($blobs);
         return Response::json(['deleted' => $deleted, 'inUse' => $kept]);
+    }
+
+    /**
+     * An image sent for a book (pasted, dropped or picked in Edit › Covers),
+     * kept in its history as one of its covers, without using it: the book
+     * keeps its cover until this one is used (covers/use).
+     */
+    public function add(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        $books = new Books($this->app->pdo());
+        $bookId = $this->book($request->query['book'] ?? null, $books);
+        if ($books->get($bookId)['book']['trashedAt'] !== null) {
+            throw new HttpError(404, 'book_not_found');
+        }
+        $bytes = $request->binary();
+        if ($bytes === '') {
+            throw new HttpError(400, 'unreadable_image');
+        }
+        $now = $this->app->now();
+        $kept = $this->history()->keep($bookId, 'uploaded', $bytes, Guard::libraryKey($this->app, $session)->publicKey, $now, Importer::timestamp($now));
+        if ($kept === null) {
+            throw new HttpError(422, 'unreadable_image');
+        }
+        $entry = $this->history()->get($kept['id']);
+        return Response::json(['cover' => [
+            'id' => $entry['id'],
+            'bookId' => $bookId,
+            'source' => $entry['source'],
+            'width' => $entry['width'],
+            'height' => $entry['height'],
+            'createdAt' => $entry['createdAt'],
+            'current' => false,
+        ]]);
     }
 
     /** The cover inside the book's EPUB, added to its history (for books whose cover changed before the history began). */

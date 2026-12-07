@@ -18,6 +18,7 @@ import { LanguageList, MetaRow, coverForUpload, draftFrom, fieldOf, metadataFrom
 import { AiChat, NewChatButton, useChatBeside } from './ai-chat.js';
 import { AiDataNotice, AiError, AiWorking, SourceSwitch, StylePicks, applyPreview, useLibraryPicks } from './ai.js';
 import { AiCoverDialog } from './ai-covers.js';
+import { CoverDropOverlay, CoverDropPanel, useDroppedCover, usePastedCover } from './cover-drop.js';
 import { shortDate } from './covers.js';
 import { BatchLookupDialog, MetadataLookupDialog, applyLookup } from './lookup.js';
 import { AiSeriesCoversDialog, BookThumb, changedFields, fillOrder, inSets, setKey, sharesSet } from './ai-batch.js';
@@ -297,10 +298,10 @@ const OWN_COVERS = 9;
 /**
  * Without the AI, a book's own covers to choose from: the one it has, then
  * the newest of its history (each with where it came from and its day),
- * and what is done by hand: an image sent, the whole history, the cover
- * chosen used.
+ * and what is done by hand: an image sent (pasted, dropped or picked, it
+ * joins them chosen), the whole history, the cover chosen used.
  */
-function OwnCovers({ book, cover, current, busy, onUpload, onHistory, onUsed }) {
+function OwnCovers({ book, cover, current, busy, fresh, onUpload, onHistory, onUsed }) {
   const [list, setList] = useState(null);
   const [picked, setPicked] = useState(null);
   const [using, setUsing] = useState(false);
@@ -310,7 +311,11 @@ function OwnCovers({ book, cover, current, busy, onUpload, onHistory, onUsed }) 
     api('covers', undefined, { book: book.id })
       .then((result) => { if (alive) setList(result.covers.filter((one) => one.bookId === book.id)); }, (failure) => { if (alive) setError(failure); });
     return () => { alive = false; };
-  }, [book.id, cover]);
+  }, [book.id, cover, fresh && fresh.key]);
+  // An image just pasted, dropped or picked comes first after the cover, chosen.
+  useEffect(() => {
+    if (fresh) setPicked(fresh.id);
+  }, [fresh && fresh.key]);
   const others = (list || []).filter((one) => !one.current).slice(0, OWN_COVERS);
   async function use() {
     setUsing(true);
@@ -450,6 +455,11 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
   const [covers, setCovers] = useState(() => new Map(ordered.map((book) => [book.id, book.cover])));
   const [coverBusy, setCoverBusy] = useState(null);
   const [coverError, setCoverError] = useState(null);
+  // The book whose cover panel is open (paste, drop or pick an image), and the images sent for one book this time.
+  const [adding, setAdding] = useState(null);
+  const [added, setAdded] = useState([]);
+  const [justAdded, setJustAdded] = useState(null);
+  const anchor = useRef(null);
   const [leaving, setLeaving] = useState(null);
   // One book's details looked up in the open catalogues (Open Library, Google Books), as on its page before.
   const [lookup, setLookup] = useState(false);
@@ -457,8 +467,6 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
   const [message, setMessage] = useState('');
   const [unread, setUnread] = useState(0);
   const changed = useRef(0);
-  const fileInput = useRef(null);
-  const coverFor = useRef(null);
   const hub = useMemo(newHub, []);
   const named = ordered.find((book) => book.seriesName) || ordered[0];
   const styles = useLibraryPicks('books', ids, named?.seriesName, named?.authors || [], { kept: false });
@@ -655,6 +663,44 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
     setCoverBusy(null);
   }
 
+  /**
+   * An image pasted, dropped or picked for a book. With one book it joins
+   * its covers (its history), chosen, to be used with Use cover; with
+   * several, where each shows only the cover it has, it is the book's cover.
+   */
+  async function addCover(id, file) {
+    if (!one) {
+      await replaceCover(id, file);
+      return;
+    }
+    showTab('covers');
+    setCoverBusy(id);
+    setCoverError(null);
+    try {
+      const { cover } = await apiBinary('covers/add', { book: id }, await coverForUpload(file));
+      setAdded((now) => [cover, ...now]);
+      setJustAdded({ id: cover.id, key: `${cover.id}-${Date.now()}` });
+    } catch (failure) {
+      setCoverError(failure);
+    }
+    setCoverBusy(null);
+  }
+
+  // Ctrl+V of an image anywhere in Edit on one book (outside its fields) and an image dropped on it: one of its covers.
+  // With several books, an image dropped on a book's cover is its cover; pasting is in each book's panel only.
+  usePastedCover(anchor, one && !adding, (file) => addCover(ordered[0].id, file));
+  const dropping = useDroppedCover(anchor, !adding, (file, event) => {
+    if (one) addCover(ordered[0].id, file);
+    else {
+      const tile = event.target.closest && event.target.closest('[data-cover-book]');
+      if (tile) addCover(tile.dataset.coverBook, file);
+    }
+  });
+  const [dropOn, setDropOn] = useState(null);
+  useEffect(() => {
+    if (!dropping) setDropOn(null);
+  }, [dropping]);
+
   function coverChanged(book) {
     rememberDetails(book);
     changed.current += 1;
@@ -740,7 +786,8 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
   const metadataOf = (id) => (drafts.has(id) ? metadataOfDraft(drafts.get(id), details.get(id)) : ordered.find((book) => book.id === id));
   const coversEmbed = {
     conversation: coversPart, hub, draft: message, setDraft: setMessage, hidden: main !== 'covers' || tab === 'chat',
-    metadataOf, onUsed: coverChanged,
+    metadataOf, onUsed: coverChanged, added, fresh: justAdded,
+    usedAdded: (id) => setAdded((now) => now.filter((cover) => cover.id !== id)),
   };
   const startOver = () => {
     hub.parts.data?.reset();
@@ -824,17 +871,14 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
       </button>
     </div>`;
 
-  // What can be done with a book's cover by hand, under it: send an image, see its history.
+  // What can be done with a book's cover by hand, under it: send an image (its panel), see its history.
   const tileAction = (icon, label, onClick, disabled = false) => html`
     <button type="button" class="button quiet" aria-label=${label} data-tip=${label} disabled=${disabled} onClick=${onClick}>
       <span class=${`icon icon-${icon}`} aria-hidden="true"></span>
     </button>`;
-  const upload = (id) => {
-    coverFor.current = id;
-    fileInput.current?.click();
-  };
+  const upload = (id) => setAdding(id);
   const coverActions = (book) => html`
-    ${tileAction('upload', coverBusy === book.id ? t('status.saving') : t('book.replaceCover'), () => upload(book.id), coverBusy !== null)}
+    ${tileAction('upload', coverBusy === book.id ? t('status.saving') : t('edit.coverUpload'), () => upload(book.id), coverBusy !== null)}
     ${tileAction('restore', t('book.coverHistory'), () => history(book.id))}`;
   const coverOf = (book) => html`
     <${Cover} title=${drafts.get(book.id)?.title || book.title} authors=${book.authors} src=${coverUrl(book.id, covers.get(book.id))} toneKey=${book.id} />`;
@@ -842,7 +886,10 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
   const currentCovers = !one && html`
     <div class="current-covers">
       ${ordered.map((book) => html`
-        <div key=${book.id} class="current-cover">
+        <div key=${book.id} class=${`current-cover ${dropOn === book.id ? 'drop-here' : ''}`} data-cover-book=${book.id}
+          onDragOver=${() => { if (dropOn !== book.id) setDropOn(book.id); }} onDragLeave=${(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) setDropOn((now) => (now === book.id ? null : now));
+          }}>
           ${coverOf(book)}
           <span class="current-cover-name">${drafts.get(book.id)?.title || book.title}</span>
           <span class="cover-tile-actions">${coverActions(book)}</span>
@@ -855,13 +902,11 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
   // The covers are drawn by OpenAI, whoever writes their prompts: without its key, the books' own covers only.
   const aiCovers = aiReady && coversReady;
   const coversScreen = html`
-    <input ref=${fileInput} type="file" accept="image/*" class="visually-hidden" tabindex="-1" aria-hidden="true"
-      onChange=${(event) => { const file = event.currentTarget.files[0]; event.currentTarget.value = ''; if (file && coverFor.current) replaceCover(coverFor.current, file); }} />
     ${aiCovers && !ready && !loadError && html`<${AiWorking} label=${t('status.loading')} />`}
     ${!aiCovers && (one
       ? html`
         <${OwnCovers} book=${ordered[0]} cover=${covers.get(ordered[0].id)} current=${coverOf(ordered[0])} busy=${coverBusy !== null}
-          onUpload=${() => upload(ordered[0].id)} onHistory=${() => history(ordered[0].id)} onUsed=${coverChanged} />`
+          fresh=${justAdded} onUpload=${() => upload(ordered[0].id)} onHistory=${() => history(ordered[0].id)} onUsed=${coverChanged} />`
       : currentCovers)}
     ${coverError && html`<${Notice} tone="danger">${errorText(coverError)}<//>`}`;
 
@@ -888,11 +933,16 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
     <${Dialog} title=${title} onClose=${close} dismissable=${false} actions=${beside ? null : fresh || null}
       className=${`wide edit-dialog ai-cover-dialog ai-batch-dialog ${withChat ? 'with-chat' : ''} ${onChatTab ? 'chat-open' : ''}`}
       aside=${withChat ? conversation : null}>
+      <span ref=${anchor} hidden></span>
       ${switcher}
       ${onChatTab && conversation}
       ${!onChatTab && main === 'data' && dataScreen}
       ${!onChatTab && main === 'covers' && coversScreen}
       ${coversAi}
+      ${dropping && one && html`<${CoverDropOverlay} />`}
+      ${adding && html`
+        <${CoverDropPanel} title=${drafts.get(adding)?.title || ordered.find((book) => book.id === adding)?.title}
+          onImage=${(file) => addCover(adding, file)} onClose=${() => setAdding(null)} />`}
       ${lookup && one && html`
         <${MetadataLookupDialog} bookId=${ids[0]} draft=${metadataOf(ids[0])} onClose=${() => setLookup(false)}
           onCoverChanged=${coverChanged} onApply=${(metadata, chosen) => found(ids[0], metadata, chosen)} onApplyPreview=${() => {}} />`}

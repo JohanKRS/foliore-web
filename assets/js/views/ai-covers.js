@@ -654,6 +654,13 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
   }, []);
 
   const choose = (which, id) => setSelected((current) => ({ ...current, [which]: id }));
+  // In Edit, the images sent for the book (pasted, dropped, picked) come after its cover, as covers of its history;
+  // the one just sent is chosen.
+  const added = embed && embed.added ? embed.added : [];
+  const ownId = (id) => (typeof id === 'string' && id.startsWith('own:') ? id.slice(4) : null);
+  useEffect(() => {
+    if (embed && embed.fresh) choose('generate', `own:${embed.fresh.id}`);
+  }, [embed && embed.fresh && embed.fresh.key]);
   const showTab = (key) => {
     setTab(key);
     if (key === 'chat') setUnread(0);
@@ -847,10 +854,16 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
     stopFinding();
     setBusy('use');
     setError(null);
+    const own = ownId(candidate);
     try {
-      const { book } = await api('ai/use-cover', { id: bookId, candidate, history: historyOf.get(candidate) });
+      const { book } = own ? await api('covers/use', { id: own })
+        : await api('ai/use-cover', { id: bookId, candidate, history: historyOf.get(candidate) });
       // A version drawn in the conversation is kept as applied there, so it is not offered again.
-      if (mode === 'generate') await act('applied', { candidate }).catch(() => {});
+      if (mode === 'generate' && !own) await act('applied', { candidate }).catch(() => {});
+      if (own) {
+        embed.usedAdded(own);
+        choose('generate', null);
+      }
       onUsed(book);
       if (embed) {
         if (alive.current) {
@@ -979,6 +992,10 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
 
       <div class="cover-strip-box"><div class="cover-strip">
         ${current}
+        ${added.map((cover) => html`
+          <${CoverOption} key=${cover.id} bookId=${bookId} label=${t('covers.short.uploaded')}
+            candidate=${{ id: `own:${cover.id}`, history: cover.id, width: cover.width, height: cover.height }}
+            selected=${selected.generate === `own:${cover.id}`} onSelect=${() => choose('generate', `own:${cover.id}`)} />`)}
         ${options.map((option) => html`
           <${CoverOption} key=${option.key} bookId=${bookId} label=${t('ai.versionNumber', { number: option.number })} note=${optionNote(option)}
             waiting=${['pending', 'running'].includes(option.state) ? waitingStyle(option.style) : null} candidate=${option.candidate} shape=${shapeOf(option.style?.ratio)} selected=${Boolean(option.candidate) && selected.generate === option.candidate.id}

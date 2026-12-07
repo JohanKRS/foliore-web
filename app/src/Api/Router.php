@@ -24,7 +24,7 @@ final class Router
     }
 
     /** Routes that take a raw file body instead of JSON. */
-    private const BINARY = ['uploads/part', 'books/cover', 'profile/avatar', 'ai/reference-image'];
+    private const BINARY = ['uploads/part', 'books/cover', 'covers/add', 'profile/avatar', 'ai/reference-image'];
 
     /** @var array<string, array{class-string, string}> */
     private const ROUTES = [
@@ -84,6 +84,7 @@ final class Router
         'GET covers' => [CoversController::class, 'list'],
         'GET covers/image' => [CoversController::class, 'image'],
         'POST covers/use' => [CoversController::class, 'use'],
+        'POST covers/add' => [CoversController::class, 'add'],
         'POST covers/delete' => [CoversController::class, 'delete'],
         'POST covers/original' => [CoversController::class, 'original'],
         'POST books/prepare' => [LibraryController::class, 'prepare'],
@@ -123,6 +124,8 @@ final class Router
         'POST uploads/finish' => [UploadController::class, 'finish'],
         'POST uploads/resolve' => [UploadController::class, 'resolve'],
         'POST uploads/cancel' => [UploadController::class, 'cancel'],
+        'POST uploads/link' => [UploadController::class, 'link'],
+        'POST uploads/link-book' => [UploadController::class, 'linkBook'],
         'GET reading' => [ReadingController::class, 'show'],
         'POST reading/position' => [ReadingController::class, 'position'],
         'POST reading/finished' => [ReadingController::class, 'finished'],

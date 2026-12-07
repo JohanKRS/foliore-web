@@ -1,7 +1,7 @@
 import { html, useCallback, useEffect, useMemo, useRef, useState } from '../lib.js';
 import { DATA_PROBE_TEXT, api, isPubliclyReadable, onSignedOut as whenSignedOut } from '../api.js';
 import { language, t } from '../i18n.js';
-import { ebookFormat, useUploads } from '../uploads.js';
+import { droppedFiles, useUploads } from '../uploads.js';
 import { navigate, routeDirection } from '../transition.js';
 import { reloadAfterFailedImport, reloadIfOutdated } from '../version.js';
 import { shortcut } from '../keys.js';
@@ -82,30 +82,6 @@ function bookBeingRead(books) {
   return {
     id: book.id, title: book.title, cover: coverUrl(book.id, book.cover), shape: coverShape(book.cover), fraction: book.reading.fraction ?? null,
   };
-}
-
-/** Files dropped on the page, folders included (their EPUBs, at any depth). */
-async function droppedFiles(dataTransfer) {
-  const entries = [...(dataTransfer.items || [])]
-    .map((item) => (item.kind === 'file' && item.webkitGetAsEntry ? item.webkitGetAsEntry() : null));
-  if (!entries.length || entries.some((entry) => entry === null)) return [...dataTransfer.files];
-  const files = [];
-  const readAll = (reader) => new Promise((resolve, reject) => {
-    const all = [];
-    const next = () => reader.readEntries((batch) => (batch.length ? (all.push(...batch), next()) : resolve(all)), reject);
-    next();
-  });
-  async function walk(entry, depth) {
-    if (entry.isFile) {
-      const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
-      // Inside folders only books count; a single dropped file is always tried, to say why it failed.
-      if (depth === 0 || ebookFormat(file.name) !== null) files.push(file);
-    } else if (entry.isDirectory && depth < 8) {
-      for (const child of await readAll(entry.createReader())) await walk(child, depth + 1);
-    }
-  }
-  for (const entry of entries) await walk(entry, 0);
-  return files;
 }
 
 export function SignedInView({ state, onSignedOut, onLanguage }) {
@@ -284,15 +260,17 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
   useEffect(() => {
     let depth = 0;
     const hasFiles = (event) => [...(event.dataTransfer?.types || [])].includes('Files');
+    // With a dialog open, files are its own (Edit takes images for the covers): none is imported, and none opens the file.
+    const inDialog = () => Boolean(document.querySelector('dialog[open]'));
     const enter = (event) => {
-      if (!hasFiles(event)) return;
+      if (!hasFiles(event) || inDialog()) return;
       depth += 1;
       setDragging(true);
     };
     const over = (event) => {
-      if (!hasFiles(event)) return;
+      if (!hasFiles(event) || event.defaultPrevented) return;
       event.preventDefault();
-      event.dataTransfer.dropEffect = 'copy';
+      event.dataTransfer.dropEffect = inDialog() ? 'none' : 'copy';
     };
     const leave = (event) => {
       if (!hasFiles(event)) return;
@@ -301,10 +279,11 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
     };
     const drop = async (event) => {
       if (!hasFiles(event)) return;
+      const taken = event.defaultPrevented || inDialog();
       event.preventDefault();
       depth = 0;
       setDragging(false);
-      uploads.add(await droppedFiles(event.dataTransfer));
+      if (!taken) uploads.add(await droppedFiles(event.dataTransfer));
     };
     window.addEventListener('dragenter', enter);
     window.addEventListener('dragover', over);

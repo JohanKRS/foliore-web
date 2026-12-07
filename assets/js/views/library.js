@@ -3,6 +3,7 @@ import { api } from '../api.js';
 import { errorText, language, t } from '../i18n.js';
 import { authorsLabel, coverUrl, formatSeriesIndex, placeholderTone, seriesLabel } from '../format.js';
 import { Dialog, Notice, sheetWidth } from './common.js';
+import { ImportPanel } from './import-panel.js';
 import { EditDialog } from './edit-books.js';
 import { AiBatchFillDialog, AiSeriesCoversDialog } from './ai-batch.js';
 import { useOpening } from '../conversations.js';
@@ -1072,7 +1073,8 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
   // Without a connection, the books not kept in this browser are shown faded: they do not open.
   const online = useOnline();
   const kept = useKeptIds(!online);
-  const fileInput = useRef(null);
+  // Import books: a panel to drop or pick books, or paste a share link.
+  const [importing, setImporting] = useState(false);
   const searchInput = useRef(null);
   // The book a Shift-click counts from: the last one chosen or unchosen on its own.
   const anchor = useRef(null);
@@ -1276,12 +1278,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
   }
 
   function pickFiles() {
-    fileInput.current?.click();
-  }
-
-  function filesChosen(event) {
-    onImport(event.currentTarget.files);
-    event.currentTarget.value = '';
+    setImporting(true);
   }
 
   const visibleRef = useRef(visible);
@@ -1588,8 +1585,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
       lead=${roomy && shelf ? searchField : null} selection=${selection || null} search=${(shelf && search) || null}
       backHref=${shelf ? null : seriesBack()} />
     <section class="page-body library">
-      <input ref=${fileInput} type="file" multiple accept=".epub,.mobi,.azw3,application/epub+zip,application/x-mobipocket-ebook,application/vnd.amazon.ebook" class="visually-hidden"
-        tabindex="-1" aria-hidden="true" onChange=${filesChosen} />
+      ${importing && html`<${ImportPanel} onImport=${onImport} onClose=${() => setImporting(false)} />`}
       ${banner}
       ${notice && html`<${Notice} tone=${notice.tone || 'success'}>${notice.text || notice}<//>`}
       ${error && html`

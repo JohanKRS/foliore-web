@@ -18,6 +18,8 @@ use Foliore\Shell;
  *   download button each, in the visitor's language. It runs no script.
  * - index.php?share=<token>&file=<n>: the EPUB of the link's book n.
  * - index.php?share=<token>&cover=<n>: its cover.
+ * - index.php?share=<token>&list=1: the books in JSON, for another
+ *   server's Import books (see ShareLink).
  *
  * A token that opens nothing (never made, ended, expired) gets the same page
  * whatever the reason, with a 404.
@@ -40,7 +42,13 @@ final class SharePage
             $share = $shares->open($token, $this->app->now());
         }
         if ($share === null || $shares === null) {
+            if (isset($request->query['list'])) {
+                return self::unlisted(Response::json(['error' => ['code' => 'share_gone', 'message' => 'share_gone']], 404));
+            }
             return $this->page($request, null, $token, 404);
+        }
+        if (isset($request->query['list'])) {
+            return self::unlisted(Response::json(ShareLink::listing($share)));
         }
         foreach (['file', 'cover'] as $kind) {
             $position = $request->query[$kind] ?? null;

@@ -473,6 +473,33 @@ final class LibraryApiTest extends TestCase
         $this->assertSame([$kept], array_column(self::body($this->request($app, 'GET', 'trash', null, $cookies))['books'], 'id'));
     }
 
+    /** An image pasted, dropped or picked in Edit › Covers joins the book's covers without being used (covers/add). */
+    public function testAnImageSentJoinsTheCovers(): void
+    {
+        [$app, $cookies, $csrf] = $this->installed();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Iracema', 'identifier' => 'urn:x:iracema', 'text' => 'Iracema']))['bookId'];
+        $coverOf = fn (): mixed => self::body($this->request($app, 'GET', 'books/get', null, $cookies, [], '203.0.113.7', ['id' => $bookId]))['book']['cover'];
+        $before = $coverOf();
+
+        $added = $this->rawRequest($app, 'POST', ['api' => 'covers/add', 'book' => $bookId], self::jpeg(600, 900, [0, 90, 200]), $cookies, $csrf);
+        $this->assertSame(200, $added->status, $added->body);
+        $cover = self::body($added)['cover'];
+        $this->assertSame(['uploaded', $bookId, false, 600, 900], [$cover['source'], $cover['bookId'], $cover['current'], $cover['width'], $cover['height']]);
+        $this->assertSame($before, $coverOf(), 'the book keeps its cover');
+        $listed = self::body($this->request($app, 'GET', 'covers', null, $cookies, [], '203.0.113.7', ['book' => $bookId]))['covers'];
+        $this->assertSame([$cover['id'], false], [$listed[0]['id'], $listed[0]['current']], 'the newest of its covers');
+
+        // Used, it is the book's cover.
+        $used = self::body($this->request($app, 'POST', 'covers/use', ['id' => $cover['id']], $cookies, $csrf));
+        $this->assertTrue($used['book']['cover'] !== $before);
+
+        $this->assertSame('unreadable_image', self::errorCode($this->rawRequest($app, 'POST', ['api' => 'covers/add', 'book' => $bookId], 'nope', $cookies, $csrf)));
+        $this->assertSame('book_not_found', self::errorCode($this->rawRequest($app, 'POST', ['api' => 'covers/add', 'book' => 'nope'], self::jpeg(10, 10, [0, 0, 0]), $cookies, $csrf)));
+        $this->assertSame('bad_csrf_token', self::errorCode($this->rawRequest($app, 'POST', ['api' => 'covers/add', 'book' => $bookId], self::jpeg(10, 10, [0, 0, 0]), $cookies)));
+        $this->request($app, 'POST', 'books/trash', ['ids' => [$bookId]], $cookies, $csrf);
+        $this->assertSame('book_not_found', self::errorCode($this->rawRequest($app, 'POST', ['api' => 'covers/add', 'book' => $bookId], self::jpeg(10, 10, [0, 0, 0]), $cookies, $csrf)), 'not to a book in the Trash');
+    }
+
     public function testRatings(): void
     {
         [$app, $cookies, $csrf] = $this->installed();
