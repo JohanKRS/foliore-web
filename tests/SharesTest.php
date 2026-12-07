@@ -19,9 +19,14 @@ final class SharesTest extends TestCase
     private int $now = 1_800_000_000;
     private string $root = '';
 
+    /** @var (\Closure(string): ?string)|null another server's answers, for a link of another Foliore */
+    private ?\Closure $elsewhere = null;
+
     private function app(): App
     {
-        return new App($this->root, fn (): int => $this->now);
+        $app = new App($this->root, fn (): int => $this->now);
+        $app->shareFetch = $this->elsewhere;
+        return $app;
     }
 
     /** @return array{0: array<string, string>, 1: array<string, string>} the administrator's cookies and CSRF header */
@@ -367,6 +372,82 @@ final class SharesTest extends TestCase
         $this->assertSame(200, $this->request($this->app(), 'POST', 'users/delete', ['id' => $anaId, 'confirm' => 'ana'], $admin, $adminCsrf)->status);
         $this->assertSame(404, $this->visit(['share' => $token])->status);
         $this->assertSame([], glob($this->root . '/data/shares/*') ?: []);
+    }
+
+    /** Import books: a share link pasted, of this server (another account's) or of another Foliore. */
+    public function testImportFromALink(): void
+    {
+        [$admin, $adminCsrf] = $this->installed();
+        $this->assertSame(200, $this->request($this->app(), 'POST', 'users/create', ['username' => 'ana', 'password' => 'temporary pass', 'role' => 'member'], $admin, $adminCsrf)->status);
+        $signIn = $this->request($this->app(), 'POST', 'auth/login', ['username' => 'ana', 'password' => 'temporary pass', 'newPassword' => 'ana own password']);
+        $ana = [Sessions::COOKIE => (string) self::cookieValue($signIn, Sessions::COOKIE)];
+        $anaCsrf = ['X-Foliore-CSRF' => self::body($signIn)['csrf']];
+        $first = $this->upload($ana, $anaCsrf, ['title' => 'Iracema', 'authors' => ['José de Alencar'], 'identifier' => 'urn:x:iracema', 'text' => 'Verdes mares bravios.']);
+        $second = $this->upload($ana, $anaCsrf, ['title' => 'Senhora', 'authors' => ['José de Alencar'], 'identifier' => 'urn:x:senhora', 'text' => 'Aurélia.']);
+        $made = self::body($this->request($this->app(), 'POST', 'shares/create', ['ids' => [$first, $second]], $ana, $anaCsrf));
+        $token = self::token($made['url']);
+        $address = 'https://books.example.org/library/' . $made['url'];
+
+        // Its books, as anyone with the link reads them, for another server.
+        $listing = $this->visit(['share' => $token, 'list' => '1']);
+        $this->assertSame(200, $listing->status);
+        $this->assertSame('noindex, nofollow', $listing->headers['X-Robots-Tag']);
+        $this->assertSame(['Iracema', 'Senhora'], array_column(self::body($listing)['books'], 'title'));
+        $this->assertSame(404, $this->visit(['share' => substr($token, 0, 21) . 'x', 'list' => '1'])->status);
+
+        // Pasted in the administrator's library: the whole address, with words around it, or only its end.
+        $link = fn (string $url): \Foliore\Http\Response => $this->request($this->app(), 'POST', 'uploads/link', ['url' => $url], $admin, $adminCsrf);
+        foreach (["Olha estes: $address", $made['url']] as $pasted) {
+            $books = self::body($link($pasted))['books'];
+            $this->assertSame(['Iracema', 'Senhora'], array_column($books, 'title'));
+            $this->assertSame([['José de Alencar'], ['José de Alencar']], array_column($books, 'authors'));
+            $this->assertSame([0, 1], array_column($books, 'position'));
+        }
+        $this->assertSame('share_link_invalid', self::errorCode($link('https://books.example.org/library/')));
+        $this->assertSame('share_gone', self::errorCode($link('index.php?share=' . str_repeat('A', 22))));
+        $this->assertSame('not_signed_in', self::errorCode($this->request($this->app(), 'POST', 'uploads/link', ['url' => $address])));
+
+        $import = fn (int $position, string $url = ''): array => self::body($this->request($this->app(), 'POST', 'uploads/link-book',
+            ['url' => $url ?: $address, 'position' => $position, 'name' => 'Iracema.epub'], $admin, $adminCsrf));
+        $imported = $import(0)['result'];
+        $this->assertSame('imported', $imported['status']);
+        $titles = fn (): array => array_column(self::body($this->request($this->app(), 'GET', 'books', null, $admin))['books'], 'title');
+        $this->assertSame(['Iracema'], $titles());
+        $this->assertSame('duplicate', $import(0)['result']['status'], 'a book already in the library is not imported twice');
+        $this->assertSame('share_gone', self::errorCode($this->request($this->app(), 'POST', 'uploads/link-book', ['url' => $address, 'position' => 7], $admin, $adminCsrf)));
+        $this->assertSame(0, (int) Database::open($this->root . '/data/foliore.sqlite')->query("SELECT COUNT(*) FROM upload")->fetchColumn() + count(glob($this->root . '/data/users/*/tmp/uploads/*') ?: []), 'nothing is left behind');
+
+        // Another Foliore: fetched from it over HTTPS, by its list, or by its page for a server from before the list.
+        $page = $this->visit(['share' => $token])->body;
+        $file = $this->visit(['share' => $token, 'file' => '1'])->output();
+        $asked = [];
+        $list = true;
+        $this->elsewhere = function (string $url) use (&$asked, &$list, $listing, $page, $file): ?string {
+            $asked[] = $url;
+            parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+            if (isset($query['list'])) {
+                return $list ? $listing->body : null;
+            }
+            return isset($query['file']) ? ($query['file'] === '1' ? $file : null) : $page;
+        };
+        $other = 'https://leitura.example.net/foliore/index.php?share=' . $token;
+        $this->assertSame(['Iracema', 'Senhora'], array_column(self::body($link($other))['books'], 'title'));
+        $this->assertSame('https://leitura.example.net/foliore/index.php?share=' . $token . '&list=1', $asked[0]);
+        $list = false;
+        $fromPage = self::body($link($other))['books'];
+        $this->assertSame([['Iracema', ['José de Alencar'], 0], ['Senhora', ['José de Alencar'], 1]],
+            array_map(static fn (array $book): array => [$book['title'], $book['authors'], $book['position']], $fromPage));
+        $this->assertSame(['Iracema', 'Senhora'], array_column(self::body($link('https://leitura.example.net/foliore/?share=' . $token))['books'], 'title'), 'a folder, without index.php');
+        $this->assertSame('imported', $import(1, $other)['result']['status']);
+        $this->assertSame(['Iracema', 'Senhora'], $titles());
+        $this->assertSame('share_unavailable', self::errorCode($this->request($this->app(), 'POST', 'uploads/link-book', ['url' => $other, 'position' => 0], $admin, $adminCsrf)));
+
+        // Only public addresses are asked for.
+        $asked = [];
+        foreach (['https://127.0.0.1/index.php?share=' . $token, 'https://10.1.2.3/index.php?share=' . $token, 'https://localhost/index.php?share=' . $token] as $private) {
+            $this->assertSame('share_link_invalid', self::errorCode($link($private)), $private);
+        }
+        $this->assertSame([], $asked);
     }
 
     public function testTooManyLinks(): void

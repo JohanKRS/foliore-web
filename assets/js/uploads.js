@@ -17,6 +17,30 @@ export function ebookFormat(name) {
   return extension === 'epub' || KINDLE_FORMATS.includes(extension) ? extension : null;
 }
 
+/** Files dropped on the page, folders included (their EPUBs, at any depth). */
+export async function droppedFiles(dataTransfer) {
+  const entries = [...(dataTransfer.items || [])]
+    .map((item) => (item.kind === 'file' && item.webkitGetAsEntry ? item.webkitGetAsEntry() : null));
+  if (!entries.length || entries.some((entry) => entry === null)) return [...dataTransfer.files];
+  const files = [];
+  const readAll = (reader) => new Promise((resolve, reject) => {
+    const all = [];
+    const next = () => reader.readEntries((batch) => (batch.length ? (all.push(...batch), next()) : resolve(all)), reject);
+    next();
+  });
+  async function walk(entry, depth) {
+    if (entry.isFile) {
+      const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+      // Inside folders only books count; a single dropped file is always tried, to say why it failed.
+      if (depth === 0 || ebookFormat(file.name) !== null) files.push(file);
+    } else if (entry.isDirectory && depth < 8) {
+      for (const child of await readAll(entry.createReader())) await walk(child, depth + 1);
+    }
+  }
+  for (const entry of entries) await walk(entry, 0);
+  return files;
+}
+
 function pause(ms, signal) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
@@ -109,6 +133,14 @@ export async function uploadBook(file, { onProgress, onConverting, signal, repla
   }
 }
 
+/**
+ * One book of a Foliore share link (on this server or another), imported
+ * by the server from the link: the result is the same as an upload's.
+ */
+async function importFromLink({ url, position, name }) {
+  return (await api('uploads/link-book', { url, position, name })).result;
+}
+
 let nextKey = 1;
 
 /**
@@ -135,13 +167,15 @@ export function useUploads(onChanged) {
     while (queue.current.length && alive.current) {
       const item = queue.current.shift();
       controller.current = new AbortController();
-      update(item.key, { state: 'uploading', progress: 0 });
+      // A book of a share link has nothing to send: the server fetches and imports it at once.
+      update(item.key, { state: 'uploading', progress: item.link ? 1 : 0 });
       try {
-        const result = await uploadBook(item.file, {
+        const result = item.link ? await importFromLink(item.link) : await uploadBook(item.file, {
           signal: controller.current.signal,
           onConverting: () => update(item.key, { converting: true }),
           onProgress: (progress) => update(item.key, { progress, converting: false }),
         });
+        if (item.link && controller.current.signal.aborted) throw new DOMException('Cancelled', 'AbortError');
         update(item.key, { state: result.status, reason: result.reason, bookId: result.bookId, progress: 1 });
         if (alive.current && result.status === 'review' && result.review) {
           setReviews((list) => [...list.filter((review) => review.id !== result.review.id), result.review]);
@@ -162,8 +196,11 @@ export function useUploads(onChanged) {
   const runner = useRef(run);
   runner.current = run;
 
-  const add = useCallback((files) => {
-    const added = [...files].map((file) => ({ key: nextKey++, file, name: file.name, size: file.size, state: 'waiting', progress: 0 }));
+  const add = useCallback((files, link = null) => {
+    // Books of a share link (link: its address), or files from this device.
+    const added = link
+      ? files.map((book) => ({ key: nextKey++, link: { url: link, position: book.position, name: book.fileName }, name: book.title, size: book.size, state: 'waiting', progress: 0 }))
+      : [...files].map((file) => ({ key: nextKey++, file, name: file.name, size: file.size, state: 'waiting', progress: 0 }));
     if (!added.length) return;
     // Capture queue/running state before mutating so a new batch replaces the previous batch's summary.
     const keepExisting = queue.current.length > 0 || running.current;

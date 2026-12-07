@@ -16,6 +16,7 @@ use Foliore\Library\FileReplacer;
 use Foliore\Library\Importer;
 use Foliore\Security\LibraryKey;
 use Foliore\Security\Vault;
+use Foliore\Sharing\ShareLink;
 use Foliore\Sharing\Shares;
 use Foliore\Storage\BlobStore;
 use Foliore\Storage\Database;
@@ -148,46 +149,8 @@ final class UploadController
         $completed = false;
         try {
             $this->joinParts($upload, $key, $path, $source);
-            if ($upload['replace_book_id'] !== null) {
-                $result = $this->replacer()->replace((string) $upload['replace_book_id'], $path, (string) $upload['name'], $key, $source);
-                $this->deleteUpload($upload['id']);
-                $completed = true;
-                if ($result['status'] === 'replaced') {
-                    $result['book'] = LibraryController::bookView($this->app, (string) $result['bookId']);
-                }
-                return Response::json(['result' => $result + ['name' => $upload['name']]]);
-            }
-            $result = $this->importer()->import($path, (string) $upload['name'], $key->publicKey, false, $source);
-            if ($result['status'] !== 'review') {
-                $this->deleteParts($upload['id']);
-                $this->deleteUpload($upload['id']);
-                $completed = true;
-                return Response::json(['result' => $result + ['name' => $upload['name']]]);
-            }
-            // Same book as one under review from this batch: nothing new to choose.
-            foreach ($this->reviews() as $other) {
-                if (($other['review']['fingerprint'] ?? null) === $result['fingerprint']) {
-                    $this->deleteParts($upload['id']);
-                    $this->deleteUpload($upload['id']);
-                    $completed = true;
-                    return Response::json(['result' => ['status' => 'duplicate', 'bookId' => $result['existing']['id'], 'name' => $upload['name']]]);
-                }
-            }
-            // Kept, encrypted, until the person chooses which copy stays. So is the
-            // cover shown while choosing.
-            $thumb = $result['incomingThumb'] ?? null;
-            unset($result['incomingThumb']);
-            if (is_string($thumb)) {
-                $result['incomingThumbSealed'] = base64_encode(sodium_crypto_box_seal($thumb, $key->publicKey));
-            }
-            $blobs = new BlobStore($this->app->pdo(), $this->app->libraryDir());
-            $blob = $blobs->putFile($path, $key->publicKey, $this->app->now());
-            $sourceBlob = $source === null ? null : $blobs->putFile($source, $key->publicKey, $this->app->now())['id'];
-            $this->app->pdo()->prepare('UPDATE upload SET state = ?, blob_id = ?, source_blob_id = ?, review_json = ?, updated_at = ? WHERE id = ?')
-                ->execute(['review', $blob['id'], $sourceBlob, Books::json($result), $this->app->now(), $upload['id']]);
-            $this->deleteParts($upload['id']);
-            $completed = true;
-            return Response::json(['result' => ['status' => 'review', 'review' => $this->reviewView($upload['id'], (string) $upload['name'], $result, $key), 'name' => $upload['name']]]);
+            [$response, $completed] = $this->importJoined($upload, $key, $path, $source);
+            return $response;
         } finally {
             if (!$completed) {
                 // Release the claim so a transient failure (e.g. busy database) can still be retried with intact parts.
@@ -203,6 +166,110 @@ final class UploadController
             }
             $temp->cleanUp();
         }
+    }
+
+    /**
+     * POST uploads/link {url}: the books of a Foliore share link pasted in
+     * Import books, on this server or another, before they are imported.
+     */
+    public function link(Request $request): Response
+    {
+        Guard::session($this->app, $request);
+        $link = ShareLink::parse($this->app, $request, Guard::string($request->json(), 'url', 4096));
+        return Response::json(['books' => $link->books()]);
+    }
+
+    /**
+     * POST uploads/link-book {url, position, name}: one book of a share
+     * link, imported as a book sent from this browser is (a copy already in
+     * the library is a duplicate, a near one waits for the choice).
+     */
+    public function linkBook(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        $key = Guard::libraryKey($this->app, $session);
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(300);
+        }
+        $data = $request->json();
+        $link = ShareLink::parse($this->app, $request, Guard::string($data, 'url', 4096));
+        $position = $data['position'] ?? null;
+        if (!is_int($position) || $position < 0) {
+            throw new HttpError(400, 'invalid_field', 'position must be a book of the link.', ['field' => 'position']);
+        }
+        $asked = is_string($data['name'] ?? null) ? basename(str_replace('\\', '/', $data['name'])) : '';
+        $name = strtolower(pathinfo($asked, PATHINFO_EXTENSION)) === 'epub' ? mb_substr($asked, 0, 255) : 'book.epub';
+        $this->purgeStale();
+        $temp = new TempFiles($this->app->libraryDir());
+        $temp->purgeStale();
+        $path = $temp->create('.epub');
+        try {
+            $name = $link->saveBook($position, $path, $name);
+            $size = (int) filesize($path);
+            if ($size === 0) {
+                throw new HttpError(502, 'share_unavailable');
+            }
+            $id = Installer::uuid();
+            $now = $this->app->now();
+            $this->app->pdo()->prepare('INSERT INTO upload (id, name, size, received, parts, state, converted_size, replace_book_id, created_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, NULL, NULL, ?, ?)')
+                ->execute([$id, $name, $size, $size, 'finishing', $now, $now]);
+            try {
+                return $this->importJoined($this->upload($id, 'finishing'), $key, $path, null)[0];
+            } catch (\Throwable $error) {
+                $this->deleteUpload($id);
+                throw $error;
+            }
+        } finally {
+            @unlink($path);
+            $temp->cleanUp();
+        }
+    }
+
+    /**
+     * Imports a book whose file is whole at path (a finished upload, or a
+     * book of a share link): imported, a duplicate, or kept until the
+     * person chooses which copy stays.
+     *
+     * @return array{0: Response, 1: bool} the answer, and whether the upload is done with
+     */
+    private function importJoined(array $upload, LibraryKey $key, string $path, ?string $source): array
+    {
+        if ($upload['replace_book_id'] !== null) {
+            $result = $this->replacer()->replace((string) $upload['replace_book_id'], $path, (string) $upload['name'], $key, $source);
+            $this->deleteUpload($upload['id']);
+            if ($result['status'] === 'replaced') {
+                $result['book'] = LibraryController::bookView($this->app, (string) $result['bookId']);
+            }
+            return [Response::json(['result' => $result + ['name' => $upload['name']]]), true];
+        }
+        $result = $this->importer()->import($path, (string) $upload['name'], $key->publicKey, false, $source);
+        if ($result['status'] !== 'review') {
+            $this->deleteParts($upload['id']);
+            $this->deleteUpload($upload['id']);
+            return [Response::json(['result' => $result + ['name' => $upload['name']]]), true];
+        }
+        // Same book as one under review from this batch: nothing new to choose.
+        foreach ($this->reviews() as $other) {
+            if (($other['review']['fingerprint'] ?? null) === $result['fingerprint']) {
+                $this->deleteParts($upload['id']);
+                $this->deleteUpload($upload['id']);
+                return [Response::json(['result' => ['status' => 'duplicate', 'bookId' => $result['existing']['id'], 'name' => $upload['name']]]), true];
+            }
+        }
+        // Kept, encrypted, until the person chooses which copy stays. So is the
+        // cover shown while choosing.
+        $thumb = $result['incomingThumb'] ?? null;
+        unset($result['incomingThumb']);
+        if (is_string($thumb)) {
+            $result['incomingThumbSealed'] = base64_encode(sodium_crypto_box_seal($thumb, $key->publicKey));
+        }
+        $blobs = new BlobStore($this->app->pdo(), $this->app->libraryDir());
+        $blob = $blobs->putFile($path, $key->publicKey, $this->app->now());
+        $sourceBlob = $source === null ? null : $blobs->putFile($source, $key->publicKey, $this->app->now())['id'];
+        $this->app->pdo()->prepare('UPDATE upload SET state = ?, blob_id = ?, source_blob_id = ?, review_json = ?, updated_at = ? WHERE id = ?')
+            ->execute(['review', $blob['id'], $sourceBlob, Books::json($result), $this->app->now(), $upload['id']]);
+        $this->deleteParts($upload['id']);
+        return [Response::json(['result' => ['status' => 'review', 'review' => $this->reviewView($upload['id'], (string) $upload['name'], $result, $key), 'name' => $upload['name']]]), true];
     }
 
     /** Imports waiting for a duplicate choice, so the choice survives a page reload. */
