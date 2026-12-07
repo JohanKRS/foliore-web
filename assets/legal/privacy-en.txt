@@ -30,7 +30,7 @@ Conversation in the reader
 It goes to OpenAI through this server, with the passage you ask about and the parts of the book the AI looks up, only up to where you have read unless you open it to the whole book. OpenAI is asked not to store it. When you talk by voice, the browser asks to use the microphone; this server starts the call with the key, and then your voice and the AI's go directly between your browser and OpenAI.
 
 Updates
-To show new versions in Settings > Updates, this server asks GitHub (api.github.com) for the list of versions when an administrator checks, and once a day while that option is on. To update, it downloads the version's ZIP from GitHub. These requests carry nothing from the library, and 'updates' => false in config.php turns all of this off.
+To show new versions in Settings > Updates, this server downloads the list of versions from GitHub (github.com, a file of the latest release) when an administrator checks, and once a day while that option is on; only when that file can't be had does it ask GitHub's API (api.github.com). To update, it downloads the version's ZIP from GitHub. These requests carry nothing from the library, and 'updates' => false in config.php turns all of this off.
 
 Dictionaries
 For the reader's dictionaries, this server downloads the list of dictionaries and the ones an administrator adds in Settings > Dictionaries from GitHub (github.com, the dictionaries' release of Foliore Web). These requests carry nothing from the library. The words looked up are read in the dictionaries on this server and go nowhere else.

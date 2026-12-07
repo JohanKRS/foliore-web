@@ -4,6 +4,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Fixed
+
+- **The privacy policy says where the list of versions comes from.** Settings › About › Privacy still said the server asks GitHub's API (api.github.com) for new versions; since 0.35.1 it downloads the latest release's list from github.com and asks the API only when that file can't be had.
+
 ## [1.0.0] - 2026-12-07
 
 Foliore Web 1.0, with Foliore for Kindle 1.0. What began as the web side of an Android app is now Foliore itself: a whole library for the browser, on your own server, read on a computer, a tablet, a phone and a jailbroken Kindle. Any 0.x version updates to it from Settings › Updates, as before, and nothing in the library changes on the way.

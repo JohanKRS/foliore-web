@@ -30,7 +30,7 @@ Conversa no leitor
 Ela vai à OpenAI por este servidor, com o trecho sobre o qual você pergunta e as partes do livro que a IA consulta, só até onde você leu, a menos que você a abra para o livro inteiro. A OpenAI é instruída a não guardá-la. Quando você conversa por voz, o navegador pede para usar o microfone; este servidor inicia a chamada com a chave, e depois a sua voz e a da IA vão direto entre o seu navegador e a OpenAI.
 
 Atualizações
-Para mostrar versões novas em Configurações > Atualizações, este servidor pergunta ao GitHub (api.github.com) a lista de versões quando um administrador confere, e uma vez por dia enquanto essa opção estiver ligada. Para atualizar, ele baixa o ZIP da versão do GitHub. Esses pedidos não levam nada da biblioteca, e 'updates' => false no config.php desliga tudo isso.
+Para mostrar versões novas em Configurações > Atualizações, este servidor baixa do GitHub (github.com, um arquivo do release mais novo) a lista de versões quando um administrador confere, e uma vez por dia enquanto essa opção estiver ligada; só quando não consegue esse arquivo ele pergunta à API do GitHub (api.github.com). Para atualizar, ele baixa o ZIP da versão do GitHub. Esses pedidos não levam nada da biblioteca, e 'updates' => false no config.php desliga tudo isso.
 
 Dicionários
 Para os dicionários do leitor, este servidor baixa do GitHub (github.com, o release de dicionários do Foliore Web) a lista de dicionários e os que um administrador adiciona em Configurações > Dicionários. Esses pedidos não levam nada da biblioteca. As palavras procuradas são lidas nos dicionários deste servidor e não vão para nenhum outro lugar.
