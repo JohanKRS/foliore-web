@@ -4,6 +4,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-07
+
+With Foliore for Kindle 1.3.1, whose Statistics also list the most complete series first.
+
 ### Added
 
 - **Paste a cover.** In Edit on one book, Ctrl+V of an image (outside the fields), or an image dropped anywhere on Edit, adds it to the book's covers: it joins the options in Covers, already chosen, and Use cover makes it the cover. Upload image opens a panel with the book's name to paste, drop or choose an image; on a phone, Paste and Choose image. With several books, each book's panel takes a paste, and an image dropped on a book's cover becomes its cover. The covers sent stay in the book's cover history as Sent.
