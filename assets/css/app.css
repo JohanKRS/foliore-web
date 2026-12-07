@@ -10768,6 +10768,14 @@ a.tile.away .tile-text {
   color-scheme: light;
 }
 
+/* The frame that counts the book's pages (page-count.js): the reading frame's size, never seen. */
+.reader-frame.reader-counter {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
 .reader-frame.fixed {
   position: absolute;
   top: 0;
