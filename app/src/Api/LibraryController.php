@@ -96,20 +96,20 @@ final class LibraryController
     public function show(Request $request): Response
     {
         Guard::session($this->app, $request);
-        $books = new Books($this->app->pdo());
-        $book = $books->get($this->bookId($request->query['id'] ?? null));
+        return Response::json(['book' => self::bookView($this->app, $this->bookId($request->query['id'] ?? null))]);
+    }
+
+    /** A book as GET books/get gives it: its details and its reading (progress, when it was last read). */
+    public static function bookView(App $app, string $id): array
+    {
+        $books = new Books($app->pdo());
+        $book = $books->get($id);
         if ($book === null) {
             throw new HttpError(404, 'book_not_found');
         }
-        return Response::json(['book' => self::detail($book, $books) + ['reading' => $this->readingActivityOf($book)]]);
-    }
-
-    /** One book's progress and when it was last read, from its own rows only. */
-    private function readingActivityOf(array $item): ?array
-    {
-        $deviceId = (string) $this->app->settings()->get('device_id', 'web');
-        return (new Reading($this->app->pdo(), $deviceId, fn (): int => $this->app->nowMillis()))
-            ->activityOf((string) $item['book']['id'], (string) $item['book']['originalHashSha256']);
+        $reading = (new Reading($app->pdo(), (string) $app->settings()->get('device_id', 'web'), fn (): int => $app->nowMillis()))
+            ->activityOf((string) $book['book']['id'], (string) $book['book']['originalHashSha256']);
+        return self::detail($book, $books) + ['reading' => $reading];
     }
 
     /**

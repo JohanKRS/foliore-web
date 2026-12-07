@@ -7,7 +7,8 @@ namespace Foliore\Ai;
 use Foliore\Metadata\Fetcher;
 
 /**
- * Downloads a cover that a web search found. The address came from a web
+ * Downloads a cover that a web search found (or, with a larger limit, a
+ * book's file for replace_file in the MCP). The address came from a web
  * page, so unlike the app on a phone, this server only goes to public
  * addresses: HTTPS on port 443, a host that resolves to a public IPv4
  * address (pinned for the connection), each redirect checked again.
@@ -18,9 +19,17 @@ final class CoverDownload
     private const ACCEPT = 'image/jpeg,image/png,image/webp;q=0.9,image/*;q=0.5';
     private const MAX_REDIRECTS = 4;
 
-    /** @param (\Closure(string): ?string)|null $fake tests answer each address here */
-    public function __construct(private readonly ?\Closure $fake = null)
-    {
+    /**
+     * @param (\Closure(string): ?string)|null $fake tests answer each address here
+     * @param int $maxBytes the largest file taken (a book's EPUB is larger than a cover)
+     * @param string $accept what is asked for
+     */
+    public function __construct(
+        private readonly ?\Closure $fake = null,
+        private readonly int $maxBytes = self::MAX_BYTES,
+        private readonly string $accept = self::ACCEPT,
+        private readonly int $timeout = 20,
+    ) {
     }
 
     /** The image's bytes, or null when the address is not allowed or the download failed. */
@@ -41,7 +50,7 @@ final class CoverDownload
             if ($ip === null) {
                 return null;
             }
-            [$status, $location, $bytes] = self::request($url, $host, $ip);
+            [$status, $location, $bytes] = $this->request($url, $host, $ip);
             if ($status >= 300 && $status < 400 && $location !== null) {
                 $url = self::resolve($url, $location);
                 if ($url === null || !self::allowedAddress($url)) {
@@ -98,30 +107,31 @@ final class CoverDownload
     }
 
     /** @return array{0: int, 1: ?string, 2: ?string} status, Location, body */
-    private static function request(string $url, string $host, string $ip): array
+    private function request(string $url, string $host, string $ip): array
     {
         $body = '';
         $tooLarge = false;
+        $maxBytes = $this->maxBytes;
         $location = null;
         $handle = curl_init($url);
         curl_setopt_array($handle, [
             CURLOPT_HTTPGET => true,
-            CURLOPT_HTTPHEADER => ['Accept: ' . self::ACCEPT],
+            CURLOPT_HTTPHEADER => ['Accept: ' . $this->accept],
             CURLOPT_USERAGENT => Fetcher::userAgent(),
             CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_RESOLVE => [$host . ':443:' . $ip],
             CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
             CURLOPT_CONNECTTIMEOUT => 8,
-            CURLOPT_TIMEOUT => 20,
+            CURLOPT_TIMEOUT => $this->timeout,
             CURLOPT_HEADERFUNCTION => static function ($handle, string $line) use (&$location): int {
                 if (stripos($line, 'location:') === 0) {
                     $location = trim(substr($line, 9));
                 }
                 return strlen($line);
             },
-            CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$body, &$tooLarge): int {
-                if (strlen($body) + strlen($chunk) > self::MAX_BYTES) {
+            CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$body, &$tooLarge, $maxBytes): int {
+                if (strlen($body) + strlen($chunk) > $maxBytes) {
                     $tooLarge = true;
                     return 0;
                 }

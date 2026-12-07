@@ -4,6 +4,12 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Added
+
+- **Replace EPUB, at the foot of a book's page.** It takes another edition of the same book, say a well made one for an old public-domain file full of mistakes, and keeps everything done in Foliore: the details, the cover, the stars, the conversations and the marks of reading. The place you left the book and its bookmarks are found again in the new text, by their words, or failing that at the same share of the book; the progress stays. The old file stays in Original files, to download or delete. The new file's cover joins the cover history as the EPUB's cover, and a book without a cover takes it. MOBI and AZW3 files are converted as on import. The same file, or a file that is already another book of the library, is refused.
+- **Foliore for Kindle downloads the new file by itself at its next sync**, and opens it where you were. A place it read in the old file, sent later, is not kept, only its reading time.
+- **replace_file in the MCP connector**, from a public https address or as base64.
+
 ### Changed
 
 - **Covers with AI start sooner for well-known books.** Before drawing, the AI used to search the web about every book. It now writes about a classic or a widely read book from what it already knows, and searches the web only for a book it is not sure of: a recent one it may not know, an obscure one, or one it might mix up with another. The same with Claude and with OpenAI, and a new conversation still does the research again. The line shown meanwhile says "Researching the book…", without "on the web".

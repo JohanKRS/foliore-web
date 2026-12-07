@@ -3,7 +3,7 @@ import { pageReady, slideTo } from '../transition.js';
 import { api, apiUrl } from '../api.js';
 import { errorText, t } from '../i18n.js';
 import { coverUrl, descriptionRuns, formatBytes, formatDate, formatDateTime, seriesLabel } from '../format.js';
-import { ConfirmDialog, Dialog, Notice } from './common.js';
+import { ConfirmDialog, Dialog, Notice, Progress } from './common.js';
 import { BackChrome, BottomBar, ChromeButton, Ornament, useWide } from './chrome.js';
 import { MetaRow, draftFrom, metadataFrom } from './edit.js';
 import { EditDialog } from './edit-books.js';
@@ -19,6 +19,7 @@ import { isReread, knownBook, loadDetails, markReading, onBooksChanged, prefetch
 import { RatingInput } from './rating.js';
 import { ReadMark } from './read-on.js';
 import { dialogOpen, nothingFocused, shortcut, typing, usingKeyboard } from '../keys.js';
+import { ebookFormat, uploadBook } from '../uploads.js';
 
 /** Goes to a screen of this page (#/...) or to the reader, a page of its own; replace keeps the history as it is. */
 function follow(href, replace = false) {
@@ -104,6 +105,51 @@ function OriginalsDialog({ book, onChanged, onClose }) {
 }
 
 /**
+ * Replaces the book's file with one chosen on this device: the text becomes
+ * the new file's, and the cover, the details and where it was left stay
+ * (Library\FileReplacer). The file goes up as an import does (uploads.js).
+ */
+function ReplaceFileDialog({ book, file, onReplaced, onClose }) {
+  const [progress, setProgress] = useState(null);
+  const [error, setError] = useState(null);
+  const working = progress !== null;
+  async function replace() {
+    setError(null);
+    setProgress(0);
+    try {
+      const result = await uploadBook(file, { replace: book.id, onProgress: (value) => setProgress(value) });
+      if (result.status === 'replaced') {
+        onReplaced(result.book);
+        return;
+      }
+      setError(result.reason ? { code: `upload.reason.${result.reason}`, details: result } : { code: 'unknown' });
+    } catch (failure) {
+      setError(failure);
+    }
+    setProgress(null);
+  }
+  const reason = error && error.code.startsWith('upload.reason.') ? t(error.code, error.details || {}) : error && errorText(error);
+  return html`
+    <${Dialog} title=${t('book.replaceFile')} onClose=${working ? () => {} : onClose} className="small replace-file" dismissable=${!working}>
+      <ul class="file-list">
+        <li>
+          <span class="file-name" title=${file.name}>${file.name}</span>
+          <span class="muted small">${(ebookFormat(file.name) || '').toUpperCase()} · ${formatBytes(file.size)}</span>
+        </li>
+      </ul>
+      <p>${t('book.replaceBody')}</p>
+      ${working && html`<${Progress} value=${progress < 1 ? progress : null} label=${t('book.replacing')} />`}
+      ${error && html`<${Notice} tone="danger">${reason}<//>`}
+      <div class="actions end">
+        <button type="button" class="button" onClick=${onClose} disabled=${working}>${t('action.cancel')}</button>
+        <button type="button" class="button primary" onClick=${replace} disabled=${working} autofocus>
+          ${working ? t('book.replacing') : t('book.replaceConfirm')}
+        </button>
+      </div>
+    <//>`;
+}
+
+/**
  * A book's page: the cover (which opens the reader) and the headline, what
  * the book is about, its metadata, and the file. Edit opens the Edit dialog
  * (edit-books.js), where the details and the cover are changed and saved. On
@@ -126,6 +172,8 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(null);
   const [notice, setNotice] = useState(null);
+  // What the file's own actions did (Replace EPUB), shown with the file, at the page's end where they are.
+  const [fileNotice, setFileNotice] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [dialog, setDialog] = useState(null);
   // A conversation about the book's covers or details opened again from the AI's list, once the book is here whole.
@@ -249,6 +297,7 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     setBusy(name);
     setActionError(null);
     setNotice(null);
+    setFileNotice(null);
     try {
       await action();
     } catch (failure) {
@@ -314,6 +363,15 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     } catch (failure) {
       setActionError(failure);
     }
+  }
+
+  const replaceInput = useRef(null);
+  /** Replace EPUB: the system's file picker first, then the dialog with the file chosen. */
+  function chooseReplacement() {
+    setNotice(null);
+    setFileNotice(null);
+    setActionError(null);
+    replaceInput.current?.click();
   }
 
   /** Deleting moves the book to the Trash; the library's snackbar offers Undo. */
@@ -527,10 +585,12 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
               </button>
             </div>`}
           ${!partial && html`<p class="hint">${t('book.downloadHint', { name: book.exportFileName })}</p>`}
+          ${fileNotice && html`<${Notice} tone="success">${fileNotice}<//>`}
         </section>
 
         <p class="book-footer">
           <button type="button" class="footer-link" disabled=${partial} onClick=${() => setDialog('originals')}>${t('book.originals')}</button>
+          <button type="button" class="footer-link" disabled=${partial || working} onClick=${chooseReplacement}>${t('book.replaceFile')}</button>
           <button type="button" class="footer-link" disabled=${partial} onClick=${() => setDialog('technical')}>${t('book.technical')}</button>
           <button type="button" class="footer-link danger" disabled=${working} onClick=${moveToTrash}>${t('book.moveToTrash')}</button>
         </p>
@@ -558,5 +618,14 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
         onLeave=${(href) => { closeAi(); follow(href); }} />`}
     ${dialog === 'originals' && html`
       <${OriginalsDialog} book=${book} onClose=${() => setDialog(null)} onChanged=${(next) => (next ? updated(next) : onChanged())} />`}
-    ${dialog === 'technical' && html`<${TechnicalDialog} book=${book} onClose=${() => setDialog(null)} />`}`;
+    ${dialog === 'technical' && html`<${TechnicalDialog} book=${book} onClose=${() => setDialog(null)} />`}
+    ${dialog && dialog.kind === 'replace' && html`
+      <${ReplaceFileDialog} book=${book} file=${dialog.file} onClose=${() => setDialog(null)}
+        onReplaced=${(next) => { setDialog(null); updated(next); setFileNotice(t('book.replaced')); }} />`}
+    <input ref=${replaceInput} type="file" hidden accept=".epub,.mobi,.azw3,application/epub+zip"
+      onChange=${(event) => {
+        const [file] = event.target.files || [];
+        event.target.value = '';
+        if (file) setDialog({ kind: 'replace', file });
+      }} />`;
 }
