@@ -6,17 +6,21 @@ namespace Foliore\Api;
 
 use Foliore\App;
 use Foliore\Epub\EpubArchive;
+use Foliore\Epub\EpubCleaner;
+use Foliore\Epub\EpubError;
 use Foliore\Epub\PreparedEpub;
 use Foliore\Http\HttpError;
 use Foliore\Http\Request;
 use Foliore\Http\Response;
 use Foliore\Library\Books;
 use Foliore\Library\Editor;
+use Foliore\Library\FileReplacer;
 use Foliore\Library\Ratings;
 use Foliore\Library\Reading;
 use Foliore\Library\Trash;
 use Foliore\Metadata\Enricher;
 use Foliore\Metadata\HttpFailure;
+use Foliore\Security\LibraryKey;
 use Foliore\Sharing\Shares;
 use Foliore\Storage\BlobError;
 use Foliore\Storage\BlobStore;
@@ -344,6 +348,95 @@ final class LibraryController
         throw new HttpError(404, 'not_found');
     }
 
+    /**
+     * POST books/clean-check { id }: what Clean EPUB would change in the
+     * book's file (Epub\EpubCleaner), kind by kind, and its size before and
+     * after; no findings when there is nothing to clean.
+     */
+    public function cleanCheck(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        $id = $this->bookId($request->json()['id'] ?? null);
+        $result = $this->cleaned($id, Guard::libraryKey($this->app, $session), [], static fn (string $path): ?array => null);
+        return Response::json([
+            'findings' => $result['changed'] ? $result['findings'] : [],
+            'size' => $result['size'],
+            'cleanedSize' => $result['cleanedSize'],
+        ]);
+    }
+
+    /**
+     * POST books/clean { id, skip }: the book's file cleaned, but the kinds
+     * of change in skip, becomes its file (Library\FileReplacer: the details,
+     * cover and reading stay; the file before stays among the original files
+     * when it is one). 409 nothing_to_clean when nothing would change.
+     */
+    public function clean(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        $data = $request->json();
+        $id = $this->bookId($data['id'] ?? null);
+        $skip = $data['skip'] ?? [];
+        if (!is_array($skip) || !array_is_list($skip) || array_diff($skip, EpubCleaner::KINDS) !== []) {
+            throw new HttpError(400, 'invalid_field', 'skip must list kinds of change.', ['field' => 'skip']);
+        }
+        $key = Guard::libraryKey($this->app, $session);
+        $result = $this->cleaned($id, $key, array_values(array_map('strval', $skip)), function (string $path) use ($id, $key): array {
+            $item = (new Books($this->app->pdo()))->get($id);
+            $name = $item === null ? 'book.epub' : PreparedEpub::exportFileName($item['metadata']['title'], $item['metadata']['authors']);
+            return self::replacerFor($this->app)->replace($id, $path, $name, $key, null, false);
+        });
+        $replaced = $result['replaced'] ?? null;
+        if (!$result['changed'] || $replaced === null) {
+            throw new HttpError(409, 'nothing_to_clean', 'There is nothing to clean in this book\'s file.');
+        }
+        if ($replaced['status'] !== 'replaced') {
+            throw new HttpError(422, 'cannot_clean', 'The cleaned file could not take the book\'s place.', ['reason' => $replaced['reason'] ?? null]);
+        }
+        return Response::json(['book' => self::bookView($this->app, $id)]);
+    }
+
+    /**
+     * The book's file cleaned into a temporary file, given to $then while it
+     * is there.
+     *
+     * @param list<string> $skip
+     * @param \Closure(string): ?array $then
+     * @return array{changed: bool, findings: list<array>, size: int, cleanedSize: int, replaced?: ?array}
+     */
+    private function cleaned(string $id, LibraryKey $key, array $skip, \Closure $then): array
+    {
+        $item = (new Books($this->app->pdo()))->get($id);
+        if ($item === null) {
+            throw new HttpError(404, 'book_not_found');
+        }
+        if ($item['book']['trashedAt'] !== null) {
+            throw new HttpError(409, 'book_in_trash');
+        }
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(300);
+        }
+        $temp = new TempFiles($this->app->libraryDir());
+        $source = $temp->create('.epub');
+        $cleaned = $temp->create('.epub');
+        try {
+            try {
+                $this->blobs()->readToFile($item['book']['originalFilePath'], $key, $source);
+                $result = EpubCleaner::clean($source, $cleaned, $skip, $temp);
+            } catch (BlobError | EpubError) {
+                throw new HttpError(422, 'cannot_read_file', 'The book\'s file could not be read.');
+            }
+            if ($result['changed']) {
+                $result['replaced'] = $then($cleaned);
+            }
+            return $result;
+        } finally {
+            @unlink($source);
+            @unlink($cleaned);
+            $temp->cleanUp();
+        }
+    }
+
     public function deleteOriginal(Request $request): Response
     {
         Guard::session($this->app, $request);
@@ -431,6 +524,20 @@ final class LibraryController
     private function editor(): Editor
     {
         return self::editorFor($this->app);
+    }
+
+    public static function replacerFor(App $app): FileReplacer
+    {
+        $pdo = $app->pdo();
+        return new FileReplacer(
+            $pdo,
+            new BlobStore($pdo, $app->libraryDir()),
+            new Books($pdo),
+            new TempFiles($app->libraryDir()),
+            (string) $app->settings()->get('device_id', 'web'),
+            $app->now(),
+            fn (): int => $app->nowMillis(),
+        );
     }
 
     public static function editorFor(App $app): Editor

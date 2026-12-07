@@ -64,10 +64,10 @@ site can make a browser send that header.
   its `ETag`. A device sends `If-None-Match` and gets `304` when its copy is
   current. The version follows only the book's text and cover, which is what a
   reader shows of it: editing the details changes the list, not the file.
-  When the book's file is replaced (Replace EPUB), `file` and `contentHash`
-  change: the device downloads it again and, since its own notes of the old
-  text no longer fit, opens it at `position`, which the server found again
-  in the new text.
+  When the book's file is replaced or cleaned (Replace EPUB, Clean EPUB),
+  `file` and `contentHash` change: the device downloads it again and, since
+  its own notes of the old text no longer fit, opens it at `position`, which
+  the server found again in the new text.
 - Covers: `GET books/cover?id=&size=full&v=<coverFull>`, with an `ETag` too.
 - The reading: `POST reading/position { id, locator, fraction, at, seconds, contentHash }`,
   where `at` is when a place read offline was taken (epoch milliseconds: a
