@@ -190,6 +190,9 @@ export function ReaderView({ id, account: who }) {
   const readTime = useRef({ ms: 0, moved: Date.now(), tick: Date.now(), shown: true });
   // The server's place as this reader knows it: the newest clock seen, the last place it sent and when it last asked.
   const known = useRef({ clock: 0, sent: null, asked: 0 });
+  // The text the book opened in (GET reading's contentHash): places read in it are sent with it, so that
+  // a place read in a file the book no longer has (it was replaced, see Library\FileReplacer) is not kept.
+  const text = useRef(null);
   const scripts = useRef(null);
 
   latest.current = { publication, nav, locator, prefs, highlight, pageInfo, dialog, chrome, selection, chatOpen, word };
@@ -270,7 +273,7 @@ export function ReaderView({ id, account: who }) {
             const response = await fetch(open.file, { credentials: 'same-origin', cache: 'no-store' });
             if (!response.ok) throw new ApiError(response.status, 'file_missing');
             bytes = await response.arrayBuffer();
-            keepBook(account, details, open.version, bytes);
+            keepBook(account, { ...details, contentHash: saved?.contentHash }, open.version, bytes);
           }
         } catch (error) {
           // Without a connection, the copy kept in this browser.
@@ -282,6 +285,7 @@ export function ReaderView({ id, account: who }) {
           touchBook(account, id);
         }
         if (cancelled) return;
+        text.current = (away ? details.contentHash : saved?.contentHash) || null;
         setBook(details);
         setOffline(away);
         document.title = `${details.title} · Foliore`;
@@ -294,7 +298,9 @@ export function ReaderView({ id, account: who }) {
         opened = opening;
         // The server's place, the latest from any browser, unless this one read further offline.
         const server = saved?.position;
-        const left = placeHere(account, id);
+        // A place left here in another text of the book (its file was replaced since) is no place in this one.
+        const here = placeHere(account, id);
+        const left = here?.contentHash && text.current && here.contentHash !== text.current ? null : here;
         // Read again, the book opens at its start, whatever place it was left at.
         let stored = openedFromStart ? null : placeToOpen(left, server);
         let ask = null;
@@ -448,10 +454,10 @@ export function ReaderView({ id, account: who }) {
       const seconds = takeReadTime();
       if (!last && fraction === null && !seconds) return;
       const away = navigator.onLine === false;
-      rememberPlace(account, id, { locator: last, fraction, seconds }, away);
+      rememberPlace(account, id, { locator: last, fraction, seconds, contentHash: text.current }, away);
       if (!away) {
         if (last) known.current.sent = last;
-        apiKeepalive('reading/position', { id, ...(last && { locator: last }), ...(fraction !== null && { fraction }), ...(seconds && { seconds }) });
+        apiKeepalive('reading/position', { id, ...(text.current && { contentHash: text.current }), ...(last && { locator: last }), ...(fraction !== null && { fraction }), ...(seconds && { seconds }) });
       }
     };
     const visibility = () => {
@@ -658,19 +664,19 @@ export function ReaderView({ id, account: who }) {
     if (!last && fraction === null) return;
     const seconds = takeReadTime();
     if (navigator.onLine === false) {
-      rememberPlace(account, id, { locator: last, fraction, seconds }, true);
+      rememberPlace(account, id, { locator: last, fraction, seconds, contentHash: text.current }, true);
       return;
     }
-    rememberPlace(account, id, { locator: last, fraction }, false);
+    rememberPlace(account, id, { locator: last, fraction, contentHash: text.current }, false);
     if (last) known.current.sent = last;
-    api('reading/position', { id, ...(last && { locator: last }), ...(fraction !== null && { fraction }), ...(seconds && { seconds }) }).then((result) => {
+    api('reading/position', { id, ...(text.current && { contentHash: text.current }), ...(last && { locator: last }), ...(fraction !== null && { fraction }), ...(seconds && { seconds }) }).then((result) => {
       setOffline(false);
       // The clock of this place; a send without one answers with another browser's newer place, still to catch up with.
       if (last && typeof result?.clock === 'number') known.current.clock = Math.max(known.current.clock, result.clock);
     }, (error) => {
       if (offlineError(error)) {
         // The connection went: the place waits in this browser.
-        rememberPlace(account, id, { locator: last, fraction, seconds }, true);
+        rememberPlace(account, id, { locator: last, fraction, seconds, contentHash: text.current }, true);
         setOffline(true);
         return;
       }

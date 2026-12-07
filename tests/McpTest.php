@@ -96,7 +96,7 @@ final class McpTest extends TestCase
 
         $tools = array_column($this->rpc($app, $token, 'tools/list')['result']['tools'], null, 'name');
         $this->assertSame(['list_books', 'get_book', 'update_book', 'update_books', 'set_reading', 'metadata_standard', 'fill_details', 'generate_covers', 'find_covers',
-            'check_request', 'list_covers', 'use_cover', 'set_cover'], array_keys($tools));
+            'check_request', 'list_covers', 'use_cover', 'set_cover', 'replace_file'], array_keys($tools));
         $this->assertSame(['book_id'], $tools['update_book']['inputSchema']['required']);
         $this->assertTrue($tools['list_books']['annotations']['readOnlyHint']);
 
@@ -298,6 +298,32 @@ final class McpTest extends TestCase
         $this->assertTrue($this->tool($app, $token, 'set_cover', ['book_id' => $bookId, 'image_url' => 'http://10.0.0.1/a.jpg'])['isError']);
         $this->assertTrue($this->tool($app, $token, 'set_cover', ['book_id' => $bookId, 'image_data' => base64_encode('not a picture')])['isError']);
         $this->assertTrue($this->tool($app, $token, 'set_cover', ['book_id' => $bookId])['isError']);
+    }
+
+    public function testReplaceFileTakesAnotherEdition(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->installed();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Iracema', 'text' => 'Verdes mares bravios de minha terra natal.']));
+        $this->assertSame(200, $call('POST', 'books/update', ['id' => $bookId, 'metadata' => ['title' => 'Iracema', 'authors' => ['José de Alencar'], 'tags' => ['Romance']]])->status);
+        $token = self::body($call('POST', 'mcp/token', []))['token'];
+        $edition = $this->makeEpub(['title' => 'Iracema (Standard)', 'text' => 'Verdes mares bravios de minha terra natal, onde canta a jandaia.', 'file' => 'iracema.epub']);
+        $bytes = (string) file_get_contents($edition);
+        $app->aiImageFetch = static fn (string $url): ?string => $url === 'https://standardebooks.example.org/ebooks/iracema.epub' ? $bytes : null;
+
+        $replaced = self::content($this->tool($app, $token, 'replace_file', ['book_id' => $bookId, 'file_url' => 'https://standardebooks.example.org/ebooks/iracema.epub']));
+        $this->assertTrue($replaced['replaced']);
+        $this->assertSame(['Iracema', ['José de Alencar'], strlen($bytes)], [$replaced['book']['title'], $replaced['book']['authors'], $replaced['book']['file_size_bytes']]);
+        $book = self::body($this->request($app, 'GET', 'books/get', null, $cookies, [], '203.0.113.7', ['id' => $bookId]))['book'];
+        $this->assertSame(['book.epub', 'iracema.epub'], array_column($book['originals'], 'name'));
+        $this->assertSame(['Romance'], $book['tags']);
+
+        // The same file again, a file of nothing, an address that answers nothing, or no file at all.
+        $this->assertTrue($this->tool($app, $token, 'replace_file', ['book_id' => $bookId, 'file_data' => base64_encode($bytes)])['isError']);
+        $this->assertTrue(str_contains($this->tool($app, $token, 'replace_file', ['book_id' => $bookId, 'file_data' => base64_encode($bytes)])['content'][0]['text'], 'already'));
+        $this->assertTrue($this->tool($app, $token, 'replace_file', ['book_id' => $bookId, 'file_data' => base64_encode('not an epub')])['isError']);
+        $this->assertTrue($this->tool($app, $token, 'replace_file', ['book_id' => $bookId, 'file_url' => 'https://nowhere.example.org/a.epub'])['isError']);
+        $this->assertTrue($this->tool($app, $token, 'replace_file', ['book_id' => $bookId])['isError']);
+        $this->assertSame(2, count(self::body($this->request($app, 'GET', 'books/get', null, $cookies, [], '203.0.113.7', ['id' => $bookId]))['book']['originals']));
     }
 
     // --- Helpers ---------------------------------------------------------------

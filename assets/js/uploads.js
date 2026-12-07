@@ -40,8 +40,10 @@ const retryable = (error) => error instanceof ApiError && (error.status === 0 ||
 /**
  * Uploads and imports one file. Resolves with the server's result: imported,
  * duplicate, review or failed. onConverting runs before a Kindle book is converted.
+ * With replace (a book's id), the file becomes that book's file instead: the
+ * result is replaced (with the book) or failed.
  */
-export async function uploadBook(file, { onProgress, onConverting, signal } = {}) {
+export async function uploadBook(file, { onProgress, onConverting, signal, replace } = {}) {
   const format = ebookFormat(file.name);
   if (format === null) return { status: 'failed', reason: 'not_epub', name: file.name };
   if (file.size === 0) return { status: 'failed', reason: 'empty', name: file.name };
@@ -61,7 +63,7 @@ export async function uploadBook(file, { onProgress, onConverting, signal } = {}
     }
     if (signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
   }
-  const { id, partBytes } = await api('uploads/start', { name: file.name, size: body.size, converted });
+  const { id, partBytes } = await api('uploads/start', { name: file.name, size: body.size, converted, ...(replace ? { replace } : {}) });
   let offset = 0;
   let failures = 0;
   try {

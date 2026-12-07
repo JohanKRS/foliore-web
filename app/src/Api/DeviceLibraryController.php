@@ -63,6 +63,8 @@ final class DeviceLibraryController
                     'reading' => $activity[$id] ?? null,
                     'position' => $positions[$id] ?? null,
                     'file' => self::fileVersion($item['book']),
+                    // The text the book's place is in (GET reading's contentHash): another one when its file was replaced.
+                    'contentHash' => (string) $item['book']['originalHashSha256'],
                 ];
             }, $shelf),
         ];

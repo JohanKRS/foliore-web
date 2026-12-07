@@ -12,6 +12,7 @@ use Foliore\Http\Response;
 use Foliore\Install\Installer;
 use Foliore\Library\Books;
 use Foliore\Library\Editor;
+use Foliore\Library\FileReplacer;
 use Foliore\Library\Importer;
 use Foliore\Security\LibraryKey;
 use Foliore\Security\Vault;
@@ -29,6 +30,9 @@ use Foliore\Storage\TempFiles;
  * A MOBI or AZW3 book is converted by the browser first. Its upload carries
  * the EPUB followed by the Kindle file, and `converted` says where the EPUB
  * ends.
+ *
+ * An upload started with `replace` (a book's id) is that book's new file
+ * (Library\FileReplacer) instead of a new book.
  */
 final class UploadController
 {
@@ -70,11 +74,21 @@ final class UploadController
                 throw new HttpError(413, 'too_large');
             }
         }
+        $replace = $data['replace'] ?? null;
+        if ($replace !== null) {
+            $book = is_string($replace) && preg_match('/^[A-Za-z0-9._-]{1,64}$/D', $replace) === 1 ? (new Books($this->app->pdo()))->get($replace) : null;
+            if ($book === null) {
+                throw new HttpError(404, 'book_not_found');
+            }
+            if ($book['book']['trashedAt'] !== null) {
+                throw new HttpError(409, 'book_in_trash');
+            }
+        }
         $this->purgeStale();
         $id = Installer::uuid();
         $now = $this->app->now();
-        $this->app->pdo()->prepare('INSERT INTO upload (id, name, size, received, parts, state, converted_size, created_at, updated_at) VALUES (?, ?, ?, 0, 0, ?, ?, ?, ?)')
-            ->execute([$id, mb_substr($name, 0, 255), $size, 'receiving', $converted, $now, $now]);
+        $this->app->pdo()->prepare('INSERT INTO upload (id, name, size, received, parts, state, converted_size, replace_book_id, created_at, updated_at) VALUES (?, ?, ?, 0, 0, ?, ?, ?, ?, ?)')
+            ->execute([$id, mb_substr($name, 0, 255), $size, 'receiving', $converted, $replace, $now, $now]);
         return Response::json(['id' => $id, 'partBytes' => self::partBytes()]);
     }
 
@@ -134,6 +148,15 @@ final class UploadController
         $completed = false;
         try {
             $this->joinParts($upload, $key, $path, $source);
+            if ($upload['replace_book_id'] !== null) {
+                $result = $this->replacer()->replace((string) $upload['replace_book_id'], $path, (string) $upload['name'], $key, $source);
+                $this->deleteUpload($upload['id']);
+                $completed = true;
+                if ($result['status'] === 'replaced') {
+                    $result['book'] = LibraryController::bookView($this->app, (string) $result['bookId']);
+                }
+                return Response::json(['result' => $result + ['name' => $upload['name']]]);
+            }
             $result = $this->importer()->import($path, (string) $upload['name'], $key->publicKey, false, $source);
             if ($result['status'] !== 'review') {
                 $this->deleteParts($upload['id']);
@@ -429,5 +452,19 @@ final class UploadController
     private function editor(): Editor
     {
         return LibraryController::editorFor($this->app);
+    }
+
+    private function replacer(): FileReplacer
+    {
+        $pdo = $this->app->pdo();
+        return new FileReplacer(
+            $pdo,
+            new BlobStore($pdo, $this->app->libraryDir()),
+            new Books($pdo),
+            new TempFiles($this->app->libraryDir()),
+            (string) $this->app->settings()->get('device_id', 'web'),
+            $this->app->now(),
+            fn (): int => $this->app->nowMillis(),
+        );
     }
 }

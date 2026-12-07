@@ -50,6 +50,7 @@ was last used.
 | `list_covers` | The book's cover history, with previews. |
 | `use_cover` | Uses a cover drawn, found or from the history. |
 | `set_cover` | Sets a cover from a public `https` address or from the image itself. |
+| `replace_file` | Replaces a book's EPUB with another edition, from a public `https` address or the file itself, keeping its details, cover and reading. |
 
 The AI tools use the account's AI key from **Settings → Artificial
 intelligence**, and the usage is billed to that account, as in the app. Covers

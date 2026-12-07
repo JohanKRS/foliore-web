@@ -153,7 +153,7 @@ final class Editor
             $previous = [$current['book']['coverImagePath'], $current['book']['coverThumbPath']];
             $book = array_replace($this->edited($current['book']), ['coverImagePath' => $entry['cover'], 'coverThumbPath' => $entry['thumb']]);
             $this->books->saveBook($book);
-            $this->books->addChange($bookId, $entry['source'] === 'original' ? 'cover_recovered' : 'cover_updated', $book['updatedAt'], $book['revision']);
+            $this->books->addChange($bookId, $this->isEpubCover($bookId, $entry) ? 'cover_recovered' : 'cover_updated', $book['updatedAt'], $book['revision']);
             return $this->books->get($bookId);
         });
         if ($result === null) {
@@ -169,7 +169,7 @@ final class Editor
         $current = $this->require($bookId);
         // The EPUB's own cover, when the history has it already.
         foreach ((new CoverHistory($this->pdo, $this->blobs))->entries($bookId) as $entry) {
-            if ($entry['source'] === 'original') {
+            if ($this->isEpubCover($bookId, $entry)) {
                 return $this->useHistoryCover($bookId, $entry['id']);
             }
         }
@@ -193,7 +193,7 @@ final class Editor
         $current = $this->require($bookId);
         $history = new CoverHistory($this->pdo, $this->blobs);
         foreach ($history->entries($bookId) as $entry) {
-            if ($entry['source'] === 'original') {
+            if ($this->isEpubCover($bookId, $entry)) {
                 return $entry;
             }
         }
@@ -203,6 +203,27 @@ final class Editor
             throw new HttpError(422, 'no_cover_in_epub');
         }
         return (array) $history->get($kept['id']);
+    }
+
+    /**
+     * Whether a cover of the book's history is the one in its EPUB now: one
+     * of its EPUB's, kept since its file was last replaced (FileReplacer).
+     *
+     * @param array{source: string, createdAt: string} $entry
+     */
+    private function isEpubCover(string $bookId, array $entry): bool
+    {
+        if ($entry['source'] !== 'original') {
+            return false;
+        }
+        $replaced = null;
+        foreach ($this->books->changes($bookId) as $line) {
+            $change = json_decode($line, true);
+            if (($change['type'] ?? null) === 'file_replaced') {
+                $replaced = (string) ($change['at'] ?? '');
+            }
+        }
+        return $replaced === null || strcmp($entry['createdAt'], $replaced) >= 0;
     }
 
     /** The cover image inside the book's original EPUB, or null. */
@@ -326,7 +347,8 @@ final class Editor
      * - the prepared EPUB, when the cover has not changed since it was written;
      * - otherwise the original, when the cover is the book's own (as imported,
      *   or read again from the EPUB);
-     * - otherwise (a cover chosen in Foliore) the prepared EPUB, made current.
+     * - otherwise (a cover chosen in Foliore, or the cover of the file the
+     *   book had before its file was replaced) the prepared EPUB, made current.
      *
      * @return array{0: array, 1: string}
      */
@@ -339,7 +361,7 @@ final class Editor
         if ($prepared !== null && !$covers['sincePrepared'] && $this->blobs->info($prepared) !== null) {
             return [$current, $prepared];
         }
-        if ($covers['last'] !== 'cover_updated' && $this->blobs->info($book['originalFilePath']) !== null) {
+        if (($covers['last'] === null || $covers['last'] === 'cover_recovered') && $this->blobs->info($book['originalFilePath']) !== null) {
             return [$current, $book['originalFilePath']];
         }
         $current = $this->ensurePrepared($bookId, $key);
@@ -348,7 +370,8 @@ final class Editor
 
     /**
      * From the book's changes: the last change of its cover (cover_updated for
-     * a cover chosen in Foliore, cover_recovered for the EPUB's own, or null)
+     * a cover chosen in Foliore, cover_recovered for the EPUB's own,
+     * file_replaced when the cover stayed but the EPUB is another, or null)
      * and whether the cover changed after the prepared EPUB was written.
      *
      * @return array{last: ?string, sincePrepared: bool}
@@ -361,7 +384,7 @@ final class Editor
             $type = json_decode($line, true)['type'] ?? null;
             if ($type === 'prepared_epub') {
                 $sincePrepared = false;
-            } elseif ($type === 'cover_updated' || $type === 'cover_recovered') {
+            } elseif ($type === 'cover_updated' || $type === 'cover_recovered' || $type === 'file_replaced') {
                 $last = $type;
                 $sincePrepared = true;
             }

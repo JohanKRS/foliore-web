@@ -16,6 +16,7 @@ use Foliore\Background\Jobs;
 use Foliore\Background\Spawn;
 use Foliore\Epub\CoverImage;
 use Foliore\Epub\EpubArchive;
+use Foliore\Epub\PreparedEpub;
 use Foliore\Epub\TextSample;
 use Foliore\Http\HttpError;
 use Foliore\Http\Request;
@@ -42,7 +43,7 @@ final class Tools
 {
     public const INSTRUCTIONS = 'Foliore is the person\'s private e-book library (EPUB), on their own server. These tools work on one account\'s library: '
         . 'find books (list_books), read a book\'s details and cover (get_book), change the details (update_book, update_books), mark them read, abandoned or unread (set_reading) '
-        . 'and set covers (list_covers, use_cover, set_cover). Write details the way Foliore does: metadata_standard gives the rules and the tags this library uses. '
+        . 'and set covers (list_covers, use_cover, set_cover). replace_file swaps a book\'s EPUB for a better edition, keeping its details, cover and reading. Write details the way Foliore does: metadata_standard gives the rules and the tags this library uses. '
         . 'Foliore\'s own AI, with the AI key the person added in Foliore\'s Settings (covers are always drawn by OpenAI), can also do it: '
         . 'fill_details researches a book and fills in every field to that standard, generate_covers has Foliore\'s cover designer draw new covers, '
         . 'and find_covers looks for the published covers on the web. Each takes from 30 seconds to a few minutes and uses the person\'s credits, '
@@ -63,6 +64,8 @@ final class Tools
     private const MAX_FOUND = 6;
     /** Books of the library chosen as the style of a book's details. */
     private const MAX_STYLE_BOOKS = 6;
+    /** The largest EPUB replace_file downloads or takes: it is held in memory while it goes up. */
+    private const MAX_REPLACEMENT_BYTES = 64 * 1024 * 1024;
     private const SERVER = ['REMOTE_ADDR', 'HTTP_HOST', 'SCRIPT_NAME', 'HTTPS', 'SERVER_PORT', 'HTTP_X_FORWARDED_PROTO'];
     /** Details an assistant may change, by their names here and in the app. */
     private const FIELDS = [
@@ -210,6 +213,16 @@ final class Tools
                     'image_url' => ['type' => 'string', 'maxLength' => 2048, 'description' => 'A public https address of the picture.'],
                     'image_data' => ['type' => 'string', 'description' => 'Instead: the picture as base64, or as a data URL (data:image/jpeg;base64,...).'],
                 ], 'required' => ['book_id']]],
+            ['name' => 'replace_file', 'title' => 'Replace file', 'annotations' => ['readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => false, 'openWorldHint' => true],
+                'description' => 'Replaces a book\'s EPUB with another edition of the same book (a well made one for a badly made one, say a public-domain book from Standard Ebooks): '
+                    . 'its text becomes the new file\'s, and its details, cover, rating and reading stay; where the person is and their bookmarks are found again in the new text. '
+                    . 'The old file stays in the book\'s original files, in the app. Devices that keep the library (Foliore for Kindle) download the new one at their next sync. '
+                    . 'From a public https address of the EPUB, or given as base64; EPUB only, up to ' . intdiv(self::MAX_REPLACEMENT_BYTES, 1024 * 1024) . ' MB.',
+                'inputSchema' => ['type' => 'object', 'properties' => [
+                    'book_id' => $bookId,
+                    'file_url' => ['type' => 'string', 'maxLength' => 2048, 'description' => 'A public https address of the EPUB file.'],
+                    'file_data' => ['type' => 'string', 'description' => 'Instead: the EPUB as base64.'],
+                ], 'required' => ['book_id']]],
         ];
     }
 
@@ -241,6 +254,7 @@ final class Tools
                 'list_covers' => $this->listCovers($args),
                 'use_cover' => $this->useCover($args),
                 'set_cover' => $this->setCover($args),
+                'replace_file' => $this->replaceFile($args),
             };
         } catch (HttpError $error) {
             return self::failed(self::explain($error));
@@ -685,6 +699,62 @@ final class Tools
         }
         $this->data($this->api('POST', 'books/cover', null, ['id' => $id], $bytes));
         return $this->coverSet($id);
+    }
+
+    /**
+     * The book's new file, from an address or base64, sent up as the page
+     * sends one (uploads/start with replace, its parts, uploads/finish).
+     */
+    private function replaceFile(array $args): array
+    {
+        $item = $this->book($args);
+        $id = (string) $item['book']['id'];
+        $url = self::text($args, 'file_url', 2048);
+        $data = $args['file_data'] ?? null;
+        if (($url === null) === ($data === null)) {
+            throw new HttpError(422, 'invalid_field', 'Give file_url or file_data.');
+        }
+        if ($url !== null) {
+            $bytes = (new CoverDownload($this->app->aiImageFetch, self::MAX_REPLACEMENT_BYTES, 'application/epub+zip,application/zip;q=0.9,*/*;q=0.5', 120))->get($url);
+            if ($bytes === null) {
+                throw new HttpError(422, 'cannot_open', 'No file could be downloaded from this address. Only public https addresses work, up to '
+                    . intdiv(self::MAX_REPLACEMENT_BYTES, 1024 * 1024) . ' MB.');
+            }
+            $name = rawurldecode(basename((string) parse_url($url, PHP_URL_PATH)));
+        } else {
+            if (!is_string($data)) {
+                throw new HttpError(422, 'invalid_field', 'file_data must be base64.');
+            }
+            $data = (string) preg_replace('/^data:[a-z+.\/-]+;base64,/i', '', trim($data));
+            $bytes = base64_decode((string) preg_replace('/\s+/', '', $data), true);
+            if ($bytes === false || $bytes === '') {
+                throw new HttpError(422, 'invalid_field', 'file_data is not base64.');
+            }
+            $name = '';
+        }
+        if (strlen($bytes) > self::MAX_REPLACEMENT_BYTES || !str_starts_with($bytes, "PK")) {
+            throw new HttpError(422, 'cannot_open', 'This is not an EPUB file of up to ' . intdiv(self::MAX_REPLACEMENT_BYTES, 1024 * 1024) . ' MB.');
+        }
+        if (preg_match('/\.epub$/i', $name) !== 1 || mb_strlen($name) > 200) {
+            $name = PreparedEpub::exportFileName((string) $item['metadata']['title'], $item['metadata']['authors']);
+        }
+        $upload = $this->data($this->api('POST', 'uploads/start', ['name' => $name, 'size' => strlen($bytes), 'replace' => $id]));
+        $part = max(1, (int) ($upload['partBytes'] ?? 0));
+        for ($offset = 0; $offset < strlen($bytes); $offset += $part) {
+            $this->data($this->api('POST', 'uploads/part', null, ['id' => $upload['id'], 'offset' => $offset], substr($bytes, $offset, $part)));
+        }
+        $result = $this->data($this->api('POST', 'uploads/finish', ['id' => $upload['id']]))['result'] ?? [];
+        if (($result['status'] ?? null) !== 'replaced') {
+            $reason = (string) ($result['reason'] ?? 'failed');
+            return self::failed(match ($reason) {
+                'same_file' => 'This file is already the book\'s file.',
+                'other_book' => 'This file is already another book of the library: "' . ($result['title'] ?? '') . '".',
+                'too_large' => 'The file is larger than the library takes.',
+                default => 'This file could not be opened as an EPUB that the reader can read.',
+            });
+        }
+        $book = $this->reload($id);
+        return self::result(['replaced' => true, 'book' => $this->brief($book) + ['file_size_bytes' => (int) $book['book']['fileSizeBytes']]]);
     }
 
     /** The book after its cover changed, with the new cover. */

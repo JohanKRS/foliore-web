@@ -56,18 +56,25 @@ site can make a browser send that header.
   Trash), each with what `GET books` gives plus `description` (the About text,
   simple HTML), `reading` (`fraction`, `lastReadAt`, `finishedAt`, `readOn`,
   `abandonedAt`, or null), `position` (the web reader's `locator`, with its
-  `clock`, or null) and `file`, the version of its EPUB. With `If-None-Match`
-  and the last `ETag`, an unchanged library answers `304`.
+  `clock`, or null), `file`, the version of its EPUB, and `contentHash`, the
+  text its `position` is in. With `If-None-Match` and the last `ETag`, an
+  unchanged library answers `304`.
 - `GET device/file?id=`: the book's prepared EPUB (the one Foliore exports,
   with the details and cover as edited), made current first, with `file` as
   its `ETag`. A device sends `If-None-Match` and gets `304` when its copy is
   current. The version follows only the book's text and cover, which is what a
   reader shows of it: editing the details changes the list, not the file.
+  When the book's file is replaced (Replace EPUB), `file` and `contentHash`
+  change: the device downloads it again and, since its own notes of the old
+  text no longer fit, opens it at `position`, which the server found again
+  in the new text.
 - Covers: `GET books/cover?id=&size=full&v=<coverFull>`, with an `ETag` too.
-- The reading: `POST reading/position { id, locator, fraction, at, seconds }`,
+- The reading: `POST reading/position { id, locator, fraction, at, seconds, contentHash }`,
   where `at` is when a place read offline was taken (epoch milliseconds: a
-  newer place saved since keeps its place) and `seconds` the time read since
-  the last report. A device can send a stable `reportId` (32 lowercase hex digits)
+  newer place saved since keeps its place), `seconds` the time read since
+  the last report and `contentHash` the text it was read in (the list's
+  `contentHash` when the device downloaded the file): a place in a file the
+  book no longer has is not kept, only its time. A device can send a stable `reportId` (32 lowercase hex digits)
   with a report. Retries with the same book and ID return the original answer
   and count the time once. Clients without this field continue to work.
   Other routes include `POST reading/status`, `reading/finished`,
