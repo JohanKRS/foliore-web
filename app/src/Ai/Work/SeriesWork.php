@@ -241,17 +241,19 @@ final class SeriesWork extends Work
                     ['brief' => null]);
             case 'themes':
                 $set = self::set($state, $item['sets'][0]);
+                // With what each was about, not only its name, for the new ones to take other subjects.
                 $drawn = [];
                 foreach ($state['sets'] as $one) {
                     if (is_array($one['theme'])) {
-                        $drawn[] = $one['theme']['name'];
+                        $drawn[] = ['name' => $one['theme']['name'], 'idea' => is_string($one['theme']['idea'] ?? null) ? $one['theme']['idea'] : ''];
                     }
                 }
+                $drawn = CoverDesign::drawnThemes($drawn);
                 return self::lenient(static fn (): array => $ask('ai/cover-themes', self::compact([
                     'books' => self::researched($state), 'count' => count($item['sets']), 'sets' => true,
                     'cohesion' => $set['cohesion'] ?? CoverDesign::COHESION_COLLECTION,
                     'tags' => $set['style']['tags'], 'notes' => $set['style']['notes'], 'images' => $set['style']['images'],
-                    'references' => $set['picked'] === [] ? null : $set['picked'], 'drawn' => $drawn === [] ? null : array_values(array_unique($drawn)),
+                    'references' => $set['picked'] === [] ? null : $set['picked'], 'drawn' => $drawn === [] ? null : $drawn,
                     'uiLanguage' => $state['language'],
                 ])), ['themes' => null]);
             case 'plan':

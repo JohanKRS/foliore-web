@@ -34,6 +34,31 @@ final class CoverDesign
 
     public const VOLUME_NUMBERS_ON = 'Show the volume number or volume mark tastefully and consistently across the series (for example a numeral, Roman numeral or small badge matching the series).';
     public const VOLUME_NUMBERS_OFF = 'Do NOT print any volume number, series number, Roman numeral, "Book 1" or "Vol. 1" label or numbering mark anywhere on the cover (keep a number only if it is literally part of the book\'s title).';
+    /**
+     * A cover of one book drawn beside covers of its series the reader chose
+     * from the library: numbered only when they are.
+     */
+    public const VOLUME_NUMBERS_AS_REFERENCES = 'Number this cover only as the covers of its series the reader chose from the library are numbered: if they show a volume number or mark, show this book\'s number the same way, in the same style and place; if they show none, do NOT print any volume number, Roman numeral, "Book 1" or "Vol. 1" label or numbering mark anywhere on the cover.';
+
+    /**
+     * The line about volume numbers in an image prompt: shown, left out, or
+     * (a cover of one book beside covers chosen from the library) as those
+     * covers show them.
+     */
+    public static function volumeLine(bool $volumeNumbers, bool $asReferences = false): string
+    {
+        return !$volumeNumbers ? self::VOLUME_NUMBERS_OFF : ($asReferences ? self::VOLUME_NUMBERS_AS_REFERENCES : self::VOLUME_NUMBERS_ON);
+    }
+
+    /**
+     * A prompt kept with an earlier cover, without its volume numbers: for
+     * a cover that has none, which follows that one's look.
+     */
+    public static function withoutVolumeNumbers(string $prompt): string
+    {
+        $prompt = str_replace([self::VOLUME_NUMBERS_ON, self::VOLUME_NUMBERS_AS_REFERENCES], self::VOLUME_NUMBERS_OFF, $prompt);
+        return (string) preg_replace('/^(Series: .*?) #[0-9.]+$/m', '$1', $prompt);
+    }
 
     /**
      * How the image model redraws a book's own cover, the first image
@@ -173,15 +198,23 @@ final class CoverDesign
         - genre and subgenre, and the readership;
         - setting: place, period, world;
         - tone and mood;
-        - the motifs, objects, symbols, landscapes and colours of the book's world that a cover could build on, spoiler-free;
+        - the motifs, objects, symbols, places, landscapes and colours of the book's world that a cover could build on, spoiler-free: several clearly different ones from different parts of the book, never one favourite, so that each cover can take its own;
         - the main characters only by role, never by fate;
         - how covers of this book and its genre usually look, so the designer can avoid the commonplace;
         - a typographic direction that fits the book.
         Never mention the ending, twists, deaths, secret identities or late events. If the web has nothing on this book, work from its metadata and say less rather than invent.
         TEXT;
 
-    /** Instructions for the research that comes before the drawing. */
-    public const BRIEF_INSTRUCTIONS = "You research a book on the web for the designer who will draw its cover. Search for this book: the publisher's and author's pages, reviews, library and bookseller records, interviews.\n"
+    /**
+     * Instructions for the research that comes before the drawing: from
+     * what the AI knows of a well-known book, which is quicker, and on the
+     * web only for a book it is not sure of.
+     */
+    public const BRIEF_INSTRUCTIONS = "You write the research brief for the designer who will draw a book's cover.\n"
+        . "First decide honestly whether you know this very book well from your own knowledge: its story, setting, period, tone and characters, with certainty and without mixing it up with another book of a similar title or by the same author. "
+        . "Classics and widely read or much-discussed books usually are. When you do, write the brief from what you know and do NOT search the web: it only slows the cover down.\n"
+        . "Search the web only when you are not sure: a book that may be newer than what you know, an obscure, little-known, small-press or self-published book, or one whose content you cannot recall with confidence. "
+        . "Then search for this book (the publisher's and author's pages, reviews, library and bookseller records, interviews), and never fill the gaps with guesses.\n"
         . "Return only JSON matching the schema. brief is written in English, 6 to 10 short lines:\n" . self::BRIEF_POINTS . "\n"
         . 'summary is for the reader, in the language asked for: one or two short sentences on what kind of book it is and what its covers will build on, or avoid because it is commonplace. Plain words, spoiler-free.';
 
@@ -342,19 +375,67 @@ final class CoverDesign
     public const THEMES_INSTRUCTIONS = <<<'TEXT'
         You are the art director of these book covers, aiming for museum- and bookstore-worthy design craft. Before any cover is drawn, choose the themes of the covers the app is about to draw at the same time: one theme per cover for a single book; for a set of books, one theme per set, defining the shared conceptual lens and visual voice across all the books in the set.
         A theme is an unexpected, sharp graphic idea rooted in the book(s) themselves: their world, tension, symbols, period, atmosphere and voice. Build each one from the research and the books' details, never from a formula, and reject every cliché: no generic genre tropes unless radically reinvented, no lazy "one centred icon over a plain background", and no spoilers.
-        The themes must be clearly different from each other and from the themes already drawn, if any are listed: a genuinely different conceptual angle and visual voice, not the same idea in other colours. Some kinds of idea, only as examples and never as a menu: an everyday object from the book cropped dramatically or turned surreal; expressive display lettering woven into the book's world; an architectural or atmospheric vista from an unexpected scale or vantage point; a striking graphic pattern made from the book's motifs; two motifs fused into a witty visual metaphor; a quiet, haunting close-up with generous negative space. Find the ones these books truly ask for, which may be none of these.
+        The themes must be clearly different from each other and from the themes already drawn, if any are listed: a genuinely different conceptual angle and visual voice, not the same idea in other colours. Give each theme its own central subject, taken from a different part of the book's world (another object, place, symbol, character role, moment of atmosphere or abstract idea), its own kind of composition and, when the reader chose no style, its own medium and colour world. Never build two themes on the same central motif, and never return to the central motif of a theme already drawn, even under another name, from another angle or in another style: the reader asking for more versions wants to see other ideas. Do not let one motif of the research dominate: it lists several so that each theme can take a different one. Some kinds of idea, only as examples and never as a menu: an everyday object from the book cropped dramatically or turned surreal; expressive display lettering woven into the book's world; an architectural or atmospheric vista from an unexpected scale or vantage point; a striking graphic pattern made from the book's motifs; two motifs fused into a witty visual metaphor; a quiet, haunting close-up with generous negative space. Find the ones these books truly ask for, which may be none of these.
         When choosing themes for a set of books:
         - In collection mode, each theme defines a shared editorial voice, artistic medium and conceptual thread so the books clearly belong to the same publishing house while each volume gets its own distinct composition, colour story and visual metaphor.
         - In uniform mode, each theme defines one memorable graphic architecture shared across every volume, with intentional per-volume colour shifts and story-specific imagery.
         The reader's notes come first; then the images they attached, the style tags they chose and the covers they chose from the library. When they chose style tags, attached images or chose covers, the aesthetic and technique come from those (fusing every chosen style tag together intentionally): the themes are then only about the idea and the image, and say nothing of technique or palette. Otherwise, give each theme the image-making technique, surface finish and colour sensibility that genuinely fit the book's world and tone, clearly distinct from the other themes'.
         Return only JSON matching the schema, with exactly the number of themes asked for:
         - name: two to five words naming the theme, in the reader's language, shown to the reader under the covers.
-        - idea: in English, for the designer and the image model, two or three crisp sentences: the conceptual angle, visual voice and compositional attitude; and, only when no style, image or cover was chosen, the artistic medium, finish and palette direction.
+        - idea: in English, for the designer and the image model, two or three crisp sentences: the central subject first, then the conceptual angle, visual voice and compositional attitude; and, only when no style, image or cover was chosen, the artistic medium, finish and palette direction.
         TEXT;
     public const MAX_THEME_NAME = 80;
     public const MAX_THEME_IDEA = 1200;
     /** The names of the themes drawn before, which new ones must not repeat, the newest this many. */
     public const MAX_THEMES_DRAWN = 24;
+    /** What a cover drawn from a theme makes of the research: the theme's subject, not the research's best-known motif. */
+    public const THEME_LEADS = 'This theme decides the central image and composition of this version: build it on the theme\'s own subject, and take from the research brief only what serves that subject, not its other motifs.';
+    /** How much of each theme drawn before the new ones read, enough for its central subject. */
+    public const MAX_DRAWN_IDEA = 280;
+
+    /**
+     * The themes drawn before as a request sends them: a name, or a name and
+     * its idea, cut to size; the newest MAX_THEMES_DRAWN, each once.
+     *
+     * @return list<array{name: string, idea: string}>
+     */
+    public static function drawnThemes(mixed $drawn): array
+    {
+        $themes = [];
+        foreach (is_array($drawn) ? array_slice(array_values($drawn), -self::MAX_THEMES_DRAWN) : [] as $theme) {
+            $name = is_string($theme) ? $theme : (is_array($theme) && is_string($theme['name'] ?? null) ? $theme['name'] : '');
+            $idea = is_array($theme) && is_string($theme['idea'] ?? null) ? $theme['idea'] : '';
+            $name = trim(mb_substr($name, 0, self::MAX_THEME_NAME));
+            if ($name === '' || isset($themes[mb_strtolower($name)])) {
+                continue;
+            }
+            $idea = trim((string) preg_replace('/\s+/u', ' ', $idea));
+            if (mb_strlen($idea) > self::MAX_DRAWN_IDEA) {
+                $idea = rtrim(mb_substr($idea, 0, self::MAX_DRAWN_IDEA - 1)) . '…';
+            }
+            $themes[mb_strtolower($name)] = ['name' => $name, 'idea' => $idea];
+        }
+        return array_values($themes);
+    }
+
+    /**
+     * What the themes read of the themes drawn before, which new ones must
+     * not repeat.
+     *
+     * @param list<array{name: string, idea: string}> $drawn
+     * @return list<string>
+     */
+    public static function drawnLines(array $drawn): array
+    {
+        if ($drawn === []) {
+            return [];
+        }
+        $lines = ['', 'Themes already drawn, not to repeat: each new theme takes a central subject, composition and treatment unlike all of these:'];
+        foreach ($drawn as $theme) {
+            $lines[] = '- ' . $theme['name'] . ($theme['idea'] === '' ? '' : ': ' . $theme['idea']);
+        }
+        return $lines;
+    }
 
     /**
      * A theme as the AI chose it, or as the page sends it back with a cover,
@@ -640,9 +721,9 @@ final class CoverDesign
                 . ($series && $volumeNumbers ? ', and optionally the volume\'s number or mark' : '') . '; nothing else. A subtitle may be left out.');
         } else {
             array_push($lines, ...$planCover);
-            if (!$volumeNumbers) {
-                $lines[] = 'No volume numbers, Roman numerals or "Book/Vol." labels should appear on the cover unless part of the title.';
-            }
+        }
+        if (($series || $planCover !== []) && !$volumeNumbers) {
+            $lines[] = 'No volume numbers, Roman numerals or "Book/Vol." labels should appear on the cover unless part of the title.';
         }
         if ($asked !== null && $asked !== '') {
             // A change the reader asked for may bring words of its own, which the cover then carries too.
@@ -698,6 +779,7 @@ final class CoverDesign
         The reader asks for changes or asks questions. Answer in the reader's language, given below, briefly and plainly, as a designer talks to a client: one to three short sentences, no jargon, no lists unless asked.
         A cover is never edited: a change is a new drawing from the start, which costs as much as a new cover. So:
         - When the reader clearly asks for a change to one or more versions, or for new covers, draw them: one entry in redraw per cover, and say in reply what you are drawing. Draw only as many covers as the reader asked for, and at most 4.
+        - When the reader asks for new or more versions without saying what they should be, give each one a genuinely new idea: a central subject, composition and treatment unlike every version drawn so far and unlike each other, never the same motif again in another colour or framing.
         - When a request is ambiguous (which version, or what exactly to change), ask one short question in reply and draw nothing.
         - When the reader only asks something, answer it and draw nothing.
         Each entry of redraw:
@@ -708,7 +790,7 @@ final class CoverDesign
         - current: true when the cover is redrawn from the cover the book already has in the library, false otherwise.
         When the reader asks to rework the cover the book already has rather than a new design (keep it and change its style, clean it up, take words off it), draw it from that cover: current true, from 0, keep empty, and change saying what to change; its composition and imagery stay. A version drawn again from one that came from the current cover is drawn from it too: current true.
         The reader may attach images to the request or to a message as references. When a change uses one, write in change, in words, exactly what to take from it (the palette with its colours, the kind of lettering, the technique, the composition, an element): the image model gets the images too, but follows your words first. Never take an image's words, logos or signatures.
-        Never add words to a cover other than the title, the subtitle, the author's name and the volume's number or mark, unless the reader asks for them. Never reveal the book's ending, twists or late events.
+        Never add words to a cover other than the title, the subtitle and the author's name, unless the reader asks for them. No volume number or series number either, unless the reader asks for one or the covers of the series the reader chose from the library show one.
         Return only JSON matching the schema.
         TEXT;
 
@@ -828,6 +910,7 @@ final class CoverDesign
         - When the change is to some covers of a set only (one book's title, its volume mark, a detail of one cover), draw only those: one entry with the set and the numbers of those books, drawn again in their set.
         - When a request is ambiguous (which set, which books, or what exactly to change), ask one short question in reply and draw nothing.
         - When the reader only asks something, answer it and draw nothing.
+        - When the reader asks for new or more sets without saying what they should be, give each one a genuinely new idea: a concept, motifs and treatment unlike every set drawn so far and unlike each other.
         Draw only what the reader asked for: at most 2 new sets in one answer.
         Each entry of redraw:
         - set: the number of the set it changes, or 0 for a new set based on none.

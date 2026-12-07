@@ -858,6 +858,8 @@ final class AiService
      * @param string $ratio the proportions (CoverDesign::RATIOS); an image model that draws only fixed sizes draws 2:3 instead of the others
      * @param ?string $current the book's own cover, as the library keeps it, to redraw: kept as it is and only made better ($touchUp,
      *     touchUpCover), or drawn anew in the style asked for (redrawCover), at the resolution of $scale (ImageSizes::SCALES)
+     * @param bool $numbersAsReferences with $volumeNumbers, a cover of one book numbered only as the covers chosen from the library
+     *     ($references) are: with a number when they show one (CoverDesign::VOLUME_NUMBERS_AS_REFERENCES)
      * The answer also says what was sent to the image model for it (sent):
      * the prompt word for word, and the images that went with it, in the
      * order they were attached (the set's first cover, or the covers chosen
@@ -869,7 +871,7 @@ final class AiService
     public function generateCover(array $draft, string $prompt, string $style, ?array $reference, ?string $model = null, array $set = [],
         ?string $brief = null, array $tags = [], ?string $notes = null, array $planLines = [], array $references = [], ?string $corrections = null,
         ?array $changes = null, array $pasted = [], string $cohesion = CoverDesign::COHESION_UNIFORM, bool $volumeNumbers = true,
-        string $ratio = CoverDesign::DEFAULT_RATIO, ?string $current = null, string $scale = '1', bool $touchUp = false): array
+        string $ratio = CoverDesign::DEFAULT_RATIO, ?string $current = null, string $scale = '1', bool $touchUp = false, bool $numbersAsReferences = false): array
     {
         $this->openAi()->lastImage = null;
         if ($current !== null && $touchUp) {
@@ -877,11 +879,12 @@ final class AiService
             return $cover + ['sent' => self::sent($this->openAi()->lastImage, ['current' => 1])];
         }
         if ($current !== null) {
-            $cover = $this->redrawCover($draft, $prompt, $current, $model, $set, $tags, $notes, $references, $corrections, $changes, $pasted, $cohesion, $volumeNumbers, $ratio, $scale);
+            $cover = $this->redrawCover($draft, $prompt, $current, $model, $set, $tags, $notes, $references, $corrections, $changes, $pasted, $cohesion, $volumeNumbers, $ratio, $scale,
+                $numbersAsReferences);
             return $cover + ['sent' => self::sent($this->openAi()->lastImage, ['current' => 1, 'model' => $model === null ? 0 : 1, 'references' => count($references)])];
         }
         $cover = $this->drawCover($draft, $prompt, $style, $reference, $model, $set, $brief, $tags, $notes, $planLines, $references, $corrections,
-            $changes, $pasted, $cohesion, $volumeNumbers, $ratio);
+            $changes, $pasted, $cohesion, $volumeNumbers, $ratio, $numbersAsReferences);
         return $cover + ['sent' => self::sent($this->openAi()->lastImage, $references !== [] ? ['references' => count($references)] : ($model !== null ? ['model' => 1] : []))];
     }
 
@@ -924,7 +927,8 @@ final class AiService
      * @throws AiFailure
      */
     private function redrawCover(array $draft, string $prompt, string $current, ?string $model, array $set, array $tags, ?string $notes, array $references,
-        ?string $corrections, ?array $changes, array $pasted, string $cohesion, bool $volumeNumbers, string $ratio, string $scale = '1'): array
+        ?string $corrections, ?array $changes, array $pasted, string $cohesion, bool $volumeNumbers, string $ratio, string $scale = '1',
+        bool $numbersAsReferences = false): array
     {
         $flexible = AiModels::anySize($this->openAi()->imageModel);
         [, , $ratio] = ImageSizes::cover(CoverDesign::ratio($ratio), $flexible);
@@ -946,7 +950,7 @@ final class AiService
             array_push($lines, ...CoverDesign::asked($changes));
         }
         if (count($set) > 1 || $series !== '') {
-            array_push($lines, '', $volumeNumbers ? CoverDesign::VOLUME_NUMBERS_ON : CoverDesign::VOLUME_NUMBERS_OFF);
+            array_push($lines, '', CoverDesign::volumeLine($volumeNumbers, $numbersAsReferences));
         }
         array_push($lines, '', CoverDesign::ratioLine($ratio));
         $kept = implode("\n", $lines) . "\n";
@@ -974,7 +978,8 @@ final class AiService
     /** @return array{bytes: string, prompt: string, fromModel: bool} */
     private function drawCover(array $draft, string $prompt, string $style, ?array $reference, ?string $model, array $set,
         ?string $brief, array $tags, ?string $notes, array $planLines, array $references, ?string $corrections,
-        ?array $changes, array $pasted, string $cohesion, bool $volumeNumbers = true, string $ratio = CoverDesign::DEFAULT_RATIO): array
+        ?array $changes, array $pasted, string $cohesion, bool $volumeNumbers = true, string $ratio = CoverDesign::DEFAULT_RATIO,
+        bool $numbersAsReferences = false): array
     {
         [$width, $height, $ratio] = ImageSizes::cover(CoverDesign::ratio($ratio), AiModels::anySize($this->openAi()->imageModel));
         $size = ['size' => $width . 'x' . $height];
@@ -996,9 +1001,9 @@ final class AiService
         } elseif (trim($style) === '') {
             // No theme: a cover asked for in the conversation, whose request is its direction.
         } elseif ($references !== []) {
-            array_push($lines, '', 'Theme of this version, for its motif only (the look comes from the attached covers): ' . trim($style));
+            array_push($lines, '', 'Theme of this version, for its motif only (the look comes from the attached covers): ' . trim($style), CoverDesign::THEME_LEADS);
         } else {
-            array_push($lines, '', 'Theme of this version: ' . trim($style));
+            array_push($lines, '', 'Theme of this version: ' . trim($style), CoverDesign::THEME_LEADS);
         }
         if ($changes !== null) {
             // A change asked for in the conversation is part of this cover, also for the covers that follow it.
@@ -1006,7 +1011,7 @@ final class AiService
         }
         if (count($set) > 1 || $series !== '') {
             array_push($lines, '', ($collection ? CoverDesign::COLLECTION : CoverDesign::SERIES)
-                . ' ' . ($volumeNumbers ? CoverDesign::VOLUME_NUMBERS_ON : CoverDesign::VOLUME_NUMBERS_OFF));
+                . ' ' . CoverDesign::volumeLine($volumeNumbers, $numbersAsReferences));
         }
         if (count($set) > 1) {
             $lines[] = 'The covers of this set, in order:';
@@ -1016,8 +1021,10 @@ final class AiService
         }
         // A set's plan, or the covers the reader chose, already hold what every cover shares.
         if ($reference !== null && $planLines === [] && $references === []) {
+            // An earlier cover drawn with volume numbers does not bring them to one drawn without.
             array_push($lines, '', 'Series visual reference to follow in spirit, without copying:',
-                'Reference book: ' . $reference['title'], 'Reference style: ' . $reference['style'], 'Reference prompt: ' . $reference['prompt']);
+                'Reference book: ' . $reference['title'], 'Reference style: ' . $reference['style'],
+                'Reference prompt: ' . ($volumeNumbers ? $reference['prompt'] : CoverDesign::withoutVolumeNumbers($reference['prompt'])));
         }
         array_push($lines, '', CoverDesign::ratioLine($ratio));
         $kept = implode("\n", $lines) . "\n";
@@ -1296,7 +1303,7 @@ final class AiService
      * @param list<string> $tags as CoverDesign::tags() gives them
      * @param bool $references whether the reader chose covers from the library as the look
      * @param list<string> $pasted images the reader pasted as references
-     * @param list<string> $drawn the names of the themes drawn before
+     * @param list<array{name: string, idea: string}> $drawn the themes drawn before (CoverDesign::drawnThemes), with what each one was about
      * @return list<array{name: string, idea: string}>
      * @throws AiFailure
      */
@@ -1318,9 +1325,7 @@ final class AiService
         array_push($lines, '', 'The reader\'s language: ' . $language . '.',
             $sets ? 'Choose ' . $count . ' ' . ($count === 1 ? 'theme' : 'themes') . ', one for each set of covers of these books, shared by every book of the set.'
                 : 'Choose ' . $count . ' ' . ($count === 1 ? 'theme' : 'themes') . ', one for each cover of this book.');
-        if ($drawn !== []) {
-            $lines[] = 'Themes already drawn, not to repeat: ' . implode('; ', $drawn) . '.';
-        }
+        array_push($lines, ...CoverDesign::drawnLines($drawn));
         $body = self::responsesBody(CoverDesign::THEMES_INSTRUCTIONS . "\n\nThe standard every cover meets:\n" . CoverDesign::INSTRUCTIONS,
             implode("\n", $lines) . "\n", 'foliore_cover_themes', CoverDesign::themesSchema());
         if ($pasted !== []) {
