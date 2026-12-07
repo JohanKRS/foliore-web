@@ -1567,14 +1567,15 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
       pressed: allShownSelected, disabled: !visible.length, onClick: selectVisible,
     },
     actions: [
+      // Long names between short ones, so that the room left between the names looks even too.
       { icon: 'edit', label: t(selected.size === 1 ? 'action.edit' : 'batch.edit'), short: t('action.edit'), disabled: none || working, onClick: editSelected },
-      { icon: 'mail', label: t('kindle.button'), disabled: none || working, onClick: sendSelected },
-      { icon: 'share', label: t('share.button'), disabled: none || working, onClick: shareSelected },
       {
         key: 'reading', icon: nextAction.icon, label: t(nextAction.label),
         labels: ['book.finished', 'book.abandoned', 'book.unfinished'].map((key) => t(key)),
         disabled: none || working, onClick: () => finishSelected(nextState),
       },
+      { icon: 'mail', label: t('kindle.button'), disabled: none || working, onClick: sendSelected },
+      { icon: 'share', label: t('share.button'), disabled: none || working, onClick: shareSelected },
       { icon: 'delete', label: t('action.delete'), danger: true, disabled: none || working, onClick: trashSelected },
     ],
   };

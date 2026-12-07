@@ -2561,7 +2561,7 @@ html:has(.sheet-layer) {
     min-width: 64px;
     height: 50px;
     min-height: 0;
-    padding: 0 6px;
+    padding: 0 2px;
     font-size: 11px;
     line-height: 14px;
     transition: color 120ms ease;
@@ -5377,12 +5377,17 @@ html:has(.dialog[open]) {
     display: none;
   }
 
+  /*
+   * As in the bottom bar, every action has the same room (the widest name's),
+   * so their icons stand at even steps whatever word Read shows.
+   */
   .selection-actions {
-    display: flex;
+    display: grid;
     flex: none;
+    grid-auto-columns: 1fr;
+    grid-auto-flow: column;
     align-items: center;
-    gap: 2px;
-    margin-right: -6px;
+    margin-right: -2px;
   }
 
   .selection-actions .chrome-text-button {
@@ -5406,10 +5411,16 @@ html:has(.dialog[open]) {
   }
 }
 
-/* A narrow window has no tip. */
+/* A narrow window has no tip, and a narrower one no room for even steps: each action takes its own. */
 @media (max-width: 1120px) {
   .selection-hint {
     visibility: hidden;
+  }
+}
+
+@media (max-width: 1000px) {
+  .selection-actions {
+    grid-auto-columns: auto;
   }
 }
 

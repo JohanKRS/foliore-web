@@ -4,6 +4,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Changed
+
+- **The actions for the books chosen stand at even steps on a computer.** Each takes the room of the widest name, as in the bottom bar, so their icons are evenly spaced whatever word Read shows; in a narrow window each takes its own room again. Read now comes right after Edit, on a phone too, so that long and short names alternate and the room between the names looks even as well.
+
 ## [0.35.2] - 2026-12-06
 
 ### Changed
