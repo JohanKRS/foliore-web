@@ -20,6 +20,8 @@ import { ChoiceGroup, Dialog, Notice, Snackbar } from './common.js';
 import { Publication, parseBookLink } from '../reader/publication.js';
 import { loadReading } from '../books.js';
 import { ReaderFrame } from '../reader/frame.js';
+import { PageCounter } from '../reader/page-count.js';
+import { bookPages } from '../reader/page-model.js';
 import { BookTools } from '../reader/book-tools.js';
 import { useAiStatus } from './ai.js';
 import { useChatBeside } from './ai-chat.js';
@@ -29,6 +31,10 @@ import { useShortcutsList } from './shortcuts.js';
 import { DictionaryCard, DictionarySheet, WordMark } from './dictionary.js';
 
 const PREFERENCES_KEY = 'foliore.reader.preferences';
+// Progress › Book or Chapter: what the footer's page and percent count. Kept apart from the
+// options that lay the text out, which the frame compares to lay the chapter out again.
+const SCOPE_KEY = 'foliore.reader.progress';
+const COUNT_PAUSE_MS = 300;
 const SAVE_DELAY_MS = 1500;
 // Time spent reading, for the statistics: counted while the page is in view and the person moved in
 // the book (or touched the page) within the last few minutes; a sleeping computer adds nothing.
@@ -88,6 +94,22 @@ function loadPreferences() {
   }
 }
 
+function loadScope() {
+  try {
+    return localStorage.getItem(SCOPE_KEY) === 'chapter' ? 'chapter' : 'book';
+  } catch {
+    return 'book';
+  }
+}
+
+function saveScope(value) {
+  try {
+    localStorage.setItem(SCOPE_KEY, value);
+  } catch {
+    // As with the options: it holds until the page closes.
+  }
+}
+
 function savePreferences(value) {
   try {
     localStorage.setItem(PREFERENCES_KEY, JSON.stringify(value));
@@ -144,8 +166,11 @@ export function ReaderView({ id, account: who }) {
   const [failure, setFailure] = useState(null);
   const [nav, setNav] = useState(null);
   const [locator, setLocator] = useState(null);
-  const [pageInfo, setPageInfo] = useState({ page: 1, pages: 1 });
+  const [pageInfo, setPageInfo] = useState({ page: 1, pages: 1, href: null });
   const [prefs, setPrefs] = useState(loadPreferences);
+  const [scope, setScope] = useState(loadScope);
+  // Each chapter's pages, for Progress › Book (page-count.js); null where not counted yet.
+  const [counts, setCounts] = useState(null);
   const [bookmarks, setBookmarks] = useState([]);
   const [chrome, setChrome] = useState(true);
   const computer = useMedia(MOUSE);
@@ -184,6 +209,7 @@ export function ReaderView({ id, account: who }) {
   const bottomBar = useRef(null);
   const host = useRef(null);
   const frame = useRef(null);
+  const counter = useRef(null);
   const latest = useRef({});
   const pending = useRef({ locator: null, fraction: null, timer: null });
   // The reading time not yet sent, in milliseconds, and when the person last moved in the book.
@@ -359,6 +385,28 @@ export function ReaderView({ id, account: who }) {
       frame.current = null;
     };
   }, [publication]);
+
+  // The pages of the whole book, counted beside the frame while the book is read in pages.
+  useEffect(() => {
+    if (!publication || !host.current) return undefined;
+    const controller = new PageCounter(host.current, publication, scripts.current || SCRIPTS(), { book: id, onCounts: setCounts });
+    counter.current = controller;
+    return () => {
+      controller.dispose();
+      counter.current = null;
+      setCounts(null);
+    };
+  }, [publication]);
+
+  useEffect(() => {
+    if (!counter.current) return undefined;
+    const wanted = prefs.mode === 'pages' && scope === 'book' ? prefs : null;
+    // A size dragged along its slider counts once it settles.
+    const timer = setTimeout(() => counter.current?.count(wanted), wanted ? COUNT_PAUSE_MS : 0);
+    return () => clearTimeout(timer);
+  }, [prefs, scope, publication]);
+
+  useEffect(() => saveScope(scope), [scope]);
 
   useEffect(() => {
     if (nav && frame.current) frame.current.navigate(nav, prefs, highlight);
@@ -632,7 +680,7 @@ export function ReaderView({ id, account: who }) {
     const section = value.href === current.locator.href ? current.section : opened.sectionIndex(value.href);
     if (section < 0) return;
     setLocator(value);
-    setPageInfo({ page, pages });
+    setPageInfo({ page, pages, href: value.href });
     const fixedSection = sections[section]?.fixed;
     const reached = { section, offset: value.textOffset, fraction: latest.current.prefs.mode === 'pages' && !fixedSection && pages > 1 ? page / pages : 0 };
     const before = furthest.current;
@@ -815,6 +863,15 @@ export function ReaderView({ id, account: who }) {
   const paginated = prefs.mode === 'pages' && !fixed;
   const progression = locator?.progression || 0;
   const overall = sections.length ? percentOf(publication.fraction(section, progression) ?? 0) : 0;
+  // The frame's page and pages, once it laid out the section being read; a chapter just opened has none yet.
+  const here = pageInfo.href && pageInfo.href === sections[section]?.href ? pageInfo : null;
+  const whole = paginated && scope === 'book' && counts ? bookPages(counts, publication.weights.sizes, section, here, progression) : null;
+  const pageText = whole ? t('reader.page', { page: whole.page, pages: whole.pages })
+    : paginated ? t('reader.page', { page: pageInfo.page, pages: pageInfo.pages })
+    : t('reader.chapter', { chapter: section + 1, chapters: sections.length });
+  const ofChapter = paginated ? (pageInfo.pages > 0 ? Math.floor((pageInfo.page / pageInfo.pages) * 100) : 0) : percentOf(progression);
+  const percentText = scope === 'chapter' ? t('reader.ofChapter', { text: t('reader.percent', { percent: ofChapter }) })
+    : t('reader.percent', { percent: overall });
   const ready = Boolean(publication && nav);
   const canAsk = ready && Boolean(ai?.hasOpenAiKey) && Boolean(tools);
   const chatShown = canAsk && chatOpen && chrome;
@@ -860,8 +917,7 @@ export function ReaderView({ id, account: who }) {
         ${ready && html`
           <div class="reader-status">
             <span class="reader-section">${sections[section]?.title || ''}</span>
-            <span>${paginated ? t('reader.page', { page: pageInfo.page, pages: pageInfo.pages })
-              : t('reader.chapter', { chapter: section + 1, chapters: sections.length })} · ${t('reader.percent', { percent: overall })}</span>
+            <span>${pageText} · ${percentText}</span>
           </div>
           <div class="reader-controls">
             <${BarButton} icon="contents" label=${t('reader.contents')} onClick=${() => setDialog('toc')} />
@@ -929,7 +985,8 @@ export function ReaderView({ id, account: who }) {
           }} />`}
 
       ${dialog === 'settings' && html`
-        <${SettingsDialog} value=${prefs} fixed=${fixed} onChange=${(next) => setPrefs(normalize(next))} onClose=${() => setDialog(null)} />`}
+        <${SettingsDialog} value=${prefs} fixed=${fixed} scope=${scope} onScope=${setScope}
+          onChange=${(next) => setPrefs(normalize(next))} onClose=${() => setDialog(null)} />`}
 
       ${dialog === 'note' && html`
         <${Dialog} title=${t('reader.note')} onClose=${() => setDialog(null)} className="reader-dialog small">
@@ -1079,7 +1136,7 @@ function SearchDialog({ publication, onOpen, onClear, onClose }) {
     <//>`;
 }
 
-function SettingsDialog({ value, fixed, onChange, onClose }) {
+function SettingsDialog({ value, fixed, scope, onScope, onChange, onClose }) {
   const set = (changes) => onChange({ ...value, ...changes });
   const editable = !value.publisherStyles && !fixed;
   return html`
@@ -1089,6 +1146,8 @@ function SettingsDialog({ value, fixed, onChange, onClose }) {
       <${Toggle} label=${t('reader.adaptIllustrations')} checked=${value.adaptIllustrations} onChange=${(adaptIllustrations) => set({ adaptIllustrations })} />
       <${ChoiceGroup} name="reader-mode" label=${t('reader.mode')} value=${value.mode} disabled=${fixed} onChange=${(mode) => set({ mode })}
         options=${[['pages', 'reader.pages'], ['scroll', 'reader.scroll']].map(([v, key]) => ({ value: v, label: t(key) }))} />
+      <${ChoiceGroup} name="reader-progress" label=${t('reader.progressScope')} value=${scope} onChange=${onScope}
+        options=${[['book', 'reader.scopeBook'], ['chapter', 'reader.scopeChapter']].map(([v, key]) => ({ value: v, label: t(key) }))} />
       <${Toggle} label=${t('reader.publisherStyles')} checked=${value.publisherStyles} disabled=${fixed} onChange=${(publisherStyles) => set({ publisherStyles })} />
       ${fixed && html`<p class="hint">${t('reader.fixedLayout')}</p>`}
       <${ChoiceGroup} name="reader-font" label=${t('reader.font')} value=${value.font} disabled=${!editable} onChange=${(font) => set({ font })}
@@ -1102,7 +1161,7 @@ function SettingsDialog({ value, fixed, onChange, onClose }) {
       <${Toggle} label=${t('reader.justify')} checked=${value.justify} disabled=${!editable} onChange=${(justify) => set({ justify })} />
       <p class="hint">${t('reader.settingsNote')}</p>
       <div class="actions">
-        <button type="button" class="button" onClick=${() => onChange(DEFAULTS)}>${t('reader.resetSettings')}</button>
+        <button type="button" class="button" onClick=${() => { onChange(DEFAULTS); onScope('book'); }}>${t('reader.resetSettings')}</button>
       </div>
     <//>`;
 }
