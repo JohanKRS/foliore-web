@@ -115,6 +115,12 @@ final class CoverHistory
         return is_string($id) ? $id : null;
     }
 
+    /** Moves an entry to the time given, such as an EPUB cover that is a new file's too. */
+    public function redate(string $id, string $at): void
+    {
+        $this->pdo->prepare('UPDATE cover_history SET created_at = ? WHERE id = ?')->execute([$at, $id]);
+    }
+
     /** The size of a cover kept before its size was, once read. */
     public function setSize(string $id, int $width, int $height): void
     {

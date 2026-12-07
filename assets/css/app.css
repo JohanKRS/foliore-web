@@ -7025,6 +7025,20 @@ a.tile.away .tile-text {
   gap: 0.4rem;
 }
 
+/* Replace EPUB (ReplaceFileDialog): the file chosen, without the list's line above it. */
+.replace-file .file-list li {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.replace-file p {
+  text-wrap: pretty;
+}
+
+.file-info .notice {
+  margin-top: 12px;
+}
+
 /* Tablet and computer: the cover on the left, the rest on the right (TabletEditBookScreen). */
 @media (min-width: 840px) {
   .book-page {

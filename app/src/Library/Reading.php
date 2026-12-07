@@ -481,6 +481,42 @@ final class Reading
     }
 
     /**
+     * The book's place and bookmarks in its text $from, moved to its new text
+     * $to (its file was replaced, Library\FileReplacer): each goes where
+     * $place finds it in the new file, as a newer record, so that every
+     * device goes there. Its progress and marks (read, abandoned) stay.
+     * Runs inside the caller's transaction.
+     *
+     * @param \Closure(array{href: string, progression: float, textOffset: int, quote: string}): ?array{href: string, progression: float, textOffset: int, quote: string} $place
+     */
+    public function moveToText(string $bookId, string $from, string $to, \Closure $place): void
+    {
+        $moved = ['positions' => [], 'bookmarks' => []];
+        $clock = $this->nextClock();
+        foreach (['position' => 'positions', 'bookmark' => 'bookmarks'] as $kind => $list) {
+            foreach ($this->records($kind, $bookId) as $record) {
+                if ($record->get('contentHash') !== $from || $record->get('deleted') === true) {
+                    continue;
+                }
+                $exported = self::export($record)['locator'];
+                $found = $place($exported);
+                $locator = $found === null ? null : self::locator($found);
+                if ($locator === null) {
+                    continue;
+                }
+                $moved[$list][] = $record->with([
+                    'contentHash' => $to,
+                    'locator' => $locator,
+                    'clock' => new JsonNumber((string) $clock++),
+                    'deviceId' => $this->deviceId,
+                ]);
+            }
+        }
+        $this->mergeInTransaction(ReadingState::of($moved['positions'], $moved['bookmarks']));
+        $this->pdo->prepare('UPDATE reading_progress SET content_hash = ? WHERE book_id = ? AND content_hash = ?')->execute([$to, $bookId, $from]);
+    }
+
+    /**
      * A locator from the browser, as the app would store it, or null when it
      * is not one the app would accept.
      *

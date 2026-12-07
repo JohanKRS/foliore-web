@@ -4,6 +4,12 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Added
+
+- **Replace EPUB, at the foot of a book's page.** It takes another edition of the same book, say a well made one for an old public-domain file full of mistakes, and keeps everything done in Foliore: the details, the cover, the stars, the conversations and the marks of reading. The place you left the book and its bookmarks are found again in the new text, by their words, or failing that at the same share of the book; the progress stays. The old file stays in Original files, to download or delete. The new file's cover joins the cover history as the EPUB's cover, and a book without a cover takes it. MOBI and AZW3 files are converted as on import. The same file, or a file that is already another book of the library, is refused.
+- **Foliore for Kindle downloads the new file by itself at its next sync**, and opens it where you were. A place it read in the old file, sent later, is not kept, only its reading time.
+- **replace_file in the MCP connector**, from a public https address or as base64.
+
 ## [0.35.2] - 2026-12-06
 
 ### Changed

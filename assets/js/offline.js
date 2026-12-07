@@ -238,10 +238,10 @@ export function forgetPlaces(account, ids) {
  * Remembers where the book is in this browser; offline, the place also waits
  * for the server, with the seconds read meanwhile (for the statistics).
  */
-export function rememberPlace(account, id, { locator, fraction, seconds = 0 }, offline) {
+export function rememberPlace(account, id, { locator, fraction, seconds = 0, contentHash = null }, offline) {
   if (!account) return;
   const at = Date.now();
-  if (locator) write(`${PLACE_KEY}${account}.${id}`, { locator, at, waiting: Boolean(offline) });
+  if (locator) write(`${PLACE_KEY}${account}.${id}`, { locator, at, waiting: Boolean(offline), ...(contentHash && { contentHash }) });
   if (!offline) return;
   const pending = read(PENDING_KEY) || {};
   const key = `${account}:${id}`;
@@ -253,6 +253,7 @@ export function rememberPlace(account, id, { locator, fraction, seconds = 0 }, o
     fraction: fraction ?? before.fraction ?? null,
     at: locator ? at : (before.at || at),
     seconds: Math.min(3600, (before.seconds || 0) + (seconds || 0)),
+    contentHash: contentHash || before.contentHash || null,
   };
   write(PENDING_KEY, pending);
 }
@@ -280,6 +281,8 @@ export function sendPending(account, knownState = null) {
       try {
         await api('reading/position', {
           id: item.id,
+          // The text it was read in: a place in a file the book no longer has is not kept.
+          ...(item.contentHash && { contentHash: item.contentHash }),
           ...(item.locator && { locator: item.locator }),
           // When it was read: for the place, and for the hour its seconds count in.
           ...((item.locator || item.seconds > 0) && { at: item.at }),

@@ -36,6 +36,8 @@ final class ReadingController
      * The reader moved through the book (locator), or only measured where it
      * is after laying the chapter out (fraction, for the library's progress).
      * at: when a position read offline was taken, in epoch milliseconds.
+     * contentHash: the text it was read in; a place in a file the book no
+     * longer has (it was replaced) is not kept, only the time read.
      * The answer has the clock of the position the server now keeps (null
      * without one), so that an open reader can tell a place saved later by
      * another browser from its own.
@@ -227,6 +229,15 @@ final class ReadingController
         $seconds = $data['seconds'] ?? null;
         if ($seconds !== null && (!is_int($seconds) || $seconds < 0 || $seconds > Reading::MAX_REPORTED_SECONDS)) {
             throw new HttpError(400, 'invalid_field', 'The reading time is not valid.', ['field' => 'seconds']);
+        }
+        $text = $data['contentHash'] ?? null;
+        if ($text !== null && !is_string($text)) {
+            throw new HttpError(400, 'invalid_field', 'The book\'s content hash is not valid.', ['field' => 'contentHash']);
+        }
+        if ($text !== null && $text !== $book['originalHashSha256']) {
+            // Read in the book's file before it was replaced: the place and the progress were of that text.
+            $locator = null;
+            $fraction = null;
         }
         $saved = $locator !== null && $reading->savePosition($book['id'], $book['originalHashSha256'], $locator, $at, $from);
         if ($fraction !== null) {
