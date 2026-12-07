@@ -53,10 +53,13 @@ final class FileReplacer
     }
 
     /**
+     * $keepFile false: the file is made from the book's own (Clean EPUB),
+     * not one to keep among its original files.
+     *
      * @return array{status: string, bookId?: string, reason?: string, title?: string}
      *   status is replaced or failed; a file that is another book's names it (title)
      */
-    public function replace(string $bookId, string $path, string $displayName, LibraryKey $key, ?string $sourcePath = null): array
+    public function replace(string $bookId, string $path, string $displayName, LibraryKey $key, ?string $sourcePath = null, bool $keepFile = true): array
     {
         $current = $this->require($bookId);
         $size = (int) @filesize($path);
@@ -155,7 +158,7 @@ final class FileReplacer
             }
             $reading = new Reading($this->pdo, $this->deviceId, $this->nowMillis);
             $previous = [];
-            $result = Database::transaction($this->pdo, function () use ($bookId, $oldHash, $sha256, $stored, $kept, $had, $sourceFormat, $displayName, $technical, $fingerprint, $newCover, $known, $history, $reading, $place, &$previous): ?array {
+            $result = Database::transaction($this->pdo, function () use ($bookId, $oldHash, $sha256, $stored, $kept, $had, $keepFile, $sourceFormat, $displayName, $technical, $fingerprint, $newCover, $known, $history, $reading, $place, &$previous): ?array {
                 $fresh = $this->books->get($bookId);
                 if ($fresh === null || $fresh['book']['trashedAt'] !== null) {
                     return null;
@@ -187,7 +190,7 @@ final class FileReplacer
                 $this->books->saveBook($book);
                 $this->books->saveTechnical($bookId, $technical);
                 $format = $sourceFormat ?? 'EPUB';
-                if ($had === null) {
+                if ($had === null && $keepFile) {
                     $this->books->addOriginal($bookId, Installer::uuid() . '.' . strtolower($format), self::originalName($displayName, $format), $format, $kept['id'], $kept['size'], $at);
                 }
                 $this->books->addChange($bookId, 'file_replaced', $at, $book['revision']);

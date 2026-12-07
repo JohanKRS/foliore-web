@@ -150,6 +150,71 @@ function ReplaceFileDialog({ book, file, onReplaced, onClose }) {
 }
 
 /**
+ * Clean EPUB: what the book's file has that a reader doesn't need, or that
+ * is broken, as the server finds it (books/clean-check), one kind a line,
+ * each ticked; the kinds left unticked stay as they are (books/clean's
+ * skip). The cleaned file becomes the book's, as a replaced one does.
+ */
+function CleanFileDialog({ book, onCleaned, onClose }) {
+  const [found, setFound] = useState(null);
+  const [error, setError] = useState(null);
+  const [working, setWorking] = useState(false);
+  const [skipped, setSkipped] = useState(() => new Set());
+  useEffect(() => {
+    let live = true;
+    api('books/clean-check', { id: book.id }).then((answer) => live && setFound(answer), (failure) => live && setError(failure));
+    return () => { live = false; };
+  }, [book.id]);
+  async function clean() {
+    setError(null);
+    setWorking(true);
+    try {
+      const answer = await api('books/clean', { id: book.id, skip: [...skipped] });
+      onCleaned(answer.book);
+      return;
+    } catch (failure) {
+      setError(failure);
+    }
+    setWorking(false);
+  }
+  const toggle = (kind, on) => {
+    const next = new Set(skipped);
+    if (on) next.delete(kind); else next.add(kind);
+    setSkipped(next);
+  };
+  const nothing = found && found.findings.length === 0;
+  const chosen = found ? found.findings.filter((item) => !skipped.has(item.kind)).length : 0;
+  return html`
+    <${Dialog} title=${t('book.cleanFile')} onClose=${working ? () => {} : onClose} className="small clean-file" dismissable=${!working}>
+      ${!found && !error && html`<${Progress} value=${null} label=${t('book.cleanChecking')} />`}
+      ${nothing && html`<p>${t('book.cleanNothing')}</p>`}
+      ${found && !nothing && html`
+        <ul class="clean-list">
+          ${found.findings.map((item) => html`
+            <li key=${item.kind}>
+              <label class="check-row">
+                <input type="checkbox" checked=${!skipped.has(item.kind)} disabled=${working}
+                  onChange=${(event) => toggle(item.kind, event.currentTarget.checked)} />
+                <span>${t(`clean.${item.kind}`, { count: item.count })}${item.bytes ? html` <span class="muted">${formatBytes(item.bytes)}</span>` : null}</span>
+              </label>
+            </li>`)}
+        </ul>
+        <p class="muted small clean-size">${formatBytes(found.size)} → ${formatBytes(found.cleanedSize)}</p>
+        <p>${t('book.replaceBody')}</p>`}
+      ${working && html`<${Progress} value=${null} label=${t('book.cleaning')} />`}
+      ${error && html`<${Notice} tone="danger">${errorText(error)}<//>`}
+      <div class="actions end">
+        ${nothing || (error && !found) ? html`
+          <button type="button" class="button primary" onClick=${onClose} autofocus>${t('action.close')}</button>` : html`
+          <button type="button" class="button" onClick=${onClose} disabled=${working}>${t('action.cancel')}</button>
+          <button type="button" class="button primary" onClick=${clean} disabled=${!found || working || chosen === 0} autofocus>
+            ${working ? t('book.cleaning') : t('book.cleanConfirm')}
+          </button>`}
+      </div>
+    <//>`;
+}
+
+/**
  * A book's page: the cover (which opens the reader) and the headline, what
  * the book is about, its metadata, and the file. Edit opens the Edit dialog
  * (edit-books.js), where the details and the cover are changed and saved. On
@@ -590,6 +655,7 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
 
         <p class="book-footer">
           <button type="button" class="footer-link" disabled=${partial} onClick=${() => setDialog('originals')}>${t('book.originals')}</button>
+          <button type="button" class="footer-link" disabled=${partial || working} onClick=${() => { setNotice(null); setFileNotice(null); setActionError(null); setDialog({ kind: 'clean' }); }}>${t('book.cleanFile')}</button>
           <button type="button" class="footer-link" disabled=${partial || working} onClick=${chooseReplacement}>${t('book.replaceFile')}</button>
           <button type="button" class="footer-link" disabled=${partial} onClick=${() => setDialog('technical')}>${t('book.technical')}</button>
           <button type="button" class="footer-link danger" disabled=${working} onClick=${moveToTrash}>${t('book.moveToTrash')}</button>
@@ -622,6 +688,9 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     ${dialog && dialog.kind === 'replace' && html`
       <${ReplaceFileDialog} book=${book} file=${dialog.file} onClose=${() => setDialog(null)}
         onReplaced=${(next) => { setDialog(null); updated(next); setFileNotice(t('book.replaced')); }} />`}
+    ${dialog && dialog.kind === 'clean' && html`
+      <${CleanFileDialog} book=${book} onClose=${() => setDialog(null)}
+        onCleaned=${(next) => { setDialog(null); updated(next); setFileNotice(t('book.cleaned')); }} />`}
     <input ref=${replaceInput} type="file" hidden accept=".epub,.mobi,.azw3,application/epub+zip"
       onChange=${(event) => {
         const [file] = event.target.files || [];

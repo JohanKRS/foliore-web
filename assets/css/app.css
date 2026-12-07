@@ -7039,6 +7039,37 @@ a.tile.away .tile-text {
   margin-top: 12px;
 }
 
+/* Clean EPUB (CleanFileDialog): what will be cleaned, one line each, between thin rules. */
+.clean-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.clean-list li {
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--line);
+  text-wrap: pretty;
+}
+
+.clean-list li:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.clean-list .check-row {
+  margin: 0;
+  font-weight: inherit;
+}
+
+.clean-file .clean-size {
+  margin: 0.6rem 0 0.9rem;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.clean-file p {
+  text-wrap: balance;
+}
+
 /* Tablet and computer: the cover on the left, the rest on the right (TabletEditBookScreen). */
 @media (min-width: 840px) {
   .book-page {

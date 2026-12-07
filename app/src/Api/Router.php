@@ -91,6 +91,8 @@ final class Router
         'POST books/open' => [LibraryController::class, 'open'],
         'GET books/read' => [LibraryController::class, 'read'],
         'POST books/delete-original' => [LibraryController::class, 'deleteOriginal'],
+        'POST books/clean-check' => [LibraryController::class, 'cleanCheck'],
+        'POST books/clean' => [LibraryController::class, 'clean'],
         'POST books/cover-from-url' => [LibraryController::class, 'coverFromUrl'],
         'GET updates' => [UpdatesController::class, 'status'],
         'POST updates/check' => [UpdatesController::class, 'check'],

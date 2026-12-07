@@ -456,15 +456,6 @@ final class UploadController
 
     private function replacer(): FileReplacer
     {
-        $pdo = $this->app->pdo();
-        return new FileReplacer(
-            $pdo,
-            new BlobStore($pdo, $this->app->libraryDir()),
-            new Books($pdo),
-            new TempFiles($this->app->libraryDir()),
-            (string) $this->app->settings()->get('device_id', 'web'),
-            $this->app->now(),
-            fn (): int => $this->app->nowMillis(),
-        );
+        return LibraryController::replacerFor($this->app);
     }
 }
