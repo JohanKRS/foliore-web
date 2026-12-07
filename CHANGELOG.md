@@ -10,6 +10,15 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 - **Foliore for Kindle downloads the new file by itself at its next sync**, and opens it where you were. A place it read in the old file, sent later, is not kept, only its reading time.
 - **replace_file in the MCP connector**, from a public https address or as base64.
 
+### Changed
+
+- **Covers with AI start sooner for well-known books.** Before drawing, the AI used to search the web about every book. It now writes about a classic or a widely read book from what it already knows, and searches the web only for a book it is not sure of: a recent one it may not know, an obscure one, or one it might mix up with another. The same with Claude and with OpenAI, and a new conversation still does the research again. The line shown meanwhile says "Researching the book…", without "on the web".
+- **More versions bring other ideas.** Asked for more versions, the AI kept coming back to the same image in other colours or framings: it only knew the names of the themes drawn before. It now reads what each one was about, and gives every new version its own central subject, composition and treatment, from another part of the book's world; the research lists several motifs instead of one favourite, and each version is drawn from its theme's own subject. The conversation beside the covers does the same when asked for new versions or sets without saying what they should be.
+
+### Fixed
+
+- **A cover of one book in a series has no volume number.** Drawing covers for one book of a series always put its number on them ("Vol. 3", "III", "Book 3"), while a set of the series left them out unless its option to number the volumes was on. A cover of one book is now numbered only when covers of its series chosen from the library as its look show a number, and then the same way; otherwise it has none, as a set without that option. The same when the book's current cover is redrawn.
+
 ## [0.35.2] - 2026-12-06
 
 ### Changed

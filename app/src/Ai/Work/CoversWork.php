@@ -130,13 +130,14 @@ final class CoversWork extends Work
                     return ['themes' => null];
                 }
                 // Unlike the themes of the versions before, also those of a round chosen while this one waited in line.
+                // With what each was about, not only its name, for the new ones to take other subjects.
                 $drawn = [];
                 foreach ($state['options'] as $other) {
                     if ($other['round'] !== $item['round'] && is_array($other['theme'] ?? null) && is_string($other['theme']['name'] ?? null)) {
-                        $drawn[] = $other['theme']['name'];
+                        $drawn[] = ['name' => $other['theme']['name'], 'idea' => is_string($other['theme']['idea'] ?? null) ? $other['theme']['idea'] : ''];
                     }
                 }
-                $drawn = array_values(array_unique($drawn));
+                $drawn = CoverDesign::drawnThemes($drawn);
                 return self::lenient(static fn (): array => $ask('ai/cover-themes', self::compact([
                     'books' => [self::compact($book + ['brief' => $state['research']['brief'] ?? null])],
                     'count' => $item['count'],

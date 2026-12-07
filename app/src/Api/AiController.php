@@ -1156,12 +1156,8 @@ final class AiController
     {
         $books = $this->setBooks($data);
         $count = is_int($data['count'] ?? null) ? max(1, min(CoverDesign::MAX_VERSIONS, $data['count'])) : 1;
-        $drawn = [];
-        foreach (is_array($data['drawn'] ?? null) ? array_slice(array_values($data['drawn']), -CoverDesign::MAX_THEMES_DRAWN) : [] as $name) {
-            if (is_string($name) && trim($name) !== '') {
-                $drawn[] = trim(mb_substr($name, 0, CoverDesign::MAX_THEME_NAME));
-            }
-        }
+        // The themes drawn before, with what each was about (an older page sends their names alone).
+        $drawn = CoverDesign::drawnThemes($data['drawn'] ?? null);
         $tags = CoverDesign::tags($data['tags'] ?? null);
         $notes = is_string($data['notes'] ?? null) ? mb_substr($data['notes'], 0, CoverDesign::MAX_NOTES) : null;
         // Only whether covers of the library were chosen as the look: the themes need not see them.
@@ -1173,7 +1169,7 @@ final class AiController
         $pasted = $this->pasted($data['images'] ?? null, $key);
         $service = $this->service($key);
         return (['themes' => $this->call(static fn (): array => $service->coverThemes($books, $count, $sets, $tags, $notes, $references, $pasted,
-            array_values(array_unique($drawn)), $language, $cohesion))]);
+            $drawn, $language, $cohesion))]);
     }
 
     /**
@@ -1259,7 +1255,11 @@ final class AiController
         $notes = is_string($data['notes'] ?? null) ? mb_substr($data['notes'], 0, CoverDesign::MAX_NOTES) : null;
         $plan = CoverDesign::plan($data['plan'] ?? null);
         $cohesion = CoverDesign::cohesion($data['cohesion'] ?? null, CoverDesign::COHESION_UNIFORM);
-        $volumeNumbers = array_key_exists('volumeNumbers', $data) ? ($data['volumeNumbers'] === true) : ($plan !== null ? CoverDesign::planHasVolumeNumbers($plan) : true);
+        // A set says whether its covers are numbered; a cover of one book is numbered only as the covers of its series the person chose
+        // from the library are, when they show a number, and otherwise has none.
+        $numbersAsReferences = !array_key_exists('volumeNumbers', $data) && $plan === null && self::numberedAsReferences($draft, $references);
+        $volumeNumbers = array_key_exists('volumeNumbers', $data) ? ($data['volumeNumbers'] === true)
+            : ($plan !== null ? CoverDesign::planHasVolumeNumbers($plan) : $numbersAsReferences);
         $planLines = $plan === null ? [] : CoverDesign::planLines($plan, $bookId, $cohesion, $volumeNumbers);
         // New covers are new: an earlier cover of the series is followed only when the person asks.
         $reference = ($data['followReference'] ?? false) === true ? $this->prompts()->referenceFor($bookId, $draft['seriesName']) : null;
@@ -1283,7 +1283,7 @@ final class AiController
         }
         $ratio = CoverDesign::ratio($data['ratio'] ?? null);
         $draw = static fn (?string $corrections = null): array => $service->generateCover($draft, $prompt, $style, $reference, $model, $set, $brief, $tags, $notes,
-            $planLines, $references, $corrections, $changes, $pasted, $cohesion, $volumeNumbers, $ratio, $current, $scale, $touchUp);
+            $planLines, $references, $corrections, $changes, $pasted, $cohesion, $volumeNumbers, $ratio, $current, $scale, $touchUp, $numbersAsReferences);
         $cover = $this->call(static fn (): array => $draw());
         if (!AiService::usableCover($cover['bytes'], true)) {
             throw new HttpError(502, 'ai_request_failed', 'The image is not a usable cover.');
@@ -1514,6 +1514,26 @@ final class AiController
             }
         }
         return $references;
+    }
+
+    /**
+     * Whether a cover of one book may carry its volume number: only when it
+     * has a number in a series and the person chose covers of that series
+     * from the library as its look, which it is then numbered like.
+     *
+     * @param list<array{sameSeries: bool}> $references
+     */
+    private static function numberedAsReferences(array $draft, array $references): bool
+    {
+        if (self::seriesKey($draft['seriesName'] ?? null) === '' || ($draft['seriesIndex'] ?? null) === null) {
+            return false;
+        }
+        foreach ($references as $reference) {
+            if ($reference['sameSeries']) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
