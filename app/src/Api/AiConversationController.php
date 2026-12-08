@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Foliore\Api;
 
 use Foliore\Ai\Conversations;
+use Foliore\Ai\Work\CoversWork;
 use Foliore\Ai\Work\EditWork;
 use Foliore\Ai\Work\LibraryWork;
 use Foliore\Ai\Work\SeriesWork;
@@ -239,9 +240,9 @@ final class AiConversationController
     }
 
     /**
-     * What drew one cover of a series' set, as the image model got it: the
-     * prompt word for word and the images that went with it. Kept with the
-     * conversation, and asked for only when the person opens it.
+     * What drew one cover (of a series' set, or one version of a book), as the
+     * image model got it: the prompt word for word and the images that went
+     * with it. Kept with the conversation, and asked for only when opened.
      */
     public function prompt(Request $request): Response
     {
@@ -252,13 +253,22 @@ final class AiConversationController
         if ($found === null) {
             throw new HttpError(404, 'conversation_not_found');
         }
-        $set = $data['set'] ?? null;
-        $book = $data['book'] ?? null;
-        $sent = !is_string($set) || !is_string($book) ? null : match ($found['kind']) {
-            'series-covers' => (new SeriesWork())->promptOf($found['state'], $set, $book),
-            'edit' => (new EditWork())->promptOf($found['state'], $set, $book),
-            default => null,
-        };
+        $option = $data['option'] ?? null;
+        if (is_string($option) && $option !== '') {
+            $sent = match ($found['kind']) {
+                'covers' => (new CoversWork())->promptOf($found['state'], $option),
+                'edit' => (new EditWork())->promptOfOption($found['state'], $option),
+                default => null,
+            };
+        } else {
+            $set = $data['set'] ?? null;
+            $book = $data['book'] ?? null;
+            $sent = !is_string($set) || !is_string($book) ? null : match ($found['kind']) {
+                'series-covers' => (new SeriesWork())->promptOf($found['state'], $set, $book),
+                'edit' => (new EditWork())->promptOf($found['state'], $set, $book),
+                default => null,
+            };
+        }
         if ($sent === null) {
             throw new HttpError(404, 'not_found');
         }

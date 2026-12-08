@@ -39,6 +39,7 @@ final class SeriesWork extends Work
             'research' => [],
             // Started over by the person: every book is researched again, not taken from what was kept.
             'researchAgain' => ($data['anew'] ?? false) === true,
+            'rejectedThemes' => [],
             'chat' => null,
             'counters' => ['set' => 0, 'message' => 0],
             'error' => null,
@@ -67,6 +68,9 @@ final class SeriesWork extends Work
         $set = is_string($data['set'] ?? null) ? self::set($state, $data['set']) : null;
         $state = match ($action) {
             'generate' => $this->generate($state, $data),
+            'draw-planned' => $set === null ? throw new HttpError(404, 'not_found') : $this->drawPlanned($state, $set),
+            'replan' => $set === null ? throw new HttpError(404, 'not_found') : $this->replan($state, $set),
+            'discard-planned' => $set === null ? throw new HttpError(404, 'not_found') : $this->discardPlanned($state, $set),
             'ask' => $this->ask($state, $data),
             // A cover drawn again: a first cover alone (or its whole set when it failed), any other in its set.
             'redo' => $set === null ? throw new HttpError(404, 'not_found') : (match (true) {
@@ -85,7 +89,7 @@ final class SeriesWork extends Work
         return $this->settle($state);
     }
 
-    /** New sets from the person's choices, before the ones drawn; the conversation shows them too. */
+    /** New sets from the person's choices, before the ones drawn; with planOnly, stops after planning for approval. */
     private function generate(array $state, array $data): array
     {
         $style = self::style($data);
@@ -93,22 +97,67 @@ final class SeriesWork extends Work
         $cohesion = CoverDesign::cohesion($data['cohesion'] ?? null);
         $volumeNumbers = ($data['volumeNumbers'] ?? false) === true;
         $current = ($data['current'] ?? false) === true;
+        $planOnly = ($data['planOnly'] ?? false) === true && !$current;
         $keys = [];
         $fresh = [];
         for ($count = self::count($data['sets'] ?? null, CoverDesign::MAX_VERSIONS); $count > 0; $count--) {
-            $fresh[] = $this->newSet($state, ['picked' => $picked, 'style' => $style, 'cohesion' => $cohesion, 'volumeNumbers' => $volumeNumbers, 'current' => $current]);
+            $fresh[] = $this->newSet($state, ['picked' => $picked, 'style' => $style, 'cohesion' => $cohesion, 'volumeNumbers' => $volumeNumbers, 'current' => $current, 'planOnly' => $planOnly]);
             $keys[] = end($fresh)['key'];
         }
         $state['sets'] = [...$fresh, ...$state['sets']];
-        $round = ['kind' => 'sets', 'key' => 'r' . $state['counters']['set'], 'keys' => $keys];
+        if (!$planOnly) {
+            $state = $this->logSets($state, $keys, $style, $picked, $cohesion, $volumeNumbers, $current);
+        }
+        return $this->run($state, $keys, []);
+    }
+
+    /** Logs newly drawn sets into the conversation (initializing it if first). */
+    private function logSets(array $state, array $keys, array $style, array $picked, string $cohesion, bool $volumeNumbers, bool $current): array
+    {
+        $round = ['kind' => 'sets', 'key' => 'r' . $state['counters']['set'] . '-' . count($state['chat']['log'] ?? []), 'keys' => $keys];
         if ($state['chat'] === null) {
             $state['chat'] = ['context' => ['tags' => $style['tags'], 'notes' => $style['notes'], 'references' => $picked, 'images' => $style['images'], 'cohesion' => $cohesion,
                 'volumeNumbers' => $volumeNumbers, 'current' => $current],
-                'log' => [$round + ['first' => true]]];
+                'log' => [['kind' => 'sets', 'key' => 'r' . $state['counters']['set'], 'keys' => $keys, 'first' => true]]];
         } else {
             $state['chat']['log'][] = $round;
         }
-        return $this->run($state, $keys, []);
+        return $state;
+    }
+
+    /** Approves a planned set and draws its covers using the approved plan. */
+    private function drawPlanned(array $state, array $set): array
+    {
+        if (($set['planOnly'] ?? false) !== true || !isset($state['plans'][$set['key']])) {
+            throw new HttpError(409, 'conflict', 'This set has no plan waiting to be drawn.');
+        }
+        $state = $this->changeSet($state, $set['key'], static fn (array $one): array => ['planOnly' => false] + $one);
+        $state = $this->logSets($state, [$set['key']], $set['style'], $set['picked'], $set['cohesion'], $set['volumeNumbers'], false);
+        return $this->run($state, [$set['key']], []);
+    }
+
+    /** Replaces a planned set's theme and plan with fresh ideas before drawing any cover. */
+    private function replan(array $state, array $set): array
+    {
+        if (($set['planOnly'] ?? false) !== true) {
+            throw new HttpError(409, 'conflict', 'Only planned sets can be replanned.');
+        }
+        $state = self::rememberRejected($state, $set['theme'] ?? null);
+        unset($state['plans'][$set['key']]);
+        $state = $this->changeSet($state, $set['key'], static fn (array $one): array => ['theme' => null] + $one);
+        return $this->run($state, [$set['key']], []);
+    }
+
+    /** Discards an un-drawn planned set cleanly without leaving entries in the conversation. */
+    private function discardPlanned(array $state, array $set): array
+    {
+        if (($set['planOnly'] ?? false) !== true) {
+            throw new HttpError(409, 'conflict', 'Only planned sets can be discarded.');
+        }
+        $state = self::rememberRejected($state, $set['theme'] ?? null);
+        unset($state['plans'][$set['key']]);
+        $state['sets'] = array_values(array_filter($state['sets'], static fn (array $one): bool => $one['key'] !== $set['key']));
+        return $state;
     }
 
     /** Every cover that failed: a set whose first cover failed is drawn again whole. */
@@ -118,6 +167,9 @@ final class SeriesWork extends Work
         $whole = [];
         $covers = [];
         foreach ($state['sets'] as $set) {
+            if (($set['planOnly'] ?? false) === true) {
+                continue;
+            }
             if ($set['tiles'][$first]['state'] === 'failed') {
                 $whole[] = $set['key'];
             } elseif ($set['tiles'][$first]['state'] === 'done') {
@@ -198,11 +250,15 @@ final class SeriesWork extends Work
         $heads = [];
         foreach ($whole as $key) {
             unset($state['models'][$key], $state['touchUps'][$key]);
+            $currentSet = self::set($state, $key);
             $plan = match (true) {
-                self::fromCurrent(self::set($state, $key)) => [],
+                self::fromCurrent($currentSet) => [],
                 array_key_exists($key, $state['plans']) => $after,
                 default => [$this->add($state, ['type' => 'plan', 'set' => $key], $after)],
             };
+            if (($currentSet['planOnly'] ?? false) === true) {
+                continue;
+            }
             $heads[$key] = $this->add($state, ['type' => 'draw', 'set' => $key, 'book' => $first, 'changes' => null, 'style' => null], $plan);
         }
         $keep = [];
@@ -216,6 +272,9 @@ final class SeriesWork extends Work
             }
         }
         foreach ($whole as $key) {
+            if (!isset($heads[$key])) {
+                continue;
+            }
             // Covers only made better, asked nothing, need not wait for the first one: none follows it.
             $alone = self::plain(self::set($state, $key), null);
             foreach (array_slice($bookIds, 1) as $book) {
@@ -241,8 +300,8 @@ final class SeriesWork extends Work
                     ['brief' => null]);
             case 'themes':
                 $set = self::set($state, $item['sets'][0]);
-                // With what each was about, not only its name, for the new ones to take other subjects.
-                $drawn = [];
+                // With what each was about (and any replaced/discarded planned concepts), so new sets take other directions.
+                $drawn = is_array($state['rejectedThemes'] ?? null) ? $state['rejectedThemes'] : [];
                 foreach ($state['sets'] as $one) {
                     if (is_array($one['theme'])) {
                         $drawn[] = ['name' => $one['theme']['name'], 'idea' => is_string($one['theme']['idea'] ?? null) ? $one['theme']['idea'] : ''];
@@ -343,6 +402,12 @@ final class SeriesWork extends Work
                 }
                 if ($current && is_array($result['failure'] ?? null)) {
                     $state['error'] = $result['failure'];
+                }
+                if ((self::set($state, $item['set'])['planOnly'] ?? false) === true) {
+                    $tileState = isset($state['plans'][$item['set']]) ? 'planned' : 'failed';
+                    $state = $this->changeSet($state, $item['set'], static fn (array $set): array => [
+                        'tiles' => array_fill_keys(array_keys($set['tiles']), ['state' => $tileState]),
+                    ] + $set);
                 }
                 break;
             case 'draw':
@@ -551,7 +616,8 @@ final class SeriesWork extends Work
             'sets' => array_map(static fn (array $set): array => ['tiles' => (object) array_map(
                 static fn (array $tile): array => isset($tile['sent']) ? ['sent' => true] + $tile : $tile,
                 $set['tiles'],
-            ), 'touchUp' => $state['touchUps'][$set['key']] ?? (self::plain($set, null) ? true : null)] + $set, $state['sets']),
+            ), 'touchUp' => $state['touchUps'][$set['key']] ?? (self::plain($set, null) ? true : null),
+                'plan' => $state['plans'][$set['key']] ?? null] + $set, $state['sets']),
             'applied' => (object) ($state['applied'] ?? []),
             'chat' => $state['chat'],
             'busy' => $this->busy($state),
@@ -598,6 +664,9 @@ final class SeriesWork extends Work
         $done = 0;
         $total = 0;
         foreach ($state['sets'] as $set) {
+            if (($set['planOnly'] ?? false) === true) {
+                continue;
+            }
             foreach ($set['tiles'] as $tile) {
                 $total++;
                 $done += in_array($tile['state'], ['done', 'failed'], true) ? 1 : 0;
@@ -658,12 +727,28 @@ final class SeriesWork extends Work
         return ($tile['state'] ?? null) === 'done' && is_array($tile['sent'] ?? null) ? $tile['sent'] : null;
     }
 
+    /** Keeps a replaced or discarded planned theme in history so future sets avoid repeating it. */
+    private static function rememberRejected(array $state, mixed $theme): array
+    {
+        if (!is_array($theme) || !is_string($theme['name'] ?? null) || trim($theme['name']) === '') {
+            return $state;
+        }
+        $list = is_array($state['rejectedThemes'] ?? null) ? $state['rejectedThemes'] : [];
+        $list[] = [
+            'name' => $theme['name'],
+            'idea' => is_string($theme['idea'] ?? null) ? $theme['idea'] : '',
+        ];
+        $state['rejectedThemes'] = CoverDesign::drawnThemes($list);
+        return $state;
+    }
+
     /** A new set, every cover still to draw. */
     private function newSet(array &$state, array $fields): array
     {
         $number = ++$state['counters']['set'];
         return $fields + [
             'key' => 's' . $number, 'number' => $number, 'theme' => null, 'picked' => [], 'cohesion' => CoverDesign::COHESION_COLLECTION, 'volumeNumbers' => false, 'current' => false,
+            'planOnly' => false,
             'style' => ['tags' => [], 'notes' => null, 'images' => null],
             'from' => 0, 'label' => '', 'changes' => null,
             'tiles' => array_fill_keys(array_column($state['books'], 'id'), ['state' => 'pending']),

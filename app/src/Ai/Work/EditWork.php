@@ -207,6 +207,12 @@ final class EditWork extends Work
         return count($state['bookIds']) > 1 && $state['covers'] !== null ? (new SeriesWork())->promptOf($state['covers'], $set, $book) : null;
     }
 
+    /** What drew one cover version of a single book (CoversWork::promptOf). */
+    public function promptOfOption(array $state, string $option): ?array
+    {
+        return count($state['bookIds']) === 1 && $state['covers'] !== null ? (new CoversWork())->promptOf($state['covers'], $option) : null;
+    }
+
     protected function applied(array $state, array $item, ?array $result, ?array $failure): array
     {
         // Every item is a part's, and finished there.

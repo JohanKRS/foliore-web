@@ -20,6 +20,8 @@ use Foliore\Http\HttpError;
 final class CoversWork extends Work
 {
     protected const FIRST = ['research', 'themes'];
+    /** The longest prompt kept with a cover; one is a few thousand characters. */
+    private const MAX_SENT = 40000;
 
     public function fresh(array $data): array
     {
@@ -32,6 +34,7 @@ final class CoversWork extends Work
             'research' => null,
             // Started over by the person: the book is researched again, not taken from what was kept.
             'researchAgain' => ($data['anew'] ?? false) === true,
+            'rejectedThemes' => [],
             'drawing' => [],
             'counters' => ['number' => 0, 'round' => 0, 'message' => 0],
             'error' => null,
@@ -48,6 +51,9 @@ final class CoversWork extends Work
         $state['language'] = $data['uiLanguage'] ?? $state['language'];
         return match ($action) {
             'generate' => $this->settle($this->generate($state, $data)),
+            'draw-planned' => $this->settle($this->drawPlanned($state, $data)),
+            'replan' => $this->settle($this->replan($state, $data)),
+            'discard-planned' => $this->settle($this->discardPlanned($state, $data)),
             'ask' => $this->settle($this->ask($state, $data)),
             'stop' => $this->stop($state),
             default => throw new HttpError(400, 'invalid_field', 'Unknown action.', ['field' => 'action']),
@@ -59,23 +65,27 @@ final class CoversWork extends Work
      * the conversation shows them too. Asked for while the AI is at work,
      * they wait in line: their themes are chosen from the research under
      * way, which is not done again, and they are drawn as soon as a process
-     * is free.
+     * is free. With planOnly, themes are planned and paused for approval
+     * before any image is drawn.
      */
     private function generate(array $state, array $data): array
     {
         $style = self::style($data);
         $picked = self::ids($data['picked'] ?? null, CoverDesign::MAX_REFERENCES);
         $current = ($data['current'] ?? false) === true;
+        $planOnly = ($data['planOnly'] ?? false) === true && !$current;
         $follow = ($data['follow'] ?? false) === true && $picked === [] && !$current;
         $count = self::count($data['versions'] ?? null, CoverDesign::MAX_VERSIONS);
         $round = 'r' . ++$state['counters']['round'];
         $pending = [];
         for ($index = 0; $index < $count; $index++) {
-            $pending[] = self::option($round . '-' . $index, ++$state['counters']['number'], $round, $picked, $follow, $style, $current);
+            $pending[] = self::option($round . '-' . $index, ++$state['counters']['number'], $round, $picked, $follow, $style, $current, $planOnly);
         }
         $queued = self::active($state) !== [];
         $state['options'] = [...$pending, ...$state['options']];
-        $state['drawing'] = [...($queued ? $state['drawing'] : []), ...array_column($pending, 'key')];
+        if (!$planOnly) {
+            $state['drawing'] = [...($queued ? $state['drawing'] : []), ...array_column($pending, 'key')];
+        }
         $state['error'] = null;
         if ($current) {
             // The book's own cover in the style asked for: nothing to research, no themes; the conversation shows the round now.
@@ -87,9 +97,111 @@ final class CoversWork extends Work
         }
         $research = self::active($state, 'research')[0]['id'] ?? $this->add($state, ['type' => 'research']);
         $themes = $this->add($state, ['type' => 'themes', 'round' => $round, 'count' => $count], [$research]);
-        foreach ($pending as $option) {
-            $this->add($state, ['type' => 'draw', 'key' => $option['key']], [$themes]);
+        if (!$planOnly) {
+            foreach ($pending as $option) {
+                $this->add($state, ['type' => 'draw', 'key' => $option['key']], [$themes]);
+            }
         }
+        return $state;
+    }
+
+    /** Approves one planned option (key), a planned round, or every planned option and draws them now. */
+    private function drawPlanned(array $state, array $data): array
+    {
+        $targetKey = is_string($data['key'] ?? null) ? $data['key'] : null;
+        $targetRound = is_string($data['round'] ?? null) ? $data['round'] : null;
+        $approved = [];
+        $style = null;
+        $picked = [];
+        foreach ($state['options'] as $index => $option) {
+            if (($option['planOnly'] ?? false) !== true || $option['state'] !== 'planned') {
+                continue;
+            }
+            if ($targetKey !== null && $option['key'] !== $targetKey) {
+                continue;
+            }
+            if ($targetKey === null && $targetRound !== null && $option['round'] !== $targetRound) {
+                continue;
+            }
+            $state['options'][$index]['planOnly'] = false;
+            $state['options'][$index]['state'] = 'pending';
+            $approved[] = $option['key'];
+            $style ??= $option['style'];
+            $picked = $option['picked'];
+        }
+        if ($approved === []) {
+            throw new HttpError(404, 'not_found', 'No planned cover ready to draw.');
+        }
+        $queued = self::active($state) !== [];
+        $state['drawing'] = [...($queued ? $state['drawing'] : []), ...$approved];
+        $state['error'] = null;
+        $state = $this->logCovers($state, 'p' . ++$state['counters']['round'], $approved, $style ?? [], $picked, false);
+        foreach ($approved as $key) {
+            $this->add($state, ['type' => 'draw', 'key' => $key]);
+        }
+        return $state;
+    }
+
+    /** Replaces one planned option (key) or a planned round with freshly generated theme blueprints. */
+    private function replan(array $state, array $data): array
+    {
+        $targetKey = is_string($data['key'] ?? null) ? $data['key'] : null;
+        $targetRound = is_string($data['round'] ?? null) ? $data['round'] : null;
+        $keys = [];
+        $round = null;
+        foreach ($state['options'] as $index => $option) {
+            if (($option['planOnly'] ?? false) !== true || !in_array($option['state'], ['planned', 'failed'], true)) {
+                continue;
+            }
+            if ($targetKey !== null && $option['key'] !== $targetKey) {
+                continue;
+            }
+            if ($targetKey === null && $targetRound !== null && $option['round'] !== $targetRound) {
+                continue;
+            }
+            $state = self::rememberRejected($state, $option['theme'] ?? null);
+            $state['options'][$index]['theme'] = null;
+            $state['options'][$index]['state'] = 'pending';
+            $keys[] = $option['key'];
+            $round ??= $option['round'];
+        }
+        if ($keys === [] || $round === null) {
+            throw new HttpError(404, 'not_found', 'No planned cover to replan.');
+        }
+        $state['error'] = null;
+        $after = [];
+        $activeResearch = self::active($state, 'research')[0]['id'] ?? null;
+        if ($activeResearch !== null) {
+            $after[] = $activeResearch;
+        } elseif ($state['research'] === null) {
+            $after[] = $this->add($state, ['type' => 'research']);
+        }
+        $this->add($state, ['type' => 'themes', 'round' => $round, 'count' => count($keys), 'keys' => $keys], $after);
+        return $state;
+    }
+
+    /** Removes one or all un-drawn planned options cleanly without cluttering the conversation. */
+    private function discardPlanned(array $state, array $data): array
+    {
+        $targetKey = is_string($data['key'] ?? null) ? $data['key'] : null;
+        $targetRound = is_string($data['round'] ?? null) ? $data['round'] : null;
+        $kept = [];
+        $removed = 0;
+        foreach ($state['options'] as $option) {
+            $match = ($option['planOnly'] ?? false) === true
+                && in_array($option['state'], ['planned', 'failed'], true)
+                && ($targetKey === null ? ($targetRound === null || $option['round'] === $targetRound) : $option['key'] === $targetKey);
+            if ($match) {
+                $state = self::rememberRejected($state, $option['theme'] ?? null);
+                $removed++;
+                continue;
+            }
+            $kept[] = $option;
+        }
+        if ($removed === 0) {
+            throw new HttpError(404, 'not_found', 'No planned cover to discard.');
+        }
+        $state['options'] = $kept;
         return $state;
     }
 
@@ -125,15 +237,16 @@ final class CoversWork extends Work
                     return ['brief' => $research['brief'] ?? null, 'summary' => $research['summary'] ?? null];
                 }, ['brief' => null, 'summary' => null]);
             case 'themes':
-                $option = self::first($state, $item['round']);
+                $targetKeys = is_array($item['keys'] ?? null) ? $item['keys'] : null;
+                $option = $targetKeys !== null ? self::find($state, (string) ($targetKeys[0] ?? '')) : self::first($state, $item['round']);
                 if ($option === null) {
                     return ['themes' => null];
                 }
-                // Unlike the themes of the versions before, also those of a round chosen while this one waited in line.
-                // With what each was about, not only its name, for the new ones to take other subjects.
-                $drawn = [];
+                // Unlike the themes of the versions before (and any planned ideas replaced/discarded), with composition so new ones diverge.
+                $drawn = is_array($state['rejectedThemes'] ?? null) ? $state['rejectedThemes'] : [];
                 foreach ($state['options'] as $other) {
-                    if ($other['round'] !== $item['round'] && is_array($other['theme'] ?? null) && is_string($other['theme']['name'] ?? null)) {
+                    $skip = $targetKeys !== null ? in_array($other['key'], $targetKeys, true) : $other['round'] === $item['round'];
+                    if (!$skip && is_array($other['theme'] ?? null) && is_string($other['theme']['name'] ?? null)) {
                         $drawn[] = [
                             'name' => $other['theme']['name'],
                             'idea' => is_string($other['theme']['idea'] ?? null) ? $other['theme']['idea'] : '',
@@ -207,11 +320,13 @@ final class CoversWork extends Work
                 if (!$current || $failure !== null) {
                     return $current && self::shown($failure) ? $this->failRound($state, $item['round'], $failure) : $state;
                 }
-                return $this->themed($state, $item['round'], is_array($result['themes'] ?? null) ? array_values($result['themes']) : []);
+                return $this->themed($state, $item['round'], is_array($result['themes'] ?? null) ? array_values($result['themes']) : [],
+                    is_array($item['keys'] ?? null) ? $item['keys'] : null);
             case 'draw':
                 // Drawn, and paid for: shown even when the work was stopped meanwhile.
+                $sent = $failure === null ? self::sentOf($result['sent'] ?? null) : null;
                 $state = $this->update($state, $item['key'], $failure === null
-                    ? ['state' => 'done', 'candidate' => $result['candidate'] ?? null]
+                    ? self::compact(['state' => 'done', 'candidate' => $result['candidate'] ?? null, 'sent' => $sent])
                     : ['state' => 'failed']);
                 if ($current && self::shown($failure)) {
                     $state['error'] = $failure;
@@ -230,24 +345,46 @@ final class CoversWork extends Work
         return $state;
     }
 
-    /** The themes the AI chose go to the round's versions, which the conversation shows, and the drawing begins. */
-    private function themed(array $state, string $round, array $themes): array
+    /**
+     * The themes the AI chose go to the round's (or replanned subset's) versions.
+     * Normal rounds join the conversation and begin drawing; planOnly versions
+     * pause in state 'planned' for the reader to approve, swap or discard.
+     *
+     * @param ?list<string> $targetKeys
+     */
+    private function themed(array $state, string $round, array $themes, ?array $targetKeys = null): array
     {
         $keys = [];
         $style = null;
         $picked = [];
         $current = false;
+        $planOnly = false;
         foreach ($state['options'] as $index => $option) {
-            if ($option['round'] === $round) {
-                $state['options'][$index]['theme'] = is_array($themes[count($keys)] ?? null) ? $themes[count($keys)] : null;
+            $match = $targetKeys !== null ? in_array($option['key'], $targetKeys, true) : $option['round'] === $round;
+            if ($match) {
+                $theme = is_array($themes[count($keys)] ?? null) ? $themes[count($keys)] : null;
+                $state['options'][$index]['theme'] = $theme;
+                if (($option['planOnly'] ?? false) === true) {
+                    $planOnly = true;
+                    $state['options'][$index]['state'] = $theme !== null ? 'planned' : 'failed';
+                }
                 $keys[] = $option['key'];
                 $style ??= $option['style'];
                 $picked = $option['picked'];
                 $current = ($option['current'] ?? false) === true;
             }
         }
+        if ($planOnly || $targetKeys !== null) {
+            return $state;
+        }
+        return $this->logCovers($state, $round, $keys, $style ?? [], $picked, $current);
+    }
+
+    /** Adds a round of covers to the conversation log (initializing the conversation if first). */
+    private function logCovers(array $state, string $key, array $keys, array $style, array $picked, bool $current): array
+    {
         // The page listed the round newest first; the conversation lists it in order.
-        $covers = ['kind' => 'covers', 'key' => $round, 'keys' => $keys];
+        $covers = ['kind' => 'covers', 'key' => $key, 'keys' => $keys];
         if ($state['chat'] === null) {
             $state['chat'] = [
                 'research' => $state['research'] ?? ['brief' => null, 'summary' => null],
@@ -257,7 +394,7 @@ final class CoversWork extends Work
             ];
         } else {
             $context = $state['chat']['context'];
-            $same = self::sameStyle(['tags' => $context['tags'], 'notes' => $context['notes'], 'images' => $context['images']], $style ?? []);
+            $same = self::sameStyle(['tags' => $context['tags'], 'notes' => $context['notes'], 'images' => $context['images']], $style);
             $state['chat']['log'][] = $covers + ['fresh' => true] + ($same ? [] : ['style' => $style]);
         }
         return $state;
@@ -387,12 +524,16 @@ final class CoversWork extends Work
 
     public function view(array $state): array
     {
-        // A version being drawn says so, apart from the ones that wait in line.
+        // A version being drawn says so, apart from the ones that wait in line; the prompt stays on the server until asked for.
         $drawing = array_column(array_filter(self::active($state, 'draw'), static fn (array $item): bool => $item['state'] === 'running'), 'key');
         return [
             'bookId' => $state['bookId'],
-            'options' => array_map(static fn (array $option): array => $option['state'] === 'pending' && in_array($option['key'], $drawing, true)
-                ? ['state' => 'running'] + $option : $option, $state['options']),
+            'options' => array_map(static function (array $option) use ($drawing): array {
+                if ($option['state'] === 'pending' && in_array($option['key'], $drawing, true)) {
+                    $option = ['state' => 'running'] + $option;
+                }
+                return isset($option['sent']) ? ['sent' => true] + $option : $option;
+            }, $state['options']),
             'applied' => $state['applied'][$state['bookId']] ?? null,
             'chat' => $state['chat'],
             'drawing' => $state['drawing'],
@@ -401,6 +542,49 @@ final class CoversWork extends Work
             'chatError' => $state['chatError'],
             'returned' => $state['returned'],
         ];
+    }
+
+    /** What drew one cover version, for the person to read: null when drawn before it was kept or not done. */
+    public function promptOf(array $state, string $optionKey): ?array
+    {
+        $option = self::find($state, $optionKey);
+        return $option !== null && ($option['state'] ?? null) === 'done' && is_array($option['sent'] ?? null) ? $option['sent'] : null;
+    }
+
+    /**
+     * What drew a cover, as the image model got it: the prompt word for word,
+     * and how many images of each kind went with it.
+     *
+     * @return array{text: string, current?: int, model?: int, references?: int, pasted?: int}|null
+     */
+    private static function sentOf(mixed $sent): ?array
+    {
+        if (!is_array($sent) || !is_string($sent['text'] ?? null) || $sent['text'] === '') {
+            return null;
+        }
+        $kept = ['text' => mb_substr($sent['text'], 0, self::MAX_SENT)];
+        foreach (['current', 'model', 'references', 'pasted'] as $kind) {
+            if (is_int($sent[$kind] ?? null) && $sent[$kind] > 0) {
+                $kept[$kind] = min($sent[$kind], 16);
+            }
+        }
+        return $kept;
+    }
+
+    /** Keeps a replaced or discarded planned theme in history so future themes avoid repeating it. */
+    private static function rememberRejected(array $state, mixed $theme): array
+    {
+        if (!is_array($theme) || !is_string($theme['name'] ?? null) || trim($theme['name']) === '') {
+            return $state;
+        }
+        $list = is_array($state['rejectedThemes'] ?? null) ? $state['rejectedThemes'] : [];
+        $list[] = [
+            'name' => $theme['name'],
+            'idea' => is_string($theme['idea'] ?? null) ? $theme['idea'] : '',
+            'composition' => is_string($theme['composition'] ?? null) ? $theme['composition'] : '',
+        ];
+        $state['rejectedThemes'] = CoverDesign::drawnThemes($list);
+        return $state;
     }
 
     protected function busy(array $state): mixed
@@ -453,13 +637,13 @@ final class CoversWork extends Work
         return $said + ['covers' => $covers, 'failed' => $state['error'] !== null || $state['chatError'] !== null];
     }
 
-    /** A version to draw; current: redrawn from the book's current cover. */
-    private static function option(string $key, int $number, string $round, array $picked, bool $follow, array $style, bool $current = false): array
+    /** A version to draw; current: redrawn from the book's current cover; planOnly: pause after themes for approval. */
+    private static function option(string $key, int $number, string $round, array $picked, bool $follow, array $style, bool $current = false, bool $planOnly = false): array
     {
         return [
             'key' => $key, 'number' => $number, 'round' => $round, 'theme' => null, 'state' => 'pending', 'candidate' => null,
             'references' => $picked !== [], 'picked' => $picked, 'follow' => $follow && !$current, 'style' => $style,
-            'from' => 0, 'label' => null, 'changes' => null, 'current' => $current,
+            'from' => 0, 'label' => null, 'changes' => null, 'current' => $current, 'planOnly' => $planOnly && !$current,
         ];
     }
 
