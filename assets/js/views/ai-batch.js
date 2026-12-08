@@ -5,7 +5,7 @@
 
 import { html, useEffect, useMemo, useRef, useState } from '../lib.js';
 import { api } from '../api.js';
-import { errorText, t } from '../i18n.js';
+import { t } from '../i18n.js';
 import { authorsLabel, coverUrl, seriesLabel } from '../format.js';
 import { loadDetails, rememberDetails } from '../books.js';
 import { Dialog } from './common.js';
@@ -15,8 +15,9 @@ import {
   AiDataNotice, AiError, AiWorking, MetadataNotes, PREVIEW_ROWS, StylePicks, useLibraryPicks, useMetadataNotes,
 } from './ai.js';
 import {
-  AppliedBadge, AskButton, CoverAsk, CoverChoices, NO_STYLE, RedoButton, ReviewLine, candidateUrl, countChoice, myMessage, ratioChoice, reviewLabel, shapeOf, styleOf, useAnySize,
-  useCoverChoices, useOneAtATime, useSeriesReferences,
+  AppliedBadge, AskButton, ChatPresetCard, CoverAsk, CoverChoices, NO_STYLE, PaletteSwatches, RedoButton, ReviewLine,
+  SavePresetFromCover, SentPrompt, candidateUrl, countChoice, myMessage, ratioChoice, refreshCoverPresets, reviewLabel, shapeOf, styleOf,
+  useAnySize, useCoverChoices, useOneAtATime, useSeriesReferences,
 } from './ai-covers.js';
 import { Lightbox, ZoomButton } from './lightbox.js';
 import { asError, useConversation } from '../conversations.js';
@@ -512,66 +513,6 @@ function ChatSets({ sets, books, onZoom }) {
     </div>`;
 }
 
-// What drew each cover, once asked for: kept while the page is open, by the cover drawn.
-const promptsSent = new Map();
-
-/** Copies a text, and says so for a moment. */
-function CopyButton({ text }) {
-  const [copied, setCopied] = useState(false);
-  const timer = useRef(null);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      clearTimeout(timer.current);
-      timer.current = setTimeout(() => setCopied(false), 1500);
-    } catch {
-      // Copying needs a secure page; the text can still be selected.
-    }
-  };
-  const label = copied ? t('aiBatch.promptCopied') : t('action.copy');
-  return html`
-    <button type="button" class="set-prompt-copy" aria-label=${label} title=${label} onClick=${copy}>
-      <span class=${`icon ${copied ? 'icon-check' : 'icon-copy'}`} aria-hidden="true"></span>
-    </button>`;
-}
-
-/** The prompt the image model got for one cover, word for word, and the images that went with it. */
-function SentPrompt({ conversationId, setKey, book, candidateId }) {
-  const cacheKey = `${conversationId}:${setKey}:${book.id}:${candidateId}`;
-  const [sent, setSent] = useState(() => promptsSent.get(cacheKey) || null);
-  const [error, setError] = useState(null);
-  useEffect(() => {
-    if (sent) return undefined;
-    let alive = true;
-    api('ai/conversations/prompt', { id: conversationId, set: setKey, book: book.id }).then((result) => {
-      promptsSent.set(cacheKey, result.sent);
-      if (alive) setSent(result.sent);
-    }, (failure) => {
-      if (alive) setError(failure);
-    });
-    return () => { alive = false; };
-  }, [cacheKey]);
-  if (error) return html`<p class="set-prompt-error">${errorText(error)}</p>`;
-  if (!sent) return html`<div class="set-prompt-text loading" aria-busy="true"></div>`;
-  const images = [
-    sent.current && t('aiBatch.sentCurrent'),
-    sent.model && t('aiBatch.sentModel'),
-    sent.references && t('aiBatch.sentReferences', { count: sent.references }),
-    sent.pasted && t('aiBatch.sentPasted', { count: sent.pasted }),
-  ].filter(Boolean);
-  return html`
-    <div class="set-prompt-text">
-      <${CopyButton} text=${sent.text} />
-      ${images.length > 0 && html`
-        <div class="set-prompt-images">
-          ${images.map((label) => html`<span key=${label}><span class="icon icon-image" aria-hidden="true"></span>${label}</span>`)}
-        </div>`}
-      <pre>${sent.text}</pre>
-    </div>`;
-}
-
 /**
  * A set's prompt, closed until opened: the style tags, the visual unity and
  * the person's own words it was drawn with, then each cover, which opens
@@ -585,6 +526,7 @@ function SetPrompt({ entry, books, conversationId }) {
   const unity = t(entry.cohesion === 'uniform' ? 'aiBatch.cohesionUniform' : 'aiBatch.cohesionCollection');
   const asked = entry.changes?.change || '';
   const images = style.images ? style.images.length : 0;
+  const planByBook = new Map((entry.plan?.covers || []).map((cover) => [cover.bookId, cover]));
   const summary = [...tags, unity, style.notes || asked ? t('ai.withNotes') : null,
     images ? t('ai.withImages', { count: images }) : null].filter(Boolean).join(', ');
   const id = `set-prompt-${entry.key}`;
@@ -611,6 +553,7 @@ function SetPrompt({ entry, books, conversationId }) {
               const candidate = tile?.state === 'done' ? tile.candidate : null;
               const ready = Boolean(candidate && tile.sent && conversationId);
               const isShown = ready && shown === book.id;
+              const planCover = planByBook.get(book.id);
               return html`
                 <li key=${book.id}>
                   <button type="button" class="set-prompt-cover" disabled=${!ready} aria-expanded=${ready ? isShown : undefined}
@@ -619,16 +562,78 @@ function SetPrompt({ entry, books, conversationId }) {
                       ? html`<img src=${candidateUrl(book.id, candidate)} alt="" />`
                       : html`<span class="set-prompt-wait"></span>`}
                     <span class="set-prompt-cover-title">${book.title}</span>
+                    <${PaletteSwatches} text=${planCover?.palette || entry.plan?.palette} compact />
                     ${ready
                       ? html`<span class=${`icon ${isShown ? 'icon-expand-less' : 'icon-expand-more'}`} aria-hidden="true"></span>`
                       : !candidate && html`<span class="set-prompt-state">${tileStatus(tile)}</span>`}
                   </button>
-                  ${isShown && html`<${SentPrompt} conversationId=${conversationId} setKey=${entry.key} book=${book} candidateId=${candidate.id} />`}
+                  ${isShown && html`
+                    <${SentPrompt} request=${{ id: conversationId, set: entry.key, book: book.id }}
+                      cacheKey=${`${conversationId}:${entry.key}:${book.id}:${candidate.id}`} />`}
                 </li>`;
             })}
           </ul>
+          ${conversationId && Object.values(entry.tiles || {}).some((tile) => tile.state === 'done') && html`
+            <${SavePresetFromCover} request=${{ id: conversationId, set: entry.key }} />`}
         </div>`}
     </div>`;
+}
+
+/**
+ * A planned series set waiting for approval before any image is drawn:
+ * shows the shared collection direction and each book's palette, hook and scene,
+ * then transitions cleanly into drawing the approved plan.
+ */
+function PlannedSet({ entry, books, working, onDraw, onReplan, onDiscard }) {
+  const plan = entry.plan;
+  const planByBook = new Map((plan?.covers || []).map((cover) => [cover.bookId, cover]));
+  const failed = Object.values(entry.tiles || {}).some((tile) => tile.state === 'failed');
+  const style = entry.style || {};
+  const tags = (style.tags || []).map((key) => t(`ai.tag.${key}`));
+  const unity = t(entry.cohesion === 'uniform' ? 'aiBatch.cohesionUniform' : 'aiBatch.cohesionCollection');
+  const status = plan ? t('aiBatch.plannedStatus') : failed ? t('aiBatch.failed') : t('aiBatch.planning', { count: 1 });
+  return html`
+    <section class="cover-set planned">
+      <div class="cover-set-head planned">
+        <span class="cover-set-title">${t('aiBatch.setNumber', { number: entry.number })}</span>
+        ${entry.theme?.name && html`<span class="cover-set-idea">${entry.theme.name}</span>`}
+        <span class="cover-plan-status">${status}</span>
+      </div>
+      ${plan && html`
+        <div class="cover-plan-summary">
+          <div class="set-prompt-tags">
+            ${tags.map((tag) => html`<span key=${tag} class="set-prompt-tag">${tag}</span>`)}
+            <span class="set-prompt-tag">${unity}</span>
+          </div>
+          ${plan.concept && html`<p class="cover-plan-idea">${plan.concept}</p>`}
+          ${plan.technique && html`<p class="cover-plan-meta"><strong>${t('ai.blueprint.technique')}:</strong> ${plan.technique}</p>`}
+          <div class="cover-plan-books">
+            ${books.map((book) => {
+              const cover = planByBook.get(book.id);
+              return html`
+                <div key=${book.id} class="cover-plan-book">
+                  <div class="cover-plan-card-head">
+                    <strong>${book.title}</strong>
+                    <${PaletteSwatches} text=${cover?.palette || plan.palette} compact />
+                  </div>
+                  ${cover?.motif && html`<p class="cover-plan-motif">${cover.motif}</p>`}
+                  ${(cover?.scene || cover?.composition) && html`<p class="cover-plan-scene">${cover.scene || cover.composition}</p>`}
+                </div>`;
+            })}
+          </div>
+        </div>`}
+      <div class="cover-plan-actions">
+        <button type="button" class="button quiet cover-plan-btn" disabled=${working} onClick=${onReplan}>
+          <span class="icon icon-restore" aria-hidden="true"></span>${t('aiBatch.replanSet')}
+        </button>
+        <button type="button" class="button quiet cover-plan-btn" disabled=${working} onClick=${onDiscard}>
+          ${t('ai.discard')}
+        </button>
+        <button type="button" class="button cover-plan-btn cover-plan-draw" disabled=${working || !plan} onClick=${onDraw}>
+          <span class="icon icon-auto-awesome" aria-hidden="true"></span>${t('aiBatch.drawSet')}
+        </button>
+      </div>
+    </section>`;
 }
 
 /**
@@ -773,12 +778,13 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
    * New sets from the options, before the ones drawn; the conversation shows
    * them too. Asked for while the AI works, they wait in line. With current,
    * each book's own cover is drawn again in the style asked for, with
-   * nothing researched or planned.
+   * nothing researched or planned; with planOnly, stops after planning for review.
    */
   async function generate(asked = {}) {
+    const planOnly = asked.current ? false : (asked.planOnly ?? choices.planOnly);
     await sendOnce(async () => send('generate', {
       books: await details(), titles, sets: choices.sets, cohesion: choices.cohesion, volumeNumbers: choices.volumeNumbers,
-      ...styleOf(choices, pasted), picked: references.chosen, ...asked,
+      ...styleOf(choices, pasted), picked: references.chosen, ...asked, planOnly: planOnly || undefined,
     }));
   }
 
@@ -789,6 +795,12 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
   const redoStale = (entry) => send('redo-stale', { set: entry.key });
   /** Every cover that failed: a set whose model failed is drawn again whole. */
   const retryFailed = () => send('retry');
+  /** Approves a planned set and draws it using the approved plan. */
+  const drawPlanned = (entry) => sendOnce(() => send('draw-planned', { set: entry.key }));
+  /** Replaces a planned set with a fresh direction before drawing. */
+  const replanSet = (entry) => sendOnce(() => send('replan', { set: entry.key }));
+  /** Discards an un-drawn planned set cleanly without cluttering the conversation. */
+  const discardPlanned = (entry) => sendOnce(() => send('discard-planned', { set: entry.key }));
 
   /** A message to the AI: what it asks to draw is drawn as new sets, or as some covers again in their set. */
   async function ask(text) {
@@ -796,7 +808,7 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
     if (!chat) {
       setMessage('');
       change({ notes: text });
-      await generate({ notes: text });
+      await generate({ notes: text, planOnly: false });
       return;
     }
     const images = chatPasted.take();
@@ -873,16 +885,29 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
   // What the conversation's stop button stops: the research, the plans, the drawing and the answers; not the covers being saved.
   const stoppable = Boolean(view && view.busy) && !saving;
   const shownError = error || (view ? asError(view.error) : null);
-  const tiles = sets.flatMap((entry) => Object.values(entry.tiles));
+  const drawnSets = sets.filter((entry) => !entry.planOnly);
+  const tiles = drawnSets.flatMap((entry) => Object.values(entry.tiles));
   const failed = tiles.some((tile) => tile.state === 'failed');
   const close = () => (saved.current ? onDone(saved.current) : onClose());
 
   // Every cover drawn, set by set, to see large and go through; choosing one chooses its set.
-  const zoomItems = sets.flatMap((entry) => ordered.filter((book) => entry.tiles[book.id]?.candidate).map((book) => ({
+  const zoomItems = drawnSets.flatMap((entry) => ordered.filter((book) => entry.tiles[book.id]?.candidate).map((book) => ({
     id: entry.tiles[book.id].candidate.id, set: entry.key, src: candidateUrl(book.id, entry.tiles[book.id].candidate),
     label: `${t('aiBatch.setNumber', { number: entry.number })} · ${book.title}`, note: setIdea(entry) || undefined,
   })));
   const openZoom = (id) => setZoom({ start: Math.max(0, zoomItems.findIndex((item) => item.id === id)) });
+
+  // Refresh saved combinations whenever the series cover chat agent saves a new preset.
+  const presetKeys = (chat ? chat.log : []).filter((entry) => entry.kind === 'assistant' && entry.preset).map((entry) => entry.key).join(',');
+  const seenPresets = useRef(null);
+  useEffect(() => {
+    if (seenPresets.current !== null && presetKeys && presetKeys !== seenPresets.current) {
+      refreshCoverPresets();
+    }
+    seenPresets.current = presetKeys;
+  }, [presetKeys]);
+
+  const applyPreset = (preset) => change({ tags: [...(preset.tags || [])], ...(preset.notes ? { notes: preset.notes } : {}) });
 
   // The conversation is beside the covers on a computer, and a tab on a phone once there is one.
   const withChat = !embed && (beside || chat !== null);
@@ -893,7 +918,13 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
     if (entry.kind === 'user') {
       messages.push({ who: 'me', key: entry.key, at: entry.at, content: myMessage(entry) });
     } else if (entry.kind === 'assistant') {
-      messages.push({ who: 'ai', key: entry.key, at: entry.at, content: [html`<p>${entry.text}</p>`] });
+      messages.push({
+        who: 'ai', key: entry.key, at: entry.at,
+        content: [
+          entry.text && html`<p>${entry.text}</p>`,
+          entry.preset && html`<${ChatPresetCard} preset=${entry.preset} onApply=${applyPreset} />`,
+        ].filter(Boolean),
+      });
     } else {
       const round = entry.keys.map((key) => byKey.get(key)).filter(Boolean);
       const cards = html`<${ChatSets} sets=${round} books=${ordered} onZoom=${openZoom} />`;
@@ -930,7 +961,9 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
     embed.hub.notify();
   });
 
-  const askLabel = sets.length ? t('aiBatch.generateNewSets') : t('aiBatch.generateSets', { count: choices.sets });
+  const askLabel = choices.planOnly
+    ? t('aiBatch.planSets', { count: choices.sets })
+    : drawnSets.length ? t('aiBatch.generateNewSets') : t('aiBatch.generateSets', { count: choices.sets });
   // In the Edit dialog, the covers as they are there, changed or not.
   const anyCover = embed && embed.anyCover !== undefined ? embed.anyCover : books.some((book) => book.cover);
   const body = html`
@@ -970,6 +1003,11 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
       ${sets.length > 0 && html`
         <div class="cover-sets" role="radiogroup" aria-label=${t('aiBatch.setsLabel')}>
           ${sets.map((entry) => {
+            if (entry.planOnly) {
+              return html`
+                <${PlannedSet} key=${entry.key} entry=${entry} books=${ordered} working=${working || sending}
+                  onDraw=${() => drawPlanned(entry)} onReplan=${() => replanSet(entry)} onDiscard=${() => discardPlanned(entry)} />`;
+            }
             const isChosen = entry.key === chosen;
             const ready = entry.tiles[first.id]?.state === 'done';
             return html`
@@ -1005,7 +1043,7 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
 
       <div class="actions covers-foot">
         <${AiDataNotice} compact kind="cover" />
-        ${sets.length > 0 && !working && failed && html`
+        ${drawnSets.length > 0 && !working && failed && html`
           <button type="button" class="button" onClick=${retryFailed}>${t('aiBatch.retryFailed')}</button>`}
         ${anyCover && html`
           <${RedoButton} label=${t('aiBatch.redoCurrent')} tip=${t('aiBatch.redoCurrentHint')} disabled=${held || sending || pasted.working}

@@ -11,7 +11,7 @@
 
 import { html, useEffect, useLayoutEffect, useRef, useState } from '../lib.js';
 import { api, apiUrl } from '../api.js';
-import { language, t } from '../i18n.js';
+import { errorText, language, t } from '../i18n.js';
 import { Dialog, sheetWidth } from './common.js';
 import { usePopover } from './popover.js';
 import { AiDataNotice, AiError, AiWorking, FINAL_FAILURES, LibraryPicks, useAiStatus, useLibraryPicks } from './ai.js';
@@ -22,27 +22,95 @@ import { AddImageButton, MAX_PASTED, PastedImages, pasteHandlers, usePasted } fr
 
 /** Covers drawn at the same time: each one holds one of the host's PHP processes for up to a minute or two. */
 export const COVERS_AT_ONCE = 2;
-/** The style tags (CoverDesign::TAGS), which mix. */
-const TAGS = [
-  'classic', 'editorial', 'clothbound', 'letterpress', 'retro', 'victorian', 'baroque', 'illuminated',
-  'artnouveau', 'artdeco', 'bauhaus', 'constructivist', 'modernist', 'retrofuturist', 'popart', 'psychedelic',
-  'brutalist', 'pulp', 'gothic', 'noir', 'typographic', 'illustrated', 'painterly', 'impressionist',
-  'expressionist', 'gouache', 'watercolour', 'charcoal', 'lineart', 'printmaking', 'screenprint', 'woodblock',
-  'risograph', 'folkart', 'stainedglass', 'collage', 'papercut', 'photographic', 'cinematic', 'botanical',
-  'cartographic', 'minimal', 'abstract', 'surreal', 'playful', 'pastel', 'monochrome', 'neon',
+/** The style tags (CoverDesign::TAGS), grouped calmly for quick scanning and mixing. */
+const TAG_GROUPS = [
+  { key: 'editorial', tags: ['classic', 'editorial', 'clothbound', 'letterpress', 'retro', 'victorian', 'baroque', 'illuminated', 'pulp'] },
+  { key: 'movements', tags: ['artnouveau', 'artdeco', 'bauhaus', 'constructivist', 'modernist', 'retrofuturist', 'popart', 'psychedelic', 'brutalist', 'typographic'] },
+  { key: 'medium', tags: ['illustrated', 'painterly', 'impressionist', 'expressionist', 'gouache', 'watercolour', 'charcoal', 'lineart', 'printmaking', 'screenprint', 'woodblock', 'risograph', 'folkart', 'stainedglass', 'collage', 'papercut', 'photographic'] },
+  { key: 'mood', tags: ['gothic', 'noir', 'cinematic', 'botanical', 'cartographic', 'minimal', 'abstract', 'surreal', 'playful', 'pastel', 'monochrome', 'neon'] },
+];
+/** Curated one-click style mixes shown inside the open style drawer. */
+const STYLE_COMBOS = [
+  { key: 'hybrid', tags: ['editorial', 'pulp', 'painterly', 'neon'] },
+  { key: 'collector', tags: ['classic', 'printmaking', 'letterpress'] },
+  { key: 'swiss', tags: ['modernist', 'typographic', 'monochrome'] },
+  { key: 'noir', tags: ['noir', 'cinematic', 'minimal'] },
+  { key: 'surrealPop', tags: ['editorial', 'screenprint', 'surreal'] },
 ];
 const COUNTS = [1, 2, 3, 4];
 
-// The counts, proportions, cohesion and numbering stay as chosen while the page is open, for one book and for a series. The tags
-// and the notes start empty each time covers are opened, and again when a conversation is started over.
-const DEFAULT_CHOICES = { versions: 1, sets: 1, cohesion: 'collection', volumeNumbers: false, ratio: '2:3' };
+// The counts, proportions, cohesion, numbering and review-before-drawing toggle stay as chosen while the page is open,
+// for one book and for a series. The tags and the notes start empty each time covers are opened, and again when a conversation is started over.
+const DEFAULT_CHOICES = { versions: 1, sets: 1, cohesion: 'collection', volumeNumbers: false, ratio: '2:3', planOnly: false };
 const kept = { ...DEFAULT_CHOICES };
 export const NO_STYLE = { tags: [], notes: '' };
+
+// Saved style combinations for this account, loaded once and broadcast across open cover dialogs.
+let presetState = { items: [], hidden: [] };
+let presetLoaded = false;
+let presetAsking = null;
+const presetWatchers = new Set();
+
+function publishPresets(next) {
+  presetState = {
+    items: Array.isArray(next?.items) ? next.items : [],
+    hidden: Array.isArray(next?.hidden) ? next.hidden : [],
+  };
+  presetLoaded = true;
+  presetWatchers.forEach((watch) => watch(presetState));
+}
+
+/** Reloads saved cover style combinations from the server (e.g. after the chat agent saves one). */
+export function refreshCoverPresets() {
+  return api('ai/cover-presets').then((result) => {
+    publishPresets(result.presets);
+    return result.presets;
+  }, () => null);
+}
+
+/** Reactive access to custom saved style combinations + visible starter mixes, synced across dialogs. */
+export function useCoverPresets() {
+  const [state, setState] = useState(presetState);
+  useEffect(() => {
+    presetWatchers.add(setState);
+    if (presetLoaded) {
+      setState(presetState);
+    } else {
+      presetAsking ??= api('ai/cover-presets')
+        .then((result) => { publishPresets(result.presets); return result.presets; }, () => null)
+        .finally(() => { presetAsking = null; });
+    }
+    return () => presetWatchers.delete(setState);
+  }, []);
+  const all = [
+    ...state.items.map((item) => ({ ...item, builtin: false })),
+    ...STYLE_COMBOS.filter((combo) => !state.hidden.includes(combo.key)).map((combo) => ({
+      id: `builtin:${combo.key}`, builtinKey: combo.key, name: t(`ai.combo.${combo.key}`), tags: combo.tags, notes: '', builtin: true,
+    })),
+  ];
+  const save = async (payload) => {
+    const result = await api('ai/cover-presets', { action: 'save', ...payload });
+    publishPresets(result.presets);
+    return result.preset;
+  };
+  const remove = async (id) => {
+    const result = await api('ai/cover-presets', { action: 'delete', id });
+    publishPresets(result.presets);
+  };
+  const restore = async () => {
+    const result = await api('ai/cover-presets', { action: 'restore' });
+    publishPresets(result.presets);
+  };
+  return { items: state.items, hidden: state.hidden, all, save, remove, restore };
+}
 
 export function resetCoverChoices() {
   Object.assign(kept, DEFAULT_CHOICES);
   briefs.clear();
   keptScale = '1';
+  presetState = { items: [], hidden: [] };
+  presetLoaded = false;
+  presetAsking = null;
 }
 
 /** The person's choices for new covers, and change(what) to change some; change(NO_STYLE) empties the tags and notes. */
@@ -129,6 +197,131 @@ export async function inTurns(items, limit, work) {
   return queue;
 }
 
+/** Compact inline editor for naming, tweaking tags/notes, saving or deleting a style combination. */
+export function PresetEditor({ draft, busy = false, error = null, onChange, onSave, onDelete = null, onCancel }) {
+  const canSave = Boolean(draft.name.trim()) && (draft.tags.length > 0 || Boolean(draft.notes.trim()));
+  return html`
+    <div class="preset-editor">
+      <input type="text" class="preset-editor-name" maxlength="60" placeholder=${t('ai.presetNamePlaceholder')}
+        aria-label=${t('ai.presetNamePlaceholder')} value=${draft.name} disabled=${busy}
+        onInput=${(event) => onChange({ ...draft, name: event.currentTarget.value })} />
+      ${draft.tags.length > 0 && html`
+        <div class="cover-active-tags preset-editor-tags">
+          ${draft.tags.map((key) => html`
+            <button type="button" key=${key} class="cover-active-tag" disabled=${busy}
+              aria-label=${t('ai.removeTag', { tag: t(`ai.tag.${key}`) })}
+              onClick=${() => onChange({ ...draft, tags: draft.tags.filter((tag) => tag !== key) })}>
+              <span>${t(`ai.tag.${key}`)}</span><span class="icon icon-close" aria-hidden="true"></span>
+            </button>`)}
+        </div>`}
+      <textarea rows="2" class="preset-editor-notes" maxlength="500" placeholder=${t('ai.presetNotesPlaceholder')}
+        aria-label=${t('ai.presetNotesPlaceholder')} value=${draft.notes} disabled=${busy}
+        onInput=${(event) => onChange({ ...draft, notes: event.currentTarget.value })}></textarea>
+      ${error && html`<p class="set-prompt-error">${errorText(error)}</p>`}
+      <div class="preset-editor-actions">
+        ${onDelete && html`
+          <button type="button" class="link-button preset-editor-delete" disabled=${busy} onClick=${onDelete}>
+            ${t('action.delete')}
+          </button>`}
+        <button type="button" class="button quiet cover-plan-btn" disabled=${busy} onClick=${onCancel}>${t('action.cancel')}</button>
+        <button type="button" class="button cover-plan-btn cover-plan-draw" disabled=${busy || !canSave} onClick=${onSave}>
+          ${busy ? t('status.saving') : t('action.save')}
+        </button>
+      </div>
+    </div>`;
+}
+
+/**
+ * Quiet action inside an expanded CoverPrompt / SetPrompt: asks the AI to
+ * distil a reusable, book-agnostic style combination from that cover, then
+ * opens PresetEditor inline so the reader can rename or tweak before saving.
+ */
+export function SavePresetFromCover({ request, disabled = false }) {
+  const presets = useCoverPresets();
+  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [draft, setDraft] = useState(null);
+  const [savedName, setSavedName] = useState(null);
+  const [error, setError] = useState(null);
+  const requestKey = JSON.stringify(request);
+  useEffect(() => {
+    setDraft(null);
+    setSavedName(null);
+    setError(null);
+  }, [requestKey]);
+
+  async function distill() {
+    setBusy(true);
+    setError(null);
+    setSavedName(null);
+    try {
+      const result = await api('ai/cover-preset-from-cover', { ...request, uiLanguage: language() });
+      setDraft({ name: result.draft.name || '', tags: result.draft.tags || [], notes: result.draft.notes || '' });
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function save() {
+    if (!draft) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const created = await presets.save({ name: draft.name, tags: draft.tags, notes: draft.notes });
+      setDraft(null);
+      setSavedName(created.name);
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return html`
+    <div class=${`cover-preset-from ${draft ? 'editing' : ''}`}>
+      ${!draft && html`
+        <button type="button" class="link-button cover-prompt-full" disabled=${disabled || busy} onClick=${distill}>
+          <span class=${`icon ${savedName ? 'icon-check' : 'icon-auto-awesome'}`} aria-hidden="true"></span>
+          ${busy ? t('ai.creatingCombo') : savedName ? t('ai.presetSavedAs', { name: savedName }) : t('ai.saveAsCombo')}
+        </button>`}
+      ${error && !draft && html`<p class="set-prompt-error">${errorText(error)}</p>`}
+      ${draft && html`
+        <${PresetEditor} draft=${draft} busy=${saving} error=${error} onChange=${setDraft} onSave=${save} onCancel=${() => { setDraft(null); setError(null); }} />`}
+    </div>`;
+}
+
+/** Compact card rendered inside a cover chat bubble when the agent creates & saves a style combination. */
+export function ChatPresetCard({ preset, onApply }) {
+  const [applied, setApplied] = useState(false);
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const apply = () => {
+    onApply(preset);
+    setApplied(true);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setApplied(false), 1800);
+  };
+  return html`
+    <div class="chat-preset-card">
+      <div class="chat-preset-head">
+        <span class="icon icon-palette" aria-hidden="true"></span>
+        <strong>${preset.name}</strong>
+        <span class="chat-preset-badge">${t('ai.presetSaved')}</span>
+      </div>
+      ${preset.tags?.length > 0 && html`
+        <div class="chat-preset-tags">
+          ${preset.tags.map((tag) => html`<span key=${tag} class="chat-preset-tag">${t(`ai.tag.${tag}`)}</span>`)}
+        </div>`}
+      ${preset.notes && html`<p class="chat-preset-notes">${preset.notes}</p>`}
+      <button type="button" class="button quiet cover-plan-btn" onClick=${apply}>
+        <span class=${`icon ${applied ? 'icon-check' : 'icon-palette'}`} aria-hidden="true"></span>
+        ${applied ? t('ai.comboApplied') : t('ai.applyCombo')}
+      </button>
+    </div>`;
+}
+
 /**
  * Where the rows of chips break, so that every row is about as full as the
  * others: the chips then grow a little to fill their rows, and no row is
@@ -158,7 +351,11 @@ function balancedBreaks(widths, room, gap) {
   return breaks;
 }
 
-/** The breaks of a row of chips (style-tag) that fills its rows evenly, again when its width or its chips change. */
+/**
+ * The breaks of a row of chips that fills its rows evenly, again when its
+ * width or its chips change. A row that slides sideways (a phone) has no
+ * rows to balance.
+ */
 function useBalancedRows(row, key) {
   const [breaks, setBreaks] = useState(() => new Set());
   useLayoutEffect(() => {
@@ -166,16 +363,16 @@ function useBalancedRows(row, key) {
     if (!element || typeof ResizeObserver === 'undefined') return undefined;
     let width = -1;
     const measure = () => {
-      // A phone slides the chips sideways in a band: no rows to balance there.
-      if (getComputedStyle(element).display !== 'flex') {
+      const style = getComputedStyle(element);
+      if (style.display !== 'flex' || style.flexWrap === 'nowrap') {
         setBreaks((current) => (current.size ? new Set() : current));
         return;
       }
       element.classList.add('measuring');
-      const chips = [...element.querySelectorAll('.style-tag')];
+      const chips = [...element.children].filter((child) => !child.classList.contains('style-break'));
       const widths = chips.map((chip) => chip.getBoundingClientRect().width);
       element.classList.remove('measuring');
-      const gap = parseFloat(getComputedStyle(element).columnGap) || 0;
+      const gap = parseFloat(style.columnGap) || 0;
       const next = balancedBreaks(widths, element.clientWidth, gap);
       setBreaks((current) => (current.size === next.size && [...next].every((index) => current.has(index)) ? current : next));
     };
@@ -196,30 +393,177 @@ function useBalancedRows(row, key) {
   return breaks;
 }
 
+/** Chips (each with its key) in rows that fill evenly: no row ends in a gap. */
+function ChipRows({ className, chips, watch, ...attributes }) {
+  const row = useRef(null);
+  const breaks = useBalancedRows(row, watch);
+  return html`
+    <div class=${className} ref=${row} ...${attributes}>
+      ${chips.map((chip, index) => html`
+        ${breaks.has(index) && html`<span key=${`break-${chip.key}`} class="style-break" aria-hidden="true"></span>`}
+        ${chip}`)}
+    </div>`;
+}
+
 /**
- * The style tags to mix, in rows that fill evenly (a band that slides on a
- * phone). Each says what it is in its tooltip, and on a phone under the
- * band; one chosen only changes colour, so nothing moves. Under them, the
- * covers of the library to keep the look of (children).
+ * The style tags to mix, organized into four calm groups with editable saved
+ * combinations and curated starter mixes at the top. Each tag explains what it
+ * brings in its tooltip, and on a touch device under the drawer; one chosen only
+ * changes colour, so nothing moves. Under them, the covers of the library to
+ * keep the look of (children).
  */
 function StyleTags({ id, choices, onChange, disabled, children }) {
+  const presets = useCoverPresets();
   const [lastTag, setLastTag] = useState(null);
-  const tagRow = useRef(null);
-  const breaks = useBalancedRows(tagRow, 'tags');
+  const [editing, setEditing] = useState(false);
+  const [editor, setEditor] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  const sameTags = (a, b) => a.length === b.length && a.every((tag) => b.includes(tag));
+  const isPresetActive = (preset) => sameTags(choices.tags, preset.tags)
+    && (!preset.notes || choices.notes.trim() === preset.notes.trim());
+
+  // While a combination is being edited, the tags change only in it: the ones chosen for the covers stay as they were.
   const toggle = (key) => {
+    if (editor) {
+      setEditor((current) => (current
+        ? { ...current, tags: current.tags.includes(key) ? current.tags.filter((tag) => tag !== key) : [...current.tags, key] }
+        : current));
+      return;
+    }
     setLastTag(key);
     onChange({ tags: choices.tags.includes(key) ? choices.tags.filter((tag) => tag !== key) : [...choices.tags, key] });
   };
+
+  const openEditorFor = (preset) => {
+    setError(null);
+    setEditor({
+      id: preset.builtin ? '' : preset.id,
+      replacesBuiltin: preset.builtin ? preset.builtinKey : '',
+      deleteId: preset.id,
+      name: preset.name,
+      tags: [...preset.tags],
+      notes: preset.notes || '',
+    });
+  };
+
+  const openNewEditor = () => {
+    setError(null);
+    setEditor({
+      id: '',
+      replacesBuiltin: '',
+      deleteId: '',
+      name: '',
+      tags: [...choices.tags],
+      notes: choices.notes.trim(),
+    });
+  };
+
+  const pickPreset = (preset) => {
+    if (editing) {
+      openEditorFor(preset);
+      return;
+    }
+    if (isPresetActive(preset)) {
+      onChange({ tags: [], ...(preset.notes ? { notes: '' } : {}) });
+      return;
+    }
+    setLastTag(preset.tags[preset.tags.length - 1] || null);
+    onChange({ tags: [...preset.tags], ...(preset.notes ? { notes: preset.notes } : {}) });
+  };
+
+  async function saveEditor() {
+    if (!editor) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await presets.save({
+        id: editor.id || undefined,
+        replacesBuiltin: editor.replacesBuiltin || undefined,
+        name: editor.name,
+        tags: editor.tags,
+        notes: editor.notes,
+      });
+      setEditor(null);
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteEditor() {
+    if (!editor?.deleteId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await presets.remove(editor.deleteId);
+      setEditor(null);
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const canSaveCurrent = !editor && (choices.tags.length > 0 || Boolean(choices.notes.trim()))
+    && !presets.all.some((preset) => isPresetActive(preset) && (preset.notes || '').trim() === choices.notes.trim());
   const captionKey = lastTag && choices.tags.includes(lastTag) ? lastTag : choices.tags[choices.tags.length - 1] || null;
   return html`
     <div id=${id} class="cover-style-tags">
-      <div class="style-tags" role="group" aria-label=${t('ai.styleHeading')} ref=${tagRow}>
-        ${TAGS.map((key, index) => html`
-          ${breaks.has(index) && html`<span key=${`break-${key}`} class="style-break" aria-hidden="true"></span>`}
-          <button type="button" key=${key} class="style-tag" aria-pressed=${choices.tags.includes(key)} disabled=${disabled}
-            data-tip=${t(`ai.tagHint.${key}`)} data-tip-title=${t(`ai.tag.${key}`)} onClick=${() => toggle(key)}>
-            ${t(`ai.tag.${key}`)}
-          </button>`)}
+      <div class="style-combos-row">
+        <span class="style-combos-label">${t('ai.combosLabel')}</span>
+        <${ChipRows} className="style-combos" role="group" aria-label=${t('ai.combosLabel')}
+          watch=${`${presets.all.map((preset) => `${preset.id}:${preset.name}`).join('|')}:${editing}`}
+          chips=${presets.all.map((preset) => {
+            const active = editing ? editor?.deleteId === preset.id : isPresetActive(preset);
+            const tipParts = [preset.tags.map((tag) => t(`ai.tag.${tag}`)).join(' + '), preset.notes].filter(Boolean);
+            return html`
+              <button type="button" key=${preset.id}
+                class=${`style-combo ${preset.builtin ? '' : 'custom'} ${editing ? 'editing' : ''}`}
+                aria-pressed=${active} disabled=${disabled || busy}
+                data-tip=${editing ? t('ai.editComboTip') : tipParts.join(' · ')} data-tip-title=${preset.name}
+                onClick=${() => pickPreset(preset)}>
+                <span>${preset.name}</span>
+                ${editing && html`<span class="icon icon-edit" aria-hidden="true"></span>`}
+              </button>`;
+          })} />
+        <div class="style-combos-actions">
+          ${canSaveCurrent && html`
+            <button type="button" class="link-button style-combo-action" disabled=${disabled || busy} onClick=${openNewEditor}>
+              + ${t('ai.saveCombo')}
+            </button>`}
+          ${editing && presets.hidden.length > 0 && html`
+            <button type="button" class="link-button style-combo-action" disabled=${disabled || busy} onClick=${() => presets.restore()}>
+              ${t('ai.restoreCombos')}
+            </button>`}
+          <button type="button" class="link-button style-combo-action" disabled=${disabled || busy}
+            onClick=${() => { setEditing(!editing); setEditor(null); setError(null); }}>
+            ${editing ? t('action.done') : t('ai.editCombos')}
+          </button>
+          ${!editing && choices.tags.length > 0 && html`
+            <button type="button" class="link-button style-clear" disabled=${disabled || busy} onClick=${() => onChange({ tags: [] })}>
+              ${t('ai.clearTags')}
+            </button>`}
+        </div>
+      </div>
+      ${editor && html`
+        <${PresetEditor} draft=${editor} busy=${busy} error=${error}
+          onChange=${setEditor}
+          onSave=${saveEditor} onDelete=${editor.deleteId ? deleteEditor : null}
+          onCancel=${() => { setEditor(null); setError(null); }} />`}
+      <div class="style-groups">
+        ${TAG_GROUPS.map((group) => html`
+          <div key=${group.key} class="style-group">
+            <span class="style-group-label" id=${`${id}-group-${group.key}`}>${t(`ai.tagGroup.${group.key}`)}</span>
+            <${ChipRows} className="style-tags" role="group" aria-labelledby=${`${id}-group-${group.key}`} watch=${group.key}
+              chips=${group.tags.map((key) => html`
+                <button type="button" key=${key} class="style-tag" aria-pressed=${(editor ? editor.tags : choices.tags).includes(key)} disabled=${disabled || busy}
+                  data-tip=${t(`ai.tagHint.${key}`)} data-tip-title=${t(`ai.tag.${key}`)} onClick=${() => toggle(key)}>
+                  ${t(`ai.tag.${key}`)}
+                </button>`)} />
+          </div>`)}
       </div>
       ${captionKey && html`
         <p class="style-tag-caption"><strong>${t(`ai.tag.${captionKey}`)}:</strong> ${t(`ai.tagHint.${captionKey}`)}</p>`}
@@ -231,8 +575,9 @@ function StyleTags({ id, choices, onChange, disabled, children }) {
  * What new covers are asked with, on one line as high as a button: the
  * style (its tags and the library's covers to keep the look of open under
  * the line, and the button says how many are chosen), and the person's own
- * words with images to go with them, pasted, dropped or added. The buttons
- * that draw are at the foot, beside Use cover.
+ * words with images to go with them, pasted, dropped or added. When the
+ * drawer is closed with tags selected, a compact row of removable pills
+ * shows the active mix. The buttons that draw are at the foot, beside Use cover.
  */
 export function CoverAsk({ id, choices, onChange, disabled, pasted, placeholder, references = null }) {
   const [open, setOpen] = useState(false);
@@ -252,14 +597,121 @@ export function CoverAsk({ id, choices, onChange, disabled, pasted, placeholder,
       <div class="cover-ask-field notes-box" ...${pasteHandlers(pasted, disabled)}>
         <input type="text" id=${`${id}-notes`} maxlength="1000" aria-label=${t('ai.notesLabel')} placeholder=${placeholder} autocomplete="off"
           value=${choices.notes} disabled=${disabled} onInput=${(event) => onChange({ notes: event.currentTarget.value })} />
+        <${PlanBeforeButton} checked=${Boolean(choices.planOnly)} disabled=${disabled} onChange=${(planOnly) => onChange({ planOnly })} />
         <${AddImageButton} pasted=${pasted} disabled=${disabled} />
       </div>
     </div>
+    ${!open && choices.tags.length > 0 && html`
+      <div class="cover-active-tags" aria-label=${t('ai.styleHeading')}>
+        ${choices.tags.map((key) => html`
+          <button type="button" key=${key} class="cover-active-tag" disabled=${disabled}
+            aria-label=${t('ai.removeTag', { tag: t(`ai.tag.${key}`) })} data-tip=${t(`ai.tagHint.${key}`)} data-tip-title=${t(`ai.tag.${key}`)}
+            onClick=${() => onChange({ tags: choices.tags.filter((tag) => tag !== key) })}>
+            <span>${t(`ai.tag.${key}`)}</span><span class="icon icon-close" aria-hidden="true"></span>
+          </button>`)}
+        ${choices.tags.length > 1 && html`
+          <button type="button" class="link-button cover-active-clear" disabled=${disabled} onClick=${() => onChange({ tags: [] })}>
+            ${t('ai.clearTags')}
+          </button>`}
+      </div>`}
     <${PastedImages} images=${pasted.images} onRemove=${pasted.remove} disabled=${disabled} />
     ${open && html`
       <${StyleTags} id=${`${id}-tags`} choices=${choices} onChange=${onChange} disabled=${disabled}>
         ${references && html`<${SeriesReferences} references=${references} disabled=${disabled} />`}
       <//>`}
+    </div>`;
+}
+
+/** Extracts up to 5 unique #RRGGBB hex colours from a palette description. */
+export function hexColors(text) {
+  const matches = String(text || '').match(/#[0-9a-fA-F]{6}\b/g) || [];
+  const unique = [];
+  for (const hex of matches) {
+    const norm = hex.toLowerCase();
+    if (!unique.includes(norm)) unique.push(norm);
+    if (unique.length >= 5) break;
+  }
+  return unique;
+}
+
+/** Tiny circular colour swatches extracted from a palette description. */
+export function PaletteSwatches({ text, compact = false }) {
+  const colors = hexColors(text);
+  if (!colors.length) return null;
+  return html`
+    <span class=${`palette-swatches ${compact ? 'compact' : ''}`} aria-hidden="true">
+      ${colors.map((hex) => html`<span key=${hex} class="palette-swatch" style=${{ backgroundColor: hex }} data-tip=${hex.toUpperCase()}></span>`)}
+    </span>`;
+}
+
+/** The eye in the request: review the art director's ideas before any image is drawn. On, only its colour changes. */
+function PlanBeforeButton({ checked, disabled, onChange }) {
+  return html`
+    <button type="button" class=${`icon-button cover-ask-plan ${checked ? 'on' : ''}`} aria-pressed=${checked} aria-label=${t('ai.planOnly')}
+      data-tip=${t('ai.planOnlyHint')} data-tip-title=${t('ai.planOnly')} disabled=${disabled} onClick=${() => onChange(!checked)}>
+      <span class="icon icon-visibility" aria-hidden="true"></span>
+    </button>`;
+}
+
+// What drew each cover, once asked for: kept while the page is open, by the cover drawn.
+const promptsSent = new Map();
+
+/** Copies a text, and says so for a moment. */
+export function CopyButton({ text }) {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // Copying needs a secure page; the text can still be selected.
+    }
+  };
+  const label = copied ? t('aiBatch.promptCopied') : t('action.copy');
+  return html`
+    <button type="button" class="set-prompt-copy" aria-label=${label} title=${label} onClick=${copy}>
+      <span class=${`icon ${copied ? 'icon-check' : 'icon-copy'}`} aria-hidden="true"></span>
+    </button>`;
+}
+
+/** The prompt the image model got for one cover, word for word, and the images that went with it. */
+export function SentPrompt({ request, cacheKey }) {
+  const [sent, setSent] = useState(() => promptsSent.get(cacheKey) || null);
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    const cached = promptsSent.get(cacheKey) || null;
+    setSent(cached);
+    setError(null);
+    if (cached) return undefined;
+    let alive = true;
+    api('ai/conversations/prompt', request).then((result) => {
+      promptsSent.set(cacheKey, result.sent);
+      if (alive) setSent(result.sent);
+    }, (failure) => {
+      if (alive) setError(failure);
+    });
+    return () => { alive = false; };
+  }, [cacheKey]);
+  if (error) return html`<p class="set-prompt-error">${errorText(error)}</p>`;
+  if (!sent) return html`<div class="set-prompt-text loading" aria-busy="true"></div>`;
+  const images = [
+    sent.current && t('aiBatch.sentCurrent'),
+    sent.model && t('aiBatch.sentModel'),
+    sent.references && t('aiBatch.sentReferences', { count: sent.references }),
+    sent.pasted && t('aiBatch.sentPasted', { count: sent.pasted }),
+  ].filter(Boolean);
+  return html`
+    <div class="set-prompt-text">
+      <${CopyButton} text=${sent.text} />
+      ${images.length > 0 && html`
+        <div class="set-prompt-images">
+          ${images.map((label) => html`<span key=${label}><span class="icon icon-image" aria-hidden="true"></span>${label}</span>`)}
+        </div>`}
+      <pre>${sent.text}</pre>
     </div>`;
 }
 
@@ -753,6 +1205,134 @@ export function FindCoversDialog({ bookId, draft, onUsed, onClose }) {
 }
 
 /**
+ * Planned cover concepts waiting for approval before any image is drawn.
+ * Hidden when empty so the resting dialog stays calm and uncluttered.
+ */
+function PlannedCovers({ options, busy, onDraw, onDrawAll, onReplan, onDiscard }) {
+  if (!options.length) return null;
+  const ready = options.filter((option) => option.state === 'planned');
+  return html`
+    <section class="cover-plan-panel" aria-label=${t('ai.plannedHeading')}>
+      <div class="cover-plan-head">
+        <span class="cover-plan-title">${t('ai.plannedHeading')}</span>
+        ${ready.length > 1 && html`
+          <button type="button" class="button cover-plan-btn cover-plan-draw" disabled=${busy} onClick=${onDrawAll}>
+            <span class="icon icon-auto-awesome" aria-hidden="true"></span>${t('ai.drawAll', { count: ready.length })}
+          </button>`}
+      </div>
+      <div class=${`cover-plan-grid ${options.length === 1 ? 'single' : ''}`}>
+        ${options.map((option) => {
+          const theme = option.theme;
+          const canEdit = option.state === 'planned' || option.state === 'failed';
+          return html`
+            <article key=${option.key} class="cover-plan-card">
+              <div class="cover-plan-card-head">
+                <strong>${t('ai.versionNumber', { number: option.number })}${theme?.name ? ` · ${theme.name}` : ''}</strong>
+                <${PaletteSwatches} text=${theme?.palette} compact />
+              </div>
+              ${option.state === 'pending' && html`<p class="cover-plan-idea muted">${t('ai.choosingThemes')}</p>`}
+              ${option.state === 'failed' && html`<p class="cover-plan-idea muted">${t('aiBatch.failed')}</p>`}
+              ${theme && html`
+                ${theme.idea && html`<p class="cover-plan-idea">${theme.idea}</p>`}
+                ${(theme.scene || theme.composition) && html`<p class="cover-plan-scene">${theme.scene || theme.composition}</p>`}`}
+              <div class="cover-plan-actions">
+                ${canEdit && html`
+                  <button type="button" class="button quiet cover-plan-btn" disabled=${busy} onClick=${() => onReplan(option.key)}>
+                    <span class="icon icon-restore" aria-hidden="true"></span>${t('ai.replan')}
+                  </button>
+                  <button type="button" class="button quiet cover-plan-btn" disabled=${busy} onClick=${() => onDiscard(option.key)}>
+                    ${t('ai.discard')}
+                  </button>`}
+                ${option.state === 'planned' && html`
+                  <button type="button" class="button cover-plan-btn cover-plan-draw" disabled=${busy} onClick=${() => onDraw(option.key)}>
+                    <span class="icon icon-auto-awesome" aria-hidden="true"></span>${t('ai.drawOne')}
+                  </button>`}
+              </div>
+            </article>`;
+        })}
+      </div>
+    </section>`;
+}
+
+/**
+ * Art direction and prompt of the selected AI cover, closed until opened
+ * (matching SetPrompt's quiet disclosure row). Shows style tags, notes,
+ * structured blueprint fields, and lazily loads the verbatim image prompt.
+ */
+function CoverPrompt({ option, conversationId }) {
+  const [open, setOpen] = useState(false);
+  const [showSent, setShowSent] = useState(false);
+  useEffect(() => { setShowSent(false); }, [option?.key]);
+  if (!option || option.state !== 'done' || !option.candidate) return null;
+  const style = option.style || {};
+  const tags = (style.tags || []).map((key) => t(`ai.tag.${key}`));
+  const asked = option.changes?.change || '';
+  const images = style.images ? style.images.length : 0;
+  const theme = option.theme || null;
+  const blueprint = [
+    ['idea', theme?.idea ? (theme.name ? `${theme.name} — ${theme.idea}` : theme.idea) : ''],
+    ['palette', theme?.palette || ''],
+    ['composition', theme?.composition || ''],
+    ['typography', theme?.typography || ''],
+    ['technique', theme?.technique || ''],
+    ['scene', theme?.scene || ''],
+  ].filter(([, value]) => Boolean(value));
+  // Two columns on a computer, the scene across both; one left alone in its row takes the row too, so none ends in a gap.
+  const paired = blueprint.filter(([field]) => field !== 'scene');
+  const wide = new Set(['scene', ...(paired.length % 2 ? [paired[paired.length - 1][0]] : [])]);
+  const summary = [
+    t('ai.versionNumber', { number: option.number }),
+    optionNote(option),
+    ...tags.slice(0, 2),
+  ].filter(Boolean).join(' · ');
+  const id = `cover-prompt-${option.key}`;
+  const hasSent = Boolean(option.sent && conversationId);
+  return html`
+    <div class="set-prompt cover-prompt">
+      <button type="button" class="set-prompt-toggle" aria-expanded=${open} aria-controls=${id} onClick=${() => setOpen(!open)}>
+        <span class="icon icon-short-text" aria-hidden="true"></span>
+        <span class="set-prompt-title">${t('ai.promptHeading')}</span>
+        ${!open && html`<span class="set-prompt-summary">${summary}</span>`}
+        ${!open && html`<${PaletteSwatches} text=${theme?.palette} compact />`}
+        <span class=${`icon ${open ? 'icon-expand-less' : 'icon-expand-more'}`} aria-hidden="true"></span>
+      </button>
+      ${open && html`
+        <div id=${id} class="set-prompt-body">
+          ${(tags.length > 0 || images > 0 || style.ratio) && html`
+            <div class="set-prompt-tags">
+              ${tags.map((tag) => html`<span key=${tag} class="set-prompt-tag">${tag}</span>`)}
+              ${style.ratio && html`<span class="set-prompt-tag">${style.ratio}</span>`}
+              ${images > 0 && html`<span class="set-prompt-tag"><span class="icon icon-image" aria-hidden="true"></span>${t('ai.withImages', { count: images })}</span>`}
+            </div>`}
+          ${style.notes && html`<blockquote class="set-prompt-notes">${style.notes}</blockquote>`}
+          ${asked && asked !== style.notes && html`<blockquote class="set-prompt-notes">${asked}</blockquote>`}
+          ${blueprint.length > 0 && html`
+            <dl class="cover-blueprint">
+              ${blueprint.map(([field, value]) => html`
+                <div key=${field} class=${wide.has(field) ? 'wide' : ''}>
+                  <dt>${t(`ai.blueprint.${field}`)}</dt>
+                  <dd>
+                    ${field === 'palette' && html`<${PaletteSwatches} text=${value} />`}
+                    <span>${value}</span>
+                  </dd>
+                </div>`)}
+            </dl>`}
+          <div class="cover-prompt-actions">
+            ${hasSent && html`
+              <button type="button" class="link-button cover-prompt-full" aria-expanded=${showSent} onClick=${() => setShowSent(!showSent)}>
+                ${showSent ? t('ai.hideFullPrompt') : t('ai.showFullPrompt')}
+                <span class=${`icon ${showSent ? 'icon-expand-less' : 'icon-expand-more'}`} aria-hidden="true"></span>
+              </button>`}
+            ${conversationId && html`
+              <${SavePresetFromCover} request=${{ id: conversationId, option: option.key }} />`}
+          </div>
+          ${hasSent && showSent && html`
+            <${SentPrompt} request=${{ id: conversationId, option: option.key }} cacheKey=${`${conversationId}:${option.key}:${option.candidate.id}`} />`}
+        </div>`}
+    </div>`;
+}
+
+/**
  * New covers for one book, drawn by the AI with the conversation beside
  * them; from the row of covers, the cover as it is can also be improved,
  * and covers already published can be found on the web (each in a dialog
@@ -787,8 +1367,10 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
   useEffect(() => () => { alive.current = false; }, []);
   // The covers and the conversation are kept on the server, which draws and answers while the dialog is closed.
   const own = useConversation('covers', [bookId], { id: conversationId, off: Boolean(embed) });
-  const { view, act, restart, loading } = embed ? embed.conversation : own;
+  const { conversation: kept, view, act, restart, loading } = embed ? embed.conversation : own;
   const options = view ? view.options : [];
+  const plannedOptions = options.filter((option) => option.planOnly);
+  const stripOptions = options.filter((option) => !option.planOnly);
   const chat = view ? view.chat : null;
   const drawing = view ? view.drawing : [];
   // The version used as the book's cover from this conversation, kept with it.
@@ -893,18 +1475,55 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
    * conversation shows them too. On the server the AI researches the book,
    * chooses a theme for each version, then they are drawn; with current,
    * each is the book's own cover drawn again in the style asked for, with
-   * nothing researched.
+   * nothing researched; with planOnly, pauses after choosing themes for review.
    */
   async function generate(asked = {}) {
+    const planOnly = asked.current ? false : (asked.planOnly ?? choices.planOnly);
     await sendOnce(async () => {
       setError(null);
-      // Asked for while the AI works, they wait in line, and the cover chosen stays chosen.
-      if (!aiBusy) choose('generate', null);
+      // Asked for while the AI works, or planning only: the cover chosen stays chosen.
+      if (!aiBusy && !planOnly) choose('generate', null);
       try {
         await act('generate', {
           metadata: draft, versions: choices.versions, ...styleOf(choices, pasted), picked: references.chosen,
-          follow: follow && !references.chosen.length, ...asked,
+          follow: follow && !references.chosen.length, ...asked, planOnly: planOnly || undefined,
         });
+      } catch (failure) {
+        if (alive.current) setError(failure);
+      }
+    });
+  }
+
+  /** Approves one or all planned concepts and draws them now. */
+  async function drawPlanned(key = null) {
+    await sendOnce(async () => {
+      setError(null);
+      try {
+        await act('draw-planned', key ? { key } : {});
+      } catch (failure) {
+        if (alive.current) setError(failure);
+      }
+    });
+  }
+
+  /** Replaces a planned concept with a fresh direction before drawing. */
+  async function replanPlanned(key) {
+    await sendOnce(async () => {
+      setError(null);
+      try {
+        await act('replan', { key });
+      } catch (failure) {
+        if (alive.current) setError(failure);
+      }
+    });
+  }
+
+  /** Discards a planned concept cleanly without cluttering the conversation. */
+  async function discardPlanned(key) {
+    await sendOnce(async () => {
+      setError(null);
+      try {
+        await act('discard-planned', { key });
       } catch (failure) {
         if (alive.current) setError(failure);
       }
@@ -926,7 +1545,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
     if (!chat) {
       setMessage('');
       change({ notes: text });
-      await generate({ notes: text });
+      await generate({ notes: text, planOnly: false });
       return;
     }
     const images = chatPasted.take();
@@ -974,17 +1593,30 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
 
   // What the conversation's stop button stops: the research, the drawing and the answers of this dialog's covers.
   const stoppable = ['brief', 'themes', 'generate', 'chat'].includes(aiBusy);
-  const historyOf = new Map(options.filter((option) => option.candidate).map((option) => [option.candidate.id, option.candidate.history]));
+  const historyOf = new Map(stripOptions.filter((option) => option.candidate).map((option) => [option.candidate.id, option.candidate.history]));
+  const selectedOption = stripOptions.find((option) => option.state === 'done' && option.candidate && option.candidate.id === selected.generate) || null;
   // The screen shows its own error and the conversation's (Find shows its own in its dialog).
   const shownError = error || (view ? asError(view.error) : null);
   // The version chosen is the book's cover from this conversation already: nothing to use.
   const usedAlready = Boolean(appliedId) && selected.generate === appliedId && busy !== 'use';
-  const ready = options.filter((option) => drawing.includes(option.key) && ['done', 'failed'].includes(option.state)).length;
+  const ready = stripOptions.filter((option) => drawing.includes(option.key) && ['done', 'failed'].includes(option.state)).length;
   // Every cover of the list in sight, to see large and go through.
-  const zoomItems = options.filter((option) => option.candidate).map((option) => ({
+  const zoomItems = stripOptions.filter((option) => option.candidate).map((option) => ({
     id: option.candidate.id, src: candidateUrl(bookId, option.candidate), label: t('ai.versionNumber', { number: option.number }), note: optionNote(option),
   }));
   const openZoom = (id) => setZoom({ start: Math.max(0, zoomItems.findIndex((item) => item.id === id)) });
+
+  // Refresh saved combinations whenever the cover chat agent saves a new preset.
+  const presetKeys = (chat ? chat.log : []).filter((entry) => entry.kind === 'assistant' && entry.preset).map((entry) => entry.key).join(',');
+  const seenPresets = useRef(null);
+  useEffect(() => {
+    if (seenPresets.current !== null && presetKeys && presetKeys !== seenPresets.current) {
+      refreshCoverPresets();
+    }
+    seenPresets.current = presetKeys;
+  }, [presetKeys]);
+
+  const applyPreset = (preset) => change({ tags: [...(preset.tags || [])], ...(preset.notes ? { notes: preset.notes } : {}) });
 
   // The conversation is beside the covers on a computer, and a tab on a phone once there is one.
   const withChat = !embed && (beside || chat !== null);
@@ -994,7 +1626,13 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
     if (entry.kind === 'user') {
       messages.push({ who: 'me', key: entry.key, at: entry.at, content: myMessage(entry) });
     } else if (entry.kind === 'assistant') {
-      messages.push({ who: 'ai', key: entry.key, at: entry.at, content: [html`<p>${entry.text}</p>`] });
+      messages.push({
+        who: 'ai', key: entry.key, at: entry.at,
+        content: [
+          entry.text && html`<p>${entry.text}</p>`,
+          entry.preset && html`<${ChatPresetCard} preset=${entry.preset} onApply=${applyPreset} />`,
+        ].filter(Boolean),
+      });
     } else {
       const round = entry.keys.map((key) => byKey.get(key)).filter(Boolean);
       const done = round.filter((option) => option.state === 'done').length;
@@ -1019,7 +1657,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
   }
   // A cover of the conversation opens large among the new ones.
   function openZoomOf(id) {
-    const items = options.filter((option) => option.candidate);
+    const items = stripOptions.filter((option) => option.candidate);
     setZoom({ start: Math.max(0, items.findIndex((option) => option.candidate.id === id)) });
   }
   // A conversation with something in it can be started over, once the AI and this dialog are done.
@@ -1043,7 +1681,9 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
     embed.hub.notify();
   });
 
-  const askLabel = options.length ? t('ai.regenerate') : t('ai.generateVersions', { count: choices.versions });
+  const askLabel = choices.planOnly
+    ? t('ai.planVersions', { count: choices.versions })
+    : stripOptions.length ? t('ai.regenerate') : t('ai.generateVersions', { count: choices.versions });
   const useButton = usedAlready
     ? html`
       <button type="button" class="button primary" disabled>
@@ -1069,15 +1709,20 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
       <${CoverAsk} id=${`${bookId}-cover`} choices=${choices} onChange=${change} disabled=${held} pasted=${pasted}
         placeholder=${t('ai.requestPlaceholder')} references=${references} />
       ${reference && !references.chosen.length && html`
-        <label class="check-row cover-follow">
-          <input type="checkbox" checked=${follow} disabled=${held} onChange=${(event) => setFollow(event.currentTarget.checked)} />
-          <span>${t('ai.followReference', { title: reference.title })}</span>
-        </label>`}
+        <div class="cover-toggles">
+          <label class="check-row cover-follow">
+            <input type="checkbox" checked=${follow} disabled=${held} onChange=${(event) => setFollow(event.currentTarget.checked)} />
+            <span>${t('ai.followReference', { title: reference.title })}</span>
+          </label>
+        </div>`}
 
       ${aiBusy === 'brief' && html`<${AiWorking} label=${t('ai.researching')} />`}
       ${aiBusy === 'themes' && html`<${AiWorking} label=${t('ai.choosingThemes')} />`}
       ${aiBusy === 'generate' && html`<${AiWorking} label=${t('aiBatch.progressSeries', { done: ready, total: drawing.length })} />`}
       ${shownError && html`<${AiError} error=${shownError} />`}
+
+      <${PlannedCovers} options=${plannedOptions} busy=${held || sending}
+        onDraw=${drawPlanned} onDrawAll=${() => drawPlanned()} onReplan=${replanPlanned} onDiscard=${discardPlanned} />
 
       <div class="cover-strip-box"><div class="cover-strip">
         ${current}
@@ -1085,12 +1730,14 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
           <${CoverOption} key=${cover.id} bookId=${bookId} label=${t('covers.short.uploaded')}
             candidate=${{ id: `own:${cover.id}`, history: cover.id, width: cover.width, height: cover.height }}
             selected=${selected.generate === `own:${cover.id}`} onSelect=${() => choose('generate', `own:${cover.id}`)} />`)}
-        ${options.map((option) => html`
+        ${stripOptions.map((option) => html`
           <${CoverOption} key=${option.key} bookId=${bookId} label=${t('ai.versionNumber', { number: option.number })} note=${optionNote(option)}
             waiting=${['pending', 'running'].includes(option.state) ? waitingStyle(option.style) : null} candidate=${option.candidate} shape=${shapeOf(option.style?.ratio)} selected=${Boolean(option.candidate) && selected.generate === option.candidate.id}
             applied=${Boolean(option.candidate) && option.candidate.id === appliedId}
             onSelect=${() => choose('generate', option.candidate.id)} onZoom=${option.candidate && (() => openZoom(option.candidate.id))} />`)}
       </div></div>
+
+      <${CoverPrompt} option=${selectedOption} conversationId=${kept?.id} />
 
       <div class="actions covers-foot">
         <button type="button" class="button quiet lookup-start" aria-label=${t('ai.findTitle')} disabled=${held} onClick=${() => openPanel('find')}>

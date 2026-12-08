@@ -7,6 +7,12 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 ### Added
 
 - **Several covers can be chosen and deleted at once** in All covers and in a book's cover history, as books are chosen in the library: the round marker on a cover under the mouse, a click with Ctrl, Cmd or Shift, or a finger resting on one starts the choosing; Shift chooses a range, Ctrl+A (⌘A) every cover shown and Esc stops. The covers the books use can't be chosen, and Select all leaves them out. On a computer the cover clicked shows beside the list while choosing, to see it larger.
+- **Review AI cover ideas before drawing.** Turning on *Review concepts before drawing* under the request bar lets the art director plan themes, palettes and scenes first—for a single book or a whole series—without calling the image model yet. Each planned concept can be approved and drawn from its exact blueprint, swapped for a fresh idea that avoids repeating the rejected one, or discarded cleanly.
+- **Art direction and prompt inspector for single-book covers.** Selecting a drawn AI cover reveals a collapsed *Art direction & prompt* row under the cover strip with colour palette swatches, the style tags and notes used, the structured art-director blueprint (concept, palette, composition, typography, technique and scene) and the full verbatim prompt sent to the image model, with one-click copy. Series prompt rows also show each cover's palette swatches.
+
+### Changed
+
+- **AI cover style tags are organized into four groups with editable combinations and removable active pills.** Opening Style now groups all 48 tags into *Editorial & Era*, *Movements & Form*, *Technique & Medium* and *Atmosphere & Colour*, with editable style combinations at the top: save your own mix of tags and reusable style notes, customize or hide the five starter mixes (and restore them anytime), extract a book-agnostic style combination with AI from any drawn cover inside its expanded art-direction panel, or ask the cover chat agent to save a style you liked directly into your account. When the drawer is closed with tags selected, a quiet row of removable pills appears under the request bar so the active mix stays visible and easy to adjust.
 
 ## [1.2.1] - 2026-12-08
 

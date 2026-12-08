@@ -207,6 +207,27 @@ final class EditWork extends Work
         return count($state['bookIds']) > 1 && $state['covers'] !== null ? (new SeriesWork())->promptOf($state['covers'], $set, $book) : null;
     }
 
+    /** What drew one cover version of a single book (CoversWork::promptOf). */
+    public function promptOfOption(array $state, string $option): ?array
+    {
+        return count($state['bookIds']) === 1 && $state['covers'] !== null ? (new CoversWork())->promptOf($state['covers'], $option) : null;
+    }
+
+    /** Art-direction source of one drawn cover/set in an Edit conversation, for distilling a reusable preset. */
+    public function presetSourceOf(array $state, ?string $option, ?string $set, ?string $book): ?array
+    {
+        if ($state['covers'] === null) {
+            return null;
+        }
+        if (count($state['bookIds']) === 1 && is_string($option) && $option !== '') {
+            return (new CoversWork())->presetSourceOf($state['covers'], $option);
+        }
+        if (count($state['bookIds']) > 1 && is_string($set) && $set !== '') {
+            return (new SeriesWork())->presetSourceOf($state['covers'], $set, $book);
+        }
+        return null;
+    }
+
     protected function applied(array $state, array $item, ?array $result, ?array $failure): array
     {
         // Every item is a part's, and finished there.

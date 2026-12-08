@@ -13,15 +13,20 @@ use Foliore\Ai\BookChat;
 use Foliore\Ai\Candidates;
 use Foliore\Ai\Claude;
 use Foliore\Ai\ClaudeModels;
+use Foliore\Ai\Conversations;
 use Foliore\Ai\CoverBriefs;
 use Foliore\Ai\CoverDesign;
 use Foliore\Ai\CoverDownload;
+use Foliore\Ai\CoverPresets;
 use Foliore\Ai\CoverPrompts;
 use Foliore\Ai\ImageSizes;
 use Foliore\Ai\LibraryCatalog;
 use Foliore\Ai\MetadataStandard;
 use Foliore\Ai\OpenAi;
 use Foliore\Ai\VoiceSamples;
+use Foliore\Ai\Work\CoversWork;
+use Foliore\Ai\Work\EditWork;
+use Foliore\Ai\Work\SeriesWork;
 use Foliore\App;
 use Foliore\Http\HttpError;
 use Foliore\Http\Request;
@@ -854,7 +859,92 @@ final class AiController
             is_string($data['notes'] ?? null) ? mb_substr($data['notes'], 0, CoverDesign::MAX_NOTES) : null,
             $plan === null ? [] : CoverDesign::planLines($plan, $bookId), $chosen, $this->uiLanguage($data), ($data['current'] ?? false) === true);
         $service = $this->service($key);
-        return (['answer' => $this->call(static fn (): array => $service->coverChat($context, $log, $versions, $pasted))]);
+        $answer = $this->call(static fn (): array => $service->coverChat($context, $log, $versions, $pasted));
+        return ['answer' => $this->saveAgentPreset($answer)];
+    }
+
+    /** Lists the account's saved cover style combinations and hidden built-in starter keys. */
+    public function coverPresets(Request $request): Response
+    {
+        Guard::session($this->app, $request);
+        return Response::json(['presets' => (new CoverPresets($this->app->settings()))->all()]);
+    }
+
+    /** Creates, updates, deletes or restores the account's saved cover style combinations. */
+    public function saveCoverPresets(Request $request): Response
+    {
+        Guard::session($this->app, $request);
+        $data = $request->json();
+        $action = Guard::string($data, 'action', 32);
+        $presets = new CoverPresets($this->app->settings());
+        return Response::json(match ($action) {
+            'save' => $presets->save($data),
+            'delete' => $presets->delete(Guard::string($data, 'id', 80)),
+            'restore' => $presets->restoreDefaults(),
+            default => throw new HttpError(400, 'invalid_field', 'action must be save, delete or restore.', ['field' => 'action']),
+        });
+    }
+
+    /**
+     * Uses the AI text model to distil a reusable, book-agnostic style combination
+     * draft ({name, tags, notes}) from a drawn cover or series set in a conversation.
+     */
+    public function coverPresetFromCover(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        $key = Guard::libraryKey($this->app, $session);
+        $data = $request->json();
+        $id = Guard::string($data, 'id', 64);
+        $found = $id === '' ? null : (new Conversations($this->app->pdo()))->get($id, $key);
+        if ($found === null) {
+            throw new HttpError(404, 'conversation_not_found');
+        }
+        $option = is_string($data['option'] ?? null) && $data['option'] !== '' ? $data['option'] : null;
+        $set = is_string($data['set'] ?? null) && $data['set'] !== '' ? $data['set'] : null;
+        $book = is_string($data['book'] ?? null) && $data['book'] !== '' ? $data['book'] : null;
+        $source = match ($found['kind']) {
+            'covers' => $option !== null ? (new CoversWork())->presetSourceOf($found['state'], $option) : null,
+            'series-covers' => $set !== null ? (new SeriesWork())->presetSourceOf($found['state'], $set, $book) : null,
+            'edit' => (new EditWork())->presetSourceOf($found['state'], $option, $set, $book),
+            default => null,
+        };
+        if ($source === null) {
+            throw new HttpError(404, 'not_found', 'Cover not found in this conversation.');
+        }
+        $preview = null;
+        if (is_string($source['history'] ?? null) && is_string($source['bookId'] ?? null)) {
+            $entry = $this->history()->get($source['history']);
+            if ($entry !== null && $entry['bookId'] === $source['bookId']) {
+                $preview = (new BlobStore($this->app->pdo(), $this->app->libraryDir()))->readString($entry['thumb'], $key, EpubArchive::ENTRY_BYTES);
+            }
+        }
+        if ($preview === null && is_string($source['candidateId'] ?? null) && is_string($source['bookId'] ?? null)) {
+            $kept = $this->candidates()->get($source['candidateId'], $source['bookId'], $key);
+            if ($kept !== null) {
+                $preview = $kept['bytes'];
+            }
+        }
+        $service = $this->service($key);
+        $language = $this->uiLanguage($data);
+        $draft = $this->call(static fn (): array => $service->distillCoverPreset($source, $preview, $language));
+        if (($data['save'] ?? false) === true) {
+            return Response::json((new CoverPresets($this->app->settings()))->save($draft) + ['draft' => $draft]);
+        }
+        return Response::json(['draft' => $draft]);
+    }
+
+    /** Persists an agent-created style preset returned by cover chat into the account's Settings. */
+    private function saveAgentPreset(array $answer): array
+    {
+        if (!is_array($answer['preset'] ?? null)) {
+            return $answer;
+        }
+        try {
+            $answer['preset'] = (new CoverPresets($this->app->settings()))->save($answer['preset'])['preset'];
+        } catch (HttpError) {
+            // If the account already reached MAX_PRESETS, still return the distilled preset in chat without failing the reply.
+        }
+        return $answer;
     }
 
     /**
@@ -878,7 +968,7 @@ final class AiController
             if ($kind === 'user' && $text($entry['text'] ?? null) !== '') {
                 $log[] = ['kind' => 'user', 'text' => $text($entry['text']), 'images' => $entry['images'] ?? null];
             } elseif ($kind === 'assistant') {
-                $answer = CoverDesign::chatAnswer(['reply' => $entry['text'] ?? '', 'redraw' => $entry['redraw'] ?? []], $versions);
+                $answer = CoverDesign::chatAnswer(['reply' => $entry['text'] ?? '', 'redraw' => $entry['redraw'] ?? [], 'preset' => $entry['preset'] ?? null], $versions);
                 if ($answer !== null) {
                     $log[] = ['kind' => 'assistant', 'answer' => $answer];
                 }
@@ -1020,7 +1110,8 @@ final class AiController
             $this->referenceTitles($data['references'] ?? null), $this->uiLanguage($data), $cohesion, $volumeNumbers, ($data['current'] ?? false) === true);
         $service = $this->service($key);
         $count = count($ids);
-        return (['answer' => $this->call(static fn (): array => $service->seriesCoverChat($context, $log, $sets, $count, $pasted))]);
+        $answer = $this->call(static fn (): array => $service->seriesCoverChat($context, $log, $sets, $count, $pasted));
+        return ['answer' => $this->saveAgentPreset($answer)];
     }
 
     /**
@@ -1045,7 +1136,7 @@ final class AiController
             if ($kind === 'user' && $text($entry['text'] ?? null) !== '') {
                 $log[] = ['kind' => 'user', 'text' => $text($entry['text']), 'images' => $entry['images'] ?? null];
             } elseif ($kind === 'assistant') {
-                $answer = CoverDesign::seriesChatAnswer(['reply' => $entry['text'] ?? '', 'redraw' => $entry['redraw'] ?? []], $numbers, count($ids));
+                $answer = CoverDesign::seriesChatAnswer(['reply' => $entry['text'] ?? '', 'redraw' => $entry['redraw'] ?? [], 'preset' => $entry['preset'] ?? null], $numbers, count($ids));
                 if ($answer !== null) {
                     $log[] = ['kind' => 'assistant', 'answer' => $answer];
                 }

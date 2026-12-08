@@ -2631,6 +2631,344 @@ final class AiTest extends TestCase
         $this->assertSame($conversation['id'], self::body($call('POST', 'ai/conversations/find', ['kind' => 'library', 'bookIds' => []]))['conversation']['id']);
     }
 
+    public function testSingleBookCoverCanBePlannedReviewedAndInspected(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'O Mapa', 'identifier' => 'urn:uuid:plan-one']));
+        $image = static fn (array $color): array => ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(1024, 1536, $color))]]])];
+        $ok = ['status' => 200, 'body' => self::answer(['verdict' => 'ok', 'problems' => [], 'fix' => '', 'note' => 'Tudo certo.'])];
+        $worker = new App($this->root, fn (): int => $this->now);
+        $worker->openAiPost = $app->openAiPost;
+        $worker->jobProcess = static fn (string $id, string $token): bool => false;
+        $app->jobProcess = fn (string $id, string $token): bool => (new Jobs($worker))->work($id, $token);
+        $meta = ['title' => 'O Mapa', 'authors' => ['Ada Lovelace']];
+        $blueprint = static fn (string $name, string $idea, string $palette): array => [
+            'name' => $name,
+            'idea' => $idea,
+            'composition' => 'Diagonal macro crop with top negative space.',
+            'typography' => 'Bold condensed serif in upper third.',
+            'palette' => $palette,
+            'technique' => 'Layered gouache with crisp screenprint accents.',
+            'scene' => "A vivid scene for {$name} rendered edge-to-edge.",
+        ];
+
+        // Plan only: researches and chooses themes, then pauses in state 'planned' with zero image calls and no chat log yet.
+        array_push(
+            $this->answers,
+            ['status' => 200, 'body' => self::answer(['brief' => 'A maritime mystery.', 'summary' => 'Mistério marítimo.'])],
+            ['status' => 200, 'body' => self::answer(['themes' => [
+                $blueprint('Farol Partido', 'A fractured lighthouse beam.', 'Deep indigo #102030, electric amber #ffaa22, bone #f4efe6.'),
+                $blueprint('Bússola de Sal', 'Salt-crusted compass needle.', 'Charcoal #181a1f, cyan #00d4ff, crimson #c81d25.'),
+            ]])],
+        );
+        $conversation = self::body($call('POST', 'ai/conversations/act', [
+            'kind' => 'covers', 'bookIds' => [$bookId], 'action' => 'generate',
+            'metadata' => $meta, 'versions' => 2, 'tags' => ['editorial', 'neon'], 'planOnly' => true, 'uiLanguage' => 'pt-BR',
+        ]))['conversation'];
+        $view = $conversation['view'];
+        $this->assertSame([], $this->answers);
+        $this->assertSame(null, $view['chat'], 'planning only does not clutter chat before drawing');
+        $this->assertSame(2, count($view['options']));
+        $this->assertSame(['planned', 'planned'], array_column($view['options'], 'state'));
+        $this->assertSame([true, true], array_column($view['options'], 'planOnly'));
+        $this->assertSame([], array_filter($this->sent, static fn (array $req): bool => str_contains($req['url'], '/images/')), 'zero image API calls while planning');
+
+        // Replan only the first planned option: feeds the replaced concept into drawn so it diverges; leaves the second untouched.
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['themes' => [
+            $blueprint('Carta Submersa', 'A flooded parchment chart seen from above.', 'Midnight teal #0a2a36, coral #ff5e5b, cream #faf4e8.'),
+        ]])];
+        $view = self::body($call('POST', 'ai/conversations/act', [
+            'id' => $conversation['id'], 'action' => 'replan', 'key' => 'r1-0',
+        ]))['conversation']['view'];
+        $this->assertSame([], $this->answers);
+        $replanPrompt = end($this->sent)['body']['input'][0]['content'][0]['text'];
+        $this->assertTrue(str_contains($replanPrompt, 'Farol Partido'), 'rejected concept is passed to avoid repeating it');
+        $this->assertTrue(str_contains($replanPrompt, 'Bússola de Sal'), 'sibling planned concept is passed so they stay distinct');
+        $this->assertSame(['Carta Submersa', 'Bússola de Sal'], [$view['options'][0]['theme']['name'], $view['options'][1]['theme']['name']]);
+
+        // Discard the second planned option cleanly without touching chat.
+        $view = self::body($call('POST', 'ai/conversations/act', [
+            'id' => $conversation['id'], 'action' => 'discard-planned', 'key' => 'r1-1',
+        ]))['conversation']['view'];
+        $this->assertSame(['r1-0'], array_column($view['options'], 'key'));
+        $this->assertSame(null, $view['chat']);
+
+        // Approve & draw the remaining planned option: logs into chat, draws the exact blueprint, and serves verbatim sent prompt on demand.
+        $sentBeforeDraw = count($this->sent);
+        array_push($this->answers, $image([20, 80, 90]), $ok);
+        $view = self::body($call('POST', 'ai/conversations/act', [
+            'id' => $conversation['id'], 'action' => 'draw-planned', 'key' => 'r1-0',
+        ]))['conversation']['view'];
+        $this->assertSame([], $this->answers);
+        $this->assertSame(['done', false, true], [$view['options'][0]['state'], $view['options'][0]['planOnly'], $view['options'][0]['sent'] ?? false]);
+        $this->assertTrue(is_array($view['chat']));
+        $drawRequest = $this->sent[$sentBeforeDraw];
+        $this->assertSame('https://api.openai.com/v1/images/generations', $drawRequest['url']);
+        $this->assertTrue(str_contains($drawRequest['body']['prompt'], 'Carta Submersa'));
+        $sent = self::body($call('POST', 'ai/conversations/prompt', ['id' => $conversation['id'], 'option' => 'r1-0']))['sent'];
+        $this->assertSame($drawRequest['body']['prompt'], $sent['text']);
+
+        // Single-book Edit conversation also serves option prompt lazily via ai/conversations/prompt.
+        $this->sent = [];
+        array_push(
+            $this->answers,
+            ['status' => 200, 'body' => self::answer(['themes' => [$blueprint('Maré Alta', 'Rising tide over stone steps.', 'Slate #22303c, ivory #f7f4ec.')]])],
+            $image([40, 50, 60]),
+            $ok,
+        );
+        $edit = self::body($call('POST', 'ai/conversations/act', [
+            'kind' => 'edit', 'bookIds' => [$bookId], 'part' => 'covers', 'action' => 'generate',
+            'metadata' => $meta, 'versions' => 1, 'uiLanguage' => 'pt-BR',
+        ]))['conversation'];
+        $this->assertTrue($edit['view']['covers']['options'][0]['sent'] ?? false);
+        $editPrompt = self::body($call('POST', 'ai/conversations/prompt', ['id' => $edit['id'], 'option' => 'r1-0']))['sent'];
+        $this->assertSame($this->sent[1]['body']['prompt'], $editPrompt['text']);
+    }
+
+    public function testSeriesCoverSetCanBePlannedReviewedAndDrawnFromApprovedPlan(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $first = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'One', 'identifier' => 'urn:uuid:splan-one']));
+        $second = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Two', 'identifier' => 'urn:uuid:splan-two', 'text' => 'Another text.']));
+        $image = static fn (array $color): array => ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(1024, 1536, $color))]]])];
+        $ok = ['status' => 200, 'body' => self::answer(['verdict' => 'ok', 'problems' => [], 'fix' => '', 'note' => 'Certo.'])];
+        $worker = new App($this->root, fn (): int => $this->now);
+        $worker->openAiPost = $app->openAiPost;
+        $worker->jobProcess = static fn (string $id, string $token): bool => false;
+        $app->jobProcess = fn (string $id, string $token): bool => (new Jobs($worker))->work($id, $token);
+        $books = [
+            ['id' => $first, 'metadata' => ['title' => 'O Mapa', 'authors' => ['Ada Lovelace'], 'seriesName' => 'Mapas', 'seriesIndex' => 1]],
+            ['id' => $second, 'metadata' => ['title' => 'O Mar', 'authors' => ['Ada Lovelace'], 'seriesName' => 'Mapas', 'seriesIndex' => 2]],
+        ];
+        $makePlan = static fn (string $concept, string $colorOne, string $colorTwo): array => [
+            'concept' => $concept,
+            'shelfArc' => 'Shifts from nocturnal ink to sunlit vermilion across volumes.',
+            'typography' => 'High-contrast serif title with wide tracking.',
+            'layout' => 'Distinct composition per book with shared margin rhythm.',
+            'palette' => "Editorial palette anchored in {$colorOne} and {$colorTwo}.",
+            'technique' => 'Matte screenprint with gouache texture.',
+            'recurringElement' => 'none',
+            'volumeMark' => 'none',
+            'covers' => [
+                ['bookId' => $first, 'titleText' => 'O Mapa', 'subtitleText' => '', 'authorText' => 'Ada Lovelace', 'volumeText' => '',
+                    'palette' => "Deep ground {$colorOne}, cream #f5efe6.", 'composition' => 'Asymmetric upper title.', 'motif' => 'A folding chart.', 'scene' => 'A dramatic sea chart folding into waves.'],
+                ['bookId' => $second, 'titleText' => 'O Mar', 'subtitleText' => '', 'authorText' => 'Ada Lovelace', 'volumeText' => '',
+                    'palette' => "Bold ground {$colorTwo}, ink #111318.", 'composition' => 'Panoramic horizon split.', 'motif' => 'A lighthouse horizon.', 'scene' => 'A sunlit sea cut by a sharp vermilion cliff.'],
+            ],
+        ];
+
+        // Plan only: runs research, themes and plan, exposes plan in view, pauses in state 'planned' with zero image calls.
+        array_push(
+            $this->answers,
+            ['status' => 200, 'body' => self::answer(['brief' => 'Book one brief.', 'summary' => 'Um.'])],
+            ['status' => 200, 'body' => self::answer(['brief' => 'Book two brief.', 'summary' => 'Dois.'])],
+            ['status' => 200, 'body' => self::answer(['themes' => [['name' => 'Cartas Náuticas', 'idea' => 'Nautical brass charts.']]])],
+            ['status' => 200, 'body' => self::answer($makePlan('Initial nautical concept.', '#0e1f2f', '#d94826'))],
+        );
+        $conversation = self::body($call('POST', 'ai/conversations/act', [
+            'kind' => 'series-covers', 'bookIds' => [$first, $second], 'action' => 'generate',
+            'books' => $books, 'titles' => ['O Mapa', 'O Mar'], 'sets' => 1, 'planOnly' => true, 'uiLanguage' => 'pt-BR',
+        ]))['conversation'];
+        $set = $conversation['view']['sets'][0];
+        $this->assertSame([], $this->answers);
+        $this->assertSame(null, $conversation['view']['chat']);
+        $this->assertSame([true, 'planned', 'planned', 'Initial nautical concept.'], [
+            $set['planOnly'], $set['tiles'][$first]['state'], $set['tiles'][$second]['state'], $set['plan']['concept'] ?? null,
+        ]);
+        $this->assertSame([], array_filter($this->sent, static fn (array $req): bool => str_contains($req['url'], '/images/')));
+
+        // Replan s1: passes rejected theme into drawn and creates a fresh plan without drawing images.
+        $sentBeforeReplan = count($this->sent);
+        array_push(
+            $this->answers,
+            ['status' => 200, 'body' => self::answer(['themes' => [['name' => 'Horizontes Elétricos', 'idea' => 'Electric coastal geometry.']]])],
+            ['status' => 200, 'body' => self::answer($makePlan('Electric coastal geometry.', '#14213d', '#e63946'))],
+        );
+        $view = self::body($call('POST', 'ai/conversations/act', [
+            'id' => $conversation['id'], 'action' => 'replan', 'set' => 's1',
+        ]))['conversation']['view'];
+        $this->assertSame([], $this->answers);
+        $this->assertTrue(str_contains($this->sent[$sentBeforeReplan]['body']['input'][0]['content'][0]['text'], 'Cartas Náuticas'));
+        $this->assertSame(['Horizontes Elétricos', 'Electric coastal geometry.', 'planned'], [
+            $view['sets'][0]['theme']['name'], $view['sets'][0]['plan']['concept'], $view['sets'][0]['tiles'][$first]['state'],
+        ]);
+
+        // Approve & draw s1: reuses the approved plan (no extra cover-plan call!) and draws Cover 1 -> Cover 2.
+        $sentBeforeDraw = count($this->sent);
+        array_push($this->answers, $image([20, 40, 80]), $ok, $image([180, 40, 50]), $ok);
+        $view = self::body($call('POST', 'ai/conversations/act', [
+            'id' => $conversation['id'], 'action' => 'draw-planned', 'set' => 's1',
+        ]))['conversation']['view'];
+        $this->assertSame([], $this->answers);
+        $this->assertSame([false, 'done', 'done'], [
+            $view['sets'][0]['planOnly'], $view['sets'][0]['tiles'][$first]['state'], $view['sets'][0]['tiles'][$second]['state'],
+        ]);
+        $this->assertTrue(is_array($view['chat']));
+        $drawCalls = array_slice($this->sent, $sentBeforeDraw);
+        $this->assertSame([
+            'https://api.openai.com/v1/images/generations',
+            'https://api.openai.com/v1/responses',
+            'https://api.openai.com/v1/images/edits',
+            'https://api.openai.com/v1/responses',
+        ], array_column($drawCalls, 'url'), 'draws directly from approved plan without re-planning');
+        $this->assertTrue(str_contains($drawCalls[0]['body']['prompt'], 'Electric coastal geometry.'));
+
+        // Generate a second planned set (s2) and discard it cleanly while leaving s1 intact.
+        array_push(
+            $this->answers,
+            ['status' => 200, 'body' => self::answer(['themes' => [['name' => 'Faróis Antigos', 'idea' => 'Old lighthouses.']]])],
+            ['status' => 200, 'body' => self::answer($makePlan('Old lighthouses.', '#1a1a1a', '#c9a227'))],
+        );
+        $view = self::body($call('POST', 'ai/conversations/act', [
+            'id' => $conversation['id'], 'action' => 'generate', 'sets' => 1, 'planOnly' => true,
+        ]))['conversation']['view'];
+        $this->assertSame(['s2', 's1'], array_column($view['sets'], 'key'));
+        $view = self::body($call('POST', 'ai/conversations/act', [
+            'id' => $conversation['id'], 'action' => 'discard-planned', 'set' => 's2',
+        ]))['conversation']['view'];
+        $this->assertSame(['s1'], array_column($view['sets'], 'key'));
+    }
+
+    public function testCoverStylePresetsCanBeEditedDistilledAndSavedByChatAgent(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $first = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'O Mapa', 'identifier' => 'urn:uuid:preset-one']));
+        $second = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'O Mar', 'identifier' => 'urn:uuid:preset-two', 'text' => 'Another text.']));
+        $image = static fn (array $color): array => ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(1024, 1536, $color))]]])];
+        $ok = ['status' => 200, 'body' => self::answer(['verdict' => 'ok', 'problems' => [], 'fix' => '', 'note' => 'Certo.'])];
+        $worker = new App($this->root, fn (): int => $this->now);
+        $worker->openAiPost = $app->openAiPost;
+        $worker->jobProcess = static fn (string $id, string $token): bool => false;
+        $app->jobProcess = fn (string $id, string $token): bool => (new Jobs($worker))->work($id, $token);
+
+        // 1. CRUD for editable style combinations (including customising/hiding/restoring built-ins).
+        $this->assertSame(['items' => [], 'hidden' => []], self::body($call('GET', 'ai/cover-presets'))['presets']);
+        $saved = self::body($call('POST', 'ai/cover-presets', [
+            'action' => 'save', 'name' => 'Ficção Neon', 'tags' => ['editorial', 'pulp', 'neon', 'invalid_tag'], 'notes' => 'Acabamento fosco limpo, sem moldura.',
+        ]));
+        $presetId = $saved['preset']['id'];
+        $this->assertSame(['Ficção Neon', ['editorial', 'pulp', 'neon'], 'Acabamento fosco limpo, sem moldura.'], [
+            $saved['preset']['name'], $saved['preset']['tags'], $saved['preset']['notes'],
+        ]);
+        // Edit existing preset by id + replace a built-in starter.
+        $updated = self::body($call('POST', 'ai/cover-presets', [
+            'action' => 'save', 'id' => $presetId, 'replacesBuiltin' => 'swiss', 'name' => 'Ficção Neon Pro', 'tags' => ['editorial', 'neon'], 'notes' => 'Tipografia condensada forte.',
+        ]));
+        $this->assertSame([$presetId, 'Ficção Neon Pro', ['swiss']], [$updated['preset']['id'], $updated['preset']['name'], $updated['presets']['hidden']]);
+        // Hide a built-in, restore defaults, and delete custom preset.
+        $hidden = self::body($call('POST', 'ai/cover-presets', ['action' => 'delete', 'id' => 'builtin:noir']))['presets'];
+        $this->assertSame(['swiss', 'noir'], $hidden['hidden']);
+        $restored = self::body($call('POST', 'ai/cover-presets', ['action' => 'restore']))['presets'];
+        $this->assertSame([], $restored['hidden']);
+        $deleted = self::body($call('POST', 'ai/cover-presets', ['action' => 'delete', 'id' => $presetId]))['presets'];
+        $this->assertSame([], $deleted['items']);
+        $this->assertSame(400, $call('POST', 'ai/cover-presets', ['action' => 'save', 'name' => 'Empty', 'tags' => [], 'notes' => ''])->status);
+
+        // 2. Single-book cover: AI distils a reusable style preset from the drawn cover, and cover chat auto-saves presets when asked.
+        array_push(
+            $this->answers,
+            ['status' => 200, 'body' => self::answer(['brief' => 'A maritime mystery.', 'summary' => 'Mistério marítimo.'])],
+            ['status' => 200, 'body' => self::answer(['themes' => [[
+                'name' => 'Farol Neon', 'idea' => 'A lighthouse cutting dark mist.',
+                'composition' => 'Diagonal crop.', 'typography' => 'Bold grotesk display.',
+                'palette' => 'Obsidian #0f1218, electric cyan #00e5ff.', 'technique' => 'Painterly matte gouache with neon glow.',
+                'scene' => 'A glowing lighthouse beam over dark waves.',
+            ]]])],
+            $image([15, 25, 40]),
+            $ok,
+        );
+        $conv = self::body($call('POST', 'ai/conversations/act', [
+            'kind' => 'covers', 'bookIds' => [$first], 'action' => 'generate',
+            'metadata' => ['title' => 'O Mapa', 'authors' => ['Ada Lovelace']],
+            'versions' => 1, 'tags' => ['editorial', 'pulp', 'painterly', 'neon'], 'notes' => 'Sem moldura, contraste forte.', 'uiLanguage' => 'pt-BR',
+        ]))['conversation'];
+        $this->assertSame([], $this->answers);
+
+        // Distil a reusable style preset draft from the drawn cover (ai/cover-preset-from-cover).
+        $sentBeforeDistill = count($this->sent);
+        $this->answers[] = ['status' => 200, 'body' => self::answer([
+            'name' => 'Pulp Neon Fosco',
+            'tags' => ['editorial', 'pulp', 'painterly', 'neon'],
+            'notes' => 'Guache fosco de alto contraste com acentos neon e tipografia grotesca ousada, sem molduras.',
+        ])];
+        $distilled = self::body($call('POST', 'ai/cover-preset-from-cover', [
+            'id' => $conv['id'], 'option' => 'r1-0', 'uiLanguage' => 'pt-BR',
+        ]))['draft'];
+        $this->assertSame('Pulp Neon Fosco', $distilled['name']);
+        $distillContent = $this->sent[$sentBeforeDistill]['body']['input'][0]['content'];
+        $this->assertTrue(str_contains($distillContent[0]['text'], 'Sem moldura, contraste forte.'));
+        $this->assertTrue(str_contains($distillContent[0]['text'], 'Painterly matte gouache with neon glow.'));
+        $this->assertSame('input_image', $distillContent[1]['type'] ?? null, 'attaches cover preview for visual distillation');
+
+        // Ask the cover chat agent to create & save a new preset from what worked: auto-saved to Settings and shown in chat log.
+        $this->answers[] = ['status' => 200, 'body' => self::answer([
+            'reply' => 'Salvei a combinação Editorial Neon Noturno nos seus estilos.',
+            'redraw' => [],
+            'preset' => [
+                'name' => 'Editorial Neon Noturno',
+                'tags' => ['editorial', 'painterly', 'neon'],
+                'notes' => 'Clima noturno de alto contraste, acabamento fosco limpo e títulos fortes sem bordas.',
+            ],
+        ])];
+        $chatView = self::body($call('POST', 'ai/conversations/act', [
+            'id' => $conv['id'], 'action' => 'ask', 'text' => 'Adorei a versão 1! Salva esse estilo como Editorial Neon Noturno.',
+        ]))['conversation']['view'];
+        $lastReply = end($chatView['chat']['log']);
+        $this->assertSame('Editorial Neon Noturno', $lastReply['preset']['name'] ?? null);
+        $this->assertTrue(is_string($lastReply['preset']['id'] ?? null) && str_starts_with($lastReply['preset']['id'], 'p_'));
+        $stored = self::body($call('GET', 'ai/cover-presets'))['presets']['items'];
+        $this->assertSame(['Editorial Neon Noturno'], array_column($stored, 'name'));
+
+        // 3. Series cover chat agent can also create & save presets directly into the account.
+        $books = [
+            ['id' => $first, 'metadata' => ['title' => 'O Mapa', 'authors' => ['Ada Lovelace'], 'seriesName' => 'Mapas', 'seriesIndex' => 1]],
+            ['id' => $second, 'metadata' => ['title' => 'O Mar', 'authors' => ['Ada Lovelace'], 'seriesName' => 'Mapas', 'seriesIndex' => 2]],
+        ];
+        $plan = [
+            'concept' => 'Clean ink editorial collection.', 'shelfArc' => 'Dark to light.', 'typography' => 'High-contrast serif.',
+            'layout' => 'Distinct per book.', 'palette' => 'Ink and vermilion.', 'technique' => 'Crisp screenprint.',
+            'recurringElement' => 'none', 'volumeMark' => 'none',
+            'covers' => [
+                ['bookId' => $first, 'titleText' => 'O Mapa', 'subtitleText' => '', 'authorText' => 'Ada Lovelace', 'volumeText' => '',
+                    'palette' => 'Navy #102030, cream #f5efe6.', 'composition' => 'Top type.', 'motif' => 'Chart.', 'scene' => 'A map in waves.'],
+                ['bookId' => $second, 'titleText' => 'O Mar', 'subtitleText' => '', 'authorText' => 'Ada Lovelace', 'volumeText' => '',
+                    'palette' => 'Vermilion #c83e2b, ink #111318.', 'composition' => 'Split horizon.', 'motif' => 'Beacon.', 'scene' => 'A bright cliff.'],
+            ],
+        ];
+        array_push(
+            $this->answers,
+            ['status' => 200, 'body' => self::answer(['brief' => 'Book one brief.', 'summary' => 'Um.'])],
+            ['status' => 200, 'body' => self::answer(['brief' => 'Book two brief.', 'summary' => 'Dois.'])],
+            ['status' => 200, 'body' => self::answer(['themes' => [['name' => 'Serigrafia Náutica', 'idea' => 'Crisp screenprint.']]])],
+            ['status' => 200, 'body' => self::answer($plan)],
+            $image([20, 40, 60]),
+            $ok,
+            $image([180, 50, 40]),
+            $ok,
+        );
+        $seriesConv = self::body($call('POST', 'ai/conversations/act', [
+            'kind' => 'series-covers', 'bookIds' => [$first, $second], 'action' => 'generate',
+            'books' => $books, 'titles' => ['O Mapa', 'O Mar'], 'sets' => 1, 'tags' => ['editorial', 'screenprint'], 'uiLanguage' => 'pt-BR',
+        ]))['conversation'];
+        $this->assertSame([], $this->answers);
+        $this->answers[] = ['status' => 200, 'body' => self::answer([
+            'reply' => 'Salvei o visual do conjunto 1 como Coleção Serigráfica.',
+            'redraw' => [],
+            'preset' => [
+                'name' => 'Coleção Serigráfica',
+                'tags' => ['editorial', 'screenprint'],
+                'notes' => 'Serigrafia nítida com serifa de alto contraste e cores intensas em bloco.',
+            ],
+        ])];
+        $seriesView = self::body($call('POST', 'ai/conversations/act', [
+            'id' => $seriesConv['id'], 'action' => 'ask', 'text' => 'Salva esse visual do conjunto 1 nos meus estilos.',
+        ]))['conversation']['view'];
+        $seriesReply = end($seriesView['chat']['log']);
+        $this->assertSame('Coleção Serigráfica', $seriesReply['preset']['name'] ?? null);
+        $allNames = array_column(self::body($call('GET', 'ai/cover-presets'))['presets']['items'], 'name');
+        $this->assertSame(['Coleção Serigráfica', 'Editorial Neon Noturno'], $allNames);
+    }
+
 
     /** @return array{0: App, 1: array<string, string>, 2: array<string, string>, 3: \Closure} */
     private function withKey(): array
