@@ -11,7 +11,8 @@
 // but what its header opens opens under it, as on a computer (ROOMY in lib.js):
 // the ✦'s list and the library's filters are small windows under their
 // buttons, the library's search a field always open, the conversation about
-// the library a column at the right.
+// the library a column at the right. The book in its bar is the computer's
+// size (see MEDAL_WIDTH).
 //
 // On a computer, or a tablet turned sideways, the navigation is at the top, as
 // desktop apps have it: Foliore and the screen's name on the left; Library, the
@@ -420,10 +421,12 @@ function barAction(action, index) {
   const className = `nav-item nav-action ${action.primary ? 'primary' : `act-${index + 1}`} ${action.danger ? 'danger' : ''}`;
   const icon = html`<span class=${`icon icon-${action.icon}`} aria-hidden="true"></span>`;
   const progress = typeof action.progress === 'number' ? Math.min(1, Math.max(0, action.progress)) : null;
+  // On a tablet the book is as high as its cover's proportions make it (onShape, see BottomBar).
+  const onLoad = action.onShape && ((event) => action.onShape(action.cover, event.currentTarget));
   const mark = action.primary
     ? html`
       <span class=${`nav-medal ${action.cover ? 'has-cover' : ''}`} style=${{ '--read': progress || 0 }}>
-        ${action.cover ? html`<img src=${action.cover} alt="" draggable=${false} />` : icon}
+        ${action.cover ? html`<img src=${action.cover} alt="" draggable=${false} onLoad=${onLoad} />` : icon}
         ${action.cover && progress !== null && html`<span class="nav-read" aria-hidden="true"></span>`}
       </span>`
     : icon;
@@ -453,16 +456,28 @@ function barAction(action, index) {
  *
  * While books are being chosen, the bar holds what to do with them instead of
  * the tabs (selection: { label, actions }, see TopChrome). Each action is
- * { icon, label, short, title, href, form, onClick, disabled, danger, primary, cover, progress }.
+ * { icon, label, short, title, href, form, onClick, disabled, danger, primary, cover, shape, progress },
+ * shape being the cover's proportions when they are known ('600/900').
  */
 export function BottomBar({ active, actions = null, book = null, selection = null, onLeave }) {
   const wide = useWide();
+  const roomy = useRoomy();
   const chrome = useContext(ChromeContext);
   const online = useOnline();
   const [menu, setMenu] = useState(null);
   // Coming back from a selection, the tabs fade in instead of popping.
   const selected = useRef(false);
   if (selection) selected.current = true;
+  const reading = chrome && chrome.reading;
+  const middle = actions || (reading ? [{
+    icon: 'read', label: t('book.continueReading'), title: t('book.continueTitle', { title: reading.title }),
+    href: `index.php?read=${encodeURIComponent(reading.id)}`, primary: true, cover: reading.cover, shape: reading.shape, progress: reading.fraction,
+  }] : []);
+  // On a tablet held upright the book in the middle is the computer's: as wide, and as high as its cover makes it.
+  const primary = middle.find((action) => action.primary);
+  const tall = roomy && !wide && !selection && primary ? primary : null;
+  const [height, onShape] = useMedalHeight(tall);
+  useBarRim(tall ? medalRim(height) : null);
   if (wide && chrome) {
     return html`<${FooterStrip} chrome=${chrome} active=${active} online=${online} onLeave=${onLeave} reading=${actions ? book : chrome.reading} />`;
   }
@@ -488,14 +503,9 @@ export function BottomBar({ active, actions = null, book = null, selection = nul
     ];
   }
 
-  const reading = chrome && chrome.reading;
-  const middle = actions || (reading ? [{
-    icon: 'read', label: t('book.continueReading'), title: t('book.continueTitle', { title: reading.title }),
-    href: `index.php?read=${encodeURIComponent(reading.id)}`, primary: true, cover: reading.cover, progress: reading.fraction,
-  }] : []);
   return [
     html`
-    <div class=${`bottom-bar ${middle.length ? 'with-actions' : ''} ${middle.some((action) => action.primary) ? 'has-medal' : ''} ${online ? '' : 'offline'}`}>
+    <div class=${`bottom-bar ${middle.length ? 'with-actions' : ''} ${primary ? 'has-medal' : ''} ${tall ? 'tall' : ''} ${online ? '' : 'offline'}`}>
       ${status}
       <div class="bar-line"></div>
       <nav class=${`bottom-nav ${selected.current ? 'after-selection' : ''}`} key="tabs" aria-label=${t('nav.label')}>
@@ -504,7 +514,7 @@ export function BottomBar({ active, actions = null, book = null, selection = nul
           <span class="nav-icon"><span class="icon icon-collection" aria-hidden="true"></span></span>
           <span class="nav-label">${t('nav.library')}</span>
         </a>
-        ${middle.map(barAction)}
+        ${middle.map((action, index) => barAction(action === tall ? { ...action, onShape } : action, index))}
         ${chrome && html`
           <button type="button" class=${`nav-item nav-account ${mine ? 'active' : ''}`} aria-haspopup="menu" aria-expanded=${Boolean(menu)}
             aria-label=${t('nav.account', { name })} onClick=${(event) => setMenu(event.currentTarget.getBoundingClientRect())}>
@@ -652,13 +662,7 @@ function FooterStrip({ chrome, active, online, onLeave, reading }) {
   const openTrash = (event) => {
     if (onLeave && onLeave('#/trash')) event.preventDefault();
   };
-  // The cover's own proportions: those the library already saw, then the image's when it loads.
-  const [loaded, setLoaded] = useState(null);
-  const shape = (reading && loaded && loaded.src === reading.cover ? loaded.shape : null) || reading?.shape || null;
-  const height = reading ? medalHeight(reading.cover ? shape : null) : 0;
-  const onShape = (src, image) => {
-    if (image.naturalWidth && image.naturalHeight) setLoaded({ src, shape: `${image.naturalWidth}/${image.naturalHeight}` });
-  };
+  const [height, onShape] = useMedalHeight(reading);
   const rim = reading ? medalRim(height) : undefined;
   // The rise's outline on the page too, for the strip's glass while the screen changes (::view-transition-group(fl-footer.rim) in app.css).
   useLayoutEffect(() => {
@@ -699,9 +703,10 @@ function FooterStrip({ chrome, active, online, onLeave, reading }) {
 }
 
 /*
- * The book in the strip is 48 px wide, and as high as its cover's own
- * proportions make it (2:3 until they are known, a book without a cover 2:3
- * too). Its foot stays where it is: a longer cover stands higher over the strip.
+ * The book in the strip, and in an upright tablet's bar, is 48 px wide, and as
+ * high as its cover's own proportions make it (2:3 until they are known, a book
+ * without a cover 2:3 too). Its foot stays where it is: a longer cover stands
+ * higher over the strip or the bar.
  */
 const MEDAL_WIDTH = 48;
 const MEDAL_RIM = 5;
@@ -711,13 +716,59 @@ const MEDAL_LOW = MEDAL_WIDTH;
 const MEDAL_HIGH = 2 * MEDAL_WIDTH;
 // The strip's height (--bottom-bar on a computer, app.css).
 const STRIP = 42;
-// The strip's row is (STRIP - 1) px and the cover's foot 5 px over its bottom, so the rim rises (height - SUNK) px over the hairline.
+/*
+ * The strip's row is (STRIP - 1) px and the cover's foot 5 px over its bottom,
+ * so the rim rises (height - SUNK) px over the hairline. In the tablet's bar
+ * the foot is on the icons' line, 37 px under the hairline (.nav-medal), and
+ * with its 5 px of rim that comes to the same.
+ */
 const MEDAL_SUNK = STRIP - 10;
 
 function medalHeight(shape) {
   const [width, height] = String(shape || '').split('/').map(Number);
   const ratio = width > 0 && height > 0 ? height / width : 1.5;
   return Math.min(MEDAL_HIGH, Math.max(MEDAL_LOW, Math.round(MEDAL_WIDTH * ratio)));
+}
+
+/**
+ * The height of a book standing in the strip or the bar (book: { cover, shape },
+ * or null for none): from the cover's proportions the library already saw, then
+ * the image's own when it loads (onShape, from the image's load event).
+ */
+function useMedalHeight(book) {
+  const [loaded, setLoaded] = useState(null);
+  const shape = (book && loaded && loaded.src === book.cover ? loaded.shape : null) || book?.shape || null;
+  const height = book ? medalHeight(book.cover ? shape : null) : 0;
+  const onShape = (src, image) => {
+    if (image.naturalWidth && image.naturalHeight) setLoaded({ src, shape: `${image.naturalWidth}/${image.naturalHeight}` });
+  };
+  return [height, onShape];
+}
+
+/**
+ * The upright tablet's bar around its book (rim, from medalRim, or null for the
+ * phone's), on the page: app.css draws the bar's rise from --bar-rim and the
+ * rest (its phone values are the page's own), and so does the bar's glass while
+ * the screen changes (::view-transition-group(fl-bar.rim)), which only sees
+ * what is set on the page.
+ */
+function useBarRim(rim) {
+  useLayoutEffect(() => {
+    if (!rim) return undefined;
+    const values = {
+      '--bar-medal-width': rim['--medal-width'],
+      '--bar-medal-height': rim['--medal-height'],
+      '--bar-rim-width': rim['--rim-width'],
+      '--bar-rim-rise': rim['--rim-rise'],
+      '--bar-rim': rim['--rim'],
+      '--bar-rim-line': rim['--rim-line'],
+    };
+    const root = document.documentElement.style;
+    for (const [name, value] of Object.entries(values)) root.setProperty(name, value);
+    return () => {
+      for (const name of Object.keys(values)) root.removeProperty(name);
+    };
+  }, [rim?.['--rim']]);
 }
 
 // Stretched to any height (the rise while the screen changes, see ::view-transition-group(fl-footer.rim)).
