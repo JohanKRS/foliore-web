@@ -15,7 +15,7 @@ import {
   AiDataNotice, AiError, AiWorking, MetadataNotes, PREVIEW_ROWS, StylePicks, useLibraryPicks, useMetadataNotes,
 } from './ai.js';
 import {
-  AppliedBadge, AskButton, ChatPresetCard, CoverAsk, CoverChoices, NO_STYLE, PaletteSwatches, PlanBeforeToggle, RedoButton, ReviewLine,
+  AppliedBadge, AskButton, ChatPresetCard, CoverAsk, CoverChoices, NO_STYLE, PaletteSwatches, RedoButton, ReviewLine,
   SavePresetFromCover, SentPrompt, candidateUrl, countChoice, myMessage, ratioChoice, refreshCoverPresets, reviewLabel, shapeOf, styleOf,
   useAnySize, useCoverChoices, useOneAtATime, useSeriesReferences,
 } from './ai-covers.js';
@@ -990,10 +990,6 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
       ]} />
       <${CoverAsk} id="series-cover" choices=${choices} onChange=${change} disabled=${held} pasted=${pasted}
         placeholder=${t('aiBatch.requestPlaceholder')} references=${references} />
-      <div class="cover-toggles">
-        <${PlanBeforeToggle} id="series-plan-only" checked=${choices.planOnly} disabled=${held}
-          onChange=${(planOnly) => change({ planOnly })} />
-      </div>
       ${busy?.research !== undefined && html`
         <${AiWorking} label=${t('aiBatch.researching', { done: busy.research, total: busy.total })} />`}
       ${busy?.themes && html`<${AiWorking} label=${t('ai.choosingThemes')} />`}

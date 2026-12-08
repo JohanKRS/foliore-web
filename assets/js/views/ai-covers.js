@@ -9,7 +9,7 @@
 // for instead, with nothing researched. Using one replaces the book's cover
 // right away, as in the app.
 
-import { html, useEffect, useRef, useState } from '../lib.js';
+import { html, useEffect, useLayoutEffect, useRef, useState } from '../lib.js';
 import { api, apiUrl } from '../api.js';
 import { errorText, language, t } from '../i18n.js';
 import { Dialog, sheetWidth } from './common.js';
@@ -280,7 +280,7 @@ export function SavePresetFromCover({ request, disabled = false }) {
   }
 
   return html`
-    <div class="cover-preset-from">
+    <div class=${`cover-preset-from ${draft ? 'editing' : ''}`}>
       ${!draft && html`
         <button type="button" class="link-button cover-prompt-full" disabled=${disabled || busy} onClick=${distill}>
           <span class=${`icon ${savedName ? 'icon-check' : 'icon-auto-awesome'}`} aria-hidden="true"></span>
@@ -323,6 +323,89 @@ export function ChatPresetCard({ preset, onApply }) {
 }
 
 /**
+ * Where the rows of chips break, so that every row is about as full as the
+ * others: the chips then grow a little to fill their rows, and no row is
+ * left with two chips stretched across it. Fewest rows that fit, then the
+ * least uneven (the sum of the squares of what each row leaves empty).
+ */
+function balancedBreaks(widths, room, gap) {
+  const count = widths.length;
+  const width = (from, to) => widths.slice(from, to).reduce((sum, value) => sum + value, 0) + gap * (to - from - 1);
+  // best[i]: [rows, cost, start of the last row] of the best layout of the first i chips.
+  const best = [[0, 0, 0]];
+  for (let end = 1; end <= count; end += 1) {
+    let pick = null;
+    for (let start = end - 1; start >= 0; start -= 1) {
+      const used = width(start, end);
+      if (used > room && start < end - 1) break;
+      const [rows, cost] = best[start];
+      const candidate = [rows + 1, cost + (room - Math.min(used, room)) ** 2, start];
+      if (!pick || candidate[0] < pick[0] || (candidate[0] === pick[0] && candidate[1] < pick[1])) pick = candidate;
+    }
+    best.push(pick);
+  }
+  const breaks = new Set();
+  for (let end = count; end > 0; end = best[end][2]) {
+    if (best[end][2] > 0) breaks.add(best[end][2]);
+  }
+  return breaks;
+}
+
+/**
+ * The breaks of a row of chips that fills its rows evenly, again when its
+ * width or its chips change. A row that slides sideways (a phone) has no
+ * rows to balance.
+ */
+function useBalancedRows(row, key) {
+  const [breaks, setBreaks] = useState(() => new Set());
+  useLayoutEffect(() => {
+    const element = row.current;
+    if (!element || typeof ResizeObserver === 'undefined') return undefined;
+    let width = -1;
+    const measure = () => {
+      const style = getComputedStyle(element);
+      if (style.display !== 'flex' || style.flexWrap === 'nowrap') {
+        setBreaks((current) => (current.size ? new Set() : current));
+        return;
+      }
+      element.classList.add('measuring');
+      const chips = [...element.children].filter((child) => !child.classList.contains('style-break'));
+      const widths = chips.map((chip) => chip.getBoundingClientRect().width);
+      element.classList.remove('measuring');
+      const gap = parseFloat(style.columnGap) || 0;
+      const next = balancedBreaks(widths, element.clientWidth, gap);
+      setBreaks((current) => (current.size === next.size && [...next].every((index) => current.has(index)) ? current : next));
+    };
+    let alive = true;
+    const watch = new ResizeObserver(() => {
+      if (element.clientWidth === width) return;
+      width = element.clientWidth;
+      measure();
+    });
+    watch.observe(element);
+    document.fonts?.ready.then(() => { if (alive) measure(); }, () => {});
+    measure();
+    return () => {
+      alive = false;
+      watch.disconnect();
+    };
+  }, [key]);
+  return breaks;
+}
+
+/** Chips (each with its key) in rows that fill evenly: no row ends in a gap. */
+function ChipRows({ className, chips, watch, ...attributes }) {
+  const row = useRef(null);
+  const breaks = useBalancedRows(row, watch);
+  return html`
+    <div class=${className} ref=${row} ...${attributes}>
+      ${chips.map((chip, index) => html`
+        ${breaks.has(index) && html`<span key=${`break-${chip.key}`} class="style-break" aria-hidden="true"></span>`}
+        ${chip}`)}
+    </div>`;
+}
+
+/**
  * The style tags to mix, organized into four calm groups with editable saved
  * combinations and curated starter mixes at the top. Each tag explains what it
  * brings in its tooltip, and on a touch device under the drawer; one chosen only
@@ -341,11 +424,16 @@ function StyleTags({ id, choices, onChange, disabled, children }) {
   const isPresetActive = (preset) => sameTags(choices.tags, preset.tags)
     && (!preset.notes || choices.notes.trim() === preset.notes.trim());
 
+  // While a combination is being edited, the tags change only in it: the ones chosen for the covers stay as they were.
   const toggle = (key) => {
+    if (editor) {
+      setEditor((current) => (current
+        ? { ...current, tags: current.tags.includes(key) ? current.tags.filter((tag) => tag !== key) : [...current.tags, key] }
+        : current));
+      return;
+    }
     setLastTag(key);
-    const nextTags = choices.tags.includes(key) ? choices.tags.filter((tag) => tag !== key) : [...choices.tags, key];
-    onChange({ tags: nextTags });
-    if (editor) setEditor((current) => (current ? { ...current, tags: nextTags } : current));
+    onChange({ tags: choices.tags.includes(key) ? choices.tags.filter((tag) => tag !== key) : [...choices.tags, key] });
   };
 
   const openEditorFor = (preset) => {
@@ -358,7 +446,6 @@ function StyleTags({ id, choices, onChange, disabled, children }) {
       tags: [...preset.tags],
       notes: preset.notes || '',
     });
-    onChange({ tags: [...preset.tags] });
   };
 
   const openNewEditor = () => {
@@ -427,8 +514,9 @@ function StyleTags({ id, choices, onChange, disabled, children }) {
     <div id=${id} class="cover-style-tags">
       <div class="style-combos-row">
         <span class="style-combos-label">${t('ai.combosLabel')}</span>
-        <div class="style-combos" role="group" aria-label=${t('ai.combosLabel')}>
-          ${presets.all.map((preset) => {
+        <${ChipRows} className="style-combos" role="group" aria-label=${t('ai.combosLabel')}
+          watch=${`${presets.all.map((preset) => `${preset.id}:${preset.name}`).join('|')}:${editing}`}
+          chips=${presets.all.map((preset) => {
             const active = editing ? editor?.deleteId === preset.id : isPresetActive(preset);
             const tipParts = [preset.tags.map((tag) => t(`ai.tag.${tag}`)).join(' + '), preset.notes].filter(Boolean);
             return html`
@@ -440,8 +528,7 @@ function StyleTags({ id, choices, onChange, disabled, children }) {
                 <span>${preset.name}</span>
                 ${editing && html`<span class="icon icon-edit" aria-hidden="true"></span>`}
               </button>`;
-          })}
-        </div>
+          })} />
         <div class="style-combos-actions">
           ${canSaveCurrent && html`
             <button type="button" class="link-button style-combo-action" disabled=${disabled || busy} onClick=${openNewEditor}>
@@ -463,20 +550,19 @@ function StyleTags({ id, choices, onChange, disabled, children }) {
       </div>
       ${editor && html`
         <${PresetEditor} draft=${editor} busy=${busy} error=${error}
-          onChange=${(next) => { setEditor(next); onChange({ tags: next.tags }); }}
+          onChange=${setEditor}
           onSave=${saveEditor} onDelete=${editor.deleteId ? deleteEditor : null}
           onCancel=${() => { setEditor(null); setError(null); }} />`}
       <div class="style-groups">
         ${TAG_GROUPS.map((group) => html`
           <div key=${group.key} class="style-group">
             <span class="style-group-label" id=${`${id}-group-${group.key}`}>${t(`ai.tagGroup.${group.key}`)}</span>
-            <div class="style-tags" role="group" aria-labelledby=${`${id}-group-${group.key}`}>
-              ${group.tags.map((key) => html`
+            <${ChipRows} className="style-tags" role="group" aria-labelledby=${`${id}-group-${group.key}`} watch=${group.key}
+              chips=${group.tags.map((key) => html`
                 <button type="button" key=${key} class="style-tag" aria-pressed=${(editor ? editor.tags : choices.tags).includes(key)} disabled=${disabled || busy}
                   data-tip=${t(`ai.tagHint.${key}`)} data-tip-title=${t(`ai.tag.${key}`)} onClick=${() => toggle(key)}>
                   ${t(`ai.tag.${key}`)}
-                </button>`)}
-            </div>
+                </button>`)} />
           </div>`)}
       </div>
       ${captionKey && html`
@@ -511,6 +597,7 @@ export function CoverAsk({ id, choices, onChange, disabled, pasted, placeholder,
       <div class="cover-ask-field notes-box" ...${pasteHandlers(pasted, disabled)}>
         <input type="text" id=${`${id}-notes`} maxlength="1000" aria-label=${t('ai.notesLabel')} placeholder=${placeholder} autocomplete="off"
           value=${choices.notes} disabled=${disabled} onInput=${(event) => onChange({ notes: event.currentTarget.value })} />
+        <${PlanBeforeButton} checked=${Boolean(choices.planOnly)} disabled=${disabled} onChange=${(planOnly) => onChange({ planOnly })} />
         <${AddImageButton} pasted=${pasted} disabled=${disabled} />
       </div>
     </div>
@@ -557,13 +644,13 @@ export function PaletteSwatches({ text, compact = false }) {
     </span>`;
 }
 
-/** Quiet optional toggle: review art-director concepts before spending image-model calls. */
-export function PlanBeforeToggle({ id, checked, disabled, onChange }) {
+/** The eye in the request: review the art director's ideas before any image is drawn. On, only its colour changes. */
+function PlanBeforeButton({ checked, disabled, onChange }) {
   return html`
-    <label class="check-row cover-plan-toggle" for=${id} data-tip=${t('ai.planOnlyHint')}>
-      <input type="checkbox" id=${id} checked=${checked} disabled=${disabled} onChange=${(event) => onChange(event.currentTarget.checked)} />
-      <span>${t('ai.planOnly')}</span>
-    </label>`;
+    <button type="button" class=${`icon-button cover-ask-plan ${checked ? 'on' : ''}`} aria-pressed=${checked} aria-label=${t('ai.planOnly')}
+      data-tip=${t('ai.planOnlyHint')} data-tip-title=${t('ai.planOnly')} disabled=${disabled} onClick=${() => onChange(!checked)}>
+      <span class="icon icon-visibility" aria-hidden="true"></span>
+    </button>`;
 }
 
 // What drew each cover, once asked for: kept while the page is open, by the cover drawn.
@@ -1190,6 +1277,9 @@ function CoverPrompt({ option, conversationId }) {
     ['technique', theme?.technique || ''],
     ['scene', theme?.scene || ''],
   ].filter(([, value]) => Boolean(value));
+  // Two columns on a computer, the scene across both; one left alone in its row takes the row too, so none ends in a gap.
+  const paired = blueprint.filter(([field]) => field !== 'scene');
+  const wide = new Set(['scene', ...(paired.length % 2 ? [paired[paired.length - 1][0]] : [])]);
   const summary = [
     t('ai.versionNumber', { number: option.number }),
     optionNote(option),
@@ -1219,7 +1309,7 @@ function CoverPrompt({ option, conversationId }) {
           ${blueprint.length > 0 && html`
             <dl class="cover-blueprint">
               ${blueprint.map(([field, value]) => html`
-                <div key=${field} class=${field === 'scene' ? 'wide' : ''}>
+                <div key=${field} class=${wide.has(field) ? 'wide' : ''}>
                   <dt>${t(`ai.blueprint.${field}`)}</dt>
                   <dd>
                     ${field === 'palette' && html`<${PaletteSwatches} text=${value} />`}
@@ -1618,15 +1708,13 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
       ]} />
       <${CoverAsk} id=${`${bookId}-cover`} choices=${choices} onChange=${change} disabled=${held} pasted=${pasted}
         placeholder=${t('ai.requestPlaceholder')} references=${references} />
-      <div class="cover-toggles">
-        <${PlanBeforeToggle} id=${`${bookId}-plan-only`} checked=${choices.planOnly} disabled=${held}
-          onChange=${(planOnly) => change({ planOnly })} />
-        ${reference && !references.chosen.length && html`
+      ${reference && !references.chosen.length && html`
+        <div class="cover-toggles">
           <label class="check-row cover-follow">
             <input type="checkbox" checked=${follow} disabled=${held} onChange=${(event) => setFollow(event.currentTarget.checked)} />
             <span>${t('ai.followReference', { title: reference.title })}</span>
-          </label>`}
-      </div>
+          </label>
+        </div>`}
 
       ${aiBusy === 'brief' && html`<${AiWorking} label=${t('ai.researching')} />`}
       ${aiBusy === 'themes' && html`<${AiWorking} label=${t('ai.choosingThemes')} />`}
