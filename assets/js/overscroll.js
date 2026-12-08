@@ -5,14 +5,15 @@
 // finger, only what is between the bars moves:
 // - pulled past its top or its end, the page's content stretches, and goes
 //   back when let go;
-// - flung into an end, it stretches for a moment, more the faster it went;
+// - flung into an end, it stretches for a moment, as into a spring: hardly when
+//   it came slowly, more the faster it went;
 // - pulled down where the finger found it at its top, a circle comes down from
 //   under the header and, let go far enough, the page reloads, as in Chrome.
 // Windows and sheets over the page, and lists that scroll inside it, keep their
 // own. For people who ask for less motion nothing stretches; the reload stays.
 
 import {
-  REFRESH_PLACE, absorbFrames, absorbOf, nextPull, refreshProgress, stretchOf, travelOf,
+  REFRESH_PLACE, SPEED_SPAN, absorbFrames, absorbOf, nextPull, refreshProgress, speedUntil, stretchOf, travelOf,
 } from './overscroll-model.js';
 
 // How far a finger moves before it is a pull and not a tap.
@@ -120,8 +121,7 @@ function release() {
 function absorb(edge, speed, ahead) {
   const page = document.querySelector(PAGE);
   if (!page || lessMotion.matches || (stretch && stretch.animation === null)) return;
-  const reach = (window.innerHeight - (edge === 'top' ? headerBottom() : 0)) / 2;
-  const motion = absorbOf(speed, reach);
+  const motion = absorbOf(speed, window.innerHeight - headerBottom());
   if (!motion) return;
   if (stretch && stretch.animation) stretch.animation.cancel();
   stretch = { page, edge, amount: 0, animation: null };
@@ -203,7 +203,9 @@ let finger = null;
 let fingers = 0;
 let flinging = false;
 let flingTimer = 0;
-const scroll = { y: 0, at: 0, speed: 0, frame: 16 };
+// The last scroll positions, { at, y }, and how long a frame takes.
+const trail = [];
+let frame = 16;
 
 function touchStart(event) {
   fingers = event.touches.length;
@@ -284,34 +286,38 @@ function touchEnd(event) {
 function scrolled() {
   const now = performance.now();
   const y = window.scrollY;
-  const step = now - scroll.at;
-  const was = scroll.y;
-  const before = scroll.speed;
-  scroll.speed = step > 0 && step < 120 ? 0.6 * ((y - was) / step) + 0.4 * before : 0;
-  if (step > 2 && step < 50) scroll.frame = 0.7 * scroll.frame + 0.3 * step;
-  scroll.y = y;
-  scroll.at = now;
+  const step = trail.length ? now - trail[trail.length - 1].at : Infinity;
+  // After a pause it is a new move.
+  if (step >= 120) trail.length = 0;
+  if (step > 2 && step < 50) frame = 0.7 * frame + 0.3 * step;
+  trail.push({ at: now, y });
+  while (trail.length > 2 && now - trail[0].at > 2 * SPEED_SPAN) trail.shift();
   if (!flinging || fingers > 0) return;
   clearTimeout(flingTimer);
   flingTimer = setTimeout(() => { flinging = false; }, FLING_IDLE);
-  // The last step stops short at the end: the speed it came with is the one before it.
-  const speed = Math.abs(before) > Math.abs(scroll.speed) && Math.sign(before) === Math.sign(scroll.speed) ? before : scroll.speed;
-  const end = scrollEnd();
-  if (speed === 0 || (speed > 0 && end <= 0)) return;
+  const at = trail.length - 1;
+  if (at < 1) return;
+  const was = trail[at - 1].y;
+  const toward = Math.sign(y - was);
+  if (toward === 0) return;
   // How far the page still goes to its end, and how far it was before this step.
-  const left = speed < 0 ? y : end - y;
-  const leftBefore = speed < 0 ? was : end - was;
+  const end = scrollEnd();
+  const left = toward < 0 ? y : end - y;
+  const leftBefore = toward < 0 ? was : end - was;
   if (leftBefore <= 0.5) return;
+  // The step that gets to the end stops short there: the speed the page came with is the one before it.
+  let speed = left <= 0.5 ? speedUntil(trail, at - 1) : 0;
+  if (Math.sign(speed) !== toward) speed = speedUntil(trail, at);
+  if (Math.sign(speed) !== toward) return;
   // At its end, or there at the next frame (see absorb).
-  if (left > Math.abs(speed) * scroll.frame + 0.5) return;
+  if (left > Math.abs(speed) * frame + 0.5) return;
   flinging = false;
-  absorb(speed < 0 ? 'top' : 'bottom', speed, Math.max(left, 0));
+  absorb(toward < 0 ? 'top' : 'bottom', speed, Math.max(left, 0));
 }
 
 /** Installs the ends described above; on a computer's mouse and trackpad nothing changes. */
 export function installOverscroll() {
-  scroll.y = window.scrollY;
-  scroll.at = performance.now();
+  trail.push({ at: performance.now(), y: window.scrollY });
   document.addEventListener('touchstart', touchStart, { passive: true, capture: true });
   document.addEventListener('touchmove', touchMove, { passive: true, capture: true });
   document.addEventListener('touchend', touchEnd, { passive: true, capture: true });

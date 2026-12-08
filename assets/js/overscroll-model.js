@@ -13,13 +13,34 @@ export const REFRESH_PULL = 128;
 export const REFRESH_PLACE = 64;
 export const REFRESH_MOST = 104;
 
-// A page flung into an end goes on into a stretch there, at the speed it came with, slowing down to its
-// top (ABSORB_MOST at most, in ABSORB_RISE milliseconds at most), then comes back in ABSORB_RELAX at least.
-// Slower than ABSORB_FROM (pixels per millisecond) it just stops.
-export const ABSORB_FROM = 0.3;
+// A page flung into an end goes on into a stretch there as into a spring: at first at the speed it came with,
+// slowing down to the top of the stretch in ABSORB_RISE milliseconds, so that the stretch grows with that
+// speed and a page that comes slowly hardly stretches. Faster, the spring stiffens, as a rubber band does: the
+// top nears ABSORB_MOST without getting there, sooner, in ABSORB_RISE_FAST at the soonest. Then it comes back
+// in ABSORB_RELAX at least. Slower than ABSORB_FROM (pixels per millisecond) the page just stops.
+export const ABSORB_FROM = 0.1;
 export const ABSORB_MOST = 0.06;
-export const ABSORB_RISE = 80;
+export const ABSORB_RISE = 70;
+export const ABSORB_RISE_FAST = 30;
 export const ABSORB_RELAX = 320;
+
+// A page's speed is measured over this many milliseconds of its scrolling, not one step: steps come unevenly,
+// and a step that came early would make a slow page look fast.
+export const SPEED_SPAN = 50;
+
+/**
+ * The speed of a page (pixels per millisecond, down positive) up to its position last in trail, a list of
+ * its positions { at, y } as it scrolled, at at milliseconds: over the SPEED_SPAN before it, and at least
+ * one step. 0 when there is no step before it.
+ */
+export function speedUntil(trail, last) {
+  const end = trail[last];
+  let first = last - 1;
+  if (!end || first < 0) return 0;
+  while (first > 0 && end.at - trail[first - 1].at <= SPEED_SPAN) first--;
+  const time = end.at - trail[first].at;
+  return time > 0 ? (end.y - trail[first].y) / time : 0;
+}
 
 /** How much a pull of distance pixels past an end stretches the page: 0, then up to STRETCH_MOST. */
 export function stretchOf(distance) {
@@ -43,19 +64,22 @@ export function refreshProgress(pull) {
 
 /**
  * The stretch of a page flung into an end at speed pixels per millisecond, or null when it was slow. reach
- * is how far from the end the stretch is measured (half the page on screen): there the page goes on at its
- * own speed and slows down, as a spring would, to the top of the stretch. Returns { rate, rise, peak, relax }:
- * the stretch's speed at first (per millisecond), the milliseconds to its top, its top (0.05 is 5 % taller)
- * and the milliseconds back.
+ * is the page on screen, from that end to its far side, which goes on at the page's own speed at first and
+ * slows down, as a spring would, to the top of the stretch. Returns { rate, rise, peak, relax }: the
+ * stretch's speed at first (per millisecond), the milliseconds to its top, its top (0.05 is 5 % taller) and
+ * the milliseconds back.
  */
 export function absorbOf(speed, reach) {
   const pace = Math.abs(speed);
   if (!(pace >= ABSORB_FROM) || !(reach > 0)) return null;
   const rate = pace / reach;
-  // A critically damped spring, rate · t · e^(-t / rise), tops at rise with rate · rise / e: the faster
-  // it came, the sooner it tops, so that the stretch stays within ABSORB_MOST.
-  const rise = Math.min(ABSORB_RISE, (ABSORB_MOST * Math.E) / rate);
-  return { rate, rise, peak: (rate * rise) / Math.E, relax: Math.max(ABSORB_RELAX, rise * 4.5) };
+  // A critically damped spring, rate · t · e^(-t / rise), tops at rise with rate · rise / e: in proportion to
+  // the speed. The rubber band then gives less and less, and tops sooner, at the speed it came with as long
+  // as it can.
+  const free = (rate * ABSORB_RISE) / Math.E;
+  const peak = ABSORB_MOST * (1 - Math.exp(-free / ABSORB_MOST));
+  const rise = Math.max(ABSORB_RISE_FAST, (peak * Math.E) / rate);
+  return { rate: (peak * Math.E) / rise, rise, peak, relax: Math.max(ABSORB_RELAX, rise * 4.5) };
 }
 
 /** How much the page is stretched t milliseconds into such a fling's stretch, on its way to the top. */
