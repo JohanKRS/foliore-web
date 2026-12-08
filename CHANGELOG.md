@@ -4,15 +4,19 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-08
+
 ### Added
 
 - **Several covers can be chosen and deleted at once** in All covers and in a book's cover history, as books are chosen in the library: the round marker on a cover under the mouse, a click with Ctrl, Cmd or Shift, or a finger resting on one starts the choosing; Shift chooses a range, Ctrl+A (⌘A) every cover shown and Esc stops. The covers the books use can't be chosen, and Select all leaves them out. On a computer the cover clicked shows beside the list while choosing, to see it larger.
-- **Review AI cover ideas before drawing.** Turning on *Review concepts before drawing* under the request bar lets the art director plan themes, palettes and scenes first—for a single book or a whole series—without calling the image model yet. Each planned concept can be approved and drawn from its exact blueprint, swapped for a fresh idea that avoids repeating the rejected one, or discarded cleanly.
-- **Art direction and prompt inspector for single-book covers.** Selecting a drawn AI cover reveals a collapsed *Art direction & prompt* row under the cover strip with colour palette swatches, the style tags and notes used, the structured art-director blueprint (concept, palette, composition, typography, technique and scene) and the full verbatim prompt sent to the image model, with one-click copy. Series prompt rows also show each cover's palette swatches.
+- **Combinations of styles for AI covers.** Style in Edit › Covers opens with Combinations: five ready ones and the account's own, each a few style tags with style notes, used with one click. The tags chosen can be saved as a combination; Edit changes, hides or removes them, and Restore defaults brings the ready ones back. A cover drawn by the AI can be saved as a combination from its art direction, which the AI turns into tags and notes for any book, and the cover conversation saves one when asked.
+- **Review the ideas before drawing.** The eye in the request has the art director plan the covers first, for one book or a series, without drawing any: each idea can then be drawn, swapped for another or discarded. While it is on, the button says Plan instead of Generate.
+- **The art direction and prompt of each AI cover.** A drawn cover, when chosen, shows its palette in a closed row under the covers. Opened, it has the style tags and notes used, the art director's plan (idea, palette, composition, typography, technique and scene) and the whole prompt sent to the image model, to copy. A series' prompts show each cover's palette too.
 
 ### Changed
 
-- **AI cover style tags are organized into four groups with editable combinations and removable active pills.** Opening Style now groups all 48 tags into *Editorial & Era*, *Movements & Form*, *Technique & Medium* and *Atmosphere & Colour*, with editable style combinations at the top: save your own mix of tags and reusable style notes, customize or hide the five starter mixes (and restore them anytime), extract a book-agnostic style combination with AI from any drawn cover inside its expanded art-direction panel, or ask the cover chat agent to save a style you liked directly into your account. When the drawer is closed with tags selected, a quiet row of removable pills appears under the request bar so the active mix stays visible and easy to adjust.
+- **The style tags are in four groups**: Editorial & Era, Movements & Form, Technique & Medium, and Atmosphere & Colour. With Style closed, the tags chosen show under the request in one line, each with an × to take it out.
+- **AI covers are planned in more detail and drawn from a cleaner prompt.** The research gives the art director the book's central tension and more, and more varied, things to build on. Each version of one book gets its own full plan (composition, typography, palette with its colours, technique and scene), and the versions differ in subject, composition, lettering and colours at once. The image model gets only that plan and how to draw it, without the lists of clichés to avoid, which pulled the pictures toward them.
 
 ## [1.2.1] - 2026-12-08
 
