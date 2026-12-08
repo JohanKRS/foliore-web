@@ -1805,5 +1805,17 @@
   "aiBatch.planSets.other": "Plan {count} sets",
   "aiBatch.plannedStatus": "Ready to draw",
   "aiBatch.drawSet": "Draw covers",
-  "aiBatch.replanSet": "New ideas"
+  "aiBatch.replanSet": "New ideas",
+  "ai.saveCombo": "Save mix",
+  "ai.editCombos": "Edit",
+  "ai.editComboTip": "Click to edit or remove",
+  "ai.restoreCombos": "Restore defaults",
+  "ai.presetNamePlaceholder": "Name for this combination",
+  "ai.presetNotesPlaceholder": "Reusable style note (optional: finish, typography, lighting, mood…)",
+  "ai.saveAsCombo": "Save style with AI",
+  "ai.creatingCombo": "Extracting style…",
+  "ai.presetSaved": "Saved in styles",
+  "ai.presetSavedAs": "Saved as “{name}”",
+  "ai.applyCombo": "Apply style",
+  "ai.comboApplied": "Applied"
 }

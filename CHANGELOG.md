@@ -12,7 +12,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ### Changed
 
-- **AI cover style tags are organized into four groups with one-click mixes and removable active pills.** Opening Style now groups all 48 tags into *Editorial & Era*, *Movements & Form*, *Technique & Medium* and *Atmosphere & Colour*, with five curated multi-tag mixes at the top. When the drawer is closed with tags selected, a quiet row of removable pills appears under the request bar so the active mix stays visible and easy to adjust.
+- **AI cover style tags are organized into four groups with editable combinations and removable active pills.** Opening Style now groups all 48 tags into *Editorial & Era*, *Movements & Form*, *Technique & Medium* and *Atmosphere & Colour*, with editable style combinations at the top: save your own mix of tags and reusable style notes, customize or hide the five starter mixes (and restore them anytime), extract a book-agnostic style combination with AI from any drawn cover inside its expanded art-direction panel, or ask the cover chat agent to save a style you liked directly into your account. When the drawer is closed with tags selected, a quiet row of removable pills appears under the request bar so the active mix stays visible and easy to adjust.
 
 ## [1.2.1] - 2026-12-08
 

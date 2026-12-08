@@ -1805,5 +1805,17 @@
   "aiBatch.planSets.other": "构思 {count} 套方案",
   "aiBatch.plannedStatus": "可开始绘制",
   "aiBatch.drawSet": "绘制封面",
-  "aiBatch.replanSet": "换一批构思"
+  "aiBatch.replanSet": "换一批构思",
+  "ai.saveCombo": "保存组合",
+  "ai.editCombos": "编辑",
+  "ai.editComboTip": "点击编辑或移除",
+  "ai.restoreCombos": "恢复默认",
+  "ai.presetNamePlaceholder": "组合名称",
+  "ai.presetNotesPlaceholder": "可复用风格说明（可选：质感、字体、光影、氛围…）",
+  "ai.saveAsCombo": "用 AI 提取并保存风格",
+  "ai.creatingCombo": "正在提取风格…",
+  "ai.presetSaved": "已保存到风格",
+  "ai.presetSavedAs": "已保存为“{name}”",
+  "ai.applyCombo": "应用风格",
+  "ai.comboApplied": "已应用"
 }

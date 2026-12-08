@@ -426,7 +426,8 @@ final class CoversWork extends Work
             // Drawn again from the start: what to keep and what to change are its direction, not a theme.
             $redrawn[] = ['from' => $from, 'label' => is_string($entry['label'] ?? null) ? $entry['label'] : null, 'changes' => ['from' => $from] + $entry] + $option;
         }
-        $reply = ['kind' => 'assistant', 'key' => 'm' . ++$state['counters']['message'], 'text' => (string) ($answer['reply'] ?? ''), 'redraw' => $answer['redraw'] ?? []];
+        $reply = ['kind' => 'assistant', 'key' => 'm' . ++$state['counters']['message'], 'text' => (string) ($answer['reply'] ?? ''), 'redraw' => $answer['redraw'] ?? []]
+            + (is_array($answer['preset'] ?? null) ? ['preset' => $answer['preset']] : []);
         $state['chat']['log'][] = $reply;
         if ($redrawn === []) {
             return $state;
@@ -484,7 +485,8 @@ final class CoversWork extends Work
                     break;
                 }
             } elseif ($entry['kind'] === 'assistant') {
-                $log[] = ['kind' => 'assistant', 'text' => $entry['text'], 'redraw' => $entry['redraw']];
+                $log[] = ['kind' => 'assistant', 'text' => $entry['text'], 'redraw' => $entry['redraw']]
+                    + (is_array($entry['preset'] ?? null) ? ['preset' => $entry['preset']] : []);
             } else {
                 $covers = [];
                 foreach ($entry['keys'] as $key) {
@@ -549,6 +551,24 @@ final class CoversWork extends Work
     {
         $option = self::find($state, $optionKey);
         return $option !== null && ($option['state'] ?? null) === 'done' && is_array($option['sent'] ?? null) ? $option['sent'] : null;
+    }
+
+    /** Art-direction source of one drawn cover version, for distilling a reusable style preset. */
+    public function presetSourceOf(array $state, string $optionKey): ?array
+    {
+        $option = self::find($state, $optionKey);
+        if ($option === null || ($option['state'] ?? null) !== 'done') {
+            return null;
+        }
+        return [
+            'bookId' => $state['bookId'],
+            'tags' => $option['style']['tags'] ?? [],
+            'notes' => $option['style']['notes'] ?? null,
+            'changes' => $option['changes'] ?? null,
+            'theme' => $option['theme'] ?? null,
+            'history' => is_string($option['candidate']['history'] ?? null) ? $option['candidate']['history'] : null,
+            'candidateId' => is_string($option['candidate']['id'] ?? null) ? $option['candidate']['id'] : null,
+        ];
     }
 
     /**

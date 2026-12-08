@@ -2829,6 +2829,146 @@ final class AiTest extends TestCase
         $this->assertSame(['s1'], array_column($view['sets'], 'key'));
     }
 
+    public function testCoverStylePresetsCanBeEditedDistilledAndSavedByChatAgent(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $first = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'O Mapa', 'identifier' => 'urn:uuid:preset-one']));
+        $second = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'O Mar', 'identifier' => 'urn:uuid:preset-two', 'text' => 'Another text.']));
+        $image = static fn (array $color): array => ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(1024, 1536, $color))]]])];
+        $ok = ['status' => 200, 'body' => self::answer(['verdict' => 'ok', 'problems' => [], 'fix' => '', 'note' => 'Certo.'])];
+        $worker = new App($this->root, fn (): int => $this->now);
+        $worker->openAiPost = $app->openAiPost;
+        $worker->jobProcess = static fn (string $id, string $token): bool => false;
+        $app->jobProcess = fn (string $id, string $token): bool => (new Jobs($worker))->work($id, $token);
+
+        // 1. CRUD for editable style combinations (including customising/hiding/restoring built-ins).
+        $this->assertSame(['items' => [], 'hidden' => []], self::body($call('GET', 'ai/cover-presets'))['presets']);
+        $saved = self::body($call('POST', 'ai/cover-presets', [
+            'action' => 'save', 'name' => 'Ficção Neon', 'tags' => ['editorial', 'pulp', 'neon', 'invalid_tag'], 'notes' => 'Acabamento fosco limpo, sem moldura.',
+        ]));
+        $presetId = $saved['preset']['id'];
+        $this->assertSame(['Ficção Neon', ['editorial', 'pulp', 'neon'], 'Acabamento fosco limpo, sem moldura.'], [
+            $saved['preset']['name'], $saved['preset']['tags'], $saved['preset']['notes'],
+        ]);
+        // Edit existing preset by id + replace a built-in starter.
+        $updated = self::body($call('POST', 'ai/cover-presets', [
+            'action' => 'save', 'id' => $presetId, 'replacesBuiltin' => 'swiss', 'name' => 'Ficção Neon Pro', 'tags' => ['editorial', 'neon'], 'notes' => 'Tipografia condensada forte.',
+        ]));
+        $this->assertSame([$presetId, 'Ficção Neon Pro', ['swiss']], [$updated['preset']['id'], $updated['preset']['name'], $updated['presets']['hidden']]);
+        // Hide a built-in, restore defaults, and delete custom preset.
+        $hidden = self::body($call('POST', 'ai/cover-presets', ['action' => 'delete', 'id' => 'builtin:noir']))['presets'];
+        $this->assertSame(['swiss', 'noir'], $hidden['hidden']);
+        $restored = self::body($call('POST', 'ai/cover-presets', ['action' => 'restore']))['presets'];
+        $this->assertSame([], $restored['hidden']);
+        $deleted = self::body($call('POST', 'ai/cover-presets', ['action' => 'delete', 'id' => $presetId]))['presets'];
+        $this->assertSame([], $deleted['items']);
+        $this->assertSame(400, $call('POST', 'ai/cover-presets', ['action' => 'save', 'name' => 'Empty', 'tags' => [], 'notes' => ''])->status);
+
+        // 2. Single-book cover: AI distils a reusable style preset from the drawn cover, and cover chat auto-saves presets when asked.
+        array_push(
+            $this->answers,
+            ['status' => 200, 'body' => self::answer(['brief' => 'A maritime mystery.', 'summary' => 'Mistério marítimo.'])],
+            ['status' => 200, 'body' => self::answer(['themes' => [[
+                'name' => 'Farol Neon', 'idea' => 'A lighthouse cutting dark mist.',
+                'composition' => 'Diagonal crop.', 'typography' => 'Bold grotesk display.',
+                'palette' => 'Obsidian #0f1218, electric cyan #00e5ff.', 'technique' => 'Painterly matte gouache with neon glow.',
+                'scene' => 'A glowing lighthouse beam over dark waves.',
+            ]]])],
+            $image([15, 25, 40]),
+            $ok,
+        );
+        $conv = self::body($call('POST', 'ai/conversations/act', [
+            'kind' => 'covers', 'bookIds' => [$first], 'action' => 'generate',
+            'metadata' => ['title' => 'O Mapa', 'authors' => ['Ada Lovelace']],
+            'versions' => 1, 'tags' => ['editorial', 'pulp', 'painterly', 'neon'], 'notes' => 'Sem moldura, contraste forte.', 'uiLanguage' => 'pt-BR',
+        ]))['conversation'];
+        $this->assertSame([], $this->answers);
+
+        // Distil a reusable style preset draft from the drawn cover (ai/cover-preset-from-cover).
+        $sentBeforeDistill = count($this->sent);
+        $this->answers[] = ['status' => 200, 'body' => self::answer([
+            'name' => 'Pulp Neon Fosco',
+            'tags' => ['editorial', 'pulp', 'painterly', 'neon'],
+            'notes' => 'Guache fosco de alto contraste com acentos neon e tipografia grotesca ousada, sem molduras.',
+        ])];
+        $distilled = self::body($call('POST', 'ai/cover-preset-from-cover', [
+            'id' => $conv['id'], 'option' => 'r1-0', 'uiLanguage' => 'pt-BR',
+        ]))['draft'];
+        $this->assertSame('Pulp Neon Fosco', $distilled['name']);
+        $distillContent = $this->sent[$sentBeforeDistill]['body']['input'][0]['content'];
+        $this->assertTrue(str_contains($distillContent[0]['text'], 'Sem moldura, contraste forte.'));
+        $this->assertTrue(str_contains($distillContent[0]['text'], 'Painterly matte gouache with neon glow.'));
+        $this->assertSame('input_image', $distillContent[1]['type'] ?? null, 'attaches cover preview for visual distillation');
+
+        // Ask the cover chat agent to create & save a new preset from what worked: auto-saved to Settings and shown in chat log.
+        $this->answers[] = ['status' => 200, 'body' => self::answer([
+            'reply' => 'Salvei a combinação Editorial Neon Noturno nos seus estilos.',
+            'redraw' => [],
+            'preset' => [
+                'name' => 'Editorial Neon Noturno',
+                'tags' => ['editorial', 'painterly', 'neon'],
+                'notes' => 'Clima noturno de alto contraste, acabamento fosco limpo e títulos fortes sem bordas.',
+            ],
+        ])];
+        $chatView = self::body($call('POST', 'ai/conversations/act', [
+            'id' => $conv['id'], 'action' => 'ask', 'text' => 'Adorei a versão 1! Salva esse estilo como Editorial Neon Noturno.',
+        ]))['conversation']['view'];
+        $lastReply = end($chatView['chat']['log']);
+        $this->assertSame('Editorial Neon Noturno', $lastReply['preset']['name'] ?? null);
+        $this->assertTrue(is_string($lastReply['preset']['id'] ?? null) && str_starts_with($lastReply['preset']['id'], 'p_'));
+        $stored = self::body($call('GET', 'ai/cover-presets'))['presets']['items'];
+        $this->assertSame(['Editorial Neon Noturno'], array_column($stored, 'name'));
+
+        // 3. Series cover chat agent can also create & save presets directly into the account.
+        $books = [
+            ['id' => $first, 'metadata' => ['title' => 'O Mapa', 'authors' => ['Ada Lovelace'], 'seriesName' => 'Mapas', 'seriesIndex' => 1]],
+            ['id' => $second, 'metadata' => ['title' => 'O Mar', 'authors' => ['Ada Lovelace'], 'seriesName' => 'Mapas', 'seriesIndex' => 2]],
+        ];
+        $plan = [
+            'concept' => 'Clean ink editorial collection.', 'shelfArc' => 'Dark to light.', 'typography' => 'High-contrast serif.',
+            'layout' => 'Distinct per book.', 'palette' => 'Ink and vermilion.', 'technique' => 'Crisp screenprint.',
+            'recurringElement' => 'none', 'volumeMark' => 'none',
+            'covers' => [
+                ['bookId' => $first, 'titleText' => 'O Mapa', 'subtitleText' => '', 'authorText' => 'Ada Lovelace', 'volumeText' => '',
+                    'palette' => 'Navy #102030, cream #f5efe6.', 'composition' => 'Top type.', 'motif' => 'Chart.', 'scene' => 'A map in waves.'],
+                ['bookId' => $second, 'titleText' => 'O Mar', 'subtitleText' => '', 'authorText' => 'Ada Lovelace', 'volumeText' => '',
+                    'palette' => 'Vermilion #c83e2b, ink #111318.', 'composition' => 'Split horizon.', 'motif' => 'Beacon.', 'scene' => 'A bright cliff.'],
+            ],
+        ];
+        array_push(
+            $this->answers,
+            ['status' => 200, 'body' => self::answer(['brief' => 'Book one brief.', 'summary' => 'Um.'])],
+            ['status' => 200, 'body' => self::answer(['brief' => 'Book two brief.', 'summary' => 'Dois.'])],
+            ['status' => 200, 'body' => self::answer(['themes' => [['name' => 'Serigrafia Náutica', 'idea' => 'Crisp screenprint.']]])],
+            ['status' => 200, 'body' => self::answer($plan)],
+            $image([20, 40, 60]),
+            $ok,
+            $image([180, 50, 40]),
+            $ok,
+        );
+        $seriesConv = self::body($call('POST', 'ai/conversations/act', [
+            'kind' => 'series-covers', 'bookIds' => [$first, $second], 'action' => 'generate',
+            'books' => $books, 'titles' => ['O Mapa', 'O Mar'], 'sets' => 1, 'tags' => ['editorial', 'screenprint'], 'uiLanguage' => 'pt-BR',
+        ]))['conversation'];
+        $this->assertSame([], $this->answers);
+        $this->answers[] = ['status' => 200, 'body' => self::answer([
+            'reply' => 'Salvei o visual do conjunto 1 como Coleção Serigráfica.',
+            'redraw' => [],
+            'preset' => [
+                'name' => 'Coleção Serigráfica',
+                'tags' => ['editorial', 'screenprint'],
+                'notes' => 'Serigrafia nítida com serifa de alto contraste e cores intensas em bloco.',
+            ],
+        ])];
+        $seriesView = self::body($call('POST', 'ai/conversations/act', [
+            'id' => $seriesConv['id'], 'action' => 'ask', 'text' => 'Salva esse visual do conjunto 1 nos meus estilos.',
+        ]))['conversation']['view'];
+        $seriesReply = end($seriesView['chat']['log']);
+        $this->assertSame('Coleção Serigráfica', $seriesReply['preset']['name'] ?? null);
+        $allNames = array_column(self::body($call('GET', 'ai/cover-presets'))['presets']['items'], 'name');
+        $this->assertSame(['Coleção Serigráfica', 'Editorial Neon Noturno'], $allNames);
+    }
+
 
     /** @return array{0: App, 1: array<string, string>, 2: array<string, string>, 3: \Closure} */
     private function withKey(): array

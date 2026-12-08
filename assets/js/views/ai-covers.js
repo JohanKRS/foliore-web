@@ -45,10 +45,72 @@ const DEFAULT_CHOICES = { versions: 1, sets: 1, cohesion: 'collection', volumeNu
 const kept = { ...DEFAULT_CHOICES };
 export const NO_STYLE = { tags: [], notes: '' };
 
+// Saved style combinations for this account, loaded once and broadcast across open cover dialogs.
+let presetState = { items: [], hidden: [] };
+let presetLoaded = false;
+let presetAsking = null;
+const presetWatchers = new Set();
+
+function publishPresets(next) {
+  presetState = {
+    items: Array.isArray(next?.items) ? next.items : [],
+    hidden: Array.isArray(next?.hidden) ? next.hidden : [],
+  };
+  presetLoaded = true;
+  presetWatchers.forEach((watch) => watch(presetState));
+}
+
+/** Reloads saved cover style combinations from the server (e.g. after the chat agent saves one). */
+export function refreshCoverPresets() {
+  return api('ai/cover-presets').then((result) => {
+    publishPresets(result.presets);
+    return result.presets;
+  }, () => null);
+}
+
+/** Reactive access to custom saved style combinations + visible starter mixes, synced across dialogs. */
+export function useCoverPresets() {
+  const [state, setState] = useState(presetState);
+  useEffect(() => {
+    presetWatchers.add(setState);
+    if (presetLoaded) {
+      setState(presetState);
+    } else {
+      presetAsking ??= api('ai/cover-presets')
+        .then((result) => { publishPresets(result.presets); return result.presets; }, () => null)
+        .finally(() => { presetAsking = null; });
+    }
+    return () => presetWatchers.delete(setState);
+  }, []);
+  const all = [
+    ...state.items.map((item) => ({ ...item, builtin: false })),
+    ...STYLE_COMBOS.filter((combo) => !state.hidden.includes(combo.key)).map((combo) => ({
+      id: `builtin:${combo.key}`, builtinKey: combo.key, name: t(`ai.combo.${combo.key}`), tags: combo.tags, notes: '', builtin: true,
+    })),
+  ];
+  const save = async (payload) => {
+    const result = await api('ai/cover-presets', { action: 'save', ...payload });
+    publishPresets(result.presets);
+    return result.preset;
+  };
+  const remove = async (id) => {
+    const result = await api('ai/cover-presets', { action: 'delete', id });
+    publishPresets(result.presets);
+  };
+  const restore = async () => {
+    const result = await api('ai/cover-presets', { action: 'restore' });
+    publishPresets(result.presets);
+  };
+  return { items: state.items, hidden: state.hidden, all, save, remove, restore };
+}
+
 export function resetCoverChoices() {
   Object.assign(kept, DEFAULT_CHOICES);
   briefs.clear();
   keptScale = '1';
+  presetState = { items: [], hidden: [] };
+  presetLoaded = false;
+  presetAsking = null;
 }
 
 /** The person's choices for new covers, and change(what) to change some; change(NO_STYLE) empties the tags and notes. */
@@ -135,55 +197,282 @@ export async function inTurns(items, limit, work) {
   return queue;
 }
 
+/** Compact inline editor for naming, tweaking tags/notes, saving or deleting a style combination. */
+export function PresetEditor({ draft, busy = false, error = null, onChange, onSave, onDelete = null, onCancel }) {
+  const canSave = Boolean(draft.name.trim()) && (draft.tags.length > 0 || Boolean(draft.notes.trim()));
+  return html`
+    <div class="preset-editor">
+      <input type="text" class="preset-editor-name" maxlength="60" placeholder=${t('ai.presetNamePlaceholder')}
+        aria-label=${t('ai.presetNamePlaceholder')} value=${draft.name} disabled=${busy}
+        onInput=${(event) => onChange({ ...draft, name: event.currentTarget.value })} />
+      ${draft.tags.length > 0 && html`
+        <div class="cover-active-tags preset-editor-tags">
+          ${draft.tags.map((key) => html`
+            <button type="button" key=${key} class="cover-active-tag" disabled=${busy}
+              aria-label=${t('ai.removeTag', { tag: t(`ai.tag.${key}`) })}
+              onClick=${() => onChange({ ...draft, tags: draft.tags.filter((tag) => tag !== key) })}>
+              <span>${t(`ai.tag.${key}`)}</span><span class="icon icon-close" aria-hidden="true"></span>
+            </button>`)}
+        </div>`}
+      <textarea rows="2" class="preset-editor-notes" maxlength="500" placeholder=${t('ai.presetNotesPlaceholder')}
+        aria-label=${t('ai.presetNotesPlaceholder')} value=${draft.notes} disabled=${busy}
+        onInput=${(event) => onChange({ ...draft, notes: event.currentTarget.value })}></textarea>
+      ${error && html`<p class="set-prompt-error">${errorText(error)}</p>`}
+      <div class="preset-editor-actions">
+        ${onDelete && html`
+          <button type="button" class="link-button preset-editor-delete" disabled=${busy} onClick=${onDelete}>
+            ${t('action.delete')}
+          </button>`}
+        <button type="button" class="button quiet cover-plan-btn" disabled=${busy} onClick=${onCancel}>${t('action.cancel')}</button>
+        <button type="button" class="button cover-plan-btn cover-plan-draw" disabled=${busy || !canSave} onClick=${onSave}>
+          ${busy ? t('status.saving') : t('action.save')}
+        </button>
+      </div>
+    </div>`;
+}
+
 /**
- * The style tags to mix, organized into four calm groups with one-click curated
- * mixes at the top. Each tag explains what it brings in its tooltip, and on a
- * touch device under the drawer; one chosen only changes colour, so nothing moves.
- * Under them, the covers of the library to keep the look of (children).
+ * Quiet action inside an expanded CoverPrompt / SetPrompt: asks the AI to
+ * distil a reusable, book-agnostic style combination from that cover, then
+ * opens PresetEditor inline so the reader can rename or tweak before saving.
+ */
+export function SavePresetFromCover({ request, disabled = false }) {
+  const presets = useCoverPresets();
+  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [draft, setDraft] = useState(null);
+  const [savedName, setSavedName] = useState(null);
+  const [error, setError] = useState(null);
+  const requestKey = JSON.stringify(request);
+  useEffect(() => {
+    setDraft(null);
+    setSavedName(null);
+    setError(null);
+  }, [requestKey]);
+
+  async function distill() {
+    setBusy(true);
+    setError(null);
+    setSavedName(null);
+    try {
+      const result = await api('ai/cover-preset-from-cover', { ...request, uiLanguage: language() });
+      setDraft({ name: result.draft.name || '', tags: result.draft.tags || [], notes: result.draft.notes || '' });
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function save() {
+    if (!draft) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const created = await presets.save({ name: draft.name, tags: draft.tags, notes: draft.notes });
+      setDraft(null);
+      setSavedName(created.name);
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return html`
+    <div class="cover-preset-from">
+      ${!draft && html`
+        <button type="button" class="link-button cover-prompt-full" disabled=${disabled || busy} onClick=${distill}>
+          <span class=${`icon ${savedName ? 'icon-check' : 'icon-auto-awesome'}`} aria-hidden="true"></span>
+          ${busy ? t('ai.creatingCombo') : savedName ? t('ai.presetSavedAs', { name: savedName }) : t('ai.saveAsCombo')}
+        </button>`}
+      ${error && !draft && html`<p class="set-prompt-error">${errorText(error)}</p>`}
+      ${draft && html`
+        <${PresetEditor} draft=${draft} busy=${saving} error=${error} onChange=${setDraft} onSave=${save} onCancel=${() => { setDraft(null); setError(null); }} />`}
+    </div>`;
+}
+
+/** Compact card rendered inside a cover chat bubble when the agent creates & saves a style combination. */
+export function ChatPresetCard({ preset, onApply }) {
+  const [applied, setApplied] = useState(false);
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const apply = () => {
+    onApply(preset);
+    setApplied(true);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setApplied(false), 1800);
+  };
+  return html`
+    <div class="chat-preset-card">
+      <div class="chat-preset-head">
+        <span class="icon icon-palette" aria-hidden="true"></span>
+        <strong>${preset.name}</strong>
+        <span class="chat-preset-badge">${t('ai.presetSaved')}</span>
+      </div>
+      ${preset.tags?.length > 0 && html`
+        <div class="chat-preset-tags">
+          ${preset.tags.map((tag) => html`<span key=${tag} class="chat-preset-tag">${t(`ai.tag.${tag}`)}</span>`)}
+        </div>`}
+      ${preset.notes && html`<p class="chat-preset-notes">${preset.notes}</p>`}
+      <button type="button" class="button quiet cover-plan-btn" onClick=${apply}>
+        <span class=${`icon ${applied ? 'icon-check' : 'icon-palette'}`} aria-hidden="true"></span>
+        ${applied ? t('ai.comboApplied') : t('ai.applyCombo')}
+      </button>
+    </div>`;
+}
+
+/**
+ * The style tags to mix, organized into four calm groups with editable saved
+ * combinations and curated starter mixes at the top. Each tag explains what it
+ * brings in its tooltip, and on a touch device under the drawer; one chosen only
+ * changes colour, so nothing moves. Under them, the covers of the library to
+ * keep the look of (children).
  */
 function StyleTags({ id, choices, onChange, disabled, children }) {
+  const presets = useCoverPresets();
   const [lastTag, setLastTag] = useState(null);
+  const [editing, setEditing] = useState(false);
+  const [editor, setEditor] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  const sameTags = (a, b) => a.length === b.length && a.every((tag) => b.includes(tag));
+  const isPresetActive = (preset) => sameTags(choices.tags, preset.tags)
+    && (!preset.notes || choices.notes.trim() === preset.notes.trim());
+
   const toggle = (key) => {
     setLastTag(key);
-    onChange({ tags: choices.tags.includes(key) ? choices.tags.filter((tag) => tag !== key) : [...choices.tags, key] });
+    const nextTags = choices.tags.includes(key) ? choices.tags.filter((tag) => tag !== key) : [...choices.tags, key];
+    onChange({ tags: nextTags });
+    if (editor) setEditor((current) => (current ? { ...current, tags: nextTags } : current));
   };
-  const sameCombo = (tags) => choices.tags.length === tags.length && tags.every((tag) => choices.tags.includes(tag));
-  const pickCombo = (tags) => {
-    if (sameCombo(tags)) {
-      onChange({ tags: [] });
+
+  const openEditorFor = (preset) => {
+    setError(null);
+    setEditor({
+      id: preset.builtin ? '' : preset.id,
+      replacesBuiltin: preset.builtin ? preset.builtinKey : '',
+      deleteId: preset.id,
+      name: preset.name,
+      tags: [...preset.tags],
+      notes: preset.notes || '',
+    });
+    onChange({ tags: [...preset.tags] });
+  };
+
+  const openNewEditor = () => {
+    setError(null);
+    setEditor({
+      id: '',
+      replacesBuiltin: '',
+      deleteId: '',
+      name: '',
+      tags: [...choices.tags],
+      notes: choices.notes.trim(),
+    });
+  };
+
+  const pickPreset = (preset) => {
+    if (editing) {
+      openEditorFor(preset);
       return;
     }
-    setLastTag(tags[tags.length - 1]);
-    onChange({ tags: [...tags] });
+    if (isPresetActive(preset)) {
+      onChange({ tags: [], ...(preset.notes ? { notes: '' } : {}) });
+      return;
+    }
+    setLastTag(preset.tags[preset.tags.length - 1] || null);
+    onChange({ tags: [...preset.tags], ...(preset.notes ? { notes: preset.notes } : {}) });
   };
+
+  async function saveEditor() {
+    if (!editor) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await presets.save({
+        id: editor.id || undefined,
+        replacesBuiltin: editor.replacesBuiltin || undefined,
+        name: editor.name,
+        tags: editor.tags,
+        notes: editor.notes,
+      });
+      setEditor(null);
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteEditor() {
+    if (!editor?.deleteId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await presets.remove(editor.deleteId);
+      setEditor(null);
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const canSaveCurrent = !editor && (choices.tags.length > 0 || Boolean(choices.notes.trim()))
+    && !presets.all.some((preset) => isPresetActive(preset) && (preset.notes || '').trim() === choices.notes.trim());
   const captionKey = lastTag && choices.tags.includes(lastTag) ? lastTag : choices.tags[choices.tags.length - 1] || null;
   return html`
     <div id=${id} class="cover-style-tags">
       <div class="style-combos-row">
         <span class="style-combos-label">${t('ai.combosLabel')}</span>
         <div class="style-combos" role="group" aria-label=${t('ai.combosLabel')}>
-          ${STYLE_COMBOS.map((combo) => {
-            const active = sameCombo(combo.tags);
-            const tip = combo.tags.map((tag) => t(`ai.tag.${tag}`)).join(' + ');
+          ${presets.all.map((preset) => {
+            const active = editing ? editor?.deleteId === preset.id : isPresetActive(preset);
+            const tipParts = [preset.tags.map((tag) => t(`ai.tag.${tag}`)).join(' + '), preset.notes].filter(Boolean);
             return html`
-              <button type="button" key=${combo.key} class="style-combo" aria-pressed=${active} disabled=${disabled}
-                data-tip=${tip} data-tip-title=${t(`ai.combo.${combo.key}`)} onClick=${() => pickCombo(combo.tags)}>
-                ${t(`ai.combo.${combo.key}`)}
+              <button type="button" key=${preset.id}
+                class=${`style-combo ${preset.builtin ? '' : 'custom'} ${editing ? 'editing' : ''}`}
+                aria-pressed=${active} disabled=${disabled || busy}
+                data-tip=${editing ? t('ai.editComboTip') : tipParts.join(' · ')} data-tip-title=${preset.name}
+                onClick=${() => pickPreset(preset)}>
+                <span>${preset.name}</span>
+                ${editing && html`<span class="icon icon-edit" aria-hidden="true"></span>`}
               </button>`;
           })}
         </div>
-        ${choices.tags.length > 0 && html`
-          <button type="button" class="link-button style-clear" disabled=${disabled} onClick=${() => onChange({ tags: [] })}>
-            ${t('ai.clearTags')}
-          </button>`}
+        <div class="style-combos-actions">
+          ${canSaveCurrent && html`
+            <button type="button" class="link-button style-combo-action" disabled=${disabled || busy} onClick=${openNewEditor}>
+              + ${t('ai.saveCombo')}
+            </button>`}
+          ${editing && presets.hidden.length > 0 && html`
+            <button type="button" class="link-button style-combo-action" disabled=${disabled || busy} onClick=${() => presets.restore()}>
+              ${t('ai.restoreCombos')}
+            </button>`}
+          <button type="button" class="link-button style-combo-action" disabled=${disabled || busy}
+            onClick=${() => { setEditing(!editing); setEditor(null); setError(null); }}>
+            ${editing ? t('action.done') : t('ai.editCombos')}
+          </button>
+          ${!editing && choices.tags.length > 0 && html`
+            <button type="button" class="link-button style-clear" disabled=${disabled || busy} onClick=${() => onChange({ tags: [] })}>
+              ${t('ai.clearTags')}
+            </button>`}
+        </div>
       </div>
+      ${editor && html`
+        <${PresetEditor} draft=${editor} busy=${busy} error=${error}
+          onChange=${(next) => { setEditor(next); onChange({ tags: next.tags }); }}
+          onSave=${saveEditor} onDelete=${editor.deleteId ? deleteEditor : null}
+          onCancel=${() => { setEditor(null); setError(null); }} />`}
       <div class="style-groups">
         ${TAG_GROUPS.map((group) => html`
           <div key=${group.key} class="style-group">
             <span class="style-group-label" id=${`${id}-group-${group.key}`}>${t(`ai.tagGroup.${group.key}`)}</span>
             <div class="style-tags" role="group" aria-labelledby=${`${id}-group-${group.key}`}>
               ${group.tags.map((key) => html`
-                <button type="button" key=${key} class="style-tag" aria-pressed=${choices.tags.includes(key)} disabled=${disabled}
+                <button type="button" key=${key} class="style-tag" aria-pressed=${(editor ? editor.tags : choices.tags).includes(key)} disabled=${disabled || busy}
                   data-tip=${t(`ai.tagHint.${key}`)} data-tip-title=${t(`ai.tag.${key}`)} onClick=${() => toggle(key)}>
                   ${t(`ai.tag.${key}`)}
                 </button>`)}
@@ -938,15 +1227,17 @@ function CoverPrompt({ option, conversationId }) {
                   </dd>
                 </div>`)}
             </dl>`}
-          ${hasSent && html`
-            <div class="cover-prompt-sent">
+          <div class="cover-prompt-actions">
+            ${hasSent && html`
               <button type="button" class="link-button cover-prompt-full" aria-expanded=${showSent} onClick=${() => setShowSent(!showSent)}>
                 ${showSent ? t('ai.hideFullPrompt') : t('ai.showFullPrompt')}
                 <span class=${`icon ${showSent ? 'icon-expand-less' : 'icon-expand-more'}`} aria-hidden="true"></span>
-              </button>
-              ${showSent && html`
-                <${SentPrompt} request=${{ id: conversationId, option: option.key }} cacheKey=${`${conversationId}:${option.key}:${option.candidate.id}`} />`}
-            </div>`}
+              </button>`}
+            ${conversationId && html`
+              <${SavePresetFromCover} request=${{ id: conversationId, option: option.key }} />`}
+          </div>
+          ${hasSent && showSent && html`
+            <${SentPrompt} request=${{ id: conversationId, option: option.key }} cacheKey=${`${conversationId}:${option.key}:${option.candidate.id}`} />`}
         </div>`}
     </div>`;
 }
@@ -1225,6 +1516,18 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
   }));
   const openZoom = (id) => setZoom({ start: Math.max(0, zoomItems.findIndex((item) => item.id === id)) });
 
+  // Refresh saved combinations whenever the cover chat agent saves a new preset.
+  const presetKeys = (chat ? chat.log : []).filter((entry) => entry.kind === 'assistant' && entry.preset).map((entry) => entry.key).join(',');
+  const seenPresets = useRef(null);
+  useEffect(() => {
+    if (seenPresets.current !== null && presetKeys && presetKeys !== seenPresets.current) {
+      refreshCoverPresets();
+    }
+    seenPresets.current = presetKeys;
+  }, [presetKeys]);
+
+  const applyPreset = (preset) => change({ tags: [...(preset.tags || [])], ...(preset.notes ? { notes: preset.notes } : {}) });
+
   // The conversation is beside the covers on a computer, and a tab on a phone once there is one.
   const withChat = !embed && (beside || chat !== null);
   const messages = [];
@@ -1233,7 +1536,13 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
     if (entry.kind === 'user') {
       messages.push({ who: 'me', key: entry.key, at: entry.at, content: myMessage(entry) });
     } else if (entry.kind === 'assistant') {
-      messages.push({ who: 'ai', key: entry.key, at: entry.at, content: [html`<p>${entry.text}</p>`] });
+      messages.push({
+        who: 'ai', key: entry.key, at: entry.at,
+        content: [
+          entry.text && html`<p>${entry.text}</p>`,
+          entry.preset && html`<${ChatPresetCard} preset=${entry.preset} onApply=${applyPreset} />`,
+        ].filter(Boolean),
+      });
     } else {
       const round = entry.keys.map((key) => byKey.get(key)).filter(Boolean);
       const done = round.filter((option) => option.state === 'done').length;

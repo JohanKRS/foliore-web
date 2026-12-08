@@ -512,7 +512,8 @@ final class SeriesWork extends Work
                 $whole[] = $set['key'];
             }
         }
-        $reply = ['kind' => 'assistant', 'key' => 'm' . ++$state['counters']['message'], 'text' => (string) ($answer['reply'] ?? ''), 'redraw' => $answer['redraw'] ?? []];
+        $reply = ['kind' => 'assistant', 'key' => 'm' . ++$state['counters']['message'], 'text' => (string) ($answer['reply'] ?? ''), 'redraw' => $answer['redraw'] ?? []]
+            + (is_array($answer['preset'] ?? null) ? ['preset' => $answer['preset']] : []);
         $state['chat']['log'][] = $reply;
         $shown = [...$whole, ...$touched];
         if ($shown === []) {
@@ -556,7 +557,8 @@ final class SeriesWork extends Work
                 continue;
             }
             if ($entry['kind'] === 'assistant') {
-                $log[] = ['kind' => 'assistant', 'text' => $entry['text'], 'redraw' => $entry['redraw']];
+                $log[] = ['kind' => 'assistant', 'text' => $entry['text'], 'redraw' => $entry['redraw']]
+                    + (is_array($entry['preset'] ?? null) ? ['preset' => $entry['preset']] : []);
                 continue;
             }
             $sets = [];
@@ -725,6 +727,51 @@ final class SeriesWork extends Work
     {
         $tile = self::set($state, $set)['tiles'][$book] ?? null;
         return ($tile['state'] ?? null) === 'done' && is_array($tile['sent'] ?? null) ? $tile['sent'] : null;
+    }
+
+    /** Art-direction source of a series set (and optional representative book), for distilling a reusable style preset. */
+    public function presetSourceOf(array $state, string $setKey, ?string $bookId = null): ?array
+    {
+        $set = self::set($state, $setKey);
+        if ($set === null) {
+            return null;
+        }
+        $chosenBook = null;
+        $tile = null;
+        if ($bookId !== null && ($set['tiles'][$bookId]['state'] ?? null) === 'done') {
+            $chosenBook = $bookId;
+            $tile = $set['tiles'][$bookId];
+        } else {
+            foreach ($set['tiles'] as $id => $one) {
+                if (($one['state'] ?? null) === 'done') {
+                    $chosenBook = (string) $id;
+                    $tile = $one;
+                    break;
+                }
+            }
+        }
+        $plan = is_array($state['plans'][$setKey] ?? null) ? $state['plans'][$setKey] : null;
+        $planCover = null;
+        if ($plan !== null && $chosenBook !== null) {
+            foreach (is_array($plan['covers'] ?? null) ? $plan['covers'] : [] as $cover) {
+                if (($cover['bookId'] ?? null) === $chosenBook) {
+                    $planCover = $cover;
+                    break;
+                }
+            }
+        }
+        return [
+            'bookId' => $chosenBook,
+            'tags' => $set['style']['tags'] ?? [],
+            'notes' => $set['style']['notes'] ?? null,
+            'changes' => $set['changes'] ?? null,
+            'theme' => $set['theme'] ?? null,
+            'plan' => $plan,
+            'planCover' => $planCover,
+            'cohesion' => $set['cohesion'] ?? null,
+            'history' => is_string($tile['candidate']['history'] ?? null) ? $tile['candidate']['history'] : null,
+            'candidateId' => is_string($tile['candidate']['id'] ?? null) ? $tile['candidate']['id'] : null,
+        ];
     }
 
     /** Keeps a replaced or discarded planned theme in history so future sets avoid repeating it. */

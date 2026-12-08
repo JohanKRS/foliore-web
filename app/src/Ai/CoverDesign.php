@@ -893,6 +893,36 @@ final class CoverDesign
      * never edited, so a change is a new drawing from the start, made when
      * the request is clear; an unclear one gets a question instead.
      */
+    /** Instructions for distilling a reusable, book-agnostic style combination from a cover the reader liked. */
+    public const PRESET_INSTRUCTIONS = <<<'TEXT'
+        You are an art director helping a reader save a reusable cover style preset from a book cover (or series style) they loved.
+        From the cover preview, chosen style tags, the reader's prompt notes/requests and the art-director blueprint, distil a clean, transferable aesthetic recipe that works beautifully on ANY future book—regardless of genre, plot or subject.
+        Return only JSON matching the schema:
+        - name: 2 to 4 evocative, concise words in the reader's language naming this aesthetic (no book titles or author names).
+        - tags: 1 to 5 matching style tag keys chosen strictly from the schema's enum that best capture the visual fusion.
+        - notes: 1 to 2 crisp, concrete sentences in the reader's language describing the reusable visual recipe—medium, surface finish, lighting/colour mood, typographic voice, compositional energy and any reusable rules the reader asked for (e.g. matte clean finish, no borders, bold display type). NEVER include the book's title, author, characters, plot objects or story-specific scenes.
+        TEXT;
+
+    /** Sanitizes an AI-generated style preset into name, valid tags, and reusable notes; null when unusable. */
+    public static function preset(mixed $raw): ?array
+    {
+        return CoverPresets::sanitize($raw);
+    }
+
+    public static function presetSchema(): array
+    {
+        return [
+            'type' => 'object',
+            'additionalProperties' => false,
+            'properties' => [
+                'name' => ['type' => 'string'],
+                'tags' => ['type' => 'array', 'items' => ['type' => 'string', 'enum' => array_keys(self::TAGS)]],
+                'notes' => ['type' => 'string'],
+            ],
+            'required' => ['name', 'tags', 'notes'],
+        ];
+    }
+
     public const CHAT_INSTRUCTIONS = <<<'TEXT'
         You are the art director of this book's covers, talking with the reader in a conversation beside the covers. The app drew them with an image model from your research and the reader's choices, and checked each one before the reader saw it; they are attached as small previews, each numbered as a version.
         The reader asks for changes or asks questions. Answer in the reader's language, given below, briefly and plainly, as a designer talks to a client: one to three short sentences, no jargon, no lists unless asked.
@@ -910,6 +940,7 @@ final class CoverDesign
         When the reader asks to rework the cover the book already has rather than a new design (keep it and change its style, clean it up, take words off it), draw it from that cover: current true, from 0, keep empty, and change saying what to change; its composition and imagery stay. A version drawn again from one that came from the current cover is drawn from it too: current true.
         The reader may attach images to the request or to a message as references. When a change uses one, write in change, in words, exactly what to take from it (the palette with its colours, the kind of lettering, the technique, the composition, an element): the image model gets the images too, but follows your words first. Never take an image's words, logos or signatures.
         Never add words to a cover other than the title, the subtitle and the author's name, unless the reader asks for them. No volume number or series number either, unless the reader asks for one or the covers of the series the reader chose from the library show one.
+        Saving a reusable style preset: ONLY when the reader explicitly asks to save or create a reusable style combination/preset from a version they liked or from the tags and prompt direction in this conversation, fill preset with {name, tags, notes} (using the reader's requested name if given, 1–5 matching tag keys from the enum, and 1–2 concise sentences in the reader's language capturing the reusable aesthetic—medium, finish, typography, colour mood and prompt rules—stripped of all book-specific plot, title or character details) and confirm in reply that it was saved; draw nothing unless they also asked to draw. Otherwise set preset to null.
         Return only JSON matching the schema.
         TEXT;
 
@@ -962,12 +993,12 @@ final class CoverDesign
     }
 
     /**
-     * An answer of the conversation, with only what it may have: the reply
-     * and at most MAX_CHAT_REDRAWS covers to draw, each from a version the
-     * conversation has (or none); null when it is not one.
+     * An answer of the conversation, with only what it may have: the reply,
+     * at most MAX_CHAT_REDRAWS covers to draw, and optionally a reusable style
+     * preset the reader asked to save; null when it is not one.
      *
      * @param list<int> $versions the numbers of the versions drawn so far
-     * @return array{reply: string, redraw: list<array{from: int, keep: string, change: string, label: string, current: bool}>}|null
+     * @return array{reply: string, redraw: list<array{from: int, keep: string, change: string, label: string, current: bool}>, preset?: array{name: string, tags: list<string>, notes: string}}|null
      */
     public static function chatAnswer(mixed $answer, array $versions): ?array
     {
@@ -989,7 +1020,11 @@ final class CoverDesign
                 'label' => $text($entry['label'] ?? null, 80), 'current' => ($entry['current'] ?? false) === true];
         }
         $reply = $text($answer['reply'], self::MAX_CHAT_TEXT);
-        return $reply === '' && $redraw === [] ? null : ['reply' => $reply, 'redraw' => $redraw];
+        $preset = self::preset($answer['preset'] ?? null);
+        if ($reply === '' && $redraw === [] && $preset === null) {
+            return null;
+        }
+        return ['reply' => $reply, 'redraw' => $redraw] + ($preset !== null ? ['preset' => $preset] : []);
     }
 
     public static function chatSchema(): array
@@ -1007,8 +1042,9 @@ final class CoverDesign
                         'current' => ['type' => 'boolean']],
                     'required' => $fields,
                 ]],
+                'preset' => ['anyOf' => [self::presetSchema(), ['type' => 'null']]],
             ],
-            'required' => ['reply', 'redraw'],
+            'required' => ['reply', 'redraw', 'preset'],
         ];
     }
 
@@ -1041,6 +1077,7 @@ final class CoverDesign
         When the reader asks to rework the covers the books already have rather than a new design (keep them and change their style, clean them up, take words off them), draw a new set from those covers: current true, set 0, an empty books list, keep empty, and change saying what to change; each cover keeps its own composition and imagery. Covers drawn again in a set that came from the current covers are drawn from them too: current true.
         The reader may attach images to the request or to a message as references. When a change uses one, write in change, in words, exactly what to take from it (the palette with its colours, the kind of lettering, the technique, the composition, an element): the image model gets the images too, but follows your words first. Never take an image's words, logos or signatures.
         Never add words to a cover other than the title, the subtitle, the author's name and the volume's number or mark, unless the reader asks for them. Never reveal the books' endings, twists or late events.
+        Saving a reusable style preset: ONLY when the reader explicitly asks to save or create a reusable style combination/preset from a set they liked or from the tags and prompt direction in this conversation, fill preset with {name, tags, notes} (using the reader's requested name if given, 1–5 matching tag keys from the enum, and 1–2 concise sentences in the reader's language capturing the reusable aesthetic—medium, finish, typography, colour mood and prompt rules—stripped of all book-specific plot, title or character details) and confirm in reply that it was saved; draw nothing unless they also asked to draw. Otherwise set preset to null.
         Return only JSON matching the schema.
         TEXT;
 
@@ -1115,10 +1152,11 @@ final class CoverDesign
     /**
      * An answer of the series' conversation, with only what it may have:
      * at most MAX_CHAT_REDRAWS entries, of sets it has (or none), books of
-     * the series, and at most two new sets; null when it is not one.
+     * the series, at most two new sets, and optionally a reusable style preset;
+     * null when it is not one.
      *
      * @param list<int> $sets the numbers of the sets drawn so far
-     * @return array{reply: string, redraw: list<array{set: int, books: list<int>, keep: string, change: string, label: string, current: bool}>}|null
+     * @return array{reply: string, redraw: list<array{set: int, books: list<int>, keep: string, change: string, label: string, current: bool}>, preset?: array{name: string, tags: list<string>, notes: string}}|null
      */
     public static function seriesChatAnswer(mixed $answer, array $sets, int $books): ?array
     {
@@ -1149,7 +1187,11 @@ final class CoverDesign
                 'change' => $change, 'label' => $text($entry['label'] ?? null, 80), 'current' => ($entry['current'] ?? false) === true];
         }
         $reply = $text($answer['reply'], self::MAX_CHAT_TEXT);
-        return $reply === '' && $redraw === [] ? null : ['reply' => $reply, 'redraw' => $redraw];
+        $preset = self::preset($answer['preset'] ?? null);
+        if ($reply === '' && $redraw === [] && $preset === null) {
+            return null;
+        }
+        return ['reply' => $reply, 'redraw' => $redraw] + ($preset !== null ? ['preset' => $preset] : []);
     }
 
     public static function seriesChatSchema(): array
@@ -1166,8 +1208,9 @@ final class CoverDesign
                         'keep' => ['type' => 'string'], 'change' => ['type' => 'string'], 'label' => ['type' => 'string'], 'current' => ['type' => 'boolean']],
                     'required' => ['set', 'books', 'keep', 'change', 'label', 'current'],
                 ]],
+                'preset' => ['anyOf' => [self::presetSchema(), ['type' => 'null']]],
             ],
-            'required' => ['reply', 'redraw'],
+            'required' => ['reply', 'redraw', 'preset'],
         ];
     }
 

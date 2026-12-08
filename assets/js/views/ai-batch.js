@@ -15,9 +15,9 @@ import {
   AiDataNotice, AiError, AiWorking, MetadataNotes, PREVIEW_ROWS, StylePicks, useLibraryPicks, useMetadataNotes,
 } from './ai.js';
 import {
-  AppliedBadge, AskButton, CoverAsk, CoverChoices, NO_STYLE, PaletteSwatches, PlanBeforeToggle, RedoButton, ReviewLine, SentPrompt,
-  candidateUrl, countChoice, myMessage, ratioChoice, reviewLabel, shapeOf, styleOf, useAnySize, useCoverChoices, useOneAtATime,
-  useSeriesReferences,
+  AppliedBadge, AskButton, ChatPresetCard, CoverAsk, CoverChoices, NO_STYLE, PaletteSwatches, PlanBeforeToggle, RedoButton, ReviewLine,
+  SavePresetFromCover, SentPrompt, candidateUrl, countChoice, myMessage, ratioChoice, refreshCoverPresets, reviewLabel, shapeOf, styleOf,
+  useAnySize, useCoverChoices, useOneAtATime, useSeriesReferences,
 } from './ai-covers.js';
 import { Lightbox, ZoomButton } from './lightbox.js';
 import { asError, useConversation } from '../conversations.js';
@@ -573,6 +573,8 @@ function SetPrompt({ entry, books, conversationId }) {
                 </li>`;
             })}
           </ul>
+          ${conversationId && Object.values(entry.tiles || {}).some((tile) => tile.state === 'done') && html`
+            <${SavePresetFromCover} request=${{ id: conversationId, set: entry.key }} />`}
         </div>`}
     </div>`;
 }
@@ -895,6 +897,18 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
   })));
   const openZoom = (id) => setZoom({ start: Math.max(0, zoomItems.findIndex((item) => item.id === id)) });
 
+  // Refresh saved combinations whenever the series cover chat agent saves a new preset.
+  const presetKeys = (chat ? chat.log : []).filter((entry) => entry.kind === 'assistant' && entry.preset).map((entry) => entry.key).join(',');
+  const seenPresets = useRef(null);
+  useEffect(() => {
+    if (seenPresets.current !== null && presetKeys && presetKeys !== seenPresets.current) {
+      refreshCoverPresets();
+    }
+    seenPresets.current = presetKeys;
+  }, [presetKeys]);
+
+  const applyPreset = (preset) => change({ tags: [...(preset.tags || [])], ...(preset.notes ? { notes: preset.notes } : {}) });
+
   // The conversation is beside the covers on a computer, and a tab on a phone once there is one.
   const withChat = !embed && (beside || chat !== null);
   const onChatTab = withChat && !beside && tab === 'chat';
@@ -904,7 +918,13 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
     if (entry.kind === 'user') {
       messages.push({ who: 'me', key: entry.key, at: entry.at, content: myMessage(entry) });
     } else if (entry.kind === 'assistant') {
-      messages.push({ who: 'ai', key: entry.key, at: entry.at, content: [html`<p>${entry.text}</p>`] });
+      messages.push({
+        who: 'ai', key: entry.key, at: entry.at,
+        content: [
+          entry.text && html`<p>${entry.text}</p>`,
+          entry.preset && html`<${ChatPresetCard} preset=${entry.preset} onApply=${applyPreset} />`,
+        ].filter(Boolean),
+      });
     } else {
       const round = entry.keys.map((key) => byKey.get(key)).filter(Boolean);
       const cards = html`<${ChatSets} sets=${round} books=${ordered} onZoom=${openZoom} />`;

@@ -8068,6 +8068,7 @@ a.tile.away .tile-text {
 .style-combo {
   display: inline-flex;
   align-items: center;
+  gap: 5px;
   min-height: 26px;
   padding: 0.1rem 0.55rem;
   border: 1px dashed color-mix(in srgb, var(--primary) 42%, var(--line));
@@ -8080,10 +8081,26 @@ a.tile.away .tile-text {
   cursor: pointer;
 }
 
+.style-combo.custom {
+  border-style: solid;
+  border-color: color-mix(in srgb, var(--primary) 38%, var(--line));
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+}
+
+.style-combo .icon {
+  width: 0.85rem;
+  height: 0.85rem;
+  color: var(--muted);
+}
+
 .style-combo[aria-pressed='true'] {
   border-style: solid;
   border-color: color-mix(in srgb, var(--primary) 55%, transparent);
   background: color-mix(in srgb, var(--primary) 14%, transparent);
+  color: var(--primary);
+}
+
+.style-combo[aria-pressed='true'] .icon {
   color: var(--primary);
 }
 
@@ -8097,10 +8114,64 @@ a.tile.away .tile-text {
   outline-offset: 1px;
 }
 
-.style-clear {
+.style-combos-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
   margin-left: auto;
+}
+
+.style-combo-action,
+.style-clear {
   font-size: 12.5px;
   color: var(--muted);
+}
+
+.preset-editor {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0 0 0.65rem;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid color-mix(in srgb, var(--primary) 38%, var(--line));
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--ink) 2.5%, var(--surface));
+}
+
+.preset-editor-name,
+.preset-editor-notes {
+  width: 100%;
+  font-size: 13.5px;
+}
+
+.preset-editor-name {
+  min-height: 36px;
+  padding: 0.35rem 0.65rem;
+}
+
+.preset-editor-notes {
+  min-height: 3.4rem;
+  padding: 0.4rem 0.65rem;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.preset-editor-tags {
+  margin: 0;
+}
+
+.preset-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.45rem;
+}
+
+.preset-editor-delete {
+  margin-right: auto;
+  font-size: 13px;
+  color: var(--danger);
 }
 
 .style-groups {
@@ -10691,15 +10762,17 @@ a.tile.away .tile-text {
   }
 }
 
-.cover-prompt-sent {
-  display: grid;
-  gap: 0.45rem;
+.cover-prompt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 1.15rem;
 }
 
 .cover-prompt-full {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   justify-self: start;
   font-size: 13px;
   color: var(--muted);
@@ -10708,6 +10781,73 @@ a.tile.away .tile-text {
 .cover-prompt-full .icon {
   width: 1rem;
   height: 1rem;
+}
+
+.cover-preset-from {
+  display: grid;
+  gap: 0.45rem;
+  flex: 1 1 auto;
+}
+
+.cover-preset-from .preset-editor {
+  margin: 0.25rem 0 0;
+}
+
+/* Compact card inside cover chat when the agent creates & saves a style combination. */
+.chat-preset-card {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: 0.5rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid color-mix(in srgb, var(--primary) 38%, var(--line));
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--primary) 5%, var(--surface));
+}
+
+.chat-preset-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+}
+
+.chat-preset-head .icon {
+  width: 0.95rem;
+  height: 0.95rem;
+  color: var(--primary);
+}
+
+.chat-preset-badge {
+  margin-left: auto;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--primary);
+}
+
+.chat-preset-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.chat-preset-tag {
+  padding: 1px 7px;
+  border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--primary);
+}
+
+.chat-preset-notes {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.chat-preset-card .cover-plan-btn {
+  justify-self: start;
 }
 
 .cover-strip {

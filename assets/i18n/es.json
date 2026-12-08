@@ -1805,5 +1805,17 @@
   "aiBatch.planSets.other": "Planificar {count} conjuntos",
   "aiBatch.plannedStatus": "Listo para dibujar",
   "aiBatch.drawSet": "Dibujar portadas",
-  "aiBatch.replanSet": "Nuevas ideas"
+  "aiBatch.replanSet": "Nuevas ideas",
+  "ai.saveCombo": "Guardar mezcla",
+  "ai.editCombos": "Editar",
+  "ai.editComboTip": "Haz clic para editar o quitar",
+  "ai.restoreCombos": "Restaurar iniciales",
+  "ai.presetNamePlaceholder": "Nombre de la combinación",
+  "ai.presetNotesPlaceholder": "Indicación de estilo reutilizable (opcional: acabado, tipografía, clima…)",
+  "ai.saveAsCombo": "Guardar estilo con IA",
+  "ai.creatingCombo": "Extrayendo estilo…",
+  "ai.presetSaved": "Guardada en estilos",
+  "ai.presetSavedAs": "Guardada como «{name}»",
+  "ai.applyCombo": "Aplicar estilo",
+  "ai.comboApplied": "Aplicado"
 }

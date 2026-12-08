@@ -1805,5 +1805,17 @@
   "aiBatch.planSets.other": "{count} Sätze planen",
   "aiBatch.plannedStatus": "Bereit zum Zeichnen",
   "aiBatch.drawSet": "Cover zeichnen",
-  "aiBatch.replanSet": "Neue Ideen"
+  "aiBatch.replanSet": "Neue Ideen",
+  "ai.saveCombo": "Speichern",
+  "ai.editCombos": "Bearbeiten",
+  "ai.editComboTip": "Zum Bearbeiten oder Entfernen klicken",
+  "ai.restoreCombos": "Standards wiederherstellen",
+  "ai.presetNamePlaceholder": "Name der Kombination",
+  "ai.presetNotesPlaceholder": "Wiederverwendbarer Stilhinweis (optional: Finish, Typografie, Stimmung…)",
+  "ai.saveAsCombo": "Stil mit KI speichern",
+  "ai.creatingCombo": "Stil wird extrahiert…",
+  "ai.presetSaved": "Bei den Stilen gespeichert",
+  "ai.presetSavedAs": "Gespeichert als „{name}“",
+  "ai.applyCombo": "Stil anwenden",
+  "ai.comboApplied": "Angewendet"
 }

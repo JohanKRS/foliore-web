@@ -1805,5 +1805,17 @@
   "aiBatch.planSets.other": "{count}セットを企画",
   "aiBatch.plannedStatus": "描画準備完了",
   "aiBatch.drawSet": "表紙を描く",
-  "aiBatch.replanSet": "新しい案"
+  "aiBatch.replanSet": "新しい案",
+  "ai.saveCombo": "保存",
+  "ai.editCombos": "編集",
+  "ai.editComboTip": "クリックして編集または削除",
+  "ai.restoreCombos": "初期設定に戻す",
+  "ai.presetNamePlaceholder": "組み合わせの名前",
+  "ai.presetNotesPlaceholder": "再利用できるスタイルメモ（任意：質感、タイポグラフィ、雰囲気など）",
+  "ai.saveAsCombo": "AIでスタイルを保存",
+  "ai.creatingCombo": "スタイルを抽出中…",
+  "ai.presetSaved": "スタイルに保存済み",
+  "ai.presetSavedAs": "「{name}」として保存しました",
+  "ai.applyCombo": "スタイルを適用",
+  "ai.comboApplied": "適用済み"
 }

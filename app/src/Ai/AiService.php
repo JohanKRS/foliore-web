@@ -1364,6 +1364,67 @@ final class AiService
     }
 
     /**
+     * Distils a reusable, book-agnostic cover style combination ({name, tags, notes})
+     * from a cover or series set the reader liked, combining its tags, reader notes,
+     * art-director blueprint and (when available) preview image.
+     *
+     * @param array{tags?: list<string>, notes?: ?string, changes?: ?array, theme?: ?array, plan?: ?array, planCover?: ?array, cohesion?: ?string} $source
+     * @return array{name: string, tags: list<string>, notes: string}
+     * @throws AiFailure
+     */
+    public function distillCoverPreset(array $source, ?string $preview, string $language): array
+    {
+        $lines = ['The reader\'s language: ' . $language . '.'];
+        $tags = CoverPresets::tagKeys($source['tags'] ?? []);
+        if ($tags !== []) {
+            $lines[] = 'Style tags originally selected: ' . implode(', ', $tags) . '.';
+        }
+        $notes = is_string($source['notes'] ?? null) ? trim($source['notes']) : '';
+        if ($notes !== '') {
+            $lines[] = 'Reader\'s prompt notes: ' . $notes;
+        }
+        $changes = is_array($source['changes'] ?? null) ? $source['changes'] : null;
+        if ($changes !== null) {
+            if (is_string($changes['keep'] ?? null) && trim($changes['keep']) !== '') {
+                $lines[] = 'Visual direction kept in revision: ' . trim($changes['keep']);
+            }
+            if (is_string($changes['change'] ?? null) && trim($changes['change']) !== '') {
+                $lines[] = 'Reader\'s requested revision: ' . trim($changes['change']);
+            }
+        }
+        $theme = is_array($source['theme'] ?? null) ? $source['theme'] : null;
+        if ($theme !== null) {
+            foreach (['typography' => 'Typography', 'palette' => 'Palette', 'technique' => 'Technique', 'composition' => 'Composition'] as $field => $label) {
+                if (is_string($theme[$field] ?? null) && trim($theme[$field]) !== '') {
+                    $lines[] = $label . ': ' . trim($theme[$field]);
+                }
+            }
+        }
+        $plan = is_array($source['plan'] ?? null) ? $source['plan'] : null;
+        if ($plan !== null) {
+            foreach (['typography' => 'Typography', 'palette' => 'Palette', 'technique' => 'Technique', 'layout' => 'Layout'] as $field => $label) {
+                if (is_string($plan[$field] ?? null) && trim($plan[$field]) !== '') {
+                    $lines[] = $label . ': ' . trim($plan[$field]);
+                }
+            }
+        }
+        $planCover = is_array($source['planCover'] ?? null) ? $source['planCover'] : null;
+        if ($planCover !== null && is_string($planCover['palette'] ?? null) && trim($planCover['palette']) !== '') {
+            $lines[] = 'Cover palette: ' . trim($planCover['palette']);
+        }
+        $body = self::responsesBody(CoverDesign::PRESET_INSTRUCTIONS, implode("\n", $lines) . "\n", 'foliore_cover_preset', CoverDesign::presetSchema());
+        if ($preview !== null) {
+            $body['input'][0]['content'][] = ['type' => 'input_image', 'image_url' => OpenAi::dataUrl($preview), 'detail' => 'low'];
+        }
+        unset($body['tools'], $body['tool_choice']);
+        $preset = CoverDesign::preset(self::payload($this->text($body)));
+        if ($preset === null) {
+            throw new AiFailure('request_failed', 'Could not distil a style combination.');
+        }
+        return $preset;
+    }
+
+    /**
      * The books of a set as the plan and the themes read them, each with
      * its research.
      *
