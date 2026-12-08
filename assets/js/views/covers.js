@@ -3,21 +3,33 @@
 // improved, used or not), by series and book. "All covers" in the account's
 // menu opens it for the whole library (#/covers); "Cover history" on a book,
 // for that book (#/covers/<id>). A cover can be looked at, used as the book's
-// cover again, saved or deleted; the one a book uses stays.
+// cover again, saved or deleted; the one a book uses stays. Several can be
+// chosen and deleted at once, as books are chosen in the library: the round
+// marker on a cover under the mouse, a click with Ctrl, Cmd or Shift, or a
+// finger resting on one starts the choosing.
 
-import { html, useEffect, useMemo, useRef, useState } from '../lib.js';
+import { html, useEffect, useLayoutEffect, useMemo, useRef, useState } from '../lib.js';
 import { api, apiUrl } from '../api.js';
 import { errorText, language, t } from '../i18n.js';
 import { authorsLabel, formatBytes, formatDateTime, formatSeriesIndex, seriesLabel } from '../format.js';
 import { rememberDetails } from '../books.js';
+import { dialogOpen, shortcut, typing } from '../keys.js';
 import { ConfirmDialog, Dialog, Notice } from './common.js';
 import { BottomBar, TopChrome, useWide } from './chrome.js';
+import { useBackLayers } from './back-close.js';
 import { ReviewLine } from './ai-covers.js';
 import { Lightbox, ZoomButton } from './lightbox.js';
 
 /** The filters over the covers' sources (CoverHistory::SOURCES); covers from before the history show under All only. */
 const FILTERS = ['all', 'generated', 'enhanced', 'found', 'uploaded', 'original'];
 const ICONS = { generated: 'auto-awesome', enhanced: 'auto-awesome', found: 'search', uploaded: 'upload', original: 'restore', library: 'image' };
+
+// As in the library: how long a finger rests on a cover to choose it, and how far it may move meanwhile.
+const LONG_PRESS_MS = 450;
+const LONG_PRESS_SLOP = 10;
+// How many covers one covers/delete takes (CoversController::MAX_DELETE).
+const DELETE_AT_ONCE = 200;
+const AI_SOURCES = new Set(['generated', 'enhanced']);
 
 const fold = (text) => String(text || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const shortDateFormats = new Map();
@@ -71,13 +83,24 @@ function groups(books) {
   return list;
 }
 
-function Tile({ cover, picked, onPick }) {
+/**
+ * One cover. Outside the choosing a click shows it (beside the list on a
+ * computer, in a sheet on a phone); its round marker, top left, chooses it
+ * instead. While choosing, a click chooses it or unchooses it. The cover a
+ * book uses has "In use" where the marker would be, and can't be chosen.
+ */
+function Tile({ cover, picked, selecting, chosen, onClick }) {
+  const locked = selecting && cover.current;
   return html`
-    <button type="button" class=${`hist ${cover.current ? 'current' : ''} ${picked ? 'picked' : ''}`} aria-pressed=${picked}
-      title=${origin(cover)} onClick=${onPick}>
+    <button type="button" data-cover=${cover.id}
+      class=${`hist ${cover.current ? 'current' : ''} ${!selecting && picked ? 'picked' : ''} ${chosen ? 'chosen' : ''}`}
+      aria-pressed=${selecting ? chosen : picked} aria-disabled=${locked ? 'true' : undefined}
+      title=${locked ? t('covers.inUseHint') : origin(cover)} onClick=${onClick}>
       <span class="hist-frame">
-        <img src=${imageUrl(cover)} alt=${origin(cover)} loading="lazy" decoding="async" />
-        ${cover.current && html`<span class="hist-badge">${t('covers.inUse')}</span>`}
+        <img src=${imageUrl(cover)} alt=${origin(cover)} loading="lazy" decoding="async" draggable="false" />
+        ${cover.current
+          ? html`<span class="hist-badge">${t('covers.inUse')}</span>`
+          : html`<span class="hist-check" aria-hidden="true" title=${selecting ? undefined : t('library.selectBook')}></span>`}
       </span>
       <span class="hist-source"><span class=${`icon icon-${ICONS[cover.source] || 'image'}`} aria-hidden="true"></span>${t(`covers.short.${cover.source}`)}</span>
       <span class="hist-date">${shortDate(cover.createdAt)}</span>
@@ -97,7 +120,7 @@ function CoverFacts({ cover }) {
     ${cover.details && cover.details.review && html`<${ReviewLine} review=${cover.details.review} />`}`;
 }
 
-/** Using the chosen cover as the book's cover, saving it and deleting it; the cover in use can't be deleted. */
+/** Using the cover shown as the book's cover, saving it and deleting it; the cover in use can't be deleted. */
 function CoverActions({ cover, book, busy, onUse, onDelete }) {
   return html`
     <div class="cover-panel-actions">
@@ -129,9 +152,15 @@ export function CoversView({ bookId = null, books, onChanged, banner }) {
   const [filter, setFilter] = useState('all');
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState(null);
+  // What the dialog asks to delete: { ids, ai } (ai: whether the AI drew one of them).
   const [confirm, setConfirm] = useState(null);
   const [busy, setBusy] = useState(null);
   const [zoom, setZoom] = useState(false);
+  // The covers chosen to delete together, while choosing; anchor: the last one chosen, for Shift.
+  const [selecting, setSelecting] = useState(false);
+  const [chosen, setChosen] = useState(() => new Set());
+  const anchor = useRef(null);
+  const press = useRef(null);
   const loadSeq = useRef(0);
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
@@ -193,12 +222,161 @@ export function CoversView({ bookId = null, books, onChanged, banner }) {
     })).filter((group) => group.books.length > 0);
   }, [data, coversByBook, filter, query, bookId]);
 
-  const visible = shown.flatMap((group) => group.books.flatMap((entry) => entry.covers));
-  const chosen = data && picked ? data.covers.find((cover) => cover.id === picked) : null;
-  const chosenBook = chosen ? data.books.find((book) => book.id === chosen.bookId) : null;
-  // The covers of the chosen one's book, to go through when it is seen large.
-  const bookCovers = chosen ? (coversByBook.byBook.get(chosen.bookId) || []) : [];
+  const visible = useMemo(() => shown.flatMap((group) => group.books.flatMap((entry) => entry.covers)), [shown]);
+  // What can be chosen, in the order shown: every cover but the ones the books use.
+  const choosable = useMemo(() => visible.filter((cover) => !cover.current).map((cover) => cover.id), [visible]);
+  const shownCover = data && picked ? data.covers.find((cover) => cover.id === picked) : null;
+  const shownBook = shownCover ? data.books.find((book) => book.id === shownCover.bookId) : null;
+  // The covers of the shown one's book, to go through when it is seen large.
+  const bookCovers = shownCover ? (coversByBook.byBook.get(shownCover.bookId) || []) : [];
   const only = bookId && data ? data.books[0] : null;
+
+  // The covers chosen that are still there to delete (a filter, the search or a cover used meanwhile takes them out).
+  const chosenIds = useMemo(() => choosable.filter((id) => chosen.has(id)), [choosable, chosen]);
+  const latest = useRef({});
+  latest.current = { selecting, choosable, wide };
+
+  useEffect(() => {
+    if (!selecting) return;
+    const keep = new Set(choosable);
+    setChosen((current) => ([...current].every((id) => keep.has(id)) ? current : new Set([...current].filter((id) => keep.has(id)))));
+  }, [choosable]);
+
+  // The choosing ends with its last cover, however it goes (its marker, Select all, a filter).
+  useLayoutEffect(() => {
+    if (selecting && chosen.size === 0) endSelecting();
+  }, [selecting, chosen]);
+
+  function endSelecting() {
+    setSelecting(false);
+    setChosen(new Set());
+    anchor.current = null;
+  }
+
+  /** Chooses a cover or unchooses it, and starts choosing; with Shift, every cover shown from the last one chosen up to it. */
+  function choose(id, range = false) {
+    const ids = latest.current.choosable;
+    if (!ids.includes(id)) return;
+    setSelecting(true);
+    const from = range && anchor.current ? ids.indexOf(anchor.current) : -1;
+    if (from >= 0) {
+      const to = ids.indexOf(id);
+      setChosen((current) => new Set([...current, ...ids.slice(Math.min(from, to), Math.max(from, to) + 1)]));
+      return;
+    }
+    anchor.current = id;
+    setChosen((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function chooseAll() {
+    const ids = latest.current.choosable;
+    if (!ids.length) return;
+    setSelecting(true);
+    setChosen(new Set(ids));
+  }
+
+  /** A click on a cover: shows it, or chooses it (its marker, Ctrl, Cmd or Shift, or while choosing). */
+  function tileClick(cover, event) {
+    const choosing = latest.current.selecting;
+    if (choosing || event.target.closest('.hist-check') || event.ctrlKey || event.metaKey || event.shiftKey) {
+      event.preventDefault();
+      // A double click with a mouse does not undo its first click.
+      if (choosing && event.detail > 1 && event.pointerType === 'mouse') return;
+      if (!cover.current) choose(cover.id, event.shiftKey);
+      // On a computer the cover clicked shows beside the list, to see it larger while choosing.
+      if (latest.current.wide && (choosing || !cover.current)) setPicked(cover.id);
+      return;
+    }
+    setPicked(picked === cover.id && wide ? null : cover.id);
+  }
+
+  // Ctrl+A (Cmd+A) chooses every cover shown that can go; Esc stops choosing, before it leaves the page
+  // (signed-in.js), hence on the way down.
+  useEffect(() => {
+    const key = (event) => {
+      if (event.key.toLowerCase() === 'a' && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
+        if (typing(event.target) || dialogOpen() || !latest.current.choosable.length) return;
+        event.preventDefault();
+        chooseAll();
+        return;
+      }
+      if (event.key === 'Escape' && latest.current.selecting && shortcut(event)) {
+        event.preventDefault();
+        endSelecting();
+      }
+    };
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
+  }, []);
+
+  // On a phone and a tablet, Back stops the choosing before it leaves the page.
+  useBackLayers([{ name: 'select', open: selecting, close: endSelecting }]);
+
+  useEffect(() => () => {
+    clearTimeout(press.current?.timer);
+    clearTimeout(press.current?.clear);
+  }, []);
+
+  /** A finger resting on a cover chooses it, without showing it or opening the browser's menu for its picture. */
+  function pressStart(event) {
+    if (event.pointerType === 'mouse' || !event.isPrimary) {
+      press.current = null;
+      return;
+    }
+    const id = event.target.closest('.hist')?.dataset.cover;
+    if (!id || !latest.current.choosable.includes(id)) return;
+    clearTimeout(press.current?.timer);
+    clearTimeout(press.current?.clear);
+    const current = { x: event.clientX, y: event.clientY, fired: false };
+    current.timer = setTimeout(() => {
+      current.fired = true;
+      navigator.vibrate?.(15);
+      anchor.current = id;
+      setSelecting(true);
+      setChosen((selection) => new Set([...selection, id]));
+    }, LONG_PRESS_MS);
+    press.current = current;
+  }
+
+  function pressMove(event) {
+    const current = press.current;
+    if (!current || current.fired) return;
+    if (Math.hypot(event.clientX - current.x, event.clientY - current.y) > LONG_PRESS_SLOP) {
+      clearTimeout(current.timer);
+      press.current = null;
+    }
+  }
+
+  function pressEnd() {
+    const current = press.current;
+    if (!current) return;
+    if (!current.fired) {
+      clearTimeout(current.timer);
+      press.current = null;
+    } else {
+      // Clear if the browser does not make a click after a long press, so the next tap is never swallowed.
+      clearTimeout(current.clear);
+      current.clear = setTimeout(() => { if (press.current === current) press.current = null; }, 400);
+    }
+  }
+
+  // The click that ends a long press, and the menu a browser opens for it, are not taps.
+  function pressClick(event) {
+    if (!press.current?.fired) return;
+    event.preventDefault();
+    event.stopPropagation();
+    clearTimeout(press.current.clear);
+    press.current = null;
+  }
+
+  function pressMenu(event) {
+    if (press.current && event.target.closest('.hist')) event.preventDefault();
+  }
 
   async function act(name, work, { reloadsBooks = false } = {}) {
     setBusy(name);
@@ -222,12 +400,23 @@ export function CoversView({ bookId = null, books, onChanged, banner }) {
     return t('covers.used', { title: result.book.title });
   }, { reloadsBooks: true });
 
-  const remove = (cover) => act('delete', async () => {
-    await api('covers/delete', { ids: [cover.id] });
+  /** Deletes the covers asked about (a few hundred at a time); the ones the books use stay. */
+  const remove = ({ ids }) => act('delete', async () => {
+    let deleted = 0;
+    for (let at = 0; at < ids.length; at += DELETE_AT_ONCE) {
+      deleted += (await api('covers/delete', { ids: ids.slice(at, at + DELETE_AT_ONCE) })).deleted || 0;
+    }
     setConfirm(null);
-    setPicked(null);
-    return t('covers.deleted');
+    if (picked && ids.includes(picked)) setPicked(null);
+    endSelecting();
+    return t('covers.deletedCount', { count: deleted });
   });
+
+  /** Asks first: about the one cover (as for the cover shown), or about how many and whether the AI drew some. */
+  function askToDelete(ids) {
+    const ai = ids.some((id) => AI_SOURCES.has(data.covers.find((one) => one.id === id)?.source));
+    setConfirm({ ids, ai });
+  }
 
   const original = (book) => act('original', async () => {
     const result = await api('covers/original', { book: book.id });
@@ -235,9 +424,28 @@ export function CoversView({ bookId = null, books, onChanged, banner }) {
     return t('covers.originalKept');
   });
 
-  const actions = chosen && chosenBook && html`
-    <${CoverActions} cover=${chosen} book=${chosenBook} busy=${busy}
-      onUse=${() => use(chosen)} onDelete=${() => setConfirm(chosen)} />`;
+  // While choosing, what to do is in the header (and on a phone in the bottom bar), not beside the cover shown.
+  const actions = shownCover && shownBook && !selecting && html`
+    <${CoverActions} cover=${shownCover} book=${shownBook} busy=${busy}
+      onUse=${() => use(shownCover)} onDelete=${() => askToDelete([shownCover.id])} />`;
+
+  const none = chosenIds.length === 0;
+  const allChosen = choosable.length > 0 && chosenIds.length === choosable.length;
+  const selection = selecting && {
+    label: t('covers.selectCovers'),
+    title: t('covers.selected', { count: chosenIds.length }),
+    hint: t('covers.selectHint'),
+    closeLabel: t('covers.endSelection'),
+    onClose: endSelecting,
+    all: {
+      key: 'all', icon: 'select-all', label: t(allChosen ? 'covers.clearAll' : 'covers.selectAll'),
+      labels: [t('covers.selectAll'), t('covers.clearAll')],
+      pressed: allChosen, disabled: !choosable.length, onClick: () => (allChosen ? endSelecting() : chooseAll()),
+    },
+    actions: [
+      { icon: 'delete', label: t('covers.delete'), danger: true, disabled: none || Boolean(busy), onClick: () => askToDelete(chosenIds) },
+    ],
+  };
 
   const total = data && t('covers.total', {
     covers: t('covers.count', { count: visible.length }),
@@ -246,8 +454,8 @@ export function CoversView({ bookId = null, books, onChanged, banner }) {
   });
 
   return html`
-    <${TopChrome} title=${only ? t('covers.titleOf', { title: only.title }) : t('covers.title')} page="covers" />
-    <section class=${`page-body covers-page ${bookId ? 'one-book' : ''}`}>
+    <${TopChrome} title=${only ? t('covers.titleOf', { title: only.title }) : t('covers.title')} page="covers" selection=${selection || null} />
+    <section class=${`page-body covers-page ${bookId ? 'one-book' : ''} ${selecting ? 'selecting' : ''}`}>
       ${banner}
       ${notice && html`<${Notice} tone="success">${notice}<//>`}
       ${(error || actionError) && html`<${Notice} tone="danger">${errorText(error || actionError)}<//>`}
@@ -278,7 +486,8 @@ export function CoversView({ bookId = null, books, onChanged, banner }) {
           <span class="covers-total">${total}</span>
         </div>
         <div class="covers-layout">
-          <div class="covers-list">
+          <div class="covers-list" onPointerDown=${pressStart} onPointerMove=${pressMove} onPointerUp=${pressEnd}
+            onPointerCancel=${pressEnd} onClickCapture=${pressClick} onContextMenu=${pressMenu}>
             ${shown.length === 0 && html`<p class="muted covers-none">${t('covers.none')}</p>`}
             ${shown.map((group) => html`
               <section class="covers-series" key=${group.name || ''}>
@@ -302,44 +511,46 @@ export function CoversView({ bookId = null, books, onChanged, banner }) {
                     </div>
                     <div class=${`covers-row ${only ? 'big' : ''}`}>
                       ${covers.map((cover) => html`
-                        <${Tile} key=${cover.id} cover=${cover} picked=${picked === cover.id}
-                          onPick=${() => setPicked(picked === cover.id && wide ? null : cover.id)} />`)}
+                        <${Tile} key=${cover.id} cover=${cover} picked=${picked === cover.id} selecting=${selecting}
+                          chosen=${selecting && chosen.has(cover.id)} onClick=${(event) => tileClick(cover, event)} />`)}
                     </div>
                   </div>`)}
               </section>`)}
           </div>
           ${wide && html`
             <aside class="cover-panel" aria-live="polite">
-              ${chosen && chosenBook
+              ${shownCover && shownBook
                 ? html`
                   <div class="cover-panel-image">
-                    <img src=${imageUrl(chosen, true)} alt=${origin(chosen)} />
+                    <img src=${imageUrl(shownCover, true)} alt=${origin(shownCover)} />
                     <${ZoomButton} onClick=${() => setZoom(true)} />
                   </div>
-                  <h3>${chosenBook.title}</h3>
-                  <${CoverFacts} cover=${chosen} />
+                  <h3>${shownBook.title}</h3>
+                  <${CoverFacts} cover=${shownCover} />
                   ${actions}`
                 : html`<p class="muted cover-panel-hint">${t('covers.pickHint')}</p>`}
             </aside>`}
         </div>`}
 
-      ${!wide && chosen && chosenBook && !confirm && html`
-        <${Dialog} title=${chosenBook.title} onClose=${() => setPicked(null)} className="cover-sheet">
+      ${!wide && !selecting && shownCover && shownBook && !confirm && html`
+        <${Dialog} title=${shownBook.title} onClose=${() => setPicked(null)} className="cover-sheet">
           <div class="cover-sheet-top">
             <div class="cover-panel-image">
-              <img src=${imageUrl(chosen, true)} alt=${origin(chosen)} />
+              <img src=${imageUrl(shownCover, true)} alt=${origin(shownCover)} />
               <${ZoomButton} onClick=${() => setZoom(true)} />
             </div>
-            <div><${CoverFacts} cover=${chosen} /></div>
+            <div><${CoverFacts} cover=${shownCover} /></div>
           </div>
           ${actions}
         <//>`}
-      ${zoom && chosen && html`
+      ${zoom && shownCover && html`
         <${Lightbox} items=${bookCovers.map((cover) => ({ id: cover.id, src: imageUrl(cover, true), label: origin(cover), note: formatDateTime(cover.createdAt) }))}
-          start=${bookCovers.findIndex((cover) => cover.id === chosen.id)} onClose=${() => setZoom(false)} />`}
+          start=${bookCovers.findIndex((cover) => cover.id === shownCover.id)} onClose=${() => setZoom(false)} />`}
       ${confirm && html`
-        <${ConfirmDialog} title=${t('covers.deleteTitle')} body=${t('covers.deleteBody')} confirmLabel=${t('covers.delete')}
-          onClose=${() => setConfirm(null)} onConfirm=${() => remove(confirm)} />`}
+        <${ConfirmDialog}
+          title=${confirm.ids.length === 1 ? t('covers.deleteTitle') : t('covers.deleteManyTitle', { count: confirm.ids.length })}
+          body=${confirm.ids.length === 1 ? t('covers.deleteBody') : t(confirm.ai ? 'covers.deleteManyBodyAi' : 'covers.deleteManyBody')}
+          confirmLabel=${t('covers.delete')} onClose=${() => setConfirm(null)} onConfirm=${() => remove(confirm)} />`}
     </section>
-    <${BottomBar} active="covers" />`;
+    <${BottomBar} active="covers" selection=${selection || null} />`;
 }
