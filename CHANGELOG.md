@@ -4,6 +4,8 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-08
+
 ### Added
 
 - **The MCP connector adds covers without using them.** `add_covers` adds images to a book's covers, as Sent, and the book keeps its cover until one is chosen in Edit › Covers or with `use_cover`. It takes public addresses, the images themselves, images attached to the chat in ChatGPT and ZIPs of images, up to 12 at a time. `set_cover` and `replace_file` take a file attached to the chat as well.
