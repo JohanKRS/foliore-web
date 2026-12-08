@@ -4,6 +4,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Changed
+
+- **On a tablet held upright, the book in the bottom bar is the computer's size**: 48 px wide and as high as its cover, in Continue reading and on a book's page. The book's details fade out as they reach the bar, as on a computer, and the line between the columns fades with them.
+
 ## [1.1.0] - 2026-12-07
 
 With Foliore for Kindle 1.3.1, whose Statistics also list the most complete series first.
