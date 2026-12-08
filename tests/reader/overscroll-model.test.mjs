@@ -9,8 +9,8 @@ import { test } from 'node:test';
 const source = readFileSync(new URL('../../assets/js/overscroll-model.js', import.meta.url), 'utf8');
 const model = await import(`data:text/javascript,${encodeURIComponent(source)}`);
 const {
-  ABSORB_MOST, ABSORB_RELAX, ABSORB_RISE, REFRESH_MOST, REFRESH_PLACE, REFRESH_PULL, STRETCH_MOST,
-  absorbAt, absorbFrames, absorbOf, nextPull, refreshProgress, stretchOf, travelOf,
+  ABSORB_MOST, ABSORB_RELAX, ABSORB_RISE, ABSORB_RISE_FAST, REFRESH_MOST, REFRESH_PLACE, REFRESH_PULL, SPEED_SPAN,
+  STRETCH_MOST, absorbAt, absorbFrames, absorbOf, nextPull, refreshProgress, speedUntil, stretchOf, travelOf,
 } = model;
 
 /** The pull after a finger's moves (dy each), from none. */
@@ -46,20 +46,22 @@ test('a reload is armed once the finger has gone far enough', () => {
   assert.equal(refreshProgress(REFRESH_PULL * 3), 1);
 });
 
-test('a page flung into an end goes on into the stretch at its own speed, a slow one just stops', () => {
-  const reach = 400;
-  assert.equal(absorbOf(0, reach), null);
-  assert.equal(absorbOf(0.2, reach), null);
+// A phone's page between the header and the bottom bar, in pixels.
+const PHONE = 770;
+
+test('a page flung into an end goes on into the stretch at its own speed, a very slow one just stops', () => {
+  assert.equal(absorbOf(0, PHONE), null);
+  assert.equal(absorbOf(0.05, PHONE), null);
   assert.equal(absorbOf(1, 0), null);
-  const slow = absorbOf(0.5, reach);
-  const fast = absorbOf(3, reach);
-  assert.deepEqual(absorbOf(-3, reach), fast);
-  // At first the page at reach moves at the speed it came with.
-  assert.ok(Math.abs((absorbAt(fast, 0.01) * reach) / 0.01 - 3) < 0.01);
-  assert.ok(Math.abs((absorbAt(slow, 0.01) * reach) / 0.01 - 0.5) < 0.01);
+  const slow = absorbOf(0.5, PHONE);
+  const fast = absorbOf(3, PHONE);
+  assert.deepEqual(absorbOf(-3, PHONE), fast);
+  // At first the far side of the page moves at the speed it came with.
+  assert.ok(Math.abs((absorbAt(fast, 0.01) * PHONE) / 0.01 - 3) < 0.01);
+  assert.ok(Math.abs((absorbAt(slow, 0.01) * PHONE) / 0.01 - 0.5) < 0.01);
   // It slows down to its top, never past the most; faster, it tops sooner and higher.
-  assert.ok(fast.peak <= ABSORB_MOST + 1e-9);
-  assert.ok(fast.peak >= slow.peak);
+  assert.ok(fast.peak < ABSORB_MOST);
+  assert.ok(fast.peak > slow.peak);
   assert.ok(fast.rise < slow.rise);
   assert.ok(slow.rise <= ABSORB_RISE);
   assert.ok(Math.abs(absorbAt(fast, fast.rise) - fast.peak) < 1e-9);
@@ -67,8 +69,56 @@ test('a page flung into an end goes on into the stretch at its own speed, a slow
   assert.ok(fast.relax >= ABSORB_RELAX);
 });
 
+test('the stretch grows with the speed the page came with: a slow page hardly stretches', () => {
+  const far = (speed) => absorbOf(speed, PHONE).peak * PHONE;
+  // In proportion while slow: twice as fast, about twice as far.
+  assert.ok(Math.abs(far(0.4) / far(0.2) - 2) < 0.15);
+  assert.ok(Math.abs(far(0.8) / far(0.4) - 2) < 0.3);
+  // Slowly, a few pixels at the far side of the screen; a hard fling some forty.
+  assert.ok(far(0.15) < 6);
+  assert.ok(far(0.5) < 15);
+  assert.ok(far(6) > 40);
+  // Faster and faster, it gives less and less, and never gets to the most.
+  let before = 0;
+  for (const speed of [0.1, 0.2, 0.4, 0.8, 1.5, 3, 6, 12, 30]) {
+    const { peak } = absorbOf(speed, PHONE);
+    assert.ok(peak > before);
+    assert.ok(peak < ABSORB_MOST);
+    before = peak;
+  }
+  assert.ok(far(4) < 2 * far(2));
+  // The same speed moves a taller screen's far side as far.
+  assert.ok(Math.abs(absorbOf(1, 1200).peak * 1200 - far(1)) / far(1) < 0.25);
+});
+
+test('a slow page goes into the stretch as into a soft spring, a fast one into a stiffer one', () => {
+  assert.ok(Math.abs(absorbOf(0.2, PHONE).rise - ABSORB_RISE) < 6);
+  assert.ok(absorbOf(3, PHONE).rise < ABSORB_RISE * 0.6);
+  const hardest = absorbOf(30, PHONE);
+  assert.equal(hardest.rise, ABSORB_RISE_FAST);
+  // Then it starts slower than the page came, not past its top.
+  assert.ok(hardest.rate < 30 / PHONE);
+  assert.ok(Math.abs(absorbAt(hardest, hardest.rise) - hardest.peak) < 1e-9);
+});
+
+test('a page\'s speed is measured over a moment, not over its last step', () => {
+  const even = [0, 16, 32, 48, 64, 80].map((at) => ({ at, y: 1000 + at * 0.5 }));
+  assert.ok(Math.abs(speedUntil(even, 5) - 0.5) < 1e-9);
+  assert.ok(Math.abs(speedUntil(even.map(({ at, y }) => ({ at, y: 2000 - y })), 5) + 0.5) < 1e-9);
+  // Its last scroll came early: one step alone would make it look four times as fast.
+  const uneven = [...even.slice(0, 5), { at: 68, y: even[5].y }];
+  assert.ok((uneven[5].y - uneven[4].y) / (uneven[5].at - uneven[4].at) > 1.9);
+  assert.ok(speedUntil(uneven, 5) < 0.7);
+  // Over SPEED_SPAN at most, from at least one step back.
+  const long = [0, 100, 116].map((at) => ({ at, y: at }));
+  assert.equal(speedUntil(long, 2), 1);
+  assert.ok(SPEED_SPAN < 100);
+  assert.equal(speedUntil(even, 0), 0);
+  assert.equal(speedUntil([], 0), 0);
+});
+
 test('the stretch\'s keyframes go up to the top and back to nothing', () => {
-  const motion = absorbOf(2, 400);
+  const motion = absorbOf(2, PHONE);
   const frames = absorbFrames(motion);
   assert.equal(frames[0].offset, 0);
   assert.equal(frames[0].amount, 0);
