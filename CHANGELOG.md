@@ -4,6 +4,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Added
+
+- **Several covers can be chosen and deleted at once** in All covers and in a book's cover history, as books are chosen in the library: the round marker on a cover under the mouse, a click with Ctrl, Cmd or Shift, or a finger resting on one starts the choosing; Shift chooses a range, Ctrl+A (⌘A) every cover shown and Esc stops. The covers the books use can't be chosen, and Select all leaves them out. On a computer the cover clicked shows beside the list while choosing, to see it larger.
+
 ## [1.2.1] - 2026-12-08
 
 ### Changed

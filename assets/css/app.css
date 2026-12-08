@@ -4344,6 +4344,86 @@ html:has(.sheet-layer) {
   font-weight: 600;
 }
 
+/*
+ * The round marker on a cover, top left, as on the library's books: while
+ * covers are being chosen it is on every one but the covers in use (their
+ * "In use" stands there); before that, under a mouse, it appears on the cover
+ * under it, and clicking it starts choosing.
+ */
+.hist {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.hist img {
+  -webkit-user-drag: none;
+}
+
+.hist-check {
+  position: absolute;
+  top: 0.4rem;
+  left: 0.4rem;
+  display: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+  border: 2px solid #fffbf4;
+  background: rgba(17, 20, 17, 0.35);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --check-mark: 1.1rem;
+}
+
+.covers-page.selecting .hist-check {
+  display: block;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hist-check {
+    width: 1.5rem;
+    height: 1.5rem;
+    --check-mark: 0.95rem;
+  }
+
+  .covers-page:not(.selecting) .hist-check {
+    display: block;
+    opacity: 0;
+    background: rgba(17, 20, 17, 0.35) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23fffbf4'%3E%3Cpath d='m9.5 16.2-4.2-4.2-1.4 1.4 5.6 5.6 12-12-1.4-1.4z'/%3E%3C/svg%3E") center / var(--check-mark) no-repeat;
+    transition: opacity 120ms var(--fast-out-slow-in), background-color 120ms var(--fast-out-slow-in);
+  }
+
+  .covers-page:not(.selecting) .hist:hover .hist-check,
+  .covers-page:not(.selecting) .hist:focus-visible .hist-check {
+    opacity: 0.85;
+  }
+
+  .covers-page:not(.selecting) .hist-check:hover {
+    opacity: 1;
+    background-color: rgba(17, 20, 17, 0.6);
+  }
+}
+
+.hist.chosen .hist-check {
+  background: var(--primary) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'%3E%3Cpath d='m9.5 16.2-4.2-4.2-1.4 1.4 5.6 5.6 12-12-1.4-1.4z'/%3E%3C/svg%3E") center / var(--check-mark) no-repeat;
+  border-color: var(--primary);
+}
+
+.hist.chosen .hist-frame {
+  border: 2px solid var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 25%, transparent);
+}
+
+/* While choosing, a cover in use can't be chosen: it steps back. */
+.covers-page.selecting .hist.current {
+  cursor: default;
+}
+
+.covers-page.selecting .hist.current .hist-frame,
+.covers-page.selecting .hist.current .hist-source,
+.covers-page.selecting .hist.current .hist-date {
+  opacity: 0.45;
+}
+
 .hist-source {
   display: flex;
   align-items: center;
