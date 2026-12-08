@@ -96,7 +96,12 @@ final class McpTest extends TestCase
 
         $tools = array_column($this->rpc($app, $token, 'tools/list')['result']['tools'], null, 'name');
         $this->assertSame(['list_books', 'get_book', 'update_book', 'update_books', 'set_reading', 'metadata_standard', 'fill_details', 'generate_covers', 'find_covers',
-            'check_request', 'list_covers', 'use_cover', 'set_cover', 'replace_file'], array_keys($tools));
+            'check_request', 'list_covers', 'use_cover', 'set_cover', 'add_covers', 'replace_file'], array_keys($tools));
+        // ChatGPT passes files attached to the chat (a temporary download link) to the fields named in _meta["openai/fileParams"].
+        $this->assertSame([['files'], ['file'], ['file']], [$tools['add_covers']['_meta']['openai/fileParams'], $tools['set_cover']['_meta']['openai/fileParams'],
+            $tools['replace_file']['_meta']['openai/fileParams']]);
+        $this->assertSame(['download_url', 'file_id'], $tools['add_covers']['inputSchema']['properties']['files']['items']['required']);
+        $this->assertSame(['download_url', 'file_id', 'mime_type', 'file_name'], array_keys($tools['set_cover']['inputSchema']['properties']['file']['properties']));
         $this->assertSame(['book_id'], $tools['update_book']['inputSchema']['required']);
         $this->assertTrue($tools['list_books']['annotations']['readOnlyHint']);
 
@@ -298,6 +303,87 @@ final class McpTest extends TestCase
         $this->assertTrue($this->tool($app, $token, 'set_cover', ['book_id' => $bookId, 'image_url' => 'http://10.0.0.1/a.jpg'])['isError']);
         $this->assertTrue($this->tool($app, $token, 'set_cover', ['book_id' => $bookId, 'image_data' => base64_encode('not a picture')])['isError']);
         $this->assertTrue($this->tool($app, $token, 'set_cover', ['book_id' => $bookId])['isError']);
+
+        // A picture attached to the chat (ChatGPT's file params), but not a ZIP: that is add_covers'.
+        $app->aiImageFetch = static fn (string $url): ?string => match ($url) {
+            'https://files.example.org/file-1?sig=x' => self::jpeg(400, 600, [10, 10, 120]),
+            'https://files.example.org/file-2?sig=x' => self::zip(['a.jpg' => self::jpeg(400, 600, [1, 2, 3])]),
+            default => null,
+        };
+        $attached = ['download_url' => 'https://files.example.org/file-1?sig=x', 'file_id' => 'file-1', 'mime_type' => 'image/jpeg', 'file_name' => 'capa.jpg'];
+        $this->assertTrue(self::content($this->tool($app, $token, 'set_cover', ['book_id' => $bookId, 'file' => $attached]))['cover_set']);
+        $zipped = $this->tool($app, $token, 'set_cover', ['book_id' => $bookId, 'file' => ['download_url' => 'https://files.example.org/file-2?sig=x', 'file_id' => 'file-2']]);
+        $this->assertTrue($zipped['isError'] && str_contains($zipped['content'][0]['text'], 'add_covers'));
+        // A path in the assistant's own sandbox can't be reached, and the answer says what to do.
+        $sandbox = $this->tool($app, $token, 'set_cover', ['book_id' => $bookId, 'image_url' => '/mnt/data/cover.png']);
+        $this->assertTrue($sandbox['isError'] && str_contains($sandbox['content'][0]['text'], 'attach'));
+        $this->assertTrue($this->tool($app, $token, 'set_cover', ['book_id' => $bookId, 'image_url' => 'https://atelier.example.org/mcp.php?file=abc', 'file' => $attached])['isError']);
+    }
+
+    public function testCoversAreAddedWithoutUsingThem(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->installed();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub(['cover' => false]));
+        $token = self::body($call('POST', 'mcp/token', []))['token'];
+
+        // With nothing to send (a picture the assistant drew in its own sandbox), the link where the person pastes it.
+        $nothing = self::content($this->tool($app, $token, 'add_covers', ['book_id' => $bookId]));
+        $this->assertSame([[], 'https://books.example.org/library/#/book/' . rawurlencode($bookId) . '/cover'], [$nothing['added'], $nothing['link']]);
+
+        $red = self::jpeg(400, 600, [200, 20, 20]);
+        $green = self::jpeg(500, 750, [20, 200, 20]);
+        $blue = self::jpeg(600, 900, [20, 20, 200]);
+        $yellow = self::jpeg(400, 600, [220, 220, 20]);
+        $web = [
+            'https://files.example.org/file-1?sig=x' => $red,
+            // A ZIP: its pictures by name (capa-2 before capa-10), its other files and the Mac's leftovers left out.
+            'https://files.example.org/file-2?sig=x' => self::zip(['capas/capa-10.png' => $blue, 'capas/capa-2.jpg' => $green, 'leia.txt' => 'texto',
+                '__MACOSX/capas/._capa-2.jpg' => 'x', 'capas/.oculta.jpg' => $yellow, 'capas/' => null]),
+            'https://atelier.example.org/mcp.php?file=abc' => $red,
+        ];
+        $app->aiImageFetch = static fn (string $url): ?string => $web[$url] ?? null;
+        $result = $this->tool($app, $token, 'add_covers', ['book_id' => $bookId,
+            'files' => [['download_url' => 'https://files.example.org/file-1?sig=x', 'file_id' => 'file-1', 'mime_type' => 'image/jpeg', 'file_name' => 'vermelha.jpg'],
+                ['download_url' => 'https://files.example.org/file-2?sig=x', 'file_id' => 'file-2', 'file_name' => 'capas.zip']],
+            'image_urls' => ['https://atelier.example.org/mcp.php?file=abc', '/mnt/data/cover.png', 'https://nowhere.example.org/a.png'],
+            'image_data' => ['data:image/jpeg;base64,' . base64_encode($yellow), base64_encode('not a picture')]]);
+        $this->assertFalse($result['isError'] ?? false);
+        $added = self::content($result);
+        $this->assertSame(['vermelha.jpg', 'capas.zip › capas/capa-2.jpg', 'capas.zip › capas/capa-10.png', 'image_data[0]'], array_column($added['added'], 'from'));
+        $this->assertSame([[400, 600], [500, 750], [600, 900], [400, 600]], array_map(static fn (array $one): array => [$one['width'], $one['height']], $added['added']));
+        $reasons = array_column($added['not_added'], 'reason', 'from');
+        $this->assertSame(['https://atelier.example.org/mcp.php?file=abc', '/mnt/data/cover.png', 'https://nowhere.example.org/a.png', 'image_data[1]'], array_keys($reasons));
+        $this->assertTrue(str_contains($reasons['https://atelier.example.org/mcp.php?file=abc'], 'same picture as vermelha.jpg'));
+        $this->assertTrue(str_contains($reasons['/mnt/data/cover.png'], 'sandbox'));
+        // Each one comes with a preview.
+        $this->assertSame(9, count($result['content']));
+        $this->assertSame('image', $result['content'][2]['type']);
+
+        // The book keeps its cover (it has none): they wait among its covers, sent ones, and one is used as any other.
+        $this->assertFalse(self::content($this->tool($app, $token, 'get_book', ['book_id' => $bookId, 'include_cover' => false]))['has_cover']);
+        $covers = self::content($this->tool($app, $token, 'list_covers', ['book_id' => $bookId, 'include_previews' => false]))['covers'];
+        $this->assertSame([4, ['uploaded'], [false]], [count($covers), array_values(array_unique(array_column($covers, 'source'))), array_values(array_unique(array_column($covers, 'current')))]);
+        $this->assertTrue(self::content($this->tool($app, $token, 'use_cover', ['book_id' => $bookId, 'cover_id' => $added['added'][1]['cover_id']]))['cover_set']);
+        $covers = self::content($this->tool($app, $token, 'list_covers', ['book_id' => $bookId, 'include_previews' => false]))['covers'];
+        $this->assertSame([$added['added'][1]['cover_id']], array_column(array_filter($covers, static fn (array $cover): bool => $cover['current']), 'cover_id'));
+
+        // Nothing added at all: an error that names why, with the link.
+        $failed = $this->tool($app, $token, 'add_covers', ['book_id' => $bookId, 'image_urls' => ['sandbox:/mnt/data/capa.png']]);
+        $this->assertTrue($failed['isError']);
+        $this->assertTrue(str_contains($failed['content'][0]['text'], '#/book/' . rawurlencode($bookId) . '/cover'));
+        $this->assertTrue($this->tool($app, $token, 'add_covers', ['book_id' => $bookId, 'image_urls' => array_fill(0, 13, 'https://files.example.org/file-1?sig=x')])['isError']);
+        $this->assertTrue($this->tool($app, $token, 'add_covers', ['book_id' => 'nope', 'image_urls' => ['https://files.example.org/file-1?sig=x']])['isError']);
+
+        // At most 12 pictures in a call: a larger ZIP adds its first 12 and names the rest.
+        $many = [];
+        for ($index = 1; $index <= 14; $index++) {
+            $many["capa-$index.jpg"] = self::jpeg(200, 300, [$index * 15, 40, 90]);
+        }
+        $web['https://files.example.org/many.zip'] = self::zip($many);
+        $app->aiImageFetch = static fn (string $url): ?string => $web[$url] ?? null;
+        $lots = self::content($this->tool($app, $token, 'add_covers', ['book_id' => $bookId, 'image_urls' => ['https://files.example.org/many.zip']]));
+        $this->assertSame([12, ['https://files.example.org/many.zip › capa-13.jpg', 'https://files.example.org/many.zip › capa-14.jpg']],
+            [count($lots['added']), array_column($lots['not_added'], 'from')]);
     }
 
     public function testReplaceFileTakesAnotherEdition(): void
@@ -324,6 +410,14 @@ final class McpTest extends TestCase
         $this->assertTrue($this->tool($app, $token, 'replace_file', ['book_id' => $bookId, 'file_url' => 'https://nowhere.example.org/a.epub'])['isError']);
         $this->assertTrue($this->tool($app, $token, 'replace_file', ['book_id' => $bookId])['isError']);
         $this->assertSame(2, count(self::body($this->request($app, 'GET', 'books/get', null, $cookies, [], '203.0.113.7', ['id' => $bookId]))['book']['originals']));
+
+        // An EPUB attached to the chat (ChatGPT's file params), under its own name.
+        $third = (string) file_get_contents($this->makeEpub(['title' => 'Iracema (3)', 'text' => 'Além, muito além daquela serra, que ainda azula no horizonte.']));
+        $app->aiImageFetch = static fn (string $url): ?string => $url === 'https://files.example.org/file-9?sig=x' ? $third : null;
+        $this->assertTrue(self::content($this->tool($app, $token, 'replace_file', ['book_id' => $bookId,
+            'file' => ['download_url' => 'https://files.example.org/file-9?sig=x', 'file_id' => 'file-9', 'file_name' => 'iracema-revista.epub']]))['replaced']);
+        $this->assertSame('iracema-revista.epub', array_column(self::body($this->request($app, 'GET', 'books/get', null, $cookies, [], '203.0.113.7', ['id' => $bookId]))['book']['originals'], 'name')[2]);
+        $this->assertSame(3, count(self::body($this->request($app, 'GET', 'books/get', null, $cookies, [], '203.0.113.7', ['id' => $bookId]))['book']['originals']));
     }
 
     // --- Helpers ---------------------------------------------------------------
@@ -421,6 +515,21 @@ final class McpTest extends TestCase
             throw new \RuntimeException('The tool answered: ' . $result['content'][0]['text']);
         }
         return $data;
+    }
+
+    /** A ZIP of these files (null: a folder). */
+    private static function zip(array $files): string
+    {
+        $path = tempnam(sys_get_temp_dir(), 'zip');
+        $zip = new \ZipArchive();
+        $zip->open($path, \ZipArchive::OVERWRITE);
+        foreach ($files as $name => $bytes) {
+            $bytes === null ? $zip->addEmptyDir(rtrim($name, '/')) : $zip->addFromString($name, $bytes);
+        }
+        $zip->close();
+        $bytes = (string) file_get_contents($path);
+        unlink($path);
+        return $bytes;
     }
 
     private static function answer(array $payload): string

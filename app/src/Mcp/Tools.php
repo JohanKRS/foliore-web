@@ -43,7 +43,7 @@ final class Tools
 {
     public const INSTRUCTIONS = 'Foliore is the person\'s private e-book library (EPUB), on their own server. These tools work on one account\'s library: '
         . 'find books (list_books), read a book\'s details and cover (get_book), change the details (update_book, update_books), mark them read, abandoned or unread (set_reading) '
-        . 'and set covers (list_covers, use_cover, set_cover). replace_file swaps a book\'s EPUB for a better edition, keeping its details, cover and reading. Write details the way Foliore does: metadata_standard gives the rules and the tags this library uses. '
+        . 'and set covers (list_covers, use_cover, set_cover; add_covers adds pictures to a book\'s covers without using them). replace_file swaps a book\'s EPUB for a better edition, keeping its details, cover and reading. Write details the way Foliore does: metadata_standard gives the rules and the tags this library uses. '
         . 'Foliore\'s own AI, with the AI key the person added in Foliore\'s Settings (covers are always drawn by OpenAI), can also do it: '
         . 'fill_details researches a book and fills in every field to that standard, generate_covers has Foliore\'s cover designer draw new covers, '
         . 'and find_covers looks for the published covers on the web. Each takes from 30 seconds to a few minutes and uses the person\'s credits, '
@@ -66,6 +66,16 @@ final class Tools
     private const MAX_STYLE_BOOKS = 6;
     /** The largest EPUB replace_file downloads or takes: it is held in memory while it goes up. */
     private const MAX_REPLACEMENT_BYTES = 64 * 1024 * 1024;
+    /** Pictures add_covers adds in one call, the ones in a ZIP included, and the largest ZIP it takes. */
+    private const MAX_ADDED = 12;
+    private const MAX_ZIP_BYTES = 48 * 1024 * 1024;
+    /** Entries of a ZIP looked at, at most (its folders and other files included). */
+    private const MAX_ZIP_ENTRIES = 500;
+    /** Previews of the pictures added shown in add_covers' answer. */
+    private const MAX_ADDED_PREVIEWS = 4;
+    /** How long add_covers goes on downloading before it answers with what it has. */
+    private const ADD_SECONDS = 75;
+    private const ANY_FILE = 'image/jpeg,image/png,image/webp,application/zip;q=0.9,*/*;q=0.5';
     private const SERVER = ['REMOTE_ADDR', 'HTTP_HOST', 'SCRIPT_NAME', 'HTTPS', 'SERVER_PORT', 'HTTP_X_FORWARDED_PROTO'];
     /** Details an assistant may change, by their names here and in the app. */
     private const FIELDS = [
@@ -122,6 +132,15 @@ final class Tools
             'isbn' => $text(64, 'ISBN-13 or ISBN-10, digits only.'),
         ];
         $references = static fn (int $max, string $description): array => ['type' => 'array', 'items' => $bookId, 'maxItems' => $max, 'description' => $description];
+        // A file attached to the chat, as ChatGPT passes one to the fields named in _meta["openai/fileParams"]: a temporary download link.
+        $file = static fn (string $description): array => ['type' => 'object', 'description' => $description, 'properties' => [
+            'download_url' => ['type' => 'string', 'description' => 'A temporary https link to the file.'],
+            'file_id' => ['type' => 'string'],
+            'mime_type' => ['type' => 'string'],
+            'file_name' => ['type' => 'string'],
+        ], 'required' => ['download_url', 'file_id']];
+        $sandbox = 'A picture you drew in this chat yourself usually can\'t be passed (it is only a path in your own sandbox): ask the person to attach it to the chat, '
+            . 'or call add_covers with only book_id for a link that opens the book in Foliore, where they paste or drop it.';
         $requestNote = 'If the work is still running when this call has to answer, the answer has a request_id for check_request.';
         return [
             ['name' => 'list_books', 'title' => 'List books', 'annotations' => $read,
@@ -207,22 +226,42 @@ final class Tools
                     'cover_id' => ['type' => 'string', 'maxLength' => 100],
                 ], 'required' => ['book_id', 'cover_id']]],
             ['name' => 'set_cover', 'title' => 'Set cover', 'annotations' => ['readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => false, 'openWorldHint' => true],
-                'description' => 'Makes a picture the book\'s cover: from a public https address (a download link from another app works) or given as base64. JPEG, PNG, WebP or GIF, up to 8 MB. The one it replaces stays in the cover history.',
+                'description' => 'Makes a picture the book\'s cover: from a public https address (a download link from another app works), given as base64 or attached to this chat. '
+                    . 'JPEG, PNG, WebP or GIF, up to 8 MB. The one it replaces stays in the cover history. To offer pictures without using one, add_covers. ' . $sandbox,
                 'inputSchema' => ['type' => 'object', 'properties' => [
                     'book_id' => $bookId,
                     'image_url' => ['type' => 'string', 'maxLength' => 2048, 'description' => 'A public https address of the picture.'],
                     'image_data' => ['type' => 'string', 'description' => 'Instead: the picture as base64, or as a data URL (data:image/jpeg;base64,...).'],
-                ], 'required' => ['book_id']]],
+                    'file' => $file('Instead: the picture attached to this chat.'),
+                ], 'required' => ['book_id']],
+                '_meta' => ['openai/fileParams' => ['file']]],
+            ['name' => 'add_covers', 'title' => 'Add covers', 'annotations' => ['readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => false, 'openWorldHint' => true],
+                'description' => 'Adds pictures to a book\'s covers (its cover history, as sent ones) without changing its cover: the person picks one in Foliore, or use_cover makes one the cover. '
+                    . 'Each from a public https address (a download link from another app works), given as base64 or attached to this chat; a ZIP adds every picture in it. '
+                    . 'JPEG, PNG, WebP or GIF, up to 8 MB each, ' . self::MAX_ADDED . ' in a call at most. ' . $sandbox
+                    . ' With nothing to add, the answer is that link, for the person.',
+                'inputSchema' => ['type' => 'object', 'properties' => [
+                    'book_id' => $bookId,
+                    'image_urls' => ['type' => 'array', 'items' => ['type' => 'string', 'maxLength' => 2048], 'maxItems' => self::MAX_ADDED,
+                        'description' => 'Public https addresses of the pictures, or of a ZIP of them.'],
+                    'image_data' => ['type' => 'array', 'items' => ['type' => 'string'], 'maxItems' => 4,
+                        'description' => 'Pictures as base64, or as data URLs (data:image/jpeg;base64,...).'],
+                    'files' => ['type' => 'array', 'items' => $file('A picture, or a ZIP of them, attached to this chat.'), 'maxItems' => self::MAX_ADDED,
+                        'description' => 'Pictures, or ZIPs of them, attached to this chat.'],
+                ], 'required' => ['book_id']],
+                '_meta' => ['openai/fileParams' => ['files']]],
             ['name' => 'replace_file', 'title' => 'Replace file', 'annotations' => ['readOnlyHint' => false, 'destructiveHint' => false, 'idempotentHint' => false, 'openWorldHint' => true],
                 'description' => 'Replaces a book\'s EPUB with another edition of the same book (a well made one for a badly made one, say a public-domain book from Standard Ebooks): '
                     . 'its text becomes the new file\'s, and its details, cover, rating and reading stay; where the person is and their bookmarks are found again in the new text. '
                     . 'The old file stays in the book\'s original files, in the app. Devices that keep the library (Foliore for Kindle) download the new one at their next sync. '
-                    . 'From a public https address of the EPUB, or given as base64; EPUB only, up to ' . intdiv(self::MAX_REPLACEMENT_BYTES, 1024 * 1024) . ' MB.',
+                    . 'From a public https address of the EPUB, given as base64 or attached to this chat; EPUB only, up to ' . intdiv(self::MAX_REPLACEMENT_BYTES, 1024 * 1024) . ' MB.',
                 'inputSchema' => ['type' => 'object', 'properties' => [
                     'book_id' => $bookId,
                     'file_url' => ['type' => 'string', 'maxLength' => 2048, 'description' => 'A public https address of the EPUB file.'],
                     'file_data' => ['type' => 'string', 'description' => 'Instead: the EPUB as base64.'],
-                ], 'required' => ['book_id']]],
+                    'file' => $file('Instead: the EPUB attached to this chat.'),
+                ], 'required' => ['book_id']],
+                '_meta' => ['openai/fileParams' => ['file']]],
         ];
     }
 
@@ -254,6 +293,7 @@ final class Tools
                 'list_covers' => $this->listCovers($args),
                 'use_cover' => $this->useCover($args),
                 'set_cover' => $this->setCover($args),
+                'add_covers' => $this->addCovers($args),
                 'replace_file' => $this->replaceFile($args),
             };
         } catch (HttpError $error) {
@@ -676,29 +716,247 @@ final class Tools
         $id = (string) $item['book']['id'];
         $url = self::text($args, 'image_url', 2048);
         $data = $args['image_data'] ?? null;
-        if (($url === null) === ($data === null)) {
-            throw new HttpError(422, 'invalid_field', 'Give image_url or image_data.');
+        $file = $args['file'] ?? null;
+        if (count(array_filter([$url, $data, $file], static fn (mixed $value): bool => $value !== null)) !== 1) {
+            throw new HttpError(422, 'invalid_field', 'Give image_url, image_data or file.');
         }
-        if ($url !== null) {
-            $bytes = (new CoverDownload($this->app->aiImageFetch))->get($url);
-            if ($bytes === null) {
-                throw new HttpError(422, 'unreadable_image', 'No picture could be downloaded from this address. Only public https addresses work, up to 12 MB.');
-            }
-        } else {
-            if (!is_string($data)) {
-                throw new HttpError(422, 'invalid_field', 'image_data must be base64 or a data URL.');
-            }
-            $data = (string) preg_replace('/^data:image\/[a-z+.-]+;base64,/i', '', trim($data));
-            $bytes = base64_decode((string) preg_replace('/\s+/', '', $data), true);
-            if ($bytes === false || $bytes === '') {
-                throw new HttpError(422, 'invalid_field', 'image_data is not base64.');
-            }
+        $bytes = match (true) {
+            $url !== null => $this->downloaded($url),
+            $file !== null => $this->downloaded(self::attachment($file, 'file')),
+            default => self::decoded($data, 'image_data'),
+        };
+        if (str_starts_with($bytes, "PK\x03\x04")) {
+            throw new HttpError(422, 'unreadable_image', 'This is a ZIP: set_cover takes one picture. add_covers adds the pictures of a ZIP to the book\'s covers.');
         }
         if (strlen($bytes) > Request::MAX_BINARY_BYTES || @getimagesizefromstring($bytes) === false) {
             throw new HttpError(422, 'unreadable_image', 'This is not a JPEG, PNG, WebP or GIF picture of up to 8 MB.');
         }
         $this->data($this->api('POST', 'books/cover', null, ['id' => $id], $bytes));
         return $this->coverSet($id);
+    }
+
+    /**
+     * Pictures sent for a book, kept in its cover history as sent ones (as
+     * one pasted in Edit › Covers) without using any: from addresses, base64
+     * or files attached to the chat, a ZIP giving each picture in it. What
+     * could not be added is said, and with nothing at all, the link where
+     * the person pastes the picture in Foliore.
+     */
+    private function addCovers(array $args): array
+    {
+        $item = $this->book($args);
+        $id = (string) $item['book']['id'];
+        /** @var list<array{0: string, 1: \Closure(): string}> $sources what was sent: its name in the answer, and how to get its bytes */
+        $sources = [];
+        foreach (self::listOf($args, 'files') as $index => $file) {
+            $name = is_array($file) && is_string($file['file_name'] ?? null) && trim($file['file_name']) !== '' ? mb_substr(trim($file['file_name']), 0, 200) : "files[$index]";
+            $sources[] = [$name, fn (): string => $this->downloaded(self::attachment($file, "files[$index]"), self::MAX_ZIP_BYTES)];
+        }
+        foreach (self::listOf($args, 'image_urls') as $index => $url) {
+            $sources[] = [is_string($url) ? mb_substr(trim($url), 0, 200) : "image_urls[$index]", function () use ($url, $index): string {
+                if (!is_string($url) || trim($url) === '') {
+                    throw new HttpError(422, 'invalid_field', "image_urls[$index] must be an address.");
+                }
+                return $this->downloaded(trim($url), self::MAX_ZIP_BYTES);
+            }];
+        }
+        foreach (self::listOf($args, 'image_data') as $index => $data) {
+            $sources[] = ["image_data[$index]", static fn (): string => self::decoded($data, "image_data[$index]")];
+        }
+        $link = $this->pasteLink($id);
+        if ($sources === []) {
+            return self::result(['added' => [], 'link' => $link,
+                'note' => 'Nothing was sent. Give the person this link: it opens the book in Foliore with its covers\' panel, where they paste (Ctrl+V), drop or pick the picture, '
+                    . 'which then joins the book\'s covers.']);
+        }
+        if (count($sources) > self::MAX_ADDED) {
+            throw new HttpError(422, 'invalid_field', 'At most ' . self::MAX_ADDED . ' pictures in one call.');
+        }
+        $started = time();
+        $added = [];
+        $notAdded = [];
+        $previews = [];
+        $seen = [];
+        $full = 'More than ' . self::MAX_ADDED . ' pictures in one call: send it again in another.';
+        foreach ($sources as [$name, $fetch]) {
+            if (count($added) >= self::MAX_ADDED) {
+                $notAdded[] = ['from' => $name, 'reason' => $full];
+                continue;
+            }
+            if (time() - $started > self::ADD_SECONDS) {
+                $notAdded[] = ['from' => $name, 'reason' => 'Time ran out before it was downloaded: send it again in another call.'];
+                continue;
+            }
+            try {
+                $bytes = $fetch();
+            } catch (HttpError $error) {
+                $notAdded[] = ['from' => $name, 'reason' => self::explain($error)];
+                continue;
+            }
+            $pictures = str_starts_with($bytes, "PK\x03\x04") ? $this->zipPictures($bytes, $name, self::MAX_ADDED - count($added)) : [['from' => $name, 'bytes' => $bytes]];
+            unset($bytes);
+            foreach ($pictures as $picture) {
+                if (!isset($picture['bytes'])) {
+                    $notAdded[] = $picture;
+                    continue;
+                }
+                if (count($added) >= self::MAX_ADDED) {
+                    $notAdded[] = ['from' => $picture['from'], 'reason' => $full];
+                    continue;
+                }
+                $hash = sha1($picture['bytes']);
+                if (isset($seen[$hash])) {
+                    $notAdded[] = ['from' => $picture['from'], 'reason' => 'The same picture as ' . $seen[$hash] . '.'];
+                    continue;
+                }
+                $seen[$hash] = $picture['from'];
+                if (strlen($picture['bytes']) > Request::MAX_BINARY_BYTES || @getimagesizefromstring($picture['bytes']) === false) {
+                    $notAdded[] = ['from' => $picture['from'], 'reason' => 'This is not a JPEG, PNG, WebP or GIF picture of up to 8 MB.'];
+                    continue;
+                }
+                try {
+                    $cover = $this->data($this->api('POST', 'covers/add', null, ['book' => $id], $picture['bytes']))['cover'];
+                } catch (HttpError $error) {
+                    $notAdded[] = ['from' => $picture['from'], 'reason' => self::explain($error)];
+                    continue;
+                }
+                $added[] = ['cover_id' => 'h' . $cover['id'], 'from' => $picture['from'], 'width' => $cover['width'], 'height' => $cover['height']];
+                $preview = count($previews) < 2 * self::MAX_ADDED_PREVIEWS ? self::image($picture['bytes'], self::SMALL_WIDTH, self::SMALL_HEIGHT) : null;
+                if ($preview !== null) {
+                    $previews[] = ['type' => 'text', 'text' => 'h' . $cover['id'] . ':'];
+                    $previews[] = $preview;
+                }
+            }
+        }
+        if ($added === []) {
+            return self::failed('No picture was added. ' . implode(' ', array_map(static fn (array $one): string => $one['from'] . ': ' . $one['reason'], $notAdded))
+                . ' If the person has the picture, they can paste it in Foliore here: ' . $link);
+        }
+        $answer = ['book_id' => $id, 'added' => $added, 'note' => 'The book keeps its cover. use_cover with a cover_id makes one its cover; the person also finds them among the book\'s covers in Foliore.'];
+        if ($notAdded !== []) {
+            $answer['not_added'] = $notAdded;
+        }
+        return ['content' => [self::json($answer), ...$previews]];
+    }
+
+    /**
+     * The pictures of a ZIP, in the order of their names (cover-2 before
+     * cover-10), each named "file.zip › entry"; other files are left out.
+     * Only the first $room are read; the rest are listed as not added.
+     *
+     * @return list<array{from: string, bytes?: string, reason?: string}>
+     */
+    private function zipPictures(string $bytes, string $name, int $room): array
+    {
+        $temp = new TempFiles($this->app->libraryDir());
+        try {
+            $path = $temp->create('.zip');
+            $zip = new \ZipArchive();
+            if (file_put_contents($path, $bytes) !== strlen($bytes) || $zip->open($path, \ZipArchive::RDONLY) !== true) {
+                return [['from' => $name, 'reason' => 'This ZIP could not be opened.']];
+            }
+            try {
+                $entries = [];
+                for ($index = 0; $index < min($zip->numFiles, self::MAX_ZIP_ENTRIES); $index++) {
+                    $stat = $zip->statIndex($index);
+                    $entry = is_array($stat) ? (string) $stat['name'] : '';
+                    if (preg_match('/\.(jpe?g|png|webp|gif)$/i', $entry) === 1 && preg_match('#(^|/)(__MACOSX/|\.)#', $entry) !== 1) {
+                        $entries[$index] = $entry;
+                    }
+                }
+                natcasesort($entries);
+                $pictures = [];
+                foreach ($entries as $index => $entry) {
+                    $from = $name . ' › ' . mb_substr($entry, 0, 200);
+                    $stat = $zip->statIndex($index);
+                    if ($room <= 0) {
+                        $pictures[] = ['from' => $from, 'reason' => 'More than ' . self::MAX_ADDED . ' pictures in one call: send it again in another.'];
+                        continue;
+                    }
+                    if (!is_array($stat) || (int) $stat['size'] > Request::MAX_BINARY_BYTES) {
+                        $pictures[] = ['from' => $from, 'reason' => 'This is not a JPEG, PNG, WebP or GIF picture of up to 8 MB.'];
+                        continue;
+                    }
+                    $picture = $zip->getFromIndex($index, Request::MAX_BINARY_BYTES + 1);
+                    $pictures[] = is_string($picture) && $picture !== '' ? ['from' => $from, 'bytes' => $picture] : ['from' => $from, 'reason' => 'It could not be read from the ZIP.'];
+                    $room--;
+                }
+                return $pictures === [] ? [['from' => $name, 'reason' => 'This ZIP has no JPEG, PNG, WebP or GIF pictures.']] : $pictures;
+            } finally {
+                $zip->close();
+            }
+        } finally {
+            $temp->cleanUp();
+        }
+    }
+
+    /** The address of the book in Foliore with its covers' panel open, where the person pastes, drops or picks a picture. */
+    private function pasteLink(string $bookId): string
+    {
+        return ($this->origin->isHttps() ? 'https' : 'http') . '://' . $this->origin->host() . $this->origin->basePath() . '#/book/' . rawurlencode($bookId) . '/cover';
+    }
+
+    /** A file downloaded from a public https address (a picture, or for add_covers a ZIP of them). */
+    private function downloaded(string $url, int $maxBytes = CoverDownload::MAX_BYTES, string $accept = self::ANY_FILE, int $timeout = 30): string
+    {
+        if (!CoverDownload::allowedAddress($url)) {
+            throw new HttpError(422, 'unreadable_image', self::unreachable($url));
+        }
+        $bytes = (new CoverDownload($this->app->aiImageFetch, $maxBytes, $accept, $timeout))->get($url);
+        if ($bytes === null) {
+            throw new HttpError(422, 'unreadable_image', 'Nothing could be downloaded from this address. Only public https addresses work, up to '
+                . intdiv($maxBytes, 1024 * 1024) . ' MB.');
+        }
+        return $bytes;
+    }
+
+    /** Why an address can't be downloaded, in words an assistant can act on. */
+    private static function unreachable(string $url): string
+    {
+        if (preg_match('#^(/|sandbox:|file:|attachment:)#i', $url) === 1 || str_contains($url, '/mnt/')) {
+            return 'This is a path in your own sandbox, which Foliore can\'t reach. Ask the person to attach the file to the chat (it then comes as a file).';
+        }
+        return 'Only public https addresses work.';
+    }
+
+    /** The download link of a file attached to the chat (ChatGPT's file params). */
+    private static function attachment(mixed $file, string $name): string
+    {
+        $url = is_array($file) ? ($file['download_url'] ?? null) : null;
+        if (!is_string($url) || trim($url) === '') {
+            throw new HttpError(422, 'invalid_field', "$name must be a file attached to the chat, with its download_url.");
+        }
+        return trim($url);
+    }
+
+    /** Bytes given as base64 or as a data URL. */
+    private static function decoded(mixed $data, string $name): string
+    {
+        if (!is_string($data)) {
+            throw new HttpError(422, 'invalid_field', "$name must be base64 or a data URL.");
+        }
+        $data = (string) preg_replace('/^data:[a-z0-9+.\/-]+;base64,/i', '', trim($data));
+        $bytes = base64_decode((string) preg_replace('/\s+/', '', $data), true);
+        if ($bytes === false || $bytes === '') {
+            throw new HttpError(422, 'invalid_field', "$name is not base64.");
+        }
+        return $bytes;
+    }
+
+    /** A list given (or one value of it given alone). */
+    private static function listOf(array $args, string $name): array
+    {
+        $value = $args[$name] ?? null;
+        if ($value === null) {
+            return [];
+        }
+        if (is_string($value) || (is_array($value) && !array_is_list($value))) {
+            return [$value];
+        }
+        if (!is_array($value)) {
+            throw new HttpError(422, 'invalid_field', "$name must be a list.");
+        }
+        return $value;
     }
 
     /**
@@ -711,25 +969,24 @@ final class Tools
         $id = (string) $item['book']['id'];
         $url = self::text($args, 'file_url', 2048);
         $data = $args['file_data'] ?? null;
-        if (($url === null) === ($data === null)) {
-            throw new HttpError(422, 'invalid_field', 'Give file_url or file_data.');
+        $file = $args['file'] ?? null;
+        if (count(array_filter([$url, $data, $file], static fn (mixed $value): bool => $value !== null)) !== 1) {
+            throw new HttpError(422, 'invalid_field', 'Give file_url, file_data or file.');
         }
-        if ($url !== null) {
-            $bytes = (new CoverDownload($this->app->aiImageFetch, self::MAX_REPLACEMENT_BYTES, 'application/epub+zip,application/zip;q=0.9,*/*;q=0.5', 120))->get($url);
+        if ($url !== null || $file !== null) {
+            $address = $url ?? self::attachment($file, 'file');
+            if (!CoverDownload::allowedAddress($address)) {
+                throw new HttpError(422, 'cannot_open', self::unreachable($address));
+            }
+            $bytes = (new CoverDownload($this->app->aiImageFetch, self::MAX_REPLACEMENT_BYTES, 'application/epub+zip,application/zip;q=0.9,*/*;q=0.5', 120))->get($address);
             if ($bytes === null) {
                 throw new HttpError(422, 'cannot_open', 'No file could be downloaded from this address. Only public https addresses work, up to '
                     . intdiv(self::MAX_REPLACEMENT_BYTES, 1024 * 1024) . ' MB.');
             }
-            $name = rawurldecode(basename((string) parse_url($url, PHP_URL_PATH)));
+            $attached = is_array($file) && is_string($file['file_name'] ?? null) ? trim($file['file_name']) : null;
+            $name = $attached ?? rawurldecode(basename((string) parse_url($address, PHP_URL_PATH)));
         } else {
-            if (!is_string($data)) {
-                throw new HttpError(422, 'invalid_field', 'file_data must be base64.');
-            }
-            $data = (string) preg_replace('/^data:[a-z+.\/-]+;base64,/i', '', trim($data));
-            $bytes = base64_decode((string) preg_replace('/\s+/', '', $data), true);
-            if ($bytes === false || $bytes === '') {
-                throw new HttpError(422, 'invalid_field', 'file_data is not base64.');
-            }
+            $bytes = self::decoded($data, 'file_data');
             $name = '';
         }
         if (strlen($bytes) > self::MAX_REPLACEMENT_BYTES || !str_starts_with($bytes, "PK")) {

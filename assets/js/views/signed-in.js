@@ -51,8 +51,9 @@ function safeDecode(value) {
 }
 
 /**
- * #/library, #/series/<name>, #/stats, #/settings, #/settings/<section>, #/trash, #/covers, #/covers/<id>, #/conversations
- * and #/book/<id>.
+ * #/library, #/series/<name>, #/stats, #/settings, #/settings/<section>, #/trash, #/covers, #/covers/<id>, #/conversations,
+ * #/book/<id> and #/book/<id>/cover (the book with Edit's panel for a new cover open: the link the MCP connector gives
+ * an assistant that can't send a picture itself).
  */
 function routeFromHash() {
   const path = location.hash.replace(/^#\/?/, '');
@@ -65,8 +66,9 @@ function routeFromHash() {
     return name && name.trim() ? { page: 'series', id: name } : { page: 'library' };
   }
   if (path.startsWith('book/')) {
-    const id = safeDecode(path.slice(5));
-    return id ? { page: 'book', id } : { page: 'library' };
+    const [id, then] = path.slice(5).split('/').map(safeDecode);
+    if (!id) return { page: 'library' };
+    return then === 'cover' ? { page: 'book', id, open: 'cover' } : { page: 'book', id };
   }
   if (path.startsWith('covers/')) {
     const id = safeDecode(path.slice(7));
@@ -342,7 +344,7 @@ export function SignedInView({ state, onSignedOut, onLanguage }) {
           books=${books} error=${booksError} onReload=${changed} onImport=${uploads.add} banner=${banner}
           trashCount=${trashCount} onTrash=${moveToTrash} />`}
       ${route.page === 'book' && html`
-        <${BookView} key=${route.id} id=${route.id} neighbours=${neighbours} onChanged=${changed} onTrash=${moveToTrash} banner=${banner} />`}
+        <${BookView} key=${route.id} id=${route.id} open=${route.open ? route : null} neighbours=${neighbours} onChanged=${changed} onTrash=${moveToTrash} banner=${banner} />`}
       ${route.page === 'stats' && StatsView && html`<${StatsView} books=${books} banner=${banner} />`}
       ${route.page === 'trash' && TrashView && html`<${TrashView} books=${books} onChanged=${changed} banner=${banner} />`}
       ${route.page === 'covers' && CoversView && html`

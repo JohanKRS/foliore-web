@@ -49,8 +49,24 @@ was last used.
 | `check_request` | Brings a request that went on after its call ended. |
 | `list_covers` | The book's cover history, with previews. |
 | `use_cover` | Uses a cover drawn, found or from the history. |
-| `set_cover` | Sets a cover from a public `https` address or from the image itself. |
-| `replace_file` | Replaces a book's EPUB with another edition, from a public `https` address or the file itself, keeping its details, cover and reading. |
+| `set_cover` | Sets a cover from a public `https` address, from the image itself or from an image attached to the chat. |
+| `add_covers` | Adds images to a book's covers (its cover history, as Sent) without changing its cover, from addresses, the images themselves, images attached to the chat or ZIPs of them, up to 12 at a time. With nothing to add, it gives a link for you instead (see below). |
+| `replace_file` | Replaces a book's EPUB with another edition, from a public `https` address, the file itself or a file attached to the chat, keeping its details, cover and reading. |
+
+### Images from another assistant
+
+An assistant hands an image to `set_cover` or `add_covers` in one of three
+ways: a public `https` address (another connector's download link, such as
+Atelier's), the image itself as base64, or a file attached to the chat. ChatGPT
+passes a file you attach (or paste) in the chat as a temporary download link,
+because these tools name their file fields in `_meta["openai/fileParams"]`.
+
+An image the assistant drew in the chat itself usually can't be passed: ChatGPT
+keeps it as a path in its own sandbox, which no server can reach, and Gemini
+has no way to pass one either. Copy the image and paste it in the chat as an
+attachment, or ask for `add_covers` with nothing: it answers with a link,
+`https://<your server>/<folder>/#/book/<id>/cover`, that opens the book's Edit
+on Covers with the panel to paste, drop or choose an image.
 
 The AI tools use the account's AI key from **Settings → Artificial
 intelligence**, and the usage is billed to that account, as in the app. Covers

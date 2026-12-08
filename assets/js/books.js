@@ -119,7 +119,7 @@ export function startEarly(readerBook) {
   const path = location.hash.replace(/^#\/?/, '');
   if (path.startsWith('book/')) {
     try {
-      prefetchDetails(decodeURIComponent(path.slice(5)));
+      prefetchDetails(decodeURIComponent(path.slice(5).split('/')[0]));
     } catch {
       // Malformed percent-encoding in the URL hash.
     }
