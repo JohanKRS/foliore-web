@@ -179,7 +179,7 @@ html {
   /*
    * No stretch or bounce of the browser's at the ends of the page: on phones
    * and tablets it pulls the header and the bottom bar along with the books,
-   * and they should stay put. The page's content stretches by itself instead,
+   * and they should stay put. The page's content bounces by itself instead,
    * and a pull down at the top reloads it (assets/js/overscroll.js). Lists
    * that scroll inside the page keep their own.
    */
@@ -792,6 +792,8 @@ button.ghost:hover {
 
 .layout {
   min-height: 100vh;
+  /* Keeps a downward overscroll bounce on .page-body / .book-page from growing scrollHeight, without creating a scroll container (position: sticky still works). */
+  overflow-y: clip;
 }
 
 /* The app's EditorialDivider: a hairline with a small diamond. */

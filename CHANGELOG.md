@@ -4,6 +4,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Changed
+
+- **On a phone or a tablet, the ends of a page bounce as one piece on a smooth elastic spring.** Instead of stretching the page vertically (which moved the far side of the screen faster than the edge that was reached and distorted covers), the whole content between the header and the bottom bar now shifts uniformly with rubber-band resistance when pulled and enters a single critically damped spring when flung or let go — preserving release speed, catching mid-bounce without jumping, and leaving the header, bottom bar and pull to refresh as they are.
+
 ## [1.2.0] - 2026-12-08
 
 ### Added
