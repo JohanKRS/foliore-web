@@ -8044,32 +8044,39 @@ a.tile.away .tile-text {
 
 .style-combos-row {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 8px;
+  align-items: flex-start;
+  gap: 6px 10px;
   padding-bottom: 0.6rem;
   margin-bottom: 0.6rem;
   border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
 }
 
 .style-combos-label {
+  flex: none;
+  padding-top: 7.5px;
   font-size: 12px;
   font-weight: 600;
   color: var(--muted);
   white-space: nowrap;
 }
 
+/* The combinations fill their rows like the tags (useBalancedRows): the room between the label and the links. */
 .style-combos {
   display: flex;
+  flex: 1 1 0;
   flex-wrap: wrap;
-  gap: 5px;
+  min-width: 0;
+  column-gap: 5px;
 }
 
 .style-combo {
   display: inline-flex;
+  flex: 1 0 auto;
   align-items: center;
+  justify-content: center;
   gap: 5px;
   min-height: 26px;
+  margin: 2.5px 0;
   padding: 0.1rem 0.55rem;
   border: 1px dashed color-mix(in srgb, var(--primary) 42%, var(--line));
   border-radius: 999px;
@@ -8116,10 +8123,10 @@ a.tile.away .tile-text {
 
 .style-combos-actions {
   display: inline-flex;
-  flex-wrap: wrap;
+  flex: none;
   align-items: center;
-  gap: 8px 12px;
-  margin-left: auto;
+  gap: 12px;
+  padding-top: 7.5px;
 }
 
 .style-combo-action,
@@ -8195,20 +8202,55 @@ a.tile.away .tile-text {
 .style-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  column-gap: 5px;
 }
 
-/* Many tags, kept small: compact chips with natural widths inside each quiet category. */
+/* Many tags, kept small: compact chips that fill their rows, which break where every row is about as full (useBalancedRows). */
 .style-tags .style-tag {
-  flex: 0 1 auto;
   min-height: 28px;
-  margin: 0;
+  margin: 2.5px 0;
   padding: 0.1rem 0.55rem;
   font-size: 13px;
 }
 
+/* A line of its own, with no height: the rows keep the chips' own margins apart (no row gap, which would count twice around it). */
+.style-break {
+  flex-basis: 100%;
+  height: 0;
+}
+
+/* While the chips' own widths are measured. */
+.measuring > .style-break {
+  display: none;
+}
+
+.measuring > .style-tag,
+.measuring > .style-combo {
+  flex-grow: 0;
+}
+
 /* On a phone each group slides horizontally in one compact strip instead of a tall wall of chips. */
 @media (max-width: 699px) {
+  /* The label and the links on one line, the combinations sliding under them. */
+  .style-combos-row {
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .style-combos-label,
+  .style-combos-actions {
+    padding-top: 0;
+  }
+
+  .style-combos-actions {
+    margin-left: auto;
+  }
+
+  .style-combos {
+    flex-basis: 100%;
+    order: 1;
+  }
+
   .style-tags,
   .style-combos {
     flex-wrap: nowrap;
@@ -8222,6 +8264,10 @@ a.tile.away .tile-text {
   .style-combo {
     flex: none;
     white-space: nowrap;
+  }
+
+  .style-break {
+    display: none;
   }
 
   .style-tags::-webkit-scrollbar,
@@ -10447,12 +10493,25 @@ a.tile.away .tile-text {
 }
 
 /* Active style mix shown quietly under CoverAsk when the style drawer is closed. */
+/* One line that slides sideways when it does not fit, so no short line is left under it. */
 .cover-active-tags {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 5px;
   margin: 0.5rem 0 0;
+  padding: 3px 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.cover-active-tags::-webkit-scrollbar {
+  display: none;
+}
+
+.cover-active-tags > * {
+  flex: none;
+  white-space: nowrap;
 }
 
 .cover-active-tag {
@@ -10786,7 +10845,12 @@ a.tile.away .tile-text {
 .cover-preset-from {
   display: grid;
   gap: 0.45rem;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
+}
+
+/* The editor takes a line of its own, the whole width, under Show full prompt. */
+.cover-preset-from.editing {
+  flex-basis: 100%;
 }
 
 .cover-preset-from .preset-editor {
