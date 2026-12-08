@@ -597,6 +597,7 @@ export function CoverAsk({ id, choices, onChange, disabled, pasted, placeholder,
       <div class="cover-ask-field notes-box" ...${pasteHandlers(pasted, disabled)}>
         <input type="text" id=${`${id}-notes`} maxlength="1000" aria-label=${t('ai.notesLabel')} placeholder=${placeholder} autocomplete="off"
           value=${choices.notes} disabled=${disabled} onInput=${(event) => onChange({ notes: event.currentTarget.value })} />
+        <${PlanBeforeButton} checked=${Boolean(choices.planOnly)} disabled=${disabled} onChange=${(planOnly) => onChange({ planOnly })} />
         <${AddImageButton} pasted=${pasted} disabled=${disabled} />
       </div>
     </div>
@@ -643,13 +644,13 @@ export function PaletteSwatches({ text, compact = false }) {
     </span>`;
 }
 
-/** Quiet optional toggle: review art-director concepts before spending image-model calls. */
-export function PlanBeforeToggle({ id, checked, disabled, onChange }) {
+/** The eye in the request: review the art director's ideas before any image is drawn. On, only its colour changes. */
+function PlanBeforeButton({ checked, disabled, onChange }) {
   return html`
-    <label class="check-row cover-plan-toggle" for=${id} data-tip=${t('ai.planOnlyHint')}>
-      <input type="checkbox" id=${id} checked=${checked} disabled=${disabled} onChange=${(event) => onChange(event.currentTarget.checked)} />
-      <span>${t('ai.planOnly')}</span>
-    </label>`;
+    <button type="button" class=${`icon-button cover-ask-plan ${checked ? 'on' : ''}`} aria-pressed=${checked} aria-label=${t('ai.planOnly')}
+      data-tip=${t('ai.planOnlyHint')} data-tip-title=${t('ai.planOnly')} disabled=${disabled} onClick=${() => onChange(!checked)}>
+      <span class="icon icon-visibility" aria-hidden="true"></span>
+    </button>`;
 }
 
 // What drew each cover, once asked for: kept while the page is open, by the cover drawn.
@@ -1707,15 +1708,13 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
       ]} />
       <${CoverAsk} id=${`${bookId}-cover`} choices=${choices} onChange=${change} disabled=${held} pasted=${pasted}
         placeholder=${t('ai.requestPlaceholder')} references=${references} />
-      <div class="cover-toggles">
-        <${PlanBeforeToggle} id=${`${bookId}-plan-only`} checked=${choices.planOnly} disabled=${held}
-          onChange=${(planOnly) => change({ planOnly })} />
-        ${reference && !references.chosen.length && html`
+      ${reference && !references.chosen.length && html`
+        <div class="cover-toggles">
           <label class="check-row cover-follow">
             <input type="checkbox" checked=${follow} disabled=${held} onChange=${(event) => setFollow(event.currentTarget.checked)} />
             <span>${t('ai.followReference', { title: reference.title })}</span>
-          </label>`}
-      </div>
+          </label>
+        </div>`}
 
       ${aiBusy === 'brief' && html`<${AiWorking} label=${t('ai.researching')} />`}
       ${aiBusy === 'themes' && html`<${AiWorking} label=${t('ai.choosingThemes')} />`}
