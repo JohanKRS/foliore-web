@@ -1261,6 +1261,7 @@ final class AiController
         $volumeNumbers = array_key_exists('volumeNumbers', $data) ? ($data['volumeNumbers'] === true)
             : ($plan !== null ? CoverDesign::planHasVolumeNumbers($plan) : $numbersAsReferences);
         $planLines = $plan === null ? [] : CoverDesign::planLines($plan, $bookId, $cohesion, $volumeNumbers);
+        $themeLines = ($plan === null && CoverDesign::isRichTheme($theme)) ? CoverDesign::themeLines($theme, $references !== []) : [];
         // New covers are new: an earlier cover of the series is followed only when the person asks.
         $reference = ($data['followReference'] ?? false) === true ? $this->prompts()->referenceFor($bookId, $draft['seriesName']) : null;
         // Made better as it is, when nothing asks for another look: said by the set's first cover for the others, or found out here.
@@ -1283,7 +1284,7 @@ final class AiController
         }
         $ratio = CoverDesign::ratio($data['ratio'] ?? null);
         $draw = static fn (?string $corrections = null): array => $service->generateCover($draft, $prompt, $style, $reference, $model, $set, $brief, $tags, $notes,
-            $planLines, $references, $corrections, $changes, $pasted, $cohesion, $volumeNumbers, $ratio, $current, $scale, $touchUp, $numbersAsReferences);
+            $planLines, $references, $corrections, $changes, $pasted, $cohesion, $volumeNumbers, $ratio, $current, $scale, $touchUp, $numbersAsReferences, $themeLines);
         $cover = $this->call(static fn (): array => $draw());
         if (!AiService::usableCover($cover['bytes'], true)) {
             throw new HttpError(502, 'ai_request_failed', 'The image is not a usable cover.');

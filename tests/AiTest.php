@@ -510,7 +510,10 @@ final class AiTest extends TestCase
         // The designer's instructions, the research, the mixed style tags and the reader's note.
         $prompt = $request['body']['prompt'];
         $this->assertTrue(str_starts_with($prompt, 'You are an award-winning literary book-cover art director.'));
-        $this->assertTrue(str_contains($prompt, 'Avoid the commonplace and lazy templates at all costs'));
+        $this->assertTrue(str_contains($prompt, 'Treat typography as bold graphic architecture integrated into the artwork'));
+        $this->assertFalse(str_contains(CoverDesign::INSTRUCTIONS, 'glowing sword'), 'image prompt avoids pink-elephant cliché nouns');
+        $this->assertFalse(str_contains(CoverDesign::INSTRUCTIONS, 'artificial paper grain'), 'image prompt avoids pink-elephant default texture nouns');
+        $this->assertTrue(str_contains(CoverDesign::ART_DIRECTION, 'Reject every lazy template and genre cliché'));
         $this->assertTrue(str_contains($prompt, "Research brief about the book:\nGothic novel on a foggy coast.\n"));
         $this->assertTrue(str_contains($prompt, 'Style asked for, mixed into one coherent look: retro, mid-century print look with period typefaces and a few flat ink colours; typographic, the lettering itself is the main image.'));
         $this->assertTrue(str_contains($prompt, 'Fuse ALL of these styles visibly and intentionally'));
@@ -709,10 +712,10 @@ final class AiTest extends TestCase
             'covers' => [
                 ['bookId' => $first, 'titleText' => '2001:', 'subtitleText' => 'A Space Odyssey', 'authorText' => 'Arthur C. Clarke', 'volumeText' => '',
                     'palette' => '#0E1116 deep space, #E8DCC4 lunar bone, #D98A3A signal orange.', 'composition' => 'Tall vertical slab cropping off the right edge with vast negative space.',
-                    'motif' => 'The slab on the Moon.'],
+                    'motif' => 'The slab on the Moon.', 'scene' => 'A stark matte-black monolith crops off the right edge above a silver-bone lunar crater under raking side light.'],
                 ['bookId' => $second, 'titleText' => '2010:', 'subtitleText' => 'Odyssey Two', 'authorText' => 'Arthur C. Clarke', 'volumeText' => '',
                     'palette' => '#2A1810 umber, #D98A3A ochre cloud, #F2E5C6 ivory.', 'composition' => 'Low horizon curve of Jupiter filling the lower half with small drifting monolith.',
-                    'motif' => 'The slab before Jupiter.'],
+                    'motif' => 'The slab before Jupiter.', 'scene' => 'The swirling ochre curve of Jupiter fills the lower half with a tiny obsidian rectangle suspended against deep umber void.'],
             ],
         ];
         // Default cohesion for cover-plan is collection and volume numbering is off (volumeMark/volumeText cleared even if model sets them).
@@ -729,6 +732,7 @@ final class AiTest extends TestCase
         $this->assertSame('foliore_cover_plan', $request['body']['text']['format']['name']);
         $this->assertFalse(isset($request['body']['tools']));
         $this->assertTrue(str_starts_with($request['body']['instructions'], 'You are an acclaimed literary art director planning a curated collection'));
+        $this->assertTrue(str_contains($request['body']['instructions'], 'Art-direction discipline'));
         $input = $request['body']['input'][0]['content'][0]['text'];
         $this->assertTrue(str_contains($input, "Plan the covers of this set of 2 books, in this order.\nTheme of this set: The black slab in each book's sky.\nVolume numbering: OFF."));
         $this->assertTrue(str_contains($input, "Book 1 (bookId: $first)\nTitle: 2001: A Space Odyssey\n"));
@@ -737,14 +741,19 @@ final class AiTest extends TestCase
 
         // Collection mode draws the second cover with low input fidelity so composition and palette stay fresh.
         $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(512, 768, [20, 20, 20]))]]])];
-        $model = self::body($call('POST', 'ai/generate-cover', ['id' => $first, 'metadata' => ['title' => '2001: A Space Odyssey', 'seriesName' => 'Space Odyssey', 'seriesIndex' => 1],
+        $model = self::body($call('POST', 'ai/generate-cover', ['id' => $first, 'metadata' => ['title' => '2001: A Space Odyssey', 'seriesName' => 'Space Odyssey', 'seriesIndex' => 1, 'description' => 'Long marketing blurb.'],
+            'brief' => 'Raw multi-motif research brief.', 'set' => ['2001', '2010'],
             'theme' => ['name' => 'Um símbolo', 'idea' => 'One central symbol.'], 'tags' => ['retro'], 'plan' => $plan, 'cohesion' => 'collection', 'volumeNumbers' => false]))['candidate'];
         $prompt = $this->sent[1]['body']['prompt'];
         $this->assertTrue(str_contains($prompt, "Series: Space Odyssey\n"), 'no #1 leaked when volume numbering is off');
         $this->assertTrue(str_contains($prompt, CoverDesign::VOLUME_NUMBERS_OFF));
         $this->assertTrue(str_contains($prompt, "Shelf rhythm across the collection: Moves from cold lunar bone to warm Jovian ochre across the shelf.\n"));
         $this->assertTrue(str_contains($prompt, "Typography, same family and editorial craft on every cover: Title numerals in Futura Bold, 30% of the width, top left; subtitle in Futura Medium.\n"));
-        $this->assertTrue(str_contains($prompt, "This cover, exactly as planned:\nTitle as set: 2001:\nSubtitle line: A Space Odyssey\nAuthor line: Arthur C. Clarke\nVolume mark: (none)\nPalette for this cover: #0E1116 deep space, #E8DCC4 lunar bone, #D98A3A signal orange.\nComposition for this cover: Tall vertical slab cropping off the right edge with vast negative space.\nMotif: The slab on the Moon.\n"));
+        $this->assertTrue(str_contains($prompt, "This cover, exactly as planned:\nTitle as set: 2001:\nSubtitle line: A Space Odyssey\nAuthor line: Arthur C. Clarke\nVolume mark: (none)\nScene to create: A stark matte-black monolith crops off the right edge above a silver-bone lunar crater under raking side light.\nPalette for this cover: #0E1116 deep space, #E8DCC4 lunar bone, #D98A3A signal orange.\nComposition for this cover: Tall vertical slab cropping off the right edge with vast negative space.\nMotif: The slab on the Moon.\n"));
+        $this->assertTrue(strpos($prompt, 'This cover, exactly as planned:') < strpos($prompt, 'Shelf rhythm across the collection:'), 'this cover blueprint leads before shared set context');
+        $this->assertFalse(str_contains($prompt, 'Long marketing blurb.'), 'raw marketing blurb omitted on planned covers');
+        $this->assertFalse(str_contains($prompt, 'Raw multi-motif research brief.'), 'raw research brief omitted on planned covers');
+        $this->assertFalse(str_contains($prompt, 'The covers of this set, in order:'), 'unrelated sibling titles omitted on planned covers');
         $this->assertFalse(str_contains($prompt, 'The slab before Jupiter.'));
         $this->assertFalse(str_contains($prompt, 'Theme of this version'));
         $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(512, 768, [90, 50, 20]))]]])];
@@ -753,7 +762,7 @@ final class AiTest extends TestCase
         $this->assertSame('https://api.openai.com/v1/images/edits', $this->sent[2]['url']);
         $this->assertSame('low', $this->sent[2]['body']['input_fidelity']);
         $this->assertTrue(str_contains($this->sent[2]['body']['prompt'], "Title as set: 2010:\nSubtitle line: Odyssey Two\n"));
-        $this->assertTrue(str_contains($this->sent[2]['body']['prompt'], 'Do NOT copy its composition, framing, silhouette, layout or background colour.'));
+        $this->assertTrue(str_contains($this->sent[2]['body']['prompt'], 'Do NOT copy its composition, framing, camera angle, silhouette, layout or background colour.'));
         $this->assertFalse(str_contains($this->sent[2]['body']['prompt'], 'Series visual reference'), 'the plan holds what the covers share');
 
         // Uniform mode with volume numbering enabled uses locked-layout plan instructions, keeps volumeMark and high input fidelity.
@@ -782,6 +791,13 @@ final class AiTest extends TestCase
         $input = $this->sent[5]['body']['input'][0]['content'][0]['text'];
         $this->assertTrue(str_contains($input, "Plan the covers of this set of 1 books, in this order.\nThe reader asked for this set in the conversation, which comes first: A set in woodcut, with the moons in red.\n"));
         $this->assertFalse(str_contains($input, 'Theme of this set'));
+
+        // A revised set asked for in the conversation passes keep + change so the planner updates every cover coherently.
+        $this->answers[] = ['status' => 200, 'body' => self::answer($planned)];
+        $call('POST', 'ai/cover-plan', ['changes' => ['from' => 1, 'keep' => 'Futura Bold typography.', 'change' => 'Switch to nocturnal palettes.', 'label' => 'Noturno'],
+            'books' => [['id' => $first, 'metadata' => ['title' => '2001: A Space Odyssey', 'authors' => ['Arthur C. Clarke']]]]]);
+        $revised = $this->sent[6]['body']['input'][0]['content'][0]['text'];
+        $this->assertTrue(str_contains($revised, "Keep from the earlier set: Futura Bold typography.\nChange, which comes first: Switch to nocturnal palettes.\n"));
     }
 
     public function testTheAiChoosesTheCoversThemesFromTheBooks(): void
@@ -845,6 +861,35 @@ final class AiTest extends TestCase
         $this->assertSame(400, $call('POST', 'ai/cover-themes', ['books' => [], 'count' => 1])->status);
         $this->assertSame(null, CoverDesign::theme(['name' => 'Só nome']));
         $this->assertSame(['name' => '', 'idea' => 'An idea.'], CoverDesign::theme(['idea' => ' An idea. ']));
+
+        // Single-book themes request full art-director blueprints (composition, typography, palette, technique, scene); sets request name + idea.
+        $this->assertSame(['name', 'idea', 'composition', 'typography', 'palette', 'technique', 'scene'],
+            $this->sent[0]['body']['text']['format']['schema']['properties']['themes']['items']['required']);
+        $this->assertSame(['name', 'idea'],
+            $this->sent[1]['body']['text']['format']['schema']['properties']['themes']['items']['required']);
+        $this->assertTrue(str_contains($this->sent[0]['body']['instructions'], 'Art-direction discipline'));
+        $rich = [
+            'name' => 'Maré tipográfica',
+            'idea' => 'Oversized title drowned by a dark indigo wave.',
+            'composition' => 'Extreme macro crop with stacked display type woven behind the wave crest.',
+            'typography' => 'Ultra-condensed grotesque in stark bone-white.',
+            'palette' => '#0B132B deep navy, #F4F1EA bone, #FF3366 electric coral.',
+            'technique' => 'Thick gouache brushwork fused with sharp contemporary editorial typography and neon rim glow.',
+            'scene' => 'A towering indigo gouache wave curls diagonally across the right two-thirds, submerging massive bone-white display letters under electric coral light.',
+        ];
+        $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(512, 768, [20, 30, 60]))]]])];
+        $call('POST', 'ai/generate-cover', ['id' => $first, 'metadata' => ['title' => 'O Mapa', 'authors' => ['Ada Lovelace'], 'description' => 'Raw marketing blurb.'],
+            'brief' => 'Raw multi-motif research brief.', 'tags' => ['editorial', 'painterly', 'neon'], 'theme' => $rich]);
+        $richPrompt = end($this->sent)['body']['prompt'];
+        $this->assertTrue(str_contains($richPrompt, "Art direction for this cover:\nScene to create: A towering indigo gouache wave"));
+        $this->assertTrue(str_contains($richPrompt, 'Composition & layout: Extreme macro crop'));
+        $this->assertTrue(str_contains($richPrompt, 'Typography: Ultra-condensed grotesque'));
+        $this->assertTrue(str_contains($richPrompt, 'Palette & lighting: #0B132B deep navy'));
+        $this->assertTrue(str_contains($richPrompt, 'Medium & finish: Thick gouache brushwork'));
+        $this->assertFalse(str_contains($richPrompt, 'Raw marketing blurb.'), 'rich single-cover blueprint drops raw blurb noise');
+        $this->assertFalse(str_contains($richPrompt, 'Raw multi-motif research brief.'), 'rich single-cover blueprint drops competing raw research motifs');
+        $drawnLines = implode("\n", CoverDesign::drawnLines(CoverDesign::drawnThemes([$rich])));
+        $this->assertTrue(str_contains($drawnLines, '[Composition: Extreme macro crop'), 'drawn history tracks prior compositional archetype');
     }
 
     public function testCoverDownloadsOnlyGoToPublicAddresses(): void
@@ -968,7 +1013,7 @@ final class AiTest extends TestCase
         $this->assertTrue(str_contains($request['instructions'], 'summary is for the reader, in the language asked for'));
         $this->assertSame([['type' => 'web_search']], $request['tools']);
         $this->assertSame('foliore_cover_brief', $request['text']['format']['name']);
-        $this->assertTrue(str_starts_with($request['instructions'], "You write the research brief for the designer who will draw a book's cover."));
+        $this->assertTrue(str_starts_with($request['instructions'], "You write the research brief for the art director who will design a book's cover."));
         // The web only for a book the AI does not know well: a well-known one is quicker from what it knows.
         $this->assertTrue(str_contains($request['instructions'], 'When you do, write the brief from what you know and do NOT search the web'));
         $this->assertTrue(str_contains($request['instructions'], 'Search the web only when you are not sure'));
@@ -1233,7 +1278,7 @@ final class AiTest extends TestCase
 
         // The plan of a set reads them and keeps their system and numbering.
         $planned = ['concept' => 'C.', 'shelfArc' => 'Arc.', 'typography' => 'Didot caps, top.', 'layout' => 'L.', 'palette' => 'P.', 'technique' => 'T.', 'recurringElement' => 'R.', 'volumeMark' => 'Roman numerals.',
-            'covers' => [['bookId' => $ids['three'], 'titleText' => 'Three', 'subtitleText' => '', 'authorText' => 'Ada Lovelace', 'volumeText' => 'III', 'palette' => 'Deep navy.', 'composition' => 'Tight crop.', 'motif' => 'M.']]];
+            'covers' => [['bookId' => $ids['three'], 'titleText' => 'Three', 'subtitleText' => '', 'authorText' => 'Ada Lovelace', 'volumeText' => 'III', 'palette' => 'Deep navy.', 'composition' => 'Tight crop.', 'motif' => 'M.', 'scene' => 'S.']]];
         $this->answers[] = ['status' => 200, 'body' => self::answer($planned)];
         $plan = self::body($call('POST', 'ai/cover-plan', ['theme' => ['name' => 'Um símbolo', 'idea' => 'One symbol of each book.'], 'references' => [$ids['one'], $ids['two']],
             'books' => [['id' => $ids['three'], 'metadata' => ['title' => 'Three', 'authors' => ['Ada Lovelace'], 'seriesName' => 'The Saga', 'seriesIndex' => 3]]]]))['plan'];

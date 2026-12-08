@@ -441,10 +441,8 @@ final class SeriesWork extends Work
                     'volumeNumbers' => $base['volumeNumbers'] ?? ($item['volumeNumbers'] ?? false),
                     'style' => self::withImages($base['style'] ?? $item['style'], $given), 'from' => $base['number'] ?? 0, 'label' => (string) ($asked['label'] ?? ''), 'changes' => $changes,
                 ]);
-                // A set drawn again keeps the plan of the one it comes from; the change comes first.
-                if ($base !== null && isset($state['plans'][$base['key']]) && !self::fromCurrent($set)) {
-                    $state['plans'][$set['key']] = $state['plans'][$base['key']];
-                }
+                // A whole revised set asked for in the conversation is planned freshly with keep + change so its palette,
+                // composition and scenes stay coherent instead of fighting an earlier plan.
                 $fresh[] = $set;
                 $whole[] = $set['key'];
             }

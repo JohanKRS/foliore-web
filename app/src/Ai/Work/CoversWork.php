@@ -134,7 +134,11 @@ final class CoversWork extends Work
                 $drawn = [];
                 foreach ($state['options'] as $other) {
                     if ($other['round'] !== $item['round'] && is_array($other['theme'] ?? null) && is_string($other['theme']['name'] ?? null)) {
-                        $drawn[] = ['name' => $other['theme']['name'], 'idea' => is_string($other['theme']['idea'] ?? null) ? $other['theme']['idea'] : ''];
+                        $drawn[] = [
+                            'name' => $other['theme']['name'],
+                            'idea' => is_string($other['theme']['idea'] ?? null) ? $other['theme']['idea'] : '',
+                            'composition' => is_string($other['theme']['composition'] ?? null) ? $other['theme']['composition'] : '',
+                        ];
                     }
                 }
                 $drawn = CoverDesign::drawnThemes($drawn);
