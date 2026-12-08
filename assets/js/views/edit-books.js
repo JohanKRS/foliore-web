@@ -436,9 +436,10 @@ function SharedChat({ hub, part, beside, draft, setDraft, head, onClose, onStop 
  * Edit, on one book or several (the library's choice, or a book's page).
  * onSaved(count) once the fields are saved; onChanged(book) when a cover
  * changed; onClose(changed) whether anything was saved or not; onLeave(href)
- * goes to another screen (a cover's history).
+ * goes to another screen (a cover's history). startAdding: on one book,
+ * it opens with the panel for a new cover (a link from the MCP connector).
  */
-export function EditDialog({ books, aiReady, coversReady = aiReady, conversationId = null, startTab = 'data', onSaved, onChanged = () => {}, onClose, onLeave }) {
+export function EditDialog({ books, aiReady, coversReady = aiReady, conversationId = null, startTab = 'data', startAdding = false, onSaved, onChanged = () => {}, onClose, onLeave }) {
   const ordered = useMemo(() => inSets(books), []);
   const ids = useMemo(() => ordered.map((book) => book.id), [ordered]);
   const one = ordered.length === 1;
@@ -692,6 +693,11 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
     }
     setCoverBusy(null);
   }
+
+  // Opened for a new cover: the panel opens once Edit is open, so that it is on top of it.
+  useEffect(() => {
+    if (startAdding && one) setAdding(ordered[0].id);
+  }, []);
 
   // Ctrl+V of an image anywhere in Edit on one book (outside its fields) and an image dropped on it: one of its covers.
   // With several books, an image dropped on a book's cover is its cover; pasting is in each book's panel only.

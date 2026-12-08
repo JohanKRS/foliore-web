@@ -227,7 +227,12 @@ function CleanFileDialog({ book, onCleaned, onClose }) {
  * the library's order (neighbours: { previous, next }), Esc back to the
  * library and Enter to the reader.
  */
-export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
+/**
+ * A book's page. open, the route of #/book/<id>/cover (each time the link
+ * is followed), opens Edit on its covers with the panel for a new one, once
+ * the book is here whole.
+ */
+export function BookView({ id, open = null, neighbours, onChanged, onTrash, banner }) {
   const wide = useWide();
   // The page shows at once what is known (see books.js): the book's details
   // from a moment ago, or its line from the library, marked partial, until
@@ -258,6 +263,14 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     setDialog({ covers: 'covers', edit: 'edit' }[reopen.kind] || 'lookup');
     setReopen(null);
   }, [reopen, book]);
+  // The link for a new cover: the address becomes the book's own first, so that the panel and Edit close back to the book.
+  const opened = useRef(null);
+  useEffect(() => {
+    if (!open || open.open !== 'cover' || opened.current === open || !book || book.partial || book.trashedAt) return;
+    opened.current = open;
+    history.replaceState(history.state, '', `#/book/${encodeURIComponent(id)}`);
+    setDialog('edit-cover');
+  }, [open, book]);
   const closeAi = () => {
     setDialog(null);
     setConversationId(null);
@@ -676,8 +689,9 @@ export function BookView({ id, neighbours, onChanged, onTrash, banner }) {
     ${dialog === 'covers' && html`
       <${AiCoverDialog} bookId=${book.id} draft=${metadataFrom(draft, book)} coverSrc=${coverSrc} conversationId=${conversationId} onClose=${closeAi}
         onUsed=${(next) => updated(next, t('book.coverUpdated'))} />`}
-    ${dialog === 'edit' && html`
+    ${(dialog === 'edit' || dialog === 'edit-cover') && html`
       <${EditDialog} books=${[book]} aiReady=${aiReady || conversationId !== null} coversReady=${!ai || ai.hasOpenAiKey} conversationId=${conversationId}
+        startTab=${dialog === 'edit-cover' ? 'covers' : 'data'} startAdding=${dialog === 'edit-cover'}
         onSaved=${() => { closeAi(); edited(t('edit.saved')); }}
         onChanged=${(next) => updated(next, t('book.coverUpdated'))}
         onClose=${(changed) => { closeAi(); if (changed) edited(); }}

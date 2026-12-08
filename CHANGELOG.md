@@ -4,6 +4,13 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-08
+
+### Added
+
+- **The MCP connector adds covers without using them.** `add_covers` adds images to a book's covers, as Sent, and the book keeps its cover until one is chosen in Edit › Covers or with `use_cover`. It takes public addresses, the images themselves, images attached to the chat in ChatGPT and ZIPs of images, up to 12 at a time. `set_cover` and `replace_file` take a file attached to the chat as well.
+- **A link that opens a book's Edit with the panel for a new cover**: `#/book/<id>/cover`. When an assistant can't pass an image it drew itself (ChatGPT keeps those in its own sandbox), `add_covers` gives this link instead, to paste, drop or choose the image there.
+
 ### Changed
 
 - **On a tablet held upright, the book in the bottom bar is the computer's size**: 48 px wide and as high as its cover, in Continue reading and on a book's page. The book's page is also the computer's: the line between its two columns in the middle of the page, under the header's diamond and over the book in the bar, and the details clear of the book, fading out as they reach the bar.
