@@ -6,6 +6,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ### Changed
 
+- **On a tablet held upright, the book in the bottom bar is the computer's size**: 48 px wide and as high as its cover, in Continue reading and on a book's page. The book's details fade out as they reach the bar, as on a computer, and the line between the columns fades with them.
 - **On a phone or a tablet, a page flung into its top or its end stretches as much as the speed it came with**, as into a spring: a page that arrives slowly hardly stretches, a hard fling stretches the most, softer the faster it goes. Before, almost any fling stretched it all the way. Its speed is also measured over a moment instead of over one step, so that an uneven step no longer makes a slow page look fast.
 
 ## [1.1.0] - 2026-12-07
