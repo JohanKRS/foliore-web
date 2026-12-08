@@ -2416,6 +2416,15 @@ html:has(.sheet-layer) {
 
 /* A tablet held upright: Library and the account stay together, as on the app's tablets. */
 @media (min-width: 840px) {
+  :root {
+    /*
+     * Where the book page's details start, right of the page's middle, clear of
+     * the book standing there in the bar or the strip: on a computer, where the
+     * icon of the strip's button stands too.
+     */
+    --strip-inset: 44px;
+  }
+
   .bottom-nav {
     width: min(560px, 100% - 52px);
     gap: 18px;
@@ -2441,8 +2450,6 @@ html:has(.sheet-layer) {
 @media (min-width: 840px) and (hover: hover), (min-width: 840px) and (orientation: landscape) {
   :root {
     --bottom-bar: 42px;
-    /* Where the icon of the strip's button stands, right of the page's middle: the book page's details start there too. */
-    --strip-inset: 44px;
   }
 
   /*
@@ -7269,12 +7276,18 @@ a.tile.away .tile-text {
   text-wrap: balance;
 }
 
-/* Tablet and computer: the cover on the left, the rest on the right (TabletEditBookScreen). */
+/*
+ * Tablet and computer: the cover on the left, the rest on the right
+ * (TabletEditBookScreen). The line between the two columns is the page's
+ * middle: under the header's diamond and over the book in the bottom bar or
+ * the strip. The cover's column reaches half a pixel into the other, so that
+ * its 1 px border is centred on the middle rather than just left of it.
+ */
 @media (min-width: 840px) {
   .book-page {
     width: auto;
     display: grid;
-    grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     padding: 0;
   }
 
@@ -7289,6 +7302,7 @@ a.tile.away .tile-text {
     grid-template-rows: minmax(0, auto) auto;
     align-content: start;
     justify-items: center;
+    margin-right: -0.5px;
     padding: 24px 36px;
     border-right: 1px solid color-mix(in srgb, var(--line) 58%, transparent);
   }
@@ -7362,13 +7376,14 @@ a.tile.away .tile-text {
   }
 
   /*
-   * The details fade out as they reach the bar at the bottom (its glass over
-   * the page's own colour), from the line between the two columns on. At the
-   * end of the page their last line stands above the fade.
+   * The details keep clear of the book standing in the middle of the bar or the
+   * strip (--strip-inset), and fade out as they reach it (its glass over the
+   * page's own colour), from the line between the two columns on. At the end
+   * of the page their last line stands above the fade.
    */
   .book-main {
     width: min(100%, 760px);
-    padding: 0 28px calc(var(--bottom-bar) + 72px + env(safe-area-inset-bottom));
+    padding: 0 28px calc(var(--bottom-bar) + 72px + env(safe-area-inset-bottom)) var(--strip-inset);
   }
 
   .book-page::after {
@@ -7376,46 +7391,11 @@ a.tile.away .tile-text {
     position: fixed;
     right: 0;
     bottom: 0;
-    left: 46%;
+    left: 50%;
     z-index: 19;
     height: calc(var(--bottom-bar) + env(safe-area-inset-bottom) + 64px);
     background: linear-gradient(to bottom, color-mix(in srgb, var(--bg) 0%, transparent), var(--bg) 64px);
     pointer-events: none;
-  }
-
-  /* The line between the columns fades out with them, gone where the book in the bar rises next to it. */
-  .book-side {
-    border-image: linear-gradient(to bottom, color-mix(in srgb, var(--line) 58%, transparent) calc(100% - 64px), transparent calc(100% - 40px)) 1;
-  }
-}
-
-/*
- * On a computer the line between the two columns is the page's middle: under
- * the header's diamond and over the book in the strip. The cover's column
- * reaches half a pixel into the other, so that its 1 px border is centred on
- * the middle rather than just left of it.
- */
-@media (min-width: 840px) and (hover: hover), (min-width: 840px) and (orientation: landscape) {
-  .book-page {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
-
-  .book-side {
-    margin-right: -0.5px;
-    border-image: none;
-  }
-
-  /*
-   * The details keep clear of the book standing in the middle of the strip, in
-   * line with the button after it, and fade out from the middle on as they
-   * reach it (see the tablet's above).
-   */
-  .book-main {
-    padding-left: var(--strip-inset);
-  }
-
-  .book-page::after {
-    left: 50%;
   }
 }
 
