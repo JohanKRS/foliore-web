@@ -14013,24 +14013,32 @@ a.tile.away .tile-text {
   flex: none;
 }
 
+/* ✓✓: every conversation seen as it is now. */
 .ai-works-read {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin: -6px -6px -6px auto;
-  padding: 6px 6px 6px 2px;
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin: -8px -6px -8px auto;
+  padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: 50%;
   background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 500;
-  white-space: nowrap;
+  color: color-mix(in srgb, var(--ink) 82%, transparent);
   cursor: pointer;
 }
 
-.ai-works-read:hover,
+.ai-works-foot .ai-works-read .icon {
+  width: 21px;
+  height: 21px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .ai-works-read:hover {
+    color: var(--ink);
+  }
+}
+
 .ai-works-read:focus-visible {
   color: var(--ink);
 }
@@ -14131,7 +14139,7 @@ a.tile.away .tile-text {
 }
 
 .ai-sheet .ai-works-foot {
-  padding: 14px 10px 6px 12px;
+  padding: 14px 12px 6px;
   font-size: 15px;
 }
 

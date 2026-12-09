@@ -220,7 +220,7 @@ function LibraryEntry({ onOpen }) {
 /** Whether something came in a conversation that the person has not seen: the ✦'s dot. */
 export const anyNew = (list) => (list || []).some((one) => one.status !== 'working' && isNew(one));
 
-/** The list's foot: the way to every conversation and, while something is new, a way to see it all as read. */
+/** The list's foot: the way to every conversation and, while something is new, ✓✓ to see it all as read. */
 function Foot({ onGo, fresh }) {
   return html`
     <div class="ai-works-foot">
@@ -228,8 +228,8 @@ function Foot({ onGo, fresh }) {
         <span>${t('conversations.all')}</span><span class="icon icon-chevron-right" aria-hidden="true"></span>
       </a>
       ${fresh && html`
-        <button type="button" class="ai-works-read" aria-label=${t('conversations.readAll')} onClick=${() => markAllSeen()}>
-          <span class="icon icon-done-all" aria-hidden="true"></span><span>${t('conversations.markRead')}</span>
+        <button type="button" class="ai-works-read" aria-label=${t('conversations.readAll')} data-tip=${t('conversations.readAll')} onClick=${() => markAllSeen()}>
+          <span class="icon icon-done-all" aria-hidden="true"></span>
         </button>`}
     </div>`;
 }

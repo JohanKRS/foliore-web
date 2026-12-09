@@ -6,7 +6,7 @@ import { html, useEffect, useRef, useState } from '../lib.js';
 import { language, t } from '../i18n.js';
 import { deleteConversation, isNew, markAllSeen, refreshConversations, useConversations } from '../conversations.js';
 import { ConfirmDialog } from './common.js';
-import { BottomBar, ChromeButton, TopChrome } from './chrome.js';
+import { BottomBar, TopChrome } from './chrome.js';
 import { KIND_LABELS, Line, Thumbs, anyNew, canOpen, openFrom, timeOf, titleOf } from './ai-activity.js';
 
 const FILTERS = [
@@ -112,7 +112,9 @@ export function ConversationsView({ books, banner }) {
 
   // While something came that the person has not seen: see it all as read, and the ✦'s dot goes.
   const actions = anyNew(list) && html`
-    <${ChromeButton} icon="done-all" label=${t('conversations.readAll')} onClick=${() => markAllSeen()} />`;
+    <button type="button" class="chrome-button" aria-label=${t('conversations.readAll')} data-tip=${t('conversations.readAll')} onClick=${() => markAllSeen()}>
+      <span class="icon icon-done-all" aria-hidden="true"></span>
+    </button>`;
 
   return html`
     <${TopChrome} title=${t('nav.conversations')} actions=${actions || null} page="conversations" />

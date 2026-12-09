@@ -6,7 +6,7 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ### Added
 
-- **Mark all conversations as read.** While something new is waiting in the AI's conversations, the list under the ✦ has Mark as read beside All conversations, and the Conversations page has the same in its header: the ✦'s dot and the dots of the conversations go.
+- **Mark all conversations as read.** While something new is waiting in the AI's conversations, a ✓✓ beside All conversations under the ✦, and in the Conversations page's header, marks them all as read (its tip says so): the ✦'s dot and the dots of the conversations go.
 
 ### Changed
 
