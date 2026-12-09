@@ -747,6 +747,7 @@
   "conversations.planning": "Planificando los conjuntos",
   "conversations.preview": "Completando la vista previa",
   "conversations.previewReady": "Vista previa lista",
+  "conversations.readAll": "Marcar todas como leídas",
   "conversations.research": "Investigando el libro",
   "conversations.researchOf": "Investigando {done} de {total}",
   "conversations.sets.one": "{count} conjunto listo",

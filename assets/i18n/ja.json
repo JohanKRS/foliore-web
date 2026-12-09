@@ -747,6 +747,7 @@
   "conversations.planning": "セットを計画中",
   "conversations.preview": "プレビューを入力中",
   "conversations.previewReady": "プレビュー完成",
+  "conversations.readAll": "すべて既読にする",
   "conversations.research": "本を調査中",
   "conversations.researchOf": "調査中 {done} / {total}",
   "conversations.sets.one": "{count} セット完成",

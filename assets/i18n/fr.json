@@ -747,6 +747,7 @@
   "conversations.planning": "Préparation des ensembles",
   "conversations.preview": "Remplissage de l’aperçu",
   "conversations.previewReady": "Aperçu prêt",
+  "conversations.readAll": "Tout marquer comme lu",
   "conversations.research": "Recherche sur le livre",
   "conversations.researchOf": "Recherche {done} sur {total}",
   "conversations.sets.one": "{count} ensemble prêt",

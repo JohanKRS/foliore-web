@@ -747,6 +747,7 @@
   "conversations.planning": "Sta pianificando i set",
   "conversations.preview": "Sta compilando l’anteprima",
   "conversations.previewReady": "Anteprima pronta",
+  "conversations.readAll": "Segna tutte come lette",
   "conversations.research": "Sta cercando sul libro",
   "conversations.researchOf": "Ricerca {done} di {total}",
   "conversations.sets.one": "{count} set pronto",

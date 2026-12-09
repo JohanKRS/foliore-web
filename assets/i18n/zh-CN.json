@@ -747,6 +747,7 @@
   "conversations.planning": "正在规划套组",
   "conversations.preview": "正在填写预览",
   "conversations.previewReady": "预览已完成",
+  "conversations.readAll": "全部标为已读",
   "conversations.research": "正在研究这本书",
   "conversations.researchOf": "正在研究 {done}/{total}",
   "conversations.sets.one": "{count} 套已完成",

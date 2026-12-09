@@ -747,6 +747,7 @@
   "conversations.planning": "Planning the sets",
   "conversations.preview": "Filling in the preview",
   "conversations.previewReady": "Preview ready",
+  "conversations.readAll": "Mark all as read",
   "conversations.research": "Researching the book",
   "conversations.researchOf": "Researching {done} of {total}",
   "conversations.sets.one": "{count} set ready",

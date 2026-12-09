@@ -115,6 +115,27 @@ final class CoverHistory
         return is_string($id) ? $id : null;
     }
 
+    /**
+     * Which of these entries are still in the history (a cover the person
+     * deleted is not).
+     *
+     * @param list<string> $ids
+     * @return array<string, true>
+     */
+    public static function kept(PDO $pdo, array $ids): array
+    {
+        $ids = array_values(array_unique(array_filter($ids, static fn (mixed $id): bool => is_string($id) && preg_match('/^[0-9a-f]{32}$/', $id) === 1)));
+        $kept = [];
+        foreach (array_chunk($ids, 500) as $chunk) {
+            $statement = $pdo->prepare('SELECT id FROM cover_history WHERE id IN (' . implode(',', array_fill(0, count($chunk), '?')) . ')');
+            $statement->execute($chunk);
+            foreach ($statement->fetchAll(PDO::FETCH_COLUMN) as $id) {
+                $kept[(string) $id] = true;
+            }
+        }
+        return $kept;
+    }
+
     /** Moves an entry to the time given, such as an EPUB cover that is a new file's too. */
     public function redate(string $id, string $at): void
     {
