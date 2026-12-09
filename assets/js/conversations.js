@@ -152,6 +152,12 @@ export async function markSeen(ids) {
   await api('ai/conversations/seen', { ids }).catch(() => {});
 }
 
+/** Every conversation with something new is seen as it is now, without opening them: the ✦'s dot goes. */
+export function markAllSeen() {
+  const ids = (list || []).filter((one) => one.status !== 'working' && isNew(one)).map((one) => one.id);
+  return ids.length ? markSeen(ids) : Promise.resolve();
+}
+
 // A conversation to open again (from the header, the bar or the Conversations page), until the screen that shows it takes it.
 let opening = null;
 const openers = new Set();

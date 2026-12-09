@@ -14,6 +14,15 @@ installTooltips();
 installAppBack();
 installOverscroll();
 
+// An image that does not load (a cover deleted while a page still shows it, in a conversation say) leaves its frame
+// empty rather than showing the browser's broken-image mark; one that loads later shows again.
+document.addEventListener('error', (event) => {
+  if (event.target instanceof HTMLImageElement) event.target.dataset.broken = '';
+}, true);
+document.addEventListener('load', (event) => {
+  if (event.target instanceof HTMLImageElement && 'broken' in event.target.dataset) delete event.target.dataset.broken;
+}, true);
+
 // The account signed in here; places it read offline go to the server when the connection is back.
 let account = null;
 window.addEventListener('online', () => { sendPending(account); });

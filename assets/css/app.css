@@ -197,6 +197,11 @@ body {
   background: var(--bg);
 }
 
+/* An image that did not load (main.js): its frame stays, empty, without the browser's broken-image mark. */
+img[data-broken] {
+  visibility: hidden;
+}
+
 h1,
 h2,
 h3 {
@@ -4589,14 +4594,6 @@ html:has(.sheet-layer) {
     flex: 1 1 100%;
   }
 
-  .covers-filters {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    margin: 0 calc(-1 * var(--library-side));
-    padding: 0 var(--library-side);
-    scrollbar-width: none;
-  }
-
   .covers-total {
     margin-left: 0;
   }
@@ -7637,6 +7634,10 @@ a.tile.away .tile-text {
 
 .icon-done {
   --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2m-2 15-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8z'/%3E%3C/svg%3E");
+}
+
+.icon-done-all {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m18 7-1.41-1.41-6.34 6.34 1.41 1.41zm4.24-1.41L11.66 16.17 7.48 12l-1.41 1.41L11.66 19l12-12zM.41 13.41 6 19l1.41-1.41L1.83 12z'/%3E%3C/svg%3E");
 }
 
 .icon-done-outline {
@@ -13976,26 +13977,62 @@ a.tile.away .tile-text {
   height: 16px;
 }
 
+/* The list's foot: the way to every conversation and, while something is new, Mark all as read. */
 .ai-works-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px;
   margin-top: 4px;
   padding: 12px 10px 8px;
   border-top: 1px solid var(--line);
-  color: var(--primary);
   font-size: 14px;
+}
+
+.ai-works-all {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  color: var(--primary);
   font-weight: 600;
   text-decoration: none;
 }
 
-.ai-works-foot:hover {
+.ai-works-all:hover {
   text-decoration: underline;
 }
 
 .ai-works-foot .icon {
   width: 18px;
   height: 18px;
+}
+
+.ai-works-all:has(+ .ai-works-read) {
+  flex: none;
+}
+
+.ai-works-read {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: -6px -6px -6px auto;
+  padding: 6px 6px 6px 2px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ai-works-read:hover,
+.ai-works-read:focus-visible {
+  color: var(--ink);
 }
 
 /* Up to three covers, fanned, or one. */
@@ -14094,7 +14131,7 @@ a.tile.away .tile-text {
 }
 
 .ai-sheet .ai-works-foot {
-  padding: 14px 12px 6px;
+  padding: 14px 10px 6px 12px;
   font-size: 15px;
 }
 
@@ -14132,6 +14169,35 @@ a.tile.away .tile-text {
   border-color: color-mix(in srgb, var(--brass) 50%, transparent);
   background: var(--warning-bg);
   color: var(--brass-ink);
+}
+
+/*
+ * On a phone or a tablet the filters of All covers and of the Conversations stay in one line that scrolls
+ * sideways, from one edge of the screen to the other rather than cut at the page's margin; at rest the first
+ * one lines up with the page.
+ */
+@media (hover: none), (max-width: 600px) {
+  .covers-filters,
+  .conv-filters {
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    margin-left: calc(50% - 50vw);
+    margin-right: calc(50% - 50vw);
+    padding-left: calc(50vw - 50%);
+    padding-right: calc(50vw - 50%);
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
+  }
+
+  .covers-filters::-webkit-scrollbar,
+  .conv-filters::-webkit-scrollbar {
+    display: none;
+  }
+
+  .conv-filter {
+    flex: none;
+  }
 }
 
 .conv-day {

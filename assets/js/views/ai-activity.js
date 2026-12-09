@@ -7,7 +7,7 @@ import { WIDE, html, useEffect, useMedia, useMemo, useRef, useState } from '../l
 import { apiUrl } from '../api.js';
 import { language, t } from '../i18n.js';
 import { coverUrl, placeholderTone } from '../format.js';
-import { conversationHref, isNew, openConversation, stopConversation, useConversations } from '../conversations.js';
+import { conversationHref, isNew, markAllSeen, openConversation, stopConversation, useConversations } from '../conversations.js';
 import { useAiStatus } from './ai.js';
 import { openLibraryChat } from './library-chat.js';
 import { SHEET_TIME, useSheetDrag } from './sheet.js';
@@ -96,22 +96,29 @@ export function Line({ conversation, className = 'last' }) {
     </span>`;
 }
 
+// Covers that did not load (deleted since the list came, say): left out, so that no broken image shows.
+const missing = new Set();
+
 /**
  * Up to three covers: the ones the AI drew (a series' books, a book's
- * versions), else the books' own; fanned when there are several, the first on top.
+ * versions) that are still kept, else the books' own; fanned when there are
+ * several, the first on top.
  */
 export function Thumbs({ conversation, byId }) {
+  const [, setMissed] = useState(0);
   if (conversation.kind === 'library') {
     return html`<span class="conv-thumbs library" aria-hidden="true"><span class="icon icon-collection"></span></span>`;
   }
-  const drawn = (conversation.summary?.covers || []).map((id) => apiUrl('covers/image', { id }));
+  const shown = (list) => list.filter((src) => src && !missing.has(src));
+  const drawn = shown((conversation.summary?.covers || []).map((id) => apiUrl('covers/image', { id })));
   const books = booksOf(conversation, byId);
-  const own = books.slice(0, 3).map((book) => coverUrl(book.id, book.cover)).filter(Boolean);
+  const own = shown(books.slice(0, 3).map((book) => coverUrl(book.id, book.cover)));
   const covers = drawn.length ? drawn : own;
+  const img = (src) => html`<img key=${src} src=${src} alt="" loading="lazy" onError=${() => { missing.add(src); setMissed((n) => n + 1); }} />`;
   if (covers.length > 1) {
-    return html`<span class="conv-thumbs fan" aria-hidden="true">${covers.slice(0, 3).reverse().map((src) => html`<img key=${src} src=${src} alt="" loading="lazy" />`)}</span>`;
+    return html`<span class="conv-thumbs fan" aria-hidden="true">${covers.slice(0, 3).reverse().map(img)}</span>`;
   }
-  if (covers.length === 1) return html`<span class="conv-thumbs one" aria-hidden="true"><img src=${covers[0]} alt="" loading="lazy" /></span>`;
+  if (covers.length === 1) return html`<span class="conv-thumbs one" aria-hidden="true">${img(covers[0])}</span>`;
   // A book without a cover: the library's placeholder, in the book's own colour.
   const book = books[0];
   return html`
@@ -210,11 +217,21 @@ function LibraryEntry({ onOpen }) {
     </ul>`;
 }
 
-function AllLink({ onGo }) {
+/** Whether something came in a conversation that the person has not seen: the ✦'s dot. */
+export const anyNew = (list) => (list || []).some((one) => one.status !== 'working' && isNew(one));
+
+/** The list's foot: the way to every conversation and, while something is new, a way to see it all as read. */
+function Foot({ onGo, fresh }) {
   return html`
-    <a class="ai-works-foot" href="#/conversations" onClick=${(event) => { event.preventDefault(); onGo(); }}>
-      <span>${t('conversations.all')}</span><span class="icon icon-chevron-right" aria-hidden="true"></span>
-    </a>`;
+    <div class="ai-works-foot">
+      <a class="ai-works-all" href="#/conversations" onClick=${(event) => { event.preventDefault(); onGo(); }}>
+        <span>${t('conversations.all')}</span><span class="icon icon-chevron-right" aria-hidden="true"></span>
+      </a>
+      ${fresh && html`
+        <button type="button" class="ai-works-read" aria-label=${t('conversations.readAll')} onClick=${() => markAllSeen()}>
+          <span class="icon icon-done-all" aria-hidden="true"></span><span>${t('conversations.markRead')}</span>
+        </button>`}
+    </div>`;
 }
 
 const goToAll = () => {
@@ -277,7 +294,7 @@ export function AiActivity({ books, onLeave, sheet = false }) {
   // With an API key it is always there: the conversation about the library starts from it.
   if (!ai?.hasApiKey) return null;
   const working = list.filter((one) => one.status === 'working');
-  const fresh = list.some((one) => one.status !== 'working' && isNew(one));
+  const fresh = anyNew(list);
   const label = working.length ? t('conversations.activityWorking', { count: working.length }) : t('conversations.activity');
   // Brass only while in use: its list or sheet open, or the AI at work; otherwise in the header's other icons' color.
   const inUse = (sheet ? sheetOpen : open) || working.length > 0;
@@ -314,7 +331,7 @@ export function AiActivity({ books, onLeave, sheet = false }) {
           ${list.length > 0 && html`
             <${WorkList} conversations=${shownFirst(list, 4)} byId=${byId}
               onOpen=${(conversation) => closeThen(() => openFrom(conversation, onLeave))} />
-            <${AllLink} onGo=${all} />`}
+            <${Foot} onGo=${all} fresh=${fresh} />`}
         </div>`}
     </div>`;
 }
@@ -334,12 +351,12 @@ export function AiSheet({ books, onLeave }) {
   }, [open]);
   if (!open) return null;
   return html`
-    <${WorkSheet} conversations=${shownFirst(list || [], 4)} byId=${byId} onClose=${() => setOpen(false)}
+    <${WorkSheet} conversations=${shownFirst(list || [], 4)} fresh=${anyNew(list)} byId=${byId} onClose=${() => setOpen(false)}
       onOpen=${(conversation) => openFrom(conversation, onLeave)} onLeave=${onLeave} />`;
 }
 
 /** The sheet from the header's ✦ on a phone: every conversation at work or with something new, the latest, and the way to all of them. */
-function WorkSheet({ conversations, byId, onOpen, onClose, onLeave }) {
+function WorkSheet({ conversations, fresh, byId, onOpen, onClose, onLeave }) {
   const ended = useRef(false);
   const leaving = useRef(null);
   const sheet = useRef(null);
@@ -396,7 +413,7 @@ function WorkSheet({ conversations, byId, onOpen, onClose, onLeave }) {
         <${LibraryEntry} onOpen=${() => close(() => openLibraryChat())} />
         ${conversations.length > 0 && html`
           <${WorkList} conversations=${conversations} byId=${byId} onOpen=${(conversation) => close(() => onOpen(conversation))} />
-          <${AllLink} onGo=${() => close(() => { if (!(onLeave && onLeave('#/conversations'))) goToAll(); })} />`}
+          <${Foot} fresh=${fresh} onGo=${() => close(() => { if (!(onLeave && onLeave('#/conversations'))) goToAll(); })} />`}
       </div>
     </div>`;
 }

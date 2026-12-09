@@ -17,6 +17,7 @@ use Foliore\Http\HttpError;
 use Foliore\Http\Request;
 use Foliore\Http\Response;
 use Foliore\Library\Books;
+use Foliore\Library\CoverHistory;
 use Foliore\Metadata\Fields;
 use Foliore\Metadata\Languages;
 use Foliore\Security\LibraryKey;
@@ -57,6 +58,19 @@ final class AiConversationController
             $work = Work::for($conversation['kind']);
             if ($conversation['status'] !== 'working' && $work->outdated($conversation['summary'])) {
                 $list[$index]['summary'] = $conversations->resummarize($conversation['id'], $key, $work->settle(...)) ?? $conversation['summary'];
+            }
+        }
+        // The covers the person deleted since are left out of the pile (the books' own covers stand in when none is left).
+        $drawn = [];
+        foreach ($list as $conversation) {
+            array_push($drawn, ...array_values(array_filter((array) ($conversation['summary']['covers'] ?? []), 'is_string')));
+        }
+        if ($drawn !== []) {
+            $kept = CoverHistory::kept($this->app->pdo(), $drawn);
+            foreach ($list as $index => $conversation) {
+                if (is_array($conversation['summary']['covers'] ?? null)) {
+                    $list[$index]['summary']['covers'] = array_values(array_filter($conversation['summary']['covers'], static fn (mixed $id): bool => is_string($id) && isset($kept[$id])));
+                }
             }
         }
         return Response::json(['conversations' => $list, 'kick' => (object) $kick]);

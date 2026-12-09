@@ -4,6 +4,18 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Added
+
+- **Mark all conversations as read.** While something new is waiting in the AI's conversations, the list under the ✦ has Mark as read beside All conversations, and the Conversations page has the same in its header: the ✦'s dot and the dots of the conversations go.
+
+### Changed
+
+- **On a phone or a tablet the filters of Conversations and All covers stay in one line** that scrolls sideways from one edge of the screen to the other, instead of wrapping or stopping at the page's margin.
+
+### Fixed
+
+- **Covers deleted from All covers no longer show as broken images in the conversations.** The pile of a conversation shows the covers it drew that are still kept, and the books' own covers once none is left. Anywhere else, an image that can't be loaded leaves its frame empty instead of showing the browser's broken-image mark.
+
 ## [1.3.0] - 2026-12-08
 
 ### Added

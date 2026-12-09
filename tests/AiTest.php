@@ -2241,6 +2241,14 @@ final class AiTest extends TestCase
         $this->assertFalse(isset($view['sets'][0]['tiles'][$second]['stale']));
         $this->assertSame([], $this->answers);
         $this->assertSame('series-covers', self::body($call('POST', 'ai/conversations/find', ['kind' => 'series-covers', 'bookIds' => [$second, $first]]))['conversation']['kind']);
+
+        // A cover deleted from the history leaves the pile (the page shows the books' own covers once none is left).
+        $pile = self::body($call('GET', 'ai/conversations'))['conversations'][0]['summary']['covers'];
+        $this->assertSame(2, count($pile));
+        $this->assertSame(['deleted' => 1, 'inUse' => 0], self::body($call('POST', 'covers/delete', ['ids' => [$pile[1]]])));
+        $this->assertSame([$pile[0]], self::body($call('GET', 'ai/conversations'))['conversations'][0]['summary']['covers']);
+        $this->assertSame(['deleted' => 1, 'inUse' => 0], self::body($call('POST', 'covers/delete', ['ids' => [$pile[0]]])));
+        $this->assertSame([], self::body($call('GET', 'ai/conversations'))['conversations'][0]['summary']['covers']);
     }
 
     public function testCoversAreRedrawnFromTheBooksOwnWithoutResearch(): void
