@@ -14,7 +14,7 @@ final class Headers
      * AZW3 converter is libmobi, built to assets/vendor/libmobi/mobi.wasm.
      */
     public const CSP = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; "
-        . "font-src 'self'; connect-src 'self'; media-src 'self' blob:; frame-src 'self' blob:; worker-src 'self' blob:; "
+        . "font-src 'self'; connect-src 'self' wss://generativelanguage.googleapis.com; media-src 'self' blob:; frame-src 'self' blob:; worker-src 'self' blob:; "
         . "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
     /**
@@ -24,7 +24,7 @@ final class Headers
      * reader's own (scripts and handlers are also taken out of the book).
      */
     public const READER_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' blob:; img-src 'self' data: blob:; "
-        . "font-src 'self' data: blob:; connect-src 'self'; media-src 'self' blob:; frame-src blob:; worker-src 'self' blob:; "
+        . "font-src 'self' data: blob:; connect-src 'self' wss://generativelanguage.googleapis.com; media-src 'self' blob:; frame-src blob:; worker-src 'self' blob:; "
         . "object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'";
 
     /** The policy with one inline script allowed by its nonce (the page's import map). */

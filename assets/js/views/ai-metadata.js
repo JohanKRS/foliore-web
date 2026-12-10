@@ -7,7 +7,7 @@
 import { html, useEffect, useRef, useState } from '../lib.js';
 import { t } from '../i18n.js';
 import { Dialog } from './common.js';
-import { AiDataNotice, AiError, AiWorking, MetadataNotes, PreviewRows, StylePicks, changedFields, useLibraryPicks, useMetadataNotes } from './ai.js';
+import { AiDataNotice, AiError, AiWorking, GoogleSuggestions, MetadataNotes, PreviewRows, StylePicks, changedFields, useLibraryPicks, useMetadataNotes } from './ai.js';
 import { AiChat, ChatTabs, useChatBeside } from './ai-chat.js';
 import { asError, markApplied, useConversation } from '../conversations.js';
 
@@ -101,10 +101,10 @@ export function AiMetadataDialog({ title, header, bookId, draft, conversationId 
     if (entry.kind === 'user') return { who: 'me', key: entry.key, content: entry.text };
     if (entry.kind === 'preview') {
       previews += 1;
-      return { who: 'ai', key: entry.key, content: [
+      return { who: 'ai', key: entry.key, search: entry.search, content: [
         html`<p>${previews > 1 ? t('ai.chatMetaAgain') : t('ai.chatMetaFirst')}</p>`, entry.note && html`<p>${entry.note}</p>`] };
     }
-    return { who: 'ai', key: entry.key, content: [
+    return { who: 'ai', key: entry.key, search: entry.search, content: [
       entry.text && html`<p>${entry.text}</p>`,
       fieldsOf(entry).length > 0 && html`<p>${t('ai.chatChanged', { count: fieldsOf(entry).length })}</p>`,
       fieldsOf(entry).length > 0 && html`<p class="chat-fields">${fieldsOf(entry).map((field) => html`<span key=${field}>${t(`edit.field.${field}`)}</span>`)}</p>`] };
@@ -125,6 +125,7 @@ export function AiMetadataDialog({ title, header, bookId, draft, conversationId 
         ${running && html`<${AiWorking} label=${t('ai.progressMetadata')} />`}
         ${!running && (error || (view && view.error)) && html`<${AiError} error=${error || asError(view.error)} />`}
         ${!running && html`<${PreviewRows} preview=${preview} changed=${changed} />`}
+        ${!running && !beside && last?.search && html`<${GoogleSuggestions} search=${last.search} />`}
         <${StylePicks} picks=${styles} disabled=${working} />
         <${MetadataNotes} id=${`${bookId}-ai-notes`} value=${notes} onChange=${setNotes} disabled=${working} />
         <${AiDataNotice} />

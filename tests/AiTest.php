@@ -12,6 +12,7 @@ use Foliore\Http\Request;
 use Foliore\Ai\AiModels;
 use Foliore\Ai\AiService;
 use Foliore\Ai\Claude;
+use Foliore\Ai\Gemini;
 use Foliore\Ai\CoverDownload;
 use Foliore\Ai\CoverDesign;
 use Foliore\Ai\CoverPrompts;
@@ -45,6 +46,8 @@ final class AiTest extends TestCase
     private int $listings = 0;
     /** What Anthropic's Models API lists for the key, or an error status. */
     private array|int $claudeListed = [];
+    /** What Google's Models API lists for the key (v1 and v1beta alike). */
+    private array $geminiListed = [];
 
     public function testKeyIsSealedAndRequired(): void
     {
@@ -984,6 +987,107 @@ final class AiTest extends TestCase
         $this->assertSame('ai_not_configured', self::errorCode($call('POST', 'ai/metadata', ['id' => $bookId, 'metadata' => ['title' => 'Book'], 'prompt' => 'Fill.'])));
     }
 
+    public function testGeminiWritesDrawsAndTalks(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $bookId = $this->upload($app, $cookies, $csrf, $this->makeEpub());
+        $model = static fn (string $id, array $methods = ['generateContent']): array => ['name' => 'models/' . $id, 'supportedGenerationMethods' => $methods, 'thinking' => true];
+        $this->geminiListed = [$model('gemini-4-carbon'), $model('gemini-4-hydrogen'), $model('gemini-nano-banana-3'), $model('gemini-4-live', ['bidiGenerateContent'])];
+        $flags = static fn (array $ai): array => array_intersect_key($ai, ['hasApiKey' => 1, 'hasOpenAiKey' => 1, 'hasGeminiKey' => 1, 'canDraw' => 1]);
+        $interaction = static fn (array $steps): array => ['status' => 200, 'body' => (string) json_encode(['status' => 'completed', 'steps' => $steps])];
+        $text = static fn (string $text): array => ['type' => 'model_output', 'content' => [['type' => 'text', 'text' => $text]]];
+        $suggestions = '<div class="container"><a class="chip" href="https://www.google.com/search?q=Dom+Casmurro">Dom Casmurro</a></div>';
+
+        // Google's key, sealed like the others.
+        $saved = self::body($call('POST', 'ai/key', ['apiKey' => 'AIza-test-0123456789', 'provider' => 'gemini']))['ai'];
+        $this->assertSame(['hasApiKey' => true, 'hasOpenAiKey' => true, 'hasGeminiKey' => true, 'canDraw' => true], $flags($saved));
+        $stored = (string) (new Settings(Database::open($app->config()->databasePath())))->get('ai.gemini.apiKey');
+        $this->assertTrue($stored !== '' && !str_contains($stored, 'AIza'), 'the key is sealed');
+        $this->assertSame(['openai', 'openai', 'openai', 'openai'], [$saved['inUse']['textProvider'], $saved['inUse']['metadataProvider'],
+            $saved['inUse']['imageProvider'], $saved['inUse']['chatProvider']]);
+
+        // Settings list Gemini's models: text, images and voices, the newest of each.
+        $listed = self::body($call('GET', 'ai/models'))['models'];
+        $this->assertSame([['gemini-4-carbon', 'gemini-4-hydrogen'], ['gemini-nano-banana-3'], ['gemini-4-live']],
+            [array_column($listed['gemini']['text'], 'id'), array_column($listed['gemini']['image'], 'id'), array_column($listed['gemini']['voice'], 'id')]);
+        $this->assertSame(['gemini-4-carbon', 'gemini-nano-banana-3', 'gemini-4-live'],
+            [$listed['newest']['gemini'], $listed['newest']['geminiImage'], $listed['newest']['geminiVoice']]);
+        $chosen = self::body($call('POST', 'ai/models', ['metadataProvider' => 'gemini', 'imageProvider' => 'gemini', 'chatProvider' => 'gemini']))['ai'];
+        $this->assertSame(['gemini', 'gemini-4-carbon', 'gemini', 'gemini-nano-banana-3', 'gemini', 'gemini-4-carbon'], [$chosen['inUse']['metadataProvider'],
+            $chosen['inUse']['metadata'], $chosen['inUse']['imageProvider'], $chosen['inUse']['image'], $chosen['inUse']['chatProvider'], $chosen['inUse']['chat']]);
+        // Gemini draws every proportion but 5:8, and redraws larger.
+        $this->assertSame([['2:3', '3:4', '1:1'], true], [$chosen['imageRatios'], $chosen['imageAnySize']]);
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/models', ['imageProvider' => 'anthropic'])));
+
+        // The book's details come from Gemini with Google's key, searched on Google; its suggestions come with the preview.
+        $this->answers[] = $interaction([
+            ['type' => 'google_search_call', 'id' => 'g1'],
+            ['type' => 'google_search_result', 'call_id' => 'g1', 'result' => [['search_suggestions' => $suggestions]]],
+            $text((string) json_encode(['title' => 'Dom Casmurro', 'authors' => ['Machado de Assis']] + self::emptyMetadata())),
+        ]);
+        $answer = self::body($call('POST', 'ai/metadata', ['id' => $bookId, 'metadata' => ['title' => 'Book'], 'prompt' => 'Fill.']));
+        $this->assertSame(['Dom Casmurro', [$suggestions]], [$answer['preview']['title'], $answer['search']]);
+        ['url' => $url, 'apiKey' => $apiKey, 'body' => $body] = $this->sent[0];
+        $this->assertSame([Gemini::INTERACTIONS, 'AIza-test-0123456789', 'gemini-4-carbon', 'medium'], [$url, $apiKey, $body['model'], $body['generation_config']['thinking_level']]);
+        $this->assertTrue(str_contains($body['system_instruction'], 'Rewrite every field to this standard'));
+        $this->assertSame(['google_search', 'url_context'], array_column($body['tools'], 'type'));
+        $this->assertSame('application/json', $body['response_format']['mime_type']);
+
+        // The newest, when the key's plan can't use it and it was not chosen, gives way to the next.
+        $this->sent = [];
+        $this->answers[] = ['status' => 429, 'body' => '{"error":{"code":"quota_exceeded","message":"Quota exceeded for metric: generate_content_free_tier_requests, limit: 0"}}'];
+        $this->answers[] = $interaction([$text((string) json_encode(self::emptyMetadata()))]);
+        $this->assertSame(200, $call('POST', 'ai/metadata', ['id' => $bookId, 'metadata' => ['title' => 'Book'], 'prompt' => 'Fill.'])->status);
+        $this->assertSame(['gemini-4-carbon', 'gemini-4-hydrogen'], array_map(static fn (array $sent): string => $sent['body']['model'], $this->sent));
+
+        // The cover is drawn by Gemini, at the size of the proportions asked for.
+        $this->sent = [];
+        $this->answers[] = $interaction([['type' => 'model_output', 'content' => [['type' => 'image', 'mime_type' => 'image/jpeg',
+            'data' => base64_encode(self::jpeg(832, 1248, [90, 30, 30]))]]]]);
+        $this->assertSame(200, $call('POST', 'ai/generate-cover', ['id' => $bookId, 'metadata' => ['title' => 'Dom Casmurro'], 'brief' => 'Gothic novel.'])->status);
+        $this->assertSame([Gemini::INTERACTIONS, 'AIza-test-0123456789', 'gemini-nano-banana-3', 'image', '2:3'], [$this->sent[0]['url'], $this->sent[0]['apiKey'],
+            $this->sent[0]['body']['model'], $this->sent[0]['body']['response_format']['type'], $this->sent[0]['body']['response_format']['aspect_ratio']]);
+
+        // The voice conversation: a token for one conversation, with the setup in it; the key stays here.
+        $chosen = self::body($call('POST', 'ai/models', ['voiceProvider' => 'gemini', 'geminiVoice' => 'Kore', 'voiceLanguage' => 'pt-BR']))['ai'];
+        $this->assertSame(['gemini', 'gemini-4-live', 'Kore'], [$chosen['inUse']['voiceProvider'], $chosen['inUse']['voice'], $chosen['inUse']['voiceName']]);
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/models', ['geminiVoice' => 'marin'])));
+        $this->sent = [];
+        $this->answers[] = ['status' => 200, 'body' => '{"name":"auth_tokens/abc123"}'];
+        $voice = self::body($call('POST', 'ai/voice-call', ['id' => $bookId, 'sections' => 5, 'uiLanguage' => 'en',
+            'at' => ['section' => 2, 'title' => 'XXV', 'percent' => 16, 'readTo' => 3]]));
+        $this->assertSame(['provider' => 'gemini', 'token' => 'auth_tokens/abc123', 'socket' => Gemini::LIVE_SOCKET, 'model' => 'gemini-4-live', 'voice' => 'Kore'], $voice);
+        $setup = $this->sent[0]['body']['bidiGenerateContentSetup'];
+        $this->assertSame([Gemini::AUTH_TOKENS, 1, 'models/gemini-4-live', 'Kore', 'pt-BR'], [$this->sent[0]['url'], $this->sent[0]['body']['uses'], $setup['model'],
+            $setup['generationConfig']['speechConfig']['voiceConfig']['prebuiltVoiceConfig']['voiceName'], $setup['generationConfig']['speechConfig']['languageCode']]);
+        $this->assertTrue(str_contains($setup['systemInstruction']['parts'][0]['text'], 'Speak Brazilian Portuguese'));
+        $this->assertSame(['search_book', 'read_section', 'table_of_contents'], array_column($setup['tools'][0]['functionDeclarations'], 'name'));
+        // A voice's sample in Settings, said by the same model.
+        $this->answers[] = ['status' => 200, 'body' => '{"name":"auth_tokens/sample"}'];
+        $sample = self::body($call('POST', 'ai/voice-sample', ['voice' => 'Puck', 'language' => 'en-US', 'provider' => 'gemini']));
+        $this->assertSame(['gemini', 'auth_tokens/sample', 'gemini-4-live'], [$sample['provider'], $sample['token'], $sample['model']]);
+        $this->assertSame('Puck', end($this->sent)['body']['bidiGenerateContentSetup']['generationConfig']['speechConfig']['voiceConfig']['prebuiltVoiceConfig']['voiceName']);
+        $this->assertSame('invalid_field', self::errorCode($call('POST', 'ai/voice-sample', ['voice' => 'cedar', 'language' => 'en-US', 'provider' => 'gemini'])));
+
+        // Google's own failures are named as Google's.
+        $this->answers[] = ['status' => 400, 'body' => '{"error":{"code":400,"message":"API key not valid.","status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID"}]}}'];
+        $this->assertSame('ai_gemini_key_rejected', self::errorCode($call('POST', 'ai/metadata', ['id' => $bookId, 'metadata' => ['title' => 'Book'], 'prompt' => 'Fill.'])));
+        $this->answers[] = ['status' => 402, 'body' => '{"error":{"code":"payment_required","message":"Prepay credits are used up."}}'];
+        $this->assertSame('ai_gemini_quota', self::errorCode($call('POST', 'ai/metadata', ['id' => $bookId, 'metadata' => ['title' => 'Book'], 'prompt' => 'Fill.'])));
+
+        // With Google's key alone, Gemini writes, draws and talks.
+        $alone = self::body($call('POST', 'ai/key-clear', []))['ai'];
+        $this->assertSame(['hasApiKey' => true, 'hasOpenAiKey' => false, 'hasGeminiKey' => true, 'canDraw' => true], $flags($alone));
+        $this->assertSame(['gemini', 'gemini', 'gemini'], [$alone['inUse']['textProvider'], $alone['inUse']['imageProvider'], $alone['inUse']['chatProvider']]);
+        $this->sent = [];
+        $this->answers[] = $interaction([$text((string) json_encode(['brief' => 'Gothic novel.', 'summary' => null]))]);
+        $this->assertSame('Gothic novel.', self::body($call('POST', 'ai/cover-brief', ['id' => $bookId, 'metadata' => ['title' => 'Dom Casmurro']]))['brief']);
+        $this->assertSame(Gemini::INTERACTIONS, $this->sent[0]['url']);
+
+        $this->assertSame(['hasApiKey' => false, 'hasOpenAiKey' => false, 'hasGeminiKey' => false, 'canDraw' => false],
+            $flags(self::body($call('POST', 'ai/key-clear', ['provider' => 'gemini']))['ai']));
+    }
+
     /** The fields of a request in key order, as the order they are sent in does not matter. */
     private static function sortedKeys(array $fields): array
     {
@@ -1656,11 +1760,13 @@ final class AiTest extends TestCase
         $this->assertSame([true, true, true, false], array_column($listed['models']['text'], 'reasoning'));
         $this->assertSame(['gpt-image-2.6', 'gpt-image-1.5'], array_column($listed['models']['image'], 'id'));
         $this->assertSame(['gpt-realtime'], array_column($listed['models']['voice'], 'id'), 'the voice conversation\'s models');
-        $this->assertSame(['text' => 'gpt-6', 'image' => 'gpt-image-2.6', 'voice' => 'gpt-realtime', 'claude' => null], $listed['models']['newest']);
+        $this->assertSame(['text' => 'gpt-6', 'image' => 'gpt-image-2.6', 'voice' => 'gpt-realtime', 'claude' => null,
+            'gemini' => null, 'geminiImage' => null, 'geminiVoice' => null], $listed['models']['newest']);
         $this->assertSame([], $listed['models']['claude'], 'no Anthropic key, no Claude models');
         $this->assertSame([], $listed['models']['failed']);
-        $this->assertSame(['text' => 'gpt-6', 'textProvider' => 'openai', 'image' => 'gpt-image-2.6', 'reasoning' => true, 'metadata' => 'gpt-6',
-            'metadataProvider' => 'openai', 'metadataReasoning' => true, 'chat' => 'gpt-6', 'chatReasoning' => true, 'voice' => 'gpt-realtime'], $listed['ai']['inUse']);
+        $this->assertSame(['text' => 'gpt-6', 'textProvider' => 'openai', 'image' => 'gpt-image-2.6', 'imageProvider' => 'openai', 'reasoning' => true,
+            'metadata' => 'gpt-6', 'metadataProvider' => 'openai', 'metadataReasoning' => true, 'chat' => 'gpt-6', 'chatProvider' => 'openai',
+            'chatReasoning' => true, 'voice' => 'gpt-realtime', 'voiceProvider' => 'openai', 'voiceName' => 'marin'], $listed['ai']['inUse']);
         $this->assertSame(['medium', 'medium', 'low', '', 'marin'],
             [$listed['ai']['textEffort'], $listed['ai']['metadataEffort'], $listed['ai']['chatEffort'], $listed['ai']['voiceLanguage'], $listed['ai']['voice']]);
 
@@ -3002,6 +3108,10 @@ final class AiTest extends TestCase
                 return is_int($this->claudeListed)
                     ? ['status' => $this->claudeListed, 'body' => '{"type":"error","error":{"type":"permission_error","message":"Not allowed."}}']
                     : ['status' => 200, 'body' => json_encode(['data' => $this->claudeListed, 'has_more' => false])];
+            }
+            if ($body === null && str_starts_with($url, 'https://generativelanguage.googleapis.com/')) {
+                // Google's Models API, for the Gemini models.
+                return ['status' => 200, 'body' => json_encode(['models' => $this->geminiListed])];
             }
             if ($body === null) {
                 // The Models API, asked apart from the requests a test prepares answers for.

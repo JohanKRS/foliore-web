@@ -234,7 +234,7 @@ final class CoversWork extends Work
                 $again = ($state['researchAgain'] ?? false) === true && $state['research'] === null;
                 return self::lenient(static function () use ($ask, $book, $state, $again): array {
                     $research = $ask('ai/cover-brief', $book + ['uiLanguage' => $state['language']] + ($again ? ['again' => true] : []));
-                    return ['brief' => $research['brief'] ?? null, 'summary' => $research['summary'] ?? null];
+                    return ['brief' => $research['brief'] ?? null, 'summary' => $research['summary'] ?? null] + self::search($research);
                 }, ['brief' => null, 'summary' => null]);
             case 'themes':
                 $targetKeys = is_array($item['keys'] ?? null) ? $item['keys'] : null;
@@ -427,7 +427,7 @@ final class CoversWork extends Work
             $redrawn[] = ['from' => $from, 'label' => is_string($entry['label'] ?? null) ? $entry['label'] : null, 'changes' => ['from' => $from] + $entry] + $option;
         }
         $reply = ['kind' => 'assistant', 'key' => 'm' . ++$state['counters']['message'], 'text' => (string) ($answer['reply'] ?? ''), 'redraw' => $answer['redraw'] ?? []]
-            + (is_array($answer['preset'] ?? null) ? ['preset' => $answer['preset']] : []);
+            + (is_array($answer['preset'] ?? null) ? ['preset' => $answer['preset']] : []) + self::search($answer);
         $state['chat']['log'][] = $reply;
         if ($redrawn === []) {
             return $state;

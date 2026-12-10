@@ -296,8 +296,10 @@ final class SeriesWork extends Work
             case 'research':
                 $book = self::book($state, $item['book']);
                 $again = ($state['researchAgain'] ?? false) === true ? ['again' => true] : [];
-                return self::lenient(static fn (): array => ['brief' => $ask('ai/cover-brief', ['id' => $book['id'], 'metadata' => $book['metadata'], 'uiLanguage' => $state['language']] + $again)['brief'] ?? null],
-                    ['brief' => null]);
+                return self::lenient(static function () use ($ask, $book, $state, $again): array {
+                    $research = $ask('ai/cover-brief', ['id' => $book['id'], 'metadata' => $book['metadata'], 'uiLanguage' => $state['language']] + $again);
+                    return ['brief' => $research['brief'] ?? null] + self::search($research);
+                }, ['brief' => null]);
             case 'themes':
                 $set = self::set($state, $item['sets'][0]);
                 // With what each was about (and any replaced/discarded planned concepts), so new sets take other directions.
@@ -384,6 +386,8 @@ final class SeriesWork extends Work
             case 'research':
                 if ($failure === null) {
                     $state['research'][$item['book']] = $result['brief'] ?? null;
+                    // What Gemini found on Google for the books shows with the series' covers.
+                    $state['search'] = self::search(['search' => $state['search'] ?? []], $result)['search'] ?? [];
                 }
                 break;
             case 'themes':
@@ -513,7 +517,7 @@ final class SeriesWork extends Work
             }
         }
         $reply = ['kind' => 'assistant', 'key' => 'm' . ++$state['counters']['message'], 'text' => (string) ($answer['reply'] ?? ''), 'redraw' => $answer['redraw'] ?? []]
-            + (is_array($answer['preset'] ?? null) ? ['preset' => $answer['preset']] : []);
+            + (is_array($answer['preset'] ?? null) ? ['preset' => $answer['preset']] : []) + self::search($answer);
         $state['chat']['log'][] = $reply;
         $shown = [...$whole, ...$touched];
         if ($shown === []) {
@@ -622,6 +626,7 @@ final class SeriesWork extends Work
                 'plan' => $state['plans'][$set['key']] ?? null] + $set, $state['sets']),
             'applied' => (object) ($state['applied'] ?? []),
             'chat' => $state['chat'],
+            'search' => $state['search'] ?? [],
             'busy' => $this->busy($state),
             'error' => $state['error'],
             'chatError' => $state['chatError'],

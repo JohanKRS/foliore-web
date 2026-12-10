@@ -7660,13 +7660,87 @@ a.tile.away .tile-text {
   margin: -4px 0 12px;
 }
 
-.ai-settings form + .notice,
+.ai-settings .ai-keys-group + .notice,
 .ai-settings .notice + .notice {
   margin-top: 16px;
 }
 
 .ai-key-link a {
   color: var(--primary);
+}
+
+/* Settings › AI: the API keys in a list, each opening its dialog to add, change or remove it. */
+.ai-keys {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ai-key {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+  border-top: 1px solid var(--line);
+}
+
+.ai-key:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.ai-key-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+}
+
+.ai-key-state {
+  color: var(--muted);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.ai-key-state.ready {
+  color: var(--moss);
+}
+
+.ai-key .button {
+  min-width: 104px;
+  justify-content: center;
+}
+
+.group-title.with-info {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* The section's "i" goes beside its title; on a phone's page, which has the section's name on top, beside the keys' title. */
+.ai-settings .title-info.ai-info-keys,
+.settings-layout.paged .ai-settings .title-info.ai-info-title {
+  display: none;
+}
+
+.settings-layout.paged .ai-settings .title-info.ai-info-keys {
+  display: inline-grid;
+}
+
+.ai-intro {
+  margin: 0 0 4px;
+}
+
+.ai-key-dialog .ai-key-actions {
+  align-items: center;
+}
+
+.ai-key-actions .spacer {
+  flex: 1;
+}
+
+@media (max-width: 380px) {
+  .ai-key .button {
+    min-width: 0;
+  }
 }
 
 /* The app's pair of equal buttons that switch a dialog between sources or modes. */
@@ -16462,4 +16536,13 @@ html.sheet-open body {
   .pull-refresh.refreshing .pull-refresh-turn {
     animation: none;
   }
+}
+
+/* Google Search's suggestions under an answer Gemini wrote from a search: as Google sends them, in their own shadow root. */
+/* Google's own block, as it sends it; the pixel of room keeps its outline from being cut. */
+.google-suggestions {
+  max-width: 100%;
+  margin: 8px 0 0;
+  padding: 1px;
+  overflow-x: auto;
 }

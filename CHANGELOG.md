@@ -4,12 +4,16 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-10
+
 ### Added
 
+- **Google Gemini, beside OpenAI and Anthropic.** With a Gemini API key (made at aistudio.google.com) in **Settings › AI**, Gemini can fill in the details, research and plan the covers, draw them with Nano Banana (in 2:3, 3:4 or 1:1), answer in the reader's conversation and talk there aloud through Google's Live API, with its own voices to hear before choosing. Each use has its **Provider**, and the covers have an **Image provider**. The models come from the key's own list, the newest by default; when the newest needs Google's paid plan and the key is on the free tier, the newest the key may use takes its place, unless that model was chosen. Answers that searched Google show Google's search suggestions under them, as Google's terms ask.
 - **Mark all conversations as read.** While something new is waiting in the AI's conversations, a ✓✓ beside All conversations under the ✦, and in the Conversations page's header, marks them all as read (its tip says so): the ✦'s dot and the dots of the conversations go.
 
 ### Changed
 
+- **The API keys in Settings › AI are a list**: OpenAI, Anthropic and Google Gemini, each saying whether a key is saved, with a button that opens a small window (a panel on a phone) to add, change or remove it. The section's opening text went into an "i" beside its title.
 - **On a phone or a tablet the filters of Conversations and All covers stay in one line** that scrolls sideways from one edge of the screen to the other, instead of wrapping or stopping at the page's margin.
 
 ### Fixed

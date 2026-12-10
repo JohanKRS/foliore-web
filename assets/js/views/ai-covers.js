@@ -14,7 +14,7 @@ import { api, apiUrl } from '../api.js';
 import { errorText, language, t } from '../i18n.js';
 import { Dialog, sheetWidth } from './common.js';
 import { usePopover } from './popover.js';
-import { AiDataNotice, AiError, AiWorking, FINAL_FAILURES, LibraryPicks, useAiStatus, useLibraryPicks } from './ai.js';
+import { AiDataNotice, AiError, AiWorking, FINAL_FAILURES, GoogleSuggestions, LibraryPicks, useAiStatus, useLibraryPicks } from './ai.js';
 import { AiChat, ChatTabs, NewChatButton, useChatBeside } from './ai-chat.js';
 import { asError, useConversation } from '../conversations.js';
 import { Lightbox, ZoomButton } from './lightbox.js';
@@ -878,19 +878,24 @@ export const countChoice = (name, label, value, onChange) => ({
   name, label, value, onChange, options: COUNTS.map((count) => ({ value: count, label: String(count) })),
 });
 
-// The cover proportions (CoverDesign::RATIOS), width over height. The image models before GPT Image 2 draw only 2:3 and 1:1.
+// The cover proportions (CoverDesign::RATIOS), width over height. The image models before GPT Image 2 draw only 2:3 and 1:1; Gemini's, all but 5:8.
 const RATIOS = [['5:8', 5 / 8, 'ai.ratio58'], ['2:3', 2 / 3, 'ai.ratio23'], ['3:4', 3 / 4, 'ai.ratio34'], ['1:1', 1, 'ai.ratio11']];
-const FIXED_RATIOS = new Set(['2:3', '1:1']);
 
-/** Whether the image model in use draws any size (null while not known). */
+/** Whether the image model in use draws any size, so covers can be redrawn larger (null while not known). */
 export function useAnySize() {
   const status = useAiStatus();
   return status ? status.imageAnySize ?? null : null;
 }
 
+/** The proportions the image model in use draws new covers in (null while not known: all are offered). */
+export function useImageRatios() {
+  const status = useAiStatus();
+  return status ? status.imageRatios ?? null : null;
+}
+
 /** The proportions to draw in, each option with an icon in its shape; those the image model can't draw are turned off. */
-export function ratioChoice(name, choices, onChange, anySize) {
-  const drawable = (value) => anySize !== false || FIXED_RATIOS.has(value);
+export function ratioChoice(name, choices, onChange, ratios) {
+  const drawable = (value) => !Array.isArray(ratios) || ratios.includes(value);
   return {
     name, label: t('ai.ratioLabel'), value: drawable(choices.ratio) ? choices.ratio : '2:3', onChange: (ratio) => onChange({ ratio }),
     options: RATIOS.map(([value, shape, tip]) => ({
@@ -1068,6 +1073,8 @@ export function FindCoversDialog({ bookId, draft, onUsed, onClose }) {
   const [checking, setChecking] = useState(null);
   const [error, setError] = useState(null);
   const [zoom, setZoom] = useState(null);
+  // Google Search's suggestions, when Gemini found the covers with a search: shown with what it found.
+  const [suggestions, setSuggestions] = useState(null);
   const alive = useRef(true);
   // The search under way, to stop: its AbortController.
   const searching = useRef(null);
@@ -1117,7 +1124,9 @@ export function FindCoversDialog({ bookId, draft, onUsed, onClose }) {
   async function searchWithAi() {
     const { going, asked } = begin('ai');
     try {
-      const addresses = (await api('ai/find-covers', { id: bookId, metadata: draft }, {}, asked)).found;
+      const answer = await api('ai/find-covers', { id: bookId, metadata: draft }, {}, asked);
+      const addresses = answer.found;
+      if (going() && answer.search?.length) setSuggestions(answer.search);
       for (let index = 0; index < addresses.length && going(); index += 1) {
         setChecking({ done: index + 1, total: addresses.length });
         let candidate = null;
@@ -1186,6 +1195,7 @@ export function FindCoversDialog({ bookId, draft, onUsed, onClose }) {
               selected=${selected === candidate.id} onSelect=${() => setSelected(candidate.id)}
               onZoom=${() => setZoom({ start: Math.max(0, list.findIndex((one) => one.id === candidate.id)) })} />`)}
         </div>`}
+      ${suggestions && html`<${GoogleSuggestions} search=${suggestions} />`}
       <div class="actions">
         ${withAi && html`<${AiDataNotice} compact kind="find" />`}
         ${searchingNow ? html`
@@ -1346,7 +1356,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
   // Find opens over the covers; drawing new ones, or the book's own again, is the screen itself.
   const [panel, setPanel] = useState(null);
   const [choices, change] = useCoverChoices();
-  const anySize = useAnySize();
+  const ratios = useImageRatios();
   const pasted = usePasted();
   const chatPasted = usePasted();
   const [reference, setReference] = useState(null);
@@ -1627,7 +1637,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
       messages.push({ who: 'me', key: entry.key, at: entry.at, content: myMessage(entry) });
     } else if (entry.kind === 'assistant') {
       messages.push({
-        who: 'ai', key: entry.key, at: entry.at,
+        who: 'ai', key: entry.key, at: entry.at, search: entry.search,
         content: [
           entry.text && html`<p>${entry.text}</p>`,
           entry.preset && html`<${ChatPresetCard} preset=${entry.preset} onApply=${applyPreset} />`,
@@ -1646,7 +1656,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
           round.every((option) => ['done', 'failed'].includes(option.state)) && done > 0 && html`<p class="chat-cost">${t('ai.chatRedrawn', { count: done })}</p>`];
       } else {
         messages.push({
-          who: 'ai', key: entry.key, at: entry.at,
+          who: 'ai', key: entry.key, at: entry.at, search: entry.first && !redrawn ? chat.research.search : null,
           content: entry.first
             ? [!redrawn && chat.research.summary && html`<p>${chat.research.summary}</p>`, !redrawn && chat.research.brief && html`<${ResearchToggle} brief=${chat.research.brief} />`,
               html`<p>${t(better ? 'ai.chatImproved' : redrawn ? 'ai.chatRedrew' : 'ai.chatDrew', { count: round.length })}</p>`, cards]
@@ -1704,7 +1714,7 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
   const body = html`
       <${CoverChoices} disabled=${held} items=${[
         countChoice(`${bookId}-versions`, t('ai.versionsLabel'), choices.versions, (versions) => change({ versions })),
-        ratioChoice(`${bookId}-ratio`, choices, change, anySize),
+        ratioChoice(`${bookId}-ratio`, choices, change, ratios),
       ]} />
       <${CoverAsk} id=${`${bookId}-cover`} choices=${choices} onChange=${change} disabled=${held} pasted=${pasted}
         placeholder=${t('ai.requestPlaceholder')} references=${references} />

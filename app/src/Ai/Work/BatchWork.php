@@ -136,10 +136,10 @@ final class BatchWork extends Work
             }
             foreach (is_array($answer['books'] ?? null) ? $answer['books'] : [] as $entry) {
                 if (($entry['id'] ?? null) === $item['book']) {
-                    return ['entry' => $entry];
+                    return ['entry' => $entry] + self::search($answer);
                 }
             }
-            return ['entry' => null];
+            return ['entry' => null] + self::search($answer);
         }
         $context = $state['chat']['context'];
         $log = [];
@@ -165,7 +165,7 @@ final class BatchWork extends Work
         if ($item['type'] === 'fill') {
             $entry = $result['entry'] ?? null;
             $state['results'][$item['book']] = ['current' => $entry['current'] ?? null, 'preview' => is_array($entry['preview'] ?? null) ? $entry['preview'] : null,
-                'set' => $item['set'], 'round' => $item['round']];
+                'set' => $item['set'], 'round' => $item['round']] + self::search($result);
             $shown = $failure ?? ($result['failure'] ?? null);
             if ($item['run'] === $state['run'] && self::shown($shown)) {
                 $state['error'] = $shown;
@@ -200,7 +200,7 @@ final class BatchWork extends Work
             }
         }
         $state['chat']['log'][] = ['kind' => 'assistant', 'key' => 'm' . ++$state['counters']['message'], 'text' => (string) ($answer['reply'] ?? ''),
-            'books' => $books, 'before' => (object) $before];
+            'books' => $books, 'before' => (object) $before] + self::search($result);
         return $state;
     }
 
@@ -221,6 +221,7 @@ final class BatchWork extends Work
             return $state;
         }
         $made = [];
+        $searched = [];
         foreach ($state['bookIds'] as $id) {
             if (!in_array($id, $round['ids'], true)) {
                 continue;
@@ -228,13 +229,14 @@ final class BatchWork extends Work
             $state['results'][$id] ??= ['current' => null, 'preview' => null, 'set' => $id, 'round' => $round['key']];
             if ($state['results'][$id]['round'] === $round['key'] && $state['results'][$id]['preview'] !== null) {
                 $made[] = ['id' => $id, 'preview' => $state['results'][$id]['preview']];
+                $searched[] = $state['results'][$id];
             }
         }
         $state['round'] = null;
         if ($made === []) {
             return $state;
         }
-        $entry = ['kind' => 'previews', 'key' => 'm' . ++$state['counters']['message'], 'books' => $made];
+        $entry = ['kind' => 'previews', 'key' => 'm' . ++$state['counters']['message'], 'books' => $made] + self::search(...$searched);
         if ($state['chat'] === null) {
             $state['chat'] = ['context' => ['notes' => $round['notes'], 'references' => $round['references']], 'log' => [$entry]];
         } else {
