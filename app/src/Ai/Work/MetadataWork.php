@@ -111,7 +111,8 @@ final class MetadataWork extends Work
                 $state['error'] = $failure;
                 return $state;
             }
-            $entry = ['kind' => 'preview', 'key' => 'm' . ++$state['counters']['message'], 'preview' => $result['preview'] ?? null, 'note' => (string) ($result['note'] ?? '')];
+            $entry = ['kind' => 'preview', 'key' => 'm' . ++$state['counters']['message'], 'preview' => $result['preview'] ?? null, 'note' => (string) ($result['note'] ?? '')]
+                + self::search($result);
             $state['preview'] = $entry['preview'];
             if ($state['chat'] === null) {
                 $state['chat'] = ['context' => ['notes' => $item['notes'], 'references' => $item['references']], 'log' => [$entry]];
@@ -136,7 +137,7 @@ final class MetadataWork extends Work
         $preview = is_array($answer['preview'] ?? null) ? $answer['preview'] : null;
         // What the preview was before, for the page to show what the answer changed.
         $state['chat']['log'][] = ['kind' => 'assistant', 'key' => 'm' . ++$state['counters']['message'], 'text' => (string) ($answer['reply'] ?? ''),
-            'preview' => $preview, 'before' => $preview === null ? null : $state['preview']];
+            'preview' => $preview, 'before' => $preview === null ? null : $state['preview']] + self::search($result);
         if ($preview !== null) {
             $state['preview'] = $preview;
         }

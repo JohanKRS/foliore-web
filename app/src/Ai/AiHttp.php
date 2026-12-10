@@ -8,7 +8,7 @@ use Foliore\Background\Heartbeat;
 use Foliore\Metadata\Fetcher;
 
 /**
- * One HTTPS request to an AI provider (OpenAI, Anthropic) with PHP's curl:
+ * One HTTPS request to an AI provider (OpenAI, Anthropic, Google) with PHP's curl:
  * a JSON body, a multipart form (an array) or a GET (null), answered whole
  * up to $maxBytes. A request can take a minute or more, and longer in the
  * background, where no web server or CDN cuts the wait.

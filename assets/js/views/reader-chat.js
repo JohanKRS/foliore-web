@@ -11,6 +11,7 @@ import { html, useEffect, useLayoutEffect, useRef, useState } from '../lib.js';
 import { api } from '../api.js';
 import { language, t } from '../i18n.js';
 import { canTalk, VoiceCall } from '../reader/voice-call.js';
+import { canTalk as canTalkWithGemini, GeminiVoice } from '../reader/gemini-voice.js';
 import { AiChat, AiMessage } from './ai-chat.js';
 import { useConversation } from '../conversations.js';
 
@@ -249,7 +250,7 @@ function VoicePanel({ call, voice, placeholder, visible, onTyping, onMute, onEnd
  *   not closed (it is hidden, but stays, while the bars are); voice: the
  *   voice model in use, when there is one.
  */
-export function ReaderChat({ id, tools, where, attachment, onAttachment, onGo, onClose, focus, beside, open, active, voice: voiceModel }) {
+export function ReaderChat({ id, tools, where, attachment, onAttachment, onGo, onClose, focus, beside, open, active, voice: voiceModel, voiceProvider = 'openai' }) {
   const [entries, setEntries] = useState([]);
   const entriesRef = useRef([]);
   const updateEntries = (updater) => {
@@ -409,7 +410,8 @@ export function ReaderChat({ id, tools, where, attachment, onAttachment, onGo, o
     const quote = attachment;
     const limit = limitFor(here, quote, wholeBook);
     talk.current = { turn: null, owners: new Map(), heard: new Set(), quote, keepQuote: quote, section: here.section, wholeBook };
-    const current = new VoiceCall({
+    const Call = voiceProvider === 'gemini' ? GeminiVoice : VoiceCall;
+    const current = new Call({
       runTool: async (name, args) => {
         if (call.current !== current) return JSON.stringify({ error: 'The call ended.' });
         const turn = aiTurn();
@@ -596,7 +598,7 @@ export function ReaderChat({ id, tools, where, attachment, onAttachment, onGo, o
   // While they talk, the words come in a little at a time: the conversation follows them.
   const grown = voice ? entries.reduce((sum, entry) => sum + 1 + (entry.reply || entry.text || '').length + (entry.steps?.length || 0) + (entry.running ? 1 : 0), 0) : 0;
 
-  const talkButton = voiceModel && canTalk() && html`
+  const talkButton = voiceModel && (voiceProvider === 'gemini' ? canTalkWithGemini() : canTalk()) && html`
     <button type="button" class="icon-button chat-talk" aria-label=${t('reader.voiceStart')} title=${t('reader.voiceStart')} disabled=${busy || loading} onClick=${startVoice}>
       <span class="icon icon-graphic-eq" aria-hidden="true"></span>
     </button>`;

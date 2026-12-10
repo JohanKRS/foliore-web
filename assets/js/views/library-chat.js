@@ -377,10 +377,11 @@ function LibraryChat({ id, books, onChanged, onClose }) {
       return {
         key: entry.key,
         who: 'ai',
+        search: entry.search,
         content: html`<p class="chat-step"><span class="icon icon-read" aria-hidden="true"></span><span>${t('libraryChat.looked', { count: entry.bookIds.length })}</span></p>`,
       };
     }
-    return { key: entry.key, who: 'ai', content: html`<${Answer} entry=${entry} byId=${byId} onApply=${apply} onUndo=${undo} onOpen=${opened} />` };
+    return { key: entry.key, who: 'ai', search: entry.search, content: html`<${Answer} entry=${entry} byId=${byId} onApply=${apply} onUndo=${undo} onOpen=${opened} />` };
   });
   const failure = error || asError(view?.chatError) || null;
   const empty = !loading && log.length === 0 && !busy;

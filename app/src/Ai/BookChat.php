@@ -127,6 +127,21 @@ final class BookChat
         return $made;
     }
 
+    /**
+     * The conversation for one provider: the other's thinking left out
+     * (OpenAI's is encrypted for OpenAI, Gemini's signed for Gemini), when
+     * the provider was changed in the middle of a conversation.
+     */
+    public static function forProvider(array $history, string $provider): array
+    {
+        return array_values(array_filter($history, static function (array $item) use ($provider): bool {
+            if (($item['type'] ?? null) !== 'reasoning') {
+                return true;
+            }
+            return str_starts_with((string) ($item['encrypted_content'] ?? ''), Gemini::THOUGHT) === ($provider === 'gemini');
+        }));
+    }
+
     /** The calls of the newest message, so the model answers once it has made too many. */
     public static function callsSinceMessage(array $history): int
     {
@@ -249,6 +264,54 @@ final class BookChat
     public static function voiceSession(array $book, int $sections, string $model, string $voice, string $language, ?string $transcribe,
         array $at, bool $wholeBook, ?string $quote, array $recent): array
     {
+        $input = ['turn_detection' => ['type' => 'semantic_vad']];
+        if ($transcribe !== null) {
+            $input['transcription'] = ['model' => $transcribe];
+        }
+        return [
+            'type' => 'realtime',
+            'model' => $model,
+            'instructions' => self::voiceInstructions($book, $sections, $language, $at, $wholeBook, $quote, $recent),
+            'audio' => ['input' => $input, 'output' => ['voice' => $voice]],
+            'tools' => array_map(static fn (array $tool): array => ['type' => 'function'] + $tool, self::voiceTools()),
+            'tool_choice' => 'auto',
+        ];
+    }
+
+    /**
+     * The same conversation with Gemini's Live API: the setup locked in the
+     * token the page connects with (Gemini::liveToken). $locale is the
+     * language's code where the Live API takes one (its accent), or null.
+     *
+     * @param array{title: string, authors: list<string>, language: ?string, series: ?string} $book
+     * @param array{section: int, title: string, percent: int, readTo: int} $at
+     * @param list<array{who: string, text: string}> $recent
+     */
+    public static function liveSetup(array $book, int $sections, string $model, string $voice, string $language, ?string $locale,
+        array $at, bool $wholeBook, ?string $quote, array $recent): array
+    {
+        $blocking = GeminiModels::waitsForTools($model);
+        $speech = ['voiceConfig' => ['prebuiltVoiceConfig' => ['voiceName' => $voice]]] + ($locale === null ? [] : ['languageCode' => $locale]);
+        return [
+            'model' => 'models/' . $model,
+            'generationConfig' => ['responseModalities' => ['AUDIO'], 'speechConfig' => $speech],
+            'systemInstruction' => ['parts' => [['text' => self::voiceInstructions($book, $sections, $language, $at, $wholeBook, $quote, $recent)]]],
+            'tools' => [['functionDeclarations' => array_map(static fn (array $tool): array => [
+                'name' => $tool['name'],
+                'description' => $tool['description'],
+                'parametersJsonSchema' => $tool['parameters'],
+                // The model waits for what the book says before it goes on, as it does with OpenAI.
+            ] + ($blocking ? ['behavior' => 'BLOCKING'] : []), self::voiceTools())]],
+            'inputAudioTranscription' => new \stdClass(),
+            'outputAudioTranscription' => new \stdClass(),
+            // A long conversation keeps going: what was said long ago is summed up.
+            'contextWindowCompression' => ['slidingWindow' => new \stdClass()],
+        ];
+    }
+
+    /** The voice conversation's instructions: how to talk, the book, where the reader is, what was said in writing. */
+    private static function voiceInstructions(array $book, int $sections, string $language, array $at, bool $wholeBook, ?string $quote, array $recent): string
+    {
         $instructions = str_replace('LANGUAGE', $language, self::VOICE_INSTRUCTIONS)
             . "\n" . self::about($book, $sections)
             . "\nThe reader is in section " . $at['section'] . ($at['title'] !== '' ? ', "' . $at['title'] . '"' : '') . ', ' . $at['percent'] . '% into the book.'
@@ -262,8 +325,13 @@ final class BookChat
                 $instructions .= "\n" . ($line['who'] === 'me' ? 'Reader: ' : 'You: ') . $line['text'];
             }
         }
-        $tools = array_map(static function (array $tool): array {
-            // Spoken conversations take the tools without strict schemas: the arguments that may be left out are optional.
+        return $instructions;
+    }
+
+    /** The tools of a spoken conversation, without strict schemas: the arguments that may be left out are optional. @return list<array{name: string, description: string, parameters: array}> */
+    private static function voiceTools(): array
+    {
+        return array_map(static function (array $tool): array {
             $parameters = $tool['parameters'];
             $parameters['required'] = array_values(array_filter($parameters['required'],
                 static fn (string $name): bool => !is_array($parameters['properties'][$name]['type'] ?? null)));
@@ -272,20 +340,8 @@ final class BookChat
                     $parameters['properties'][$name]['type'] = $property['type'][0];
                 }
             }
-            return ['type' => 'function', 'name' => $tool['name'], 'description' => $tool['description'], 'parameters' => $parameters];
+            return ['name' => $tool['name'], 'description' => $tool['description'], 'parameters' => $parameters];
         }, self::tools());
-        $input = ['turn_detection' => ['type' => 'semantic_vad']];
-        if ($transcribe !== null) {
-            $input['transcription'] = ['model' => $transcribe];
-        }
-        return [
-            'type' => 'realtime',
-            'model' => $model,
-            'instructions' => $instructions,
-            'audio' => ['input' => $input, 'output' => ['voice' => $voice]],
-            'tools' => $tools,
-            'tool_choice' => 'auto',
-        ];
     }
 
     /** The book, as the model is told about it. */

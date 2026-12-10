@@ -944,7 +944,8 @@ export function ReaderView({ id, account: who }) {
   const lineBar = prefs.lineBar && paginated;
   const lineShown = ready && (prefs.lineChapter || lineText !== '' || lineBar);
   const lineFraction = (scope === 'chapter' ? ofChapter : overall) / 100;
-  const canAsk = ready && Boolean(ai?.hasOpenAiKey) && Boolean(tools);
+  // The conversation in the reader is OpenAI's or Gemini's.
+  const canAsk = ready && Boolean(ai?.hasOpenAiKey || ai?.hasGeminiKey) && Boolean(tools);
   const chatShown = canAsk && chatOpen && chrome;
   latest.current.bookLanguage = book?.language || '';
   const askWord = canAsk && word ? () => askAbout(word) : null;
@@ -1043,7 +1044,8 @@ export function ReaderView({ id, account: who }) {
 
       ${canAsk && chatKept && html`
         <${ReaderChat} id=${id} tools=${tools} where=${where} attachment=${asked} onAttachment=${setAsked} onGo=${showPassage}
-          onClose=${() => setChatOpen(false)} focus=${beside ? focusChat : 0} beside=${beside} open=${chatShown} active=${chatOpen} voice=${ai?.inUse?.voice} />`}
+          onClose=${() => setChatOpen(false)} focus=${beside ? focusChat : 0} beside=${beside} open=${chatShown} active=${chatOpen} voice=${ai?.inUse?.voice}
+          voiceProvider=${ai?.inUse?.voiceProvider} />`}
 
       ${dialog === 'toc' && html`
         <${Dialog} title=${t('reader.contents')} onClose=${() => setDialog(null)} className="reader-dialog">

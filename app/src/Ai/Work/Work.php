@@ -25,7 +25,9 @@ abstract class Work
 {
     /** Failures every request would meet: they stop all the work (the page's FINAL_FAILURES). */
     public const FINAL = ['ai_not_configured', 'ai_openai_needed', 'ai_key_rejected', 'ai_quota',
-        'ai_anthropic_key_rejected', 'ai_anthropic_quota', 'ai_needs_curl', 'not_signed_in'];
+        'ai_anthropic_key_rejected', 'ai_anthropic_quota', 'ai_gemini_key_rejected', 'ai_gemini_quota', 'ai_needs_curl', 'not_signed_in'];
+    /** Google's search suggestions an entry shows, at most (its terms: up to five with an answer). */
+    private const MAX_SEARCH = 5;
     /** Processes that work on one conversation at the same time at most. */
     public const RUNNERS = 2;
     /** What an item that was not done says: stopped, or what it needed failed. */
@@ -426,6 +428,26 @@ abstract class Work
     }
 
     /** A conversation's log as the routes take it: the newest entries, ending with the message. */
+    /**
+     * Google's search suggestions of an answer Gemini found on Google
+     * (AiController::search), to show with what it says, as its terms ask:
+     * ['search' => [...]] to add to the entry, or nothing.
+     *
+     * @return array{search?: list<string>}
+     */
+    protected static function search(?array ...$results): array
+    {
+        $search = [];
+        foreach ($results as $result) {
+            foreach (is_array($result['search'] ?? null) ? $result['search'] : [] as $html) {
+                if (is_string($html) && $html !== '' && !in_array($html, $search, true)) {
+                    $search[] = $html;
+                }
+            }
+        }
+        return $search === [] ? [] : ['search' => array_slice($search, 0, self::MAX_SEARCH)];
+    }
+
     protected static function lastEntries(array $log, int $max = 80): array
     {
         return count($log) > $max ? array_values(array_slice($log, -$max)) : $log;

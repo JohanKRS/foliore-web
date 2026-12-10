@@ -19,6 +19,8 @@ use Foliore\Ai\CoverDesign;
 use Foliore\Ai\CoverDownload;
 use Foliore\Ai\CoverPresets;
 use Foliore\Ai\CoverPrompts;
+use Foliore\Ai\Gemini;
+use Foliore\Ai\GeminiModels;
 use Foliore\Ai\ImageSizes;
 use Foliore\Ai\LibraryCatalog;
 use Foliore\Ai\MetadataStandard;
@@ -75,6 +77,8 @@ final class AiController
     private const PASTED = 'pasted';
     /** The key's models are listed again after a day, for a new model to become the newest. */
     private const MODEL_LIST_AGE = 24 * 3600 * 1000;
+    /** The last AI made for a request, whose Google search suggestions go with the answer. */
+    private ?AiService $lastService = null;
 
     public function __construct(private readonly App $app)
     {
@@ -86,7 +90,7 @@ final class AiController
         return Response::json(['ai' => $this->settings()->status()]);
     }
 
-    /** An API key of OpenAI (the default) or of Anthropic ("provider": "anthropic"). */
+    /** An API key of OpenAI (the default), of Anthropic ("provider": "anthropic") or of Google ("provider": "gemini"). */
     public function saveKey(Request $request): Response
     {
         $session = Guard::session($this->app, $request);
@@ -105,12 +109,12 @@ final class AiController
         return $this->saved();
     }
 
-    /** The provider a key route is about: "openai" when none is given, as before Anthropic's key could be added. */
+    /** The provider a key route is about: "openai" when none is given, as before the other keys could be added. */
     private static function provider(array $data): string
     {
         $provider = Guard::string($data, 'provider', 16);
         if ($provider !== '' && !in_array($provider, AiSettings::PROVIDERS, true)) {
-            throw new HttpError(400, 'invalid_field', 'provider must be openai or anthropic.', ['field' => 'provider']);
+            throw new HttpError(400, 'invalid_field', 'provider must be openai, anthropic or gemini.', ['field' => 'provider']);
         }
         return $provider === '' ? 'openai' : $provider;
     }
@@ -128,8 +132,9 @@ final class AiController
     /**
      * The models the API keys list, for Settings to choose from, and the
      * newest of each kind, which "Newest" means today: OpenAI's text, image
-     * and voice models, and Claude's. A key whose list can't be had is in
-     * "failed", while the other's list still comes.
+     * and voice models, Claude's, and Gemini's text and image models. A key
+     * whose list can't be had is in "failed", while the others' lists still
+     * come.
      */
     public function models(Request $request): Response
     {
@@ -138,12 +143,14 @@ final class AiController
         $settings = $this->settings();
         $openAi = $settings->apiKey($key, 'openai');
         $anthropic = $settings->apiKey($key, 'anthropic');
-        if ($openAi === null && $anthropic === null) {
+        $google = $settings->apiKey($key, 'gemini');
+        if ($openAi === null && $anthropic === null && $google === null) {
             throw new HttpError(409, 'ai_not_configured');
         }
         $this->requireCurl();
         $choices = ['text' => [], 'image' => [], 'voice' => [], 'transcribe' => []];
         $claude = [];
+        $gemini = ['text' => [], 'image' => [], 'voice' => []];
         $failed = [];
         $failure = null;
         if ($openAi !== null) {
@@ -164,15 +171,26 @@ final class AiController
                 $claude = $settings->claudeModelList(PHP_INT_MAX, 0) ?? [];
             }
         }
-        if ($failure !== null && count($failed) === ($openAi !== null ? 1 : 0) + ($anthropic !== null ? 1 : 0)) {
+        if ($google !== null) {
+            try {
+                $gemini = $this->geminiModels($google, true);
+            } catch (AiFailure $error) {
+                error_log('[Foliore] Gemini models could not be listed: ' . $error->reason);
+                [$failed[], $failure] = ['gemini', $error];
+                $gemini = $settings->geminiModelList(PHP_INT_MAX, 0) ?? $gemini;
+            }
+        }
+        if ($failure !== null && count($failed) === ($openAi !== null ? 1 : 0) + ($anthropic !== null ? 1 : 0) + ($google !== null ? 1 : 0)) {
             // No list came at all: the page says why, as before.
             $this->call(static fn () => throw $failure);
         }
         return Response::json(['models' => $choices + [
             'claude' => $claude,
+            'gemini' => $gemini,
             'failed' => $failed,
             'newest' => ['text' => AiModels::newest($choices['text']), 'image' => AiModels::newest($choices['image']), 'voice' => $choices['voice'][0]['id'] ?? null,
-                'claude' => ClaudeModels::newest($claude)],
+                'claude' => ClaudeModels::newest($claude), 'gemini' => GeminiModels::newest($gemini['text']), 'geminiImage' => GeminiModels::newestImage($gemini['image']),
+                'geminiVoice' => GeminiModels::newestVoice($gemini['voice'] ?? [])],
         ], 'ai' => $settings->status()]);
     }
 
@@ -187,11 +205,14 @@ final class AiController
         $session = Guard::session($this->app, $request);
         $data = $request->json();
         $voice = $data['voice'] ?? null;
-        if (!is_string($voice) || !in_array($voice, AiSettings::VOICES, true)) {
+        if (!is_string($voice) || !in_array($voice, ($data['provider'] ?? null) === 'gemini' ? AiSettings::GEMINI_VOICES : AiSettings::VOICES, true)) {
             throw new HttpError(400, 'invalid_field', 'Unknown voice.', ['field' => 'voice']);
         }
-        $offer = self::offer($data);
         $language = VoiceSamples::language(is_string($data['language'] ?? null) ? $data['language'] : '');
+        if (($data['provider'] ?? null) === 'gemini') {
+            return Response::json($this->liveSample($voice, $language, Guard::libraryKey($this->app, $session)));
+        }
+        $offer = self::offer($data);
         $apiKey = $this->apiKey(Guard::libraryKey($this->app, $session));
         [$model] = $this->voiceModel($apiKey);
         $config = [
@@ -202,6 +223,45 @@ final class AiController
         ];
         $answer = $this->call(fn (): string => (new OpenAi($apiKey, $this->app->openAiPost))->realtimeCall($offer, $config));
         return Response::json(['sdp' => $answer]);
+    }
+
+    /**
+     * A Gemini voice's sample: a token for a short conversation in which the
+     * voice model says the sample's sentence when the page asks it to.
+     *
+     * @return array{provider: string, token: string, socket: string, model: string}
+     */
+    private function liveSample(string $voice, string $language, LibraryKey $key): array
+    {
+        [$apiKey, $model] = $this->liveModel($key);
+        $locale = VoiceSamples::liveLocale($language);
+        $setup = [
+            'model' => 'models/' . $model,
+            'generationConfig' => ['responseModalities' => ['AUDIO'], 'speechConfig' => ['voiceConfig' => ['prebuiltVoiceConfig' => ['voiceName' => $voice]]]
+                + ($locale === null ? [] : ['languageCode' => $locale])],
+            'systemInstruction' => ['parts' => [['text' => VoiceSamples::instructions($voice, $language)]]],
+        ];
+        $token = $this->call(fn (): string => (new Gemini($apiKey, $this->app->openAiPost))->liveToken($setup));
+        return ['provider' => 'gemini', 'token' => $token, 'socket' => Gemini::LIVE_SOCKET, 'model' => $model];
+    }
+
+    /**
+     * Google's key and the voice model of Gemini's voice conversation: the
+     * one chosen, or the newest the key lists.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function liveModel(LibraryKey $key): array
+    {
+        $settings = $this->settings();
+        $apiKey = $settings->apiKey($key, 'gemini');
+        if ($apiKey === null) {
+            throw new HttpError(409, 'ai_not_configured');
+        }
+        $this->requireCurl();
+        $chosen = $settings->models()['geminiVoiceModel'];
+        $model = $chosen ?? GeminiModels::newestVoice($this->geminiModels($apiKey, false)['voice'] ?? []) ?? Gemini::FALLBACK_VOICE;
+        return [$apiKey, $model];
     }
 
     /** The browser's WebRTC offer, which goes to OpenAI as it is. */
@@ -245,7 +305,7 @@ final class AiController
     public function metadata(Request $request): Response
     {
         $session = Guard::session($this->app, $request);
-        return Response::json($this->metadataAnswer($request->json(), $session));
+        return Response::json($this->answer('ai/metadata', $request->json(), $session));
     }
 
     /** What metadata answers, also for a conversation's work on the server. */
@@ -280,7 +340,7 @@ final class AiController
     public function metadataChat(Request $request): Response
     {
         $session = Guard::session($this->app, $request);
-        return Response::json($this->metadataChatAnswer($request->json(), $session));
+        return Response::json($this->answer('ai/metadata-chat', $request->json(), $session));
     }
 
     /** What metadataChat answers, also for a conversation's work on the server. */
@@ -400,11 +460,14 @@ final class AiController
     }
 
     /**
-     * A voice conversation about the book in the reader: the browser's offer
-     * goes to OpenAI with the session (the voice model, language and voice
-     * of Settings, the book, where the reader is), sent with the key, which
-     * stays here; the answer goes back, and the sound and the events then go
-     * between the browser and OpenAI. The tools run in the page, as in the
+     * A voice conversation about the book in the reader, with OpenAI or
+     * Gemini as Settings chose. OpenAI: the browser's offer goes to OpenAI
+     * with the session (the voice model, language and voice of Settings, the
+     * book, where the reader is), sent with the key, which stays here; the
+     * answer goes back, and the sound and the events then go between the
+     * browser and OpenAI. Gemini: the same session goes in a token for one
+     * conversation, made with the key, which stays here; the browser opens
+     * the Live API's socket with it. The tools run in the page, as in the
      * written conversation.
      */
     public function voiceCall(Request $request): Response
@@ -412,7 +475,6 @@ final class AiController
         $session = Guard::session($this->app, $request);
         $data = $request->json();
         $bookId = $this->requireBook($data['id'] ?? null);
-        $offer = self::offer($data);
         $sections = $data['sections'] ?? null;
         if (!is_int($sections) || $sections < 1 || $sections > 10000) {
             throw new HttpError(400, 'invalid_field', 'sections must count the book\'s sections.', ['field' => 'sections']);
@@ -429,10 +491,7 @@ final class AiController
             }
         }
         $key = Guard::libraryKey($this->app, $session);
-        $apiKey = $this->apiKey($key);
         $chosen = $this->settings()->models();
-        [$model, $list] = $this->voiceModel($apiKey);
-        $transcribe = ($list ?? $this->modelList($apiKey, false))['transcribe'][0]['id'] ?? OpenAi::FALLBACK_TRANSCRIBE;
         $metadata = (new Books($this->app->pdo()))->get($bookId)['metadata'];
         $book = ['title' => $metadata['title'], 'authors' => $metadata['authors'], 'language' => $metadata['language'], 'series' => $metadata['seriesName']];
         // The language chosen for the voice, the book's, or the page's.
@@ -441,8 +500,22 @@ final class AiController
             'book' => $metadata['language'] ?? $this->uiLanguage($data),
             default => $chosen['voiceLanguage'],
         };
+        $quote = $quote === null ? null : trim((string) preg_replace('/\s+/u', ' ', $quote));
+        if ($this->settings()->voiceProvider() === 'gemini') {
+            // Gemini's Live API: the page talks with it over a socket, with a token that holds the whole setup.
+            [$apiKey, $model] = $this->liveModel($key);
+            $language = VoiceSamples::language($tag);
+            $setup = BookChat::liveSetup($book, $sections, $model, $chosen['geminiVoice'], VoiceSamples::name($language), VoiceSamples::liveLocale($language),
+                $at, ($data['wholeBook'] ?? false) === true, $quote, $recent);
+            $token = $this->call(fn (): string => (new Gemini($apiKey, $this->app->openAiPost))->liveToken($setup));
+            return Response::json(['provider' => 'gemini', 'token' => $token, 'socket' => Gemini::LIVE_SOCKET, 'model' => $model, 'voice' => $chosen['geminiVoice']]);
+        }
+        $offer = self::offer($data);
+        $apiKey = $this->apiKey($key);
+        [$model, $list] = $this->voiceModel($apiKey);
+        $transcribe = ($list ?? $this->modelList($apiKey, false))['transcribe'][0]['id'] ?? OpenAi::FALLBACK_TRANSCRIBE;
         $config = BookChat::voiceSession($book, $sections, $model, $chosen['voice'], VoiceSamples::name(VoiceSamples::language($tag)), $transcribe,
-            $at, ($data['wholeBook'] ?? false) === true, $quote === null ? null : trim((string) preg_replace('/\s+/u', ' ', $quote)), $recent);
+            $at, ($data['wholeBook'] ?? false) === true, $quote, $recent);
         $answer = $this->call(fn (): string => (new OpenAi($apiKey, $this->app->openAiPost))->realtimeCall($offer, $config));
         return Response::json(['sdp' => $answer, 'model' => $model, 'voice' => $chosen['voice']]);
     }
@@ -457,7 +530,7 @@ final class AiController
     public function metadataBatch(Request $request): Response
     {
         $session = Guard::session($this->app, $request);
-        return Response::json($this->metadataBatchAnswer($request->json(), $session));
+        return Response::json($this->answer('ai/metadata-batch', $request->json(), $session));
     }
 
     /** What metadataBatch answers, also for a conversation's work on the server. */
@@ -564,7 +637,7 @@ final class AiController
     public function metadataBatchChat(Request $request): Response
     {
         $session = Guard::session($this->app, $request);
-        return Response::json($this->metadataBatchChatAnswer($request->json(), $session));
+        return Response::json($this->answer('ai/metadata-batch-chat', $request->json(), $session));
     }
 
     /** What metadataBatchChat answers, also for a conversation's work on the server. */
@@ -799,7 +872,7 @@ final class AiController
     public function coverBrief(Request $request): Response
     {
         $session = Guard::session($this->app, $request);
-        return Response::json($this->coverBriefAnswer($request->json(), $session));
+        return Response::json($this->answer('ai/cover-brief', $request->json(), $session));
     }
 
     /** What coverBrief answers, also for a conversation's work on the server. */
@@ -831,7 +904,7 @@ final class AiController
     public function coverChat(Request $request): Response
     {
         $session = Guard::session($this->app, $request);
-        return Response::json($this->coverChatAnswer($request->json(), $session));
+        return Response::json($this->answer('ai/cover-chat', $request->json(), $session));
     }
 
     /** What coverChat answers, also for a conversation's work on the server. */
@@ -1028,7 +1101,8 @@ final class AiController
      */
     public function answer(string $route, array $data, array $session): array
     {
-        return match ($route) {
+        $this->lastService = null;
+        $answer = match ($route) {
             'ai/metadata' => $this->metadataAnswer($data, $session),
             'ai/metadata-chat' => $this->metadataChatAnswer($data, $session),
             'ai/metadata-batch' => $this->metadataBatchAnswer($data, $session),
@@ -1042,6 +1116,20 @@ final class AiController
             'ai/generate-cover' => $this->generateCoverAnswer($data, $session),
             default => throw new \LogicException('No such AI route: ' . $route),
         };
+        return $this->lastService === null ? $answer : $answer + self::search($this->lastService);
+    }
+
+    /**
+     * Google's search suggestions of what Gemini found on Google for an
+     * answer ("search"), which its terms ask to show with it; none for
+     * another provider.
+     *
+     * @return array{search?: list<string>}
+     */
+    private static function search(AiService $service): array
+    {
+        $suggestions = $service->suggestions();
+        return $suggestions === [] ? [] : ['search' => $suggestions];
     }
 
     /** The images the person pasted in their messages go with them, the newest MAX_CHAT_PASTED only. */
@@ -1084,7 +1172,7 @@ final class AiController
     public function seriesCoverChat(Request $request): Response
     {
         $session = Guard::session($this->app, $request);
-        return Response::json($this->seriesCoverChatAnswer($request->json(), $session));
+        return Response::json($this->answer('ai/series-cover-chat', $request->json(), $session));
     }
 
     /** What seriesCoverChat answers, also for a conversation's work on the server. */
@@ -1208,7 +1296,7 @@ final class AiController
     public function coverPlan(Request $request): Response
     {
         $session = Guard::session($this->app, $request);
-        return Response::json($this->coverPlanAnswer($request->json(), $session));
+        return Response::json($this->answer('ai/cover-plan', $request->json(), $session));
     }
 
     /** What coverPlan answers, also for a conversation's work on the server. */
@@ -1239,7 +1327,7 @@ final class AiController
     public function coverThemes(Request $request): Response
     {
         $session = Guard::session($this->app, $request);
-        return Response::json($this->coverThemesAnswer($request->json(), $session));
+        return Response::json($this->answer('ai/cover-themes', $request->json(), $session));
     }
 
     /** What coverThemes answers, also for a conversation's work on the server. */
@@ -1295,7 +1383,8 @@ final class AiController
         $this->requireBook($data['id'] ?? null);
         $draft = $this->draft($data);
         $service = $this->service(Guard::libraryKey($this->app, $session));
-        return Response::json(['found' => $this->call(static fn (): array => $service->findCovers($draft))]);
+        $found = $this->call(static fn (): array => $service->findCovers($draft));
+        return Response::json(['found' => $found] + self::search($service));
     }
 
     /** Downloads one found cover and keeps it when it looks like a cover. */
@@ -1323,7 +1412,7 @@ final class AiController
     public function generateCover(Request $request): Response
     {
         $session = Guard::session($this->app, $request);
-        return Response::json($this->generateCoverAnswer($request->json(), $session));
+        return Response::json($this->answer('ai/generate-cover', $request->json(), $session));
     }
 
     /** What generateCover answers, also for a conversation's work on the server. */
@@ -1770,30 +1859,46 @@ final class AiController
     /**
      * The AI with the models of one use (AiSettings::USES), as chosen in
      * Settings or the newest the keys list: its provider's text model and
-     * effort (Claude's when chosen for it), and OpenAI's image model, which
-     * draws the covers. Without an OpenAI key, only Claude's text works.
+     * effort (Claude's or Gemini's when chosen for it), and the image model
+     * of the provider that draws the covers (OpenAI's or Gemini's).
      */
     private function service(LibraryKey $key, string $use = 'covers'): AiService
     {
         $settings = $this->settings();
         $usage = $settings->forUse($use);
+        $chosen = $settings->models();
         $openAiKey = $settings->apiKey($key, 'openai');
         $anthropicKey = $usage['provider'] === 'anthropic' ? $settings->apiKey($key, 'anthropic') : null;
-        if ($openAiKey === null && $anthropicKey === null) {
-            // Only Anthropic's key, for what only OpenAI does (the conversation in the reader).
-            throw new HttpError(409, $settings->hasKey('anthropic') ? 'ai_openai_needed' : 'ai_not_configured');
+        $drawsWithGemini = $use === 'covers' && $settings->imageProvider() === 'gemini';
+        $googleKey = $usage['provider'] === 'gemini' || $drawsWithGemini ? $settings->apiKey($key, 'gemini') : null;
+        if ($openAiKey === null && $anthropicKey === null && $googleKey === null) {
+            throw new HttpError(409, $settings->hasKey('anthropic') || $settings->hasKey('gemini') ? 'ai_openai_needed' : 'ai_not_configured');
         }
         $this->requireCurl();
-        $claude = null;
+        $writer = null;
         if ($anthropicKey !== null) {
             $list = $usage['model'] === null ? $this->claudeModels($anthropicKey, false) : ($settings->claudeModelList(PHP_INT_MAX, 0) ?? []);
             $model = $usage['model'] ?? ClaudeModels::newest($list) ?? Claude::FALLBACK_MODEL;
             $listed = array_values(array_filter($list, static fn (array $choice): bool => $choice['id'] === $model))[0] ?? null;
-            $claude = new Claude($anthropicKey, $this->app->openAiPost, $model, ($listed['reasoning'] ?? true) ? $usage['effort'] : null, $listed['adaptive'] ?? true);
+            $writer = new Claude($anthropicKey, $this->app->openAiPost, $model, ($listed['reasoning'] ?? true) ? $usage['effort'] : null, $listed['adaptive'] ?? true);
+        }
+        $gemini = null;
+        if ($googleKey !== null) {
+            $writes = $usage['provider'] === 'gemini';
+            $list = ($writes && $usage['model'] === null) || ($drawsWithGemini && $chosen['geminiImageModel'] === null)
+                ? $this->geminiModels($googleKey, false) : ($settings->geminiModelList(PHP_INT_MAX, 0) ?? ['text' => [], 'image' => []]);
+            $model = ($writes ? $usage['model'] : null) ?? GeminiModels::newest($list['text']) ?? Gemini::FALLBACK_MODEL;
+            $listed = array_values(array_filter($list['text'], static fn (array $choice): bool => $choice['id'] === $model))[0] ?? null;
+            // The newest may be only on paid plans: when it was not chosen, the next ones write when the key's plan can't use it.
+            $stepDown = $writes && $usage['model'] === null ? GeminiModels::stepDown($list['text'], $model) : [];
+            $gemini = new Gemini($googleKey, $this->app->openAiPost, $model, ($listed['reasoning'] ?? true) ? $usage['effort'] : null,
+                $chosen['geminiImageModel'] ?? GeminiModels::newestImage($list['image']) ?? Gemini::FALLBACK_IMAGE, $chosen['imageQuality'], $stepDown);
+            if ($writes) {
+                $writer = $gemini;
+            }
         }
         $openAi = null;
         if ($openAiKey !== null) {
-            $chosen = $settings->models();
             $text = $usage['provider'] === 'openai' ? $usage['model'] : AiModels::FALLBACK_TEXT;
             $image = $chosen['imageModel'];
             if ($text === null || $image === null) {
@@ -1803,15 +1908,15 @@ final class AiController
             }
             $openAi = new OpenAi($openAiKey, $this->app->openAiPost, $text, $usage['effort'], $image, $chosen['imageQuality']);
         }
-        return new AiService($openAi, $claude);
+        return $this->lastService = new AiService($openAi, $writer, $drawsWithGemini ? $gemini : $openAi);
     }
 
-    /** The OpenAI key, for what only OpenAI does: the conversation in the reader, the voice. */
+    /** The OpenAI key, for what only OpenAI does: the voice's samples. */
     private function apiKey(LibraryKey $key): string
     {
         $apiKey = $this->settings()->apiKey($key);
         if ($apiKey === null) {
-            throw new HttpError(409, $this->settings()->hasKey('anthropic') ? 'ai_openai_needed' : 'ai_not_configured');
+            throw new HttpError(409, $this->settings()->hasKey('anthropic') || $this->settings()->hasKey('gemini') ? 'ai_openai_needed' : 'ai_not_configured');
         }
         $this->requireCurl();
         return $apiKey;
@@ -1850,6 +1955,36 @@ final class AiController
         }
         if ($choices !== []) {
             $settings->saveClaudeModelList($choices, $now);
+        }
+        return $choices;
+    }
+
+    /**
+     * The Google key's models: listed again when $fresh or older than a
+     * day. When the list can't be had, the last one, or empty lists, and
+     * Gemini falls back to the models Foliore knows.
+     *
+     * @return array{text: list<array{id: string, reasoning: bool}>, image: list<array{id: string}>, voice: list<array{id: string}>}
+     * @throws AiFailure when $fresh
+     */
+    private function geminiModels(string $apiKey, bool $fresh): array
+    {
+        $settings = $this->settings();
+        $now = $this->app->nowMillis();
+        if (!$fresh && ($cached = $settings->geminiModelList(self::MODEL_LIST_AGE, $now)) !== null) {
+            return $cached;
+        }
+        try {
+            $choices = GeminiModels::choices((new Gemini($apiKey, $this->app->openAiPost))->models());
+        } catch (AiFailure $failure) {
+            if ($fresh) {
+                throw $failure;
+            }
+            error_log('[Foliore] Gemini models could not be listed: ' . $failure->reason);
+            return $settings->geminiModelList(PHP_INT_MAX, $now) ?? ['text' => [], 'image' => [], 'voice' => []];
+        }
+        if ($choices['text'] !== [] || $choices['image'] !== []) {
+            $settings->saveGeminiModelList($choices, $now);
         }
         return $choices;
     }
@@ -1937,6 +2072,8 @@ final class AiController
                 'quota' => [402, 'ai_quota'],
                 'anthropic_key_rejected' => [400, 'ai_anthropic_key_rejected'],
                 'anthropic_quota' => [402, 'ai_anthropic_quota'],
+                'gemini_key_rejected' => [400, 'ai_gemini_key_rejected'],
+                'gemini_quota' => [402, 'ai_gemini_quota'],
                 'openai_needed' => [409, 'ai_openai_needed'],
                 default => [502, 'ai_request_failed'],
             };

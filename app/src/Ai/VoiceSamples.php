@@ -61,6 +61,20 @@ final class VoiceSamples
         return isset(self::SENTENCES[$base]) ? $base : 'en-US';
     }
 
+    /**
+     * The locale Gemini's Live API speaks a language with (its accent), for
+     * a language as language() gives it; null for one it has no locale for,
+     * which it speaks from the instructions.
+     */
+    public static function liveLocale(string $language): ?string
+    {
+        return [
+            'pt-BR' => 'pt-BR', 'en-US' => 'en-US', 'en-GB' => 'en-GB', 'es' => 'es-ES', 'fr' => 'fr-FR', 'de' => 'de-DE', 'it' => 'it-IT',
+            'nl' => 'nl-NL', 'pl' => 'pl-PL', 'tr' => 'tr-TR', 'ru' => 'ru-RU', 'ar' => 'ar-XA', 'hi' => 'hi-IN', 'id' => 'id-ID', 'vi' => 'vi-VN',
+            'th' => 'th-TH', 'ja' => 'ja-JP', 'ko' => 'ko-KR', 'zh-CN' => 'cmn-CN',
+        ][$language] ?? null;
+    }
+
     /** The language's name in English, for the model, for a language as language() gives it. */
     public static function name(string $language): string
     {

@@ -759,10 +759,11 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
     if (entry.kind === 'user') return { who: 'me', key: entry.key, at: entry.at, content: entry.text };
     if (entry.kind === 'previews') {
       rounds += 1;
-      return { who: 'ai', key: entry.key, at: entry.at, content: html`<p>${t(rounds > 1 ? 'aiBatch.chatAgain' : 'edit.chatFilled', { count: entry.books.length })}</p>` };
+      return { who: 'ai', key: entry.key, at: entry.at, search: entry.search,
+        content: html`<p>${t(rounds > 1 ? 'aiBatch.chatAgain' : 'edit.chatFilled', { count: entry.books.length })}</p>` };
     }
     const changes = changesOf(entry);
-    return { who: 'ai', key: entry.key, at: entry.at, content: [
+    return { who: 'ai', key: entry.key, at: entry.at, search: entry.search, content: [
       entry.text && html`<p>${entry.text}</p>`,
       changes.length > 0 && !one && html`
         <ul class="chat-books">

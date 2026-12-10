@@ -104,7 +104,7 @@ final class LibraryWork extends Work
         $answer = $result['answer'] ?? [];
         $lookup = array_values(array_filter(is_array($answer['lookup'] ?? null) ? $answer['lookup'] : [], 'is_string'));
         if ($lookup !== [] && trim((string) ($answer['reply'] ?? '')) === '') {
-            $state['log'][] = ['kind' => 'look', 'key' => 'm' . ++$state['counters']['message'], 'bookIds' => $lookup];
+            $state['log'][] = ['kind' => 'look', 'key' => 'm' . ++$state['counters']['message'], 'bookIds' => $lookup] + self::search($result);
             $this->add($state, ['type' => 'chat', 'message' => $item['message']]);
             return $state;
         }
@@ -117,7 +117,7 @@ final class LibraryWork extends Work
             'applied' => null,
             'undone' => false,
             'previous' => [],
-        ];
+        ] + self::search($result);
         return $state;
     }
 

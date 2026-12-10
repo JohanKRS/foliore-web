@@ -6,7 +6,7 @@
 
 import { html, useEffect, useLayoutEffect, useRef, useState } from '../lib.js';
 import { t } from '../i18n.js';
-import { AiError } from './ai.js';
+import { AiError, GoogleSuggestions } from './ai.js';
 import { AddImageButton, PastedImages, pasteHandlers } from './pasted.js';
 
 // Wide enough for the options and the covers beside a column of the conversation.
@@ -51,8 +51,12 @@ export function NewChatButton({ onClick, disabled }) {
 }
 
 /** One message of the AI's, at the left like in a messenger; the person's own are at the right. */
-export function AiMessage({ children }) {
-  return html`<div class="chat-message ai"><div class="chat-text">${children}</div></div>`;
+export function AiMessage({ children, search = null }) {
+  return html`
+    <div class="chat-message ai">
+      <div class="chat-text">${children}</div>
+      ${search && html`<${GoogleSuggestions} search=${search} />`}
+    </div>`;
 }
 
 /**
@@ -137,7 +141,7 @@ export function AiChat({ empty, messages, sending, canSend, placeholder, error, 
         ${count === 0 && empty && (typeof empty === 'string' ? html`<p class="ai-chat-empty">${empty}</p>` : empty)}
         ${messages.map((message) => (message.who === 'me'
           ? html`<div key=${message.key} class="chat-message me">${message.content}</div>`
-          : html`<${AiMessage} key=${message.key}>${message.content}<//>`))}
+          : html`<${AiMessage} key=${message.key} search=${message.search}>${message.content}<//>`))}
         ${sending && (working || html`
           <${AiMessage}><p class="chat-working"><span class="chat-dots" aria-hidden="true"><span></span><span></span><span></span></span>${t('ai.chatThinking')}</p><//>`)}
         ${error && html`<div class="chat-error"><${AiError} error=${error} /></div>`}

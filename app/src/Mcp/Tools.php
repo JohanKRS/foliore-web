@@ -44,7 +44,7 @@ final class Tools
     public const INSTRUCTIONS = 'Foliore is the person\'s private e-book library (EPUB), on their own server. These tools work on one account\'s library: '
         . 'find books (list_books), read a book\'s details and cover (get_book), change the details (update_book, update_books), mark them read, abandoned or unread (set_reading) '
         . 'and set covers (list_covers, use_cover, set_cover; add_covers adds pictures to a book\'s covers without using them). replace_file swaps a book\'s EPUB for a better edition, keeping its details, cover and reading. Write details the way Foliore does: metadata_standard gives the rules and the tags this library uses. '
-        . 'Foliore\'s own AI, with the AI key the person added in Foliore\'s Settings (covers are always drawn by OpenAI), can also do it: '
+        . 'Foliore\'s own AI, with the AI key the person added in Foliore\'s Settings (covers are drawn by OpenAI or Gemini), can also do it: '
         . 'fill_details researches a book and fills in every field to that standard, generate_covers has Foliore\'s cover designer draw new covers, '
         . 'and find_covers looks for the published covers on the web. Each takes from 30 seconds to a few minutes and uses the person\'s credits, '
         . 'so call them when asked or clearly useful. Nothing changes in a book until update_book, use_cover or set_cover (or fill_details with apply). '
@@ -1398,9 +1398,9 @@ final class Tools
         return match ($error->errorCode) {
             'book_not_found' => 'There is no book with this id in the library (list_books gives the ids).',
             'ai_not_configured' => 'This account has no AI key yet: the person adds one in Foliore, Settings › AI.',
-            'ai_openai_needed' => 'Covers are drawn by OpenAI, and this account has no OpenAI key: the person adds one in Foliore, Settings › AI.',
-            'ai_key_rejected', 'ai_anthropic_key_rejected' => 'The AI provider refused the account\'s key' . $detail . '. The person can check it in Foliore, Settings › AI.',
-            'ai_quota', 'ai_anthropic_quota' => 'The account\'s AI key has no credits left' . $detail . '.',
+            'ai_openai_needed' => 'Covers are drawn by OpenAI or Gemini, and this account has neither key: the person adds one in Foliore, Settings › AI.',
+            'ai_key_rejected', 'ai_anthropic_key_rejected', 'ai_gemini_key_rejected' => 'The AI provider refused the account\'s key' . $detail . '. The person can check it in Foliore, Settings › AI.',
+            'ai_quota', 'ai_anthropic_quota', 'ai_gemini_quota' => 'The account\'s AI key has no credits left' . $detail . '.',
             'ai_rate_limited' => 'The AI provider asks to slow down. Try again in a minute.',
             'ai_request_failed' => 'The AI request failed: ' . $error->getMessage(),
             'ai_busy' => 'Foliore\'s AI is still working on this book\'s covers. Try again when it ends.',

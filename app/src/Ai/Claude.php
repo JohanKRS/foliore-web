@@ -13,8 +13,8 @@ use Foliore\Background\Heartbeat;
  * its requests in the shape of OpenAI's Responses API (instructions, input,
  * a JSON schema, web search, an effort); this sends one as a Messages
  * request and gives the answer back as the part AiService reads
- * (output_text), so both providers work from the same prompts. The covers
- * themselves are always drawn by OpenAI.
+ * (output_text), so the providers work from the same prompts. Claude does
+ * not draw: the covers are drawn by OpenAI or Gemini.
  */
 final class Claude
 {

@@ -17,7 +17,7 @@ import {
 import {
   AppliedBadge, AskButton, ChatPresetCard, CoverAsk, CoverChoices, NO_STYLE, PaletteSwatches, RedoButton, ReviewLine,
   SavePresetFromCover, SentPrompt, candidateUrl, countChoice, myMessage, ratioChoice, refreshCoverPresets, reviewLabel, shapeOf, styleOf,
-  useAnySize, useCoverChoices, useOneAtATime, useSeriesReferences,
+  useImageRatios, useCoverChoices, useOneAtATime, useSeriesReferences,
 } from './ai-covers.js';
 import { Lightbox, ZoomButton } from './lightbox.js';
 import { asError, useConversation } from '../conversations.js';
@@ -351,10 +351,11 @@ export function AiBatchFillDialog({ books, conversationId = null, title = null, 
     if (entry.kind === 'user') return { who: 'me', key: entry.key, content: entry.text };
     if (entry.kind === 'previews') {
       rounds += 1;
-      return { who: 'ai', key: entry.key, content: html`<p>${t(rounds > 1 ? 'aiBatch.chatAgain' : 'aiBatch.chatFilled', { count: entry.books.length })}</p>` };
+      return { who: 'ai', key: entry.key, search: entry.search,
+        content: html`<p>${t(rounds > 1 ? 'aiBatch.chatAgain' : 'aiBatch.chatFilled', { count: entry.books.length })}</p>` };
     }
     const changes = changesOf(entry);
-    return { who: 'ai', key: entry.key, content: [
+    return { who: 'ai', key: entry.key, search: entry.search, content: [
       entry.text && html`<p>${entry.text}</p>`,
       changes.length > 0 && html`<p>${t('aiBatch.chatChangedBooks', { count: changes.length })}</p>`,
       changes.length > 0 && html`
@@ -649,7 +650,7 @@ function PlannedSet({ entry, books, working, onDraw, onReplan, onDiscard }) {
  */
 export function AiSeriesCoversDialog({ books, conversationId = null, title = null, switcher = null, hidden = false, embed = null, onDone, onClose }) {
   const [choices, change] = useCoverChoices();
-  const anySize = useAnySize();
+  const ratios = useImageRatios();
   const pasted = usePasted();
   const chatPasted = usePasted();
   const sorted = useMemo(() => inSets(books), []);
@@ -919,7 +920,7 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
       messages.push({ who: 'me', key: entry.key, at: entry.at, content: myMessage(entry) });
     } else if (entry.kind === 'assistant') {
       messages.push({
-        who: 'ai', key: entry.key, at: entry.at,
+        who: 'ai', key: entry.key, at: entry.at, search: entry.search,
         content: [
           entry.text && html`<p>${entry.text}</p>`,
           entry.preset && html`<${ChatPresetCard} preset=${entry.preset} onApply=${applyPreset} />`,
@@ -936,7 +937,7 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
         const last = messages[messages.length - 1];
         last.content = [...last.content, cards];
       } else {
-        messages.push({ who: 'ai', key: entry.key, at: entry.at,
+        messages.push({ who: 'ai', key: entry.key, at: entry.at, search: entry.first && !redrawn ? view?.search : null,
           content: [html`<p>${t(better ? 'aiBatch.chatImprovedSets' : entry.first ? (redrawn ? 'aiBatch.chatRedrewSets' : 'aiBatch.chatDrewSets')
             : redrawn ? 'aiBatch.chatRedrewMoreSets' : 'aiBatch.chatDrewMoreSets', { count: round.length })}</p>`, cards] });
       }
@@ -969,7 +970,7 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
   const body = html`
       <${CoverChoices} disabled=${held} items=${[
         countChoice('cover-sets', t('aiBatch.setsLabel'), choices.sets, (count) => change({ sets: count })),
-        ratioChoice('cover-ratio', choices, change, anySize),
+        ratioChoice('cover-ratio', choices, change, ratios),
         {
           name: 'cover-cohesion', label: t('aiBatch.cohesionLabel'), value: choices.cohesion, onChange: (cohesion) => change({ cohesion }),
           hint: t(choices.cohesion === 'uniform' ? 'aiBatch.cohesionUniformHint' : 'aiBatch.cohesionCollectionHint'),
