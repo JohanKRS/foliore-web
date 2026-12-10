@@ -4,6 +4,8 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-10
+
 ### Added
 
 - **Google Gemini, beside OpenAI and Anthropic.** With a Gemini API key (made at aistudio.google.com) in **Settings › AI**, Gemini can fill in the details, research and plan the covers, draw them with Nano Banana (in 2:3, 3:4 or 1:1), answer in the reader's conversation and talk there aloud through Google's Live API, with its own voices to hear before choosing. Each use has its **Provider**, and the covers have an **Image provider**. The models come from the key's own list, the newest by default; when the newest needs Google's paid plan and the key is on the free tier, the newest the key may use takes its place, unless that model was chosen. Answers that searched Google show Google's search suggestions under them, as Google's terms ask.
