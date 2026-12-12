@@ -17,11 +17,10 @@ import { Cover } from './library.js';
 import { LanguageList, MetaRow, coverForUpload, draftFrom, fieldOf, metadataFrom } from './edit.js';
 import { AiChat, NewChatButton, useChatBeside } from './ai-chat.js';
 import { AiDataNotice, AiError, AiWorking, SourceSwitch, StylePicks, applyPreview, useLibraryPicks } from './ai.js';
-import { AiCoverDialog, FindCoversDialog } from './ai-covers.js';
+import { AiCoverDialog, CoverActions, FindCoversDialog } from './ai-covers.js';
 import { CoverDropOverlay, CoverDropPanel, useDroppedCover, usePastedCover } from './cover-drop.js';
 import { shortDate } from './covers.js';
 import { Lightbox } from './lightbox.js';
-import { usePopover } from './popover.js';
 import { BatchLookupDialog, MetadataLookupDialog, applyLookup } from './lookup.js';
 import { AiSeriesCoversDialog, BookThumb, changedFields, fillOrder, inSets, setKey, sharesSet } from './ai-batch.js';
 import { asError, conversationPart, useConversation } from '../conversations.js';
@@ -432,23 +431,6 @@ function SharedChat({ hub, part, beside, draft, setDraft, head, onClose, onStop 
       canSend=${active.canSend} placeholder=${active.placeholder} error=${active.error} draft=${draft} onDraft=${setDraft}
       onSend=${active.onSend} onClose=${onClose} pasted=${part === 'covers' ? active.pasted : null} open=${true}
       busy=${Boolean(data?.busy || covers?.busy)} onStop=${onStop} />`;
-}
-
-/** Each title opens just that book's upload and history actions, even on a touch screen. */
-function CoverActions({ title, children }) {
-  const [open, setOpen] = useState(false);
-  const root = useRef(null);
-  const close = usePopover(open, setOpen, root, false);
-  return html`
-    <div class="current-cover-actions" ref=${root} onFocusOut=${(event) => {
-      if (open && event.relatedTarget && !root.current?.contains(event.relatedTarget)) close();
-    }}>
-      <button type="button" class="current-cover-name" aria-expanded=${open} title=${title}
-        aria-label=${`${title} · ${t('edit.coverUpload')} / ${t('book.coverHistory')}`} onClick=${() => setOpen(!open)}>
-        <span>${title}</span><span class=${`icon icon-expand-${open ? 'less' : 'more'}`} aria-hidden="true"></span>
-      </button>
-      ${open && html`<div class="cover-tile-actions" onClick=${close}>${children}</div>`}
-    </div>`;
 }
 
 /**

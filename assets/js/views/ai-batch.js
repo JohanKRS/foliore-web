@@ -1094,10 +1094,6 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
 
       <div class="actions covers-foot">
         <${AiDataNotice} compact kind="cover" />
-        <span class="cover-total" aria-live="polite">
-          ${toUse.length ? t('aiBatch.setNumber', { number: chosenSet.number })
-            : html`${t('covers.books', { count: ordered.length })} × ${choices.sets} = <strong>${total}</strong>`}
-        </span>
         ${drawnSets.length > 0 && !working && failed && html`
           <button type="button" class="button" onClick=${retryFailed}>${t('aiBatch.retryFailed')}</button>`}
         ${anyCover && html`

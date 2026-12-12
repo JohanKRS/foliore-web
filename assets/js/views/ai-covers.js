@@ -325,17 +325,22 @@ export function ChatPresetCard({ preset, onApply }) {
     </div>`;
 }
 
-/** Active styles stay removable both in the request and while browsing the catalogue. */
+/**
+ * Active styles stay removable both in the request and while browsing the catalogue.
+ * The chips slide sideways in one line; Clear stays beside them, never cut off or alone on a line.
+ */
 function ActiveStyles({ tags, disabled, onChange }) {
   if (!tags.length) return null;
   return html`
     <div class="cover-active-tags" role="group" aria-label=${t('ai.styleHeading')}>
-      ${tags.map((key) => html`
-        <button type="button" key=${key} class="cover-active-tag" disabled=${disabled}
-          aria-label=${t('ai.removeTag', { tag: t(`ai.tag.${key}`) })} data-tip=${t(`ai.tagHint.${key}`)} data-tip-title=${t(`ai.tag.${key}`)}
-          onClick=${() => onChange({ tags: tags.filter((tag) => tag !== key) })}>
-          <span>${t(`ai.tag.${key}`)}</span><span class="icon icon-close" aria-hidden="true"></span>
-        </button>`)}
+      <div class="cover-active-list">
+        ${tags.map((key) => html`
+          <button type="button" key=${key} class="cover-active-tag" disabled=${disabled}
+            aria-label=${t('ai.removeTag', { tag: t(`ai.tag.${key}`) })} data-tip=${t(`ai.tagHint.${key}`)} data-tip-title=${t(`ai.tag.${key}`)}
+            onClick=${() => onChange({ tags: tags.filter((tag) => tag !== key) })}>
+            <span>${t(`ai.tag.${key}`)}</span><span class="icon icon-close" aria-hidden="true"></span>
+          </button>`)}
+      </div>
       ${tags.length > 1 && html`
         <button type="button" class="link-button cover-active-clear" disabled=${disabled} onClick=${() => onChange({ tags: [] })}>
           ${t('ai.clearTags')}
@@ -452,17 +457,12 @@ function StylePicker({ choices, onChange, disabled, references, onClose }) {
           value=${query} onInput=${(event) => setQuery(event.currentTarget.value)} />
       </div>
       <div class="style-browser">
-        <div class="style-categories">
+        <div class="style-categories" role="group" aria-label=${t('ai.styleHeading')}>
           ${groups.map((group) => html`
             <button type="button" key=${group.key} aria-pressed=${!filter && section === group.key} onClick=${() => selectSection(group.key)}>
               ${group.label}${group.count > 0 && html`<strong>${group.count}</strong>`}
             </button>`)}
         </div>
-        <select class="style-category" aria-label=${t('ai.styleHeading')} value=${filter ? '' : section}
-          onChange=${(event) => selectSection(event.currentTarget.value)}>
-          ${filter && html`<option value="" disabled>${t('shortcuts.search')}</option>`}
-          ${groups.map((group) => html`<option key=${group.key} value=${group.key}>${group.label}${group.count ? ` (${group.count})` : ''}</option>`)}
-        </select>
         <div class="style-results" key=${`${section}:${filter}`}>
           ${!visible.length && html`<p class="hint" role="status">${t('reader.noResults')}</p>`}
           ${visible.map((group) => group.key === 'references'
@@ -512,12 +512,7 @@ export function CoverAsk({ id, choices, onChange, disabled, pasted, placeholder,
           <button type="button" aria-expanded=${expanded} onClick=${() => setEditing(!expanded)}>
             ${t('ai.artDirection')}<span class=${`icon icon-expand-${expanded ? 'less' : 'more'}`} aria-hidden="true"></span>
           </button>` : html`<label for=${`${id}-notes`}>${t('ai.artDirection')}</label>`}</h3>
-        ${expanded ? html`
-          <label class="check-row" data-tip=${t('ai.planOnlyHint')}>
-            <input type="checkbox" checked=${choices.planOnly} disabled=${disabled} aria-label=${t('ai.planOnly')}
-              onChange=${(event) => onChange({ planOnly: event.currentTarget.checked })} />
-            <span class="plan-long">${t('ai.planOnly')}</span><span class="plan-short">${t('ai.planOnlyShort')}</span>
-          </label>` : html`<span class="cover-style-summary" title=${summary}>${summary}</span>`}
+        ${!expanded && html`<span class="cover-style-summary" title=${summary}>${summary}</span>`}
       </div>
       ${expanded && html`
         <div class="cover-ask" ...${pasteHandlers(pasted, disabled)}>
@@ -534,6 +529,7 @@ export function CoverAsk({ id, choices, onChange, disabled, pasted, placeholder,
                 ${t('ai.referencesChosen', { count: covers })}<span class="icon icon-close" aria-hidden="true"></span>
               </button>`}
             <${ActiveStyles} tags=${choices.tags} disabled=${disabled} onChange=${onChange} />
+            <${PlanBeforeButton} checked=${Boolean(choices.planOnly)} disabled=${disabled} onChange=${(planOnly) => onChange({ planOnly })} />
             <${AddImageButton} pasted=${pasted} disabled=${disabled} />
           </div>
         </div>
@@ -563,6 +559,32 @@ export function PaletteSwatches({ text, compact = false }) {
     <span class=${`palette-swatches ${compact ? 'compact' : ''}`} aria-hidden="true">
       ${colors.map((hex) => html`<span key=${hex} class="palette-swatch" style=${{ backgroundColor: hex }} data-tip=${hex.toUpperCase()}></span>`)}
     </span>`;
+}
+
+/** Each title opens just that book's upload and history actions, even on a touch screen. */
+export function CoverActions({ title, children }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef(null);
+  const close = usePopover(open, setOpen, root, false);
+  return html`
+    <div class="current-cover-actions" ref=${root} onFocusOut=${(event) => {
+      if (open && event.relatedTarget && !root.current?.contains(event.relatedTarget)) close();
+    }}>
+      <button type="button" class="current-cover-name" aria-expanded=${open} title=${title}
+        aria-label=${`${title} · ${t('edit.coverUpload')} / ${t('book.coverHistory')}`} onClick=${() => setOpen(!open)}>
+        <span>${title}</span><span class=${`icon icon-expand-${open ? 'less' : 'more'}`} aria-hidden="true"></span>
+      </button>
+      ${open && html`<div class="cover-tile-actions" onClick=${close}>${children}</div>`}
+    </div>`;
+}
+
+/** The eye in the request: review the art director's ideas before any image is drawn. On, only its colour changes. */
+function PlanBeforeButton({ checked, disabled, onChange }) {
+  return html`
+    <button type="button" class=${`icon-button cover-ask-plan ${checked ? 'on' : ''}`} aria-pressed=${checked} aria-label=${t('ai.planOnly')}
+      data-tip=${t('ai.planOnlyHint')} data-tip-title=${t('ai.planOnly')} disabled=${disabled} onClick=${() => onChange(!checked)}>
+      <span class="icon icon-visibility" aria-hidden="true"></span>
+    </button>`;
 }
 
 // What drew each cover, once asked for: kept while the page is open, by the cover drawn.
@@ -1224,7 +1246,7 @@ function CoverPrompt({ option, conversationId }) {
     <div class="set-prompt cover-prompt">
       <button type="button" class="set-prompt-toggle" aria-expanded=${open} aria-controls=${id} onClick=${() => setOpen(!open)}>
         <span class="icon icon-short-text" aria-hidden="true"></span>
-        <span class="set-prompt-title">${t('ai.promptHeading')}</span>
+        <span class="set-prompt-title">${t('aiBatch.setPrompt')}</span>
         ${!open && html`<span class="set-prompt-summary">${summary}</span>`}
         ${!open && html`<${PaletteSwatches} text=${theme?.palette} compact />`}
         <span class=${`icon ${open ? 'icon-expand-less' : 'icon-expand-more'}`} aria-hidden="true"></span>
@@ -1630,8 +1652,10 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
   const current = (embed?.current || coverSrc) && html`
     <div class="cover-strip-current">
       <span class="cover-strip-frame">${embed?.current ? embed.current.cover : html`<img src=${coverSrc} alt=${t('ai.currentCover')} />`}</span>
-      ${alternatives && html`<strong class="cover-option-label">${t('ai.currentCover')}</strong>`}
-      ${embed?.current && html`<span class="cover-tile-actions">${embed.current.actions}</span>`}
+      ${alternatives && (embed?.current
+        ? html`<${CoverActions} title=${t('ai.currentCover')}>${embed.current.actions}<//>`
+        : html`<strong class="cover-option-label">${t('ai.currentCover')}</strong>`)}
+      ${!alternatives && embed?.current && html`<span class="cover-tile-actions">${embed.current.actions}</span>`}
     </div>`;
   const body = html`
       <div class="single-cover-box">

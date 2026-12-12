@@ -4,9 +4,14 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-12
+
 ### Changed
 
-- **Editing covers** starts with the current books. Open a cover to view it full size, or use the menu by its title to upload a file or see its history. Art direction brings the request, references and settings together, with a searchable style picker. For a batch, the editor shows how many covers each request will draw. Once sets arrive, the books and settings fold away so the new covers can be compared and selected.
+- **Editing covers** starts with the current books. Open a cover to view it full size, or use the menu by its title to upload a file or see its history; with one book, the current cover sits among the versions with the same menu. Art direction brings the request, references and settings together. Choose style opens a window to search the styles and combinations by category, each style described in full; the styles in use stay in one line under the request, with Clear beside them, and the eye in the request still has the ideas reviewed before drawing. For a batch, the Sets label says how many covers each request will draw. Once sets arrive, the books and settings fold away so the new covers can be compared and selected. The chosen cover's section is called Prompt, as in a set.
+- **Choices look the same everywhere.** Every group of options (Theme, Background, Effort, Quality, Accounts and more in Settings, and the cover editor's) is one joined block with the chosen option filled in brass, and every list (Language, the AI's models, Fetch metadata, the voice's language) has the app's own arrow and the height of a block beside it.
+- **Organize** uses the same blocks, with each choice's name in Cormorant; the eleven orders are a list, and Group in stacks is a button of its own that fills when on. Organize and the ✦'s list open a few pixels under the header's line, as the reading options do under the reader's.
+- **The reading options** follow suit: each section's choices in one joined block, no lines between the sections, the text's size (A 20 A) at the right of its name, across both columns on a computer, and the switches closer together. Foliore for Kindle 1.4.0 draws its Tт and Settings the same way.
 
 ## [1.4.0] - 2026-12-10
 

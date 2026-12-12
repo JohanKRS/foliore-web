@@ -878,23 +878,17 @@ const StackTile = memo(function StackTile({ entry, showTitle, showAuthor, showSe
     </li>`;
 });
 
-/**
- * One choice of the library's look. pairs: the values in pairs that keep to
- * one row (an order and its reverse), the rows filled with as many as fit.
- */
-function Choices({ name, legend, values, labelKey, value, onChange, pairs = false, className = '', children = null }) {
-  const chip = (option) => html`
-    <label key=${option} class=${option === value ? 'selected' : ''}>
-      <input type="radio" name=${name} checked=${option === value} onChange=${() => onChange(option)} />
-      <span>${labelKey(option)}</span>
-    </label>`;
-  const groups = [];
-  if (pairs) for (let at = 0; at < values.length; at += 2) groups.push(values.slice(at, at + 2));
+/** One choice of the library's look: its options in one joined block, as the app's other choices. */
+function Choices({ name, legend, values, labelKey, value, onChange, children = null }) {
   return html`
     <fieldset class="option-group">
       <legend>${legend}</legend>
-      <div class=${`option-chips ${className}`}>
-        ${pairs ? groups.map((group) => html`<span key=${group[0]} class="chip-pair">${group.map(chip)}</span>`) : values.map(chip)}
+      <div class="option-chips">
+        ${values.map((option) => html`
+          <label key=${option} class=${option === value ? 'selected' : ''}>
+            <input type="radio" name=${name} checked=${option === value} onChange=${() => onChange(option)} />
+            <span>${labelKey(option)}</span>
+          </label>`)}
       </div>
       ${children}
     </fieldset>`;
@@ -929,7 +923,7 @@ function OrganizeMenu({ options, onChange, wide }) {
   const set = (name) => (value) => onChange({ ...options, [name]: value });
 
   const choices = open && html`
-    <${Choices} name="reading" legend=${t('organize.reading')} values=${READING} value=${options.reading} className="reading-chips"
+    <${Choices} name="reading" legend=${t('organize.reading')} values=${READING} value=${options.reading}
       labelKey=${(value) => t(`readingFilter.${value}`)} onChange=${set('reading')} />
     <${Choices} name="series" legend=${t('organize.series')} values=${SERIES} value=${options.series}
       labelKey=${(value) => t(`seriesFilter.${value}`)} onChange=${set('series')}>
@@ -940,8 +934,12 @@ function OrganizeMenu({ options, onChange, wide }) {
         </label>
       </div>
     <//>
-    <${Choices} name="sort" legend=${t('organize.sort')} values=${SORTS} value=${options.sort} pairs
-      labelKey=${(value) => t(`sort.${value}`)} onChange=${set('sort')} />
+    <label class="option-group organize-sort">
+      <span class="legend">${t('organize.sort')}</span>
+      <select value=${options.sort} onChange=${(event) => set('sort')(event.currentTarget.value)}>
+        ${SORTS.map((value) => html`<option key=${value} value=${value}>${t(`sort.${value}`)}</option>`)}
+      </select>
+    </label>
     <${Choices} name="columns" legend=${t(PHONE ? 'organize.grid' : 'organize.coverSize')} values=${COLUMNS} value=${options.columns}
       labelKey=${columnsLabel} onChange=${set('columns')} />
     <fieldset class="option-group">
