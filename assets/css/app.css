@@ -6196,17 +6196,20 @@ a.tile.away .tile-text {
   margin-bottom: 14px;
 }
 
+/* Each choice's name in Cormorant, as the reading options' sections. */
 :is(.organize-pop, .organize-sheet) :is(legend, .legend) {
   display: block;
   margin-bottom: 6px;
-  color: var(--muted);
-  font-size: 13px;
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 1.2rem;
   font-weight: 600;
+  line-height: 1.15;
 }
 
-:is(.organize-pop, .organize-sheet) .check-row {
-  margin-top: 10px;
-  font-size: 14px;
+/* Grouping in stacks: a button of its own under the series' block, filled when on. */
+.option-toggle {
+  margin-top: 8px;
 }
 
 .organize-sort {

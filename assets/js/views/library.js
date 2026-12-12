@@ -927,10 +927,12 @@ function OrganizeMenu({ options, onChange, wide }) {
       labelKey=${(value) => t(`readingFilter.${value}`)} onChange=${set('reading')} />
     <${Choices} name="series" legend=${t('organize.series')} values=${SERIES} value=${options.series}
       labelKey=${(value) => t(`seriesFilter.${value}`)} onChange=${set('series')}>
-      <label class="check-row">
-        <input type="checkbox" checked=${options.stacks} onChange=${(event) => onChange({ ...options, stacks: event.currentTarget.checked })} />
-        <span>${t('organize.stacks')}</span>
-      </label>
+      <div class="option-chips option-toggle">
+        <label class=${options.stacks ? 'selected' : ''}>
+          <input type="checkbox" checked=${options.stacks} onChange=${(event) => onChange({ ...options, stacks: event.currentTarget.checked })} />
+          <span>${t('organize.stacks')}</span>
+        </label>
+      </div>
     <//>
     <label class="option-group organize-sort">
       <span class="legend">${t('organize.sort')}</span>
