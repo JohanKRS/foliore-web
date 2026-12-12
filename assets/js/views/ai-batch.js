@@ -24,6 +24,12 @@ import { asError, useConversation } from '../conversations.js';
 import { usePasted } from './pasted.js';
 
 
+// The visual unities of a set (CoverDesign::COHESIONS) and the ways numbered volumes show their number (CoverDesign::volumeStyles).
+const COHESIONS = ['collection', 'uniform', 'lettering', 'title', 'author', 'technique', 'palette', 'frame', 'free'];
+const VOLUME_STYLES = ['auto', 'arabic', 'roman', 'words', 'label', 'series', 'badge', 'large'];
+const cohesionKey = (value, suffix = '') => `aiBatch.cohesion${(COHESIONS.includes(value) ? value : 'collection').replace(/^./, (first) => first.toUpperCase())}${suffix}`;
+const cohesionLabel = (value) => t(cohesionKey(value));
+
 const fold = (text) => String(text || '').normalize('NFD').replace(/\p{M}+/gu, '').replace(/\s+/g, ' ').trim().toLowerCase();
 
 /** An author's name as compared: its words without case or order ("Lovelace, Ada" is "Ada Lovelace"). */
@@ -573,7 +579,7 @@ function SetPrompt({ entry, books, conversationId }) {
   const [shown, setShown] = useState(null);
   const style = entry.style || {};
   const tags = (style.tags || []).map((key) => t(`ai.tag.${key}`));
-  const unity = t(entry.cohesion === 'uniform' ? 'aiBatch.cohesionUniform' : 'aiBatch.cohesionCollection');
+  const unity = cohesionLabel(entry.cohesion);
   const asked = entry.changes?.change || '';
   const images = style.images ? style.images.length : 0;
   const planByBook = new Map((entry.plan?.covers || []).map((cover) => [cover.bookId, cover]));
@@ -640,7 +646,7 @@ function PlannedSet({ entry, books, working, onDraw, onReplan, onDiscard }) {
   const failed = Object.values(entry.tiles || {}).some((tile) => tile.state === 'failed');
   const style = entry.style || {};
   const tags = (style.tags || []).map((key) => t(`ai.tag.${key}`));
-  const unity = t(entry.cohesion === 'uniform' ? 'aiBatch.cohesionUniform' : 'aiBatch.cohesionCollection');
+  const unity = cohesionLabel(entry.cohesion);
   const status = plan ? t('aiBatch.plannedStatus') : failed ? t('aiBatch.failed') : t('aiBatch.planning', { count: 1 });
   return html`
     <section class="cover-set planned">
@@ -833,7 +839,7 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
   async function generate(asked = {}) {
     const planOnly = asked.current ? false : (asked.planOnly ?? choices.planOnly);
     await sendOnce(async () => send('generate', {
-      books: await details(), titles, sets: choices.sets, cohesion: choices.cohesion, volumeNumbers: choices.volumeNumbers,
+      books: await details(), titles, sets: choices.sets, cohesion: choices.cohesion, volumeNumbers: choices.volumeNumbers, volumeStyle: choices.volumeStyle,
       ...styleOf(choices, pasted), picked: references.chosen, ...asked, planOnly: planOnly || undefined,
     }));
   }
@@ -866,7 +872,7 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
     setSendError(null);
     try {
       await act('ask', {
-        text, images, titles, cohesion: choices.cohesion, volumeNumbers: choices.volumeNumbers, books: embed ? await details() : undefined,
+        text, images, titles, cohesion: choices.cohesion, volumeNumbers: choices.volumeNumbers, volumeStyle: choices.volumeStyle, books: embed ? await details() : undefined,
         style: styleOf(choices, pasted), picked: references.chosen,
       });
     } catch (failure) {
@@ -1027,19 +1033,18 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
           ratioChoice('cover-ratio', choices, change, ratios),
           {
             name: 'cover-cohesion', label: t('aiBatch.cohesionLabel'), value: choices.cohesion, onChange: (cohesion) => change({ cohesion }),
-            hint: t(choices.cohesion === 'uniform' ? 'aiBatch.cohesionUniformHint' : 'aiBatch.cohesionCollectionHint'),
-            options: [
-              { value: 'collection', label: t('aiBatch.cohesionCollection'), tip: t('aiBatch.cohesionCollectionHint') },
-              { value: 'uniform', label: t('aiBatch.cohesionUniform'), tip: t('aiBatch.cohesionUniformHint') },
-            ],
+            hint: t(cohesionKey(choices.cohesion, 'Hint')),
+            options: COHESIONS.map((value) => ({ value, label: cohesionLabel(value), tip: t(cohesionKey(value, 'Hint')) })),
           },
           {
-            name: 'cover-volumes', label: t('aiBatch.volumesLabel'), value: choices.volumeNumbers ? 'numbered' : 'plain',
-            onChange: (value) => change({ volumeNumbers: value === 'numbered' }),
+            name: 'cover-volumes', label: t('aiBatch.volumesLabel'), value: choices.volumeNumbers ? choices.volumeStyle || 'auto' : 'plain',
+            onChange: (value) => change(value === 'plain' ? { volumeNumbers: false } : { volumeNumbers: true, volumeStyle: value }),
             options: [
               { value: 'plain', label: t('aiBatch.volumesPlain') },
-              { value: 'numbered', label: t('aiBatch.volumesNumbered'), tip: t('aiBatch.volumeNumbers'),
-                icon: html`<span class="icon icon-numbers" aria-hidden="true"></span>` },
+              ...VOLUME_STYLES.map((value) => ({
+                value, label: t(value === 'auto' ? 'aiBatch.volumesNumbered' : `aiBatch.volumeStyle.${value}`), tip: t('aiBatch.volumeNumbers'),
+                icon: html`<span class="icon icon-numbers" aria-hidden="true"></span>`,
+              })),
             ],
           },
         ]} />

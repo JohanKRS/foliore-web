@@ -922,7 +922,7 @@ final class AiService
         ?string $brief = null, array $tags = [], ?string $notes = null, array $planLines = [], array $references = [], ?string $corrections = null,
         ?array $changes = null, array $pasted = [], string $cohesion = CoverDesign::COHESION_UNIFORM, bool $volumeNumbers = true,
         string $ratio = CoverDesign::DEFAULT_RATIO, ?string $current = null, string $scale = '1', bool $touchUp = false, bool $numbersAsReferences = false,
-        array $themeLines = []): array
+        array $themeLines = [], string $volumeStyle = CoverDesign::VOLUME_STYLE_AUTO): array
     {
         $this->drawer()->lastImage = null;
         if ($current !== null && $touchUp) {
@@ -931,11 +931,11 @@ final class AiService
         }
         if ($current !== null) {
             $cover = $this->redrawCover($draft, $prompt, $current, $model, $set, $tags, $notes, $references, $corrections, $changes, $pasted, $cohesion, $volumeNumbers, $ratio, $scale,
-                $numbersAsReferences);
+                $numbersAsReferences, $volumeStyle);
             return $cover + ['sent' => self::sent($this->drawer()->lastImage, ['current' => 1, 'model' => $model === null ? 0 : 1, 'references' => count($references)])];
         }
         $cover = $this->drawCover($draft, $prompt, $style, $reference, $model, $set, $brief, $tags, $notes, $planLines, $references, $corrections,
-            $changes, $pasted, $cohesion, $volumeNumbers, $ratio, $numbersAsReferences, $themeLines);
+            $changes, $pasted, $cohesion, $volumeNumbers, $ratio, $numbersAsReferences, $themeLines, $volumeStyle);
         return $cover + ['sent' => self::sent($this->drawer()->lastImage, $references !== [] ? ['references' => count($references)] : ($model !== null ? ['model' => 1] : []))];
     }
 
@@ -979,7 +979,7 @@ final class AiService
      */
     private function redrawCover(array $draft, string $prompt, string $current, ?string $model, array $set, array $tags, ?string $notes, array $references,
         ?string $corrections, ?array $changes, array $pasted, string $cohesion, bool $volumeNumbers, string $ratio, string $scale = '1',
-        bool $numbersAsReferences = false): array
+        bool $numbersAsReferences = false, string $volumeStyle = CoverDesign::VOLUME_STYLE_AUTO): array
     {
         $flexible = $this->flexible();
         [, , $ratio] = $this->coverSize($ratio);
@@ -1001,7 +1001,7 @@ final class AiService
             array_push($lines, ...CoverDesign::asked($changes));
         }
         if (count($set) > 1 || $series !== '') {
-            array_push($lines, '', CoverDesign::volumeLine($volumeNumbers, $numbersAsReferences));
+            array_push($lines, '', CoverDesign::volumeLine($volumeNumbers, $numbersAsReferences, $volumeStyle));
         }
         array_push($lines, '', CoverDesign::ratioLine($ratio));
         $kept = implode("\n", $lines) . "\n";
@@ -1022,12 +1022,11 @@ final class AiService
     private function drawCover(array $draft, string $prompt, string $style, ?array $reference, ?string $model, array $set,
         ?string $brief, array $tags, ?string $notes, array $planLines, array $references, ?string $corrections,
         ?array $changes, array $pasted, string $cohesion, bool $volumeNumbers = true, string $ratio = CoverDesign::DEFAULT_RATIO,
-        bool $numbersAsReferences = false, array $themeLines = []): array
+        bool $numbersAsReferences = false, array $themeLines = [], string $volumeStyle = CoverDesign::VOLUME_STYLE_AUTO): array
     {
         [$width, $height, $ratio] = $this->coverSize($ratio);
         $size = ['size' => $width . 'x' . $height];
         $series = trim((string) ($draft['seriesName'] ?? ''));
-        $collection = $cohesion === CoverDesign::COHESION_COLLECTION;
         // When the art director already distilled the research into a full blueprint (plan or rich single-cover theme),
         // keep the image prompt crisp and focused: omit raw marketing blurbs, competing research motifs and sibling book lists.
         $directed = $planLines !== [] || $themeLines !== [];
@@ -1061,8 +1060,7 @@ final class AiService
             array_push($lines, ...CoverDesign::asked($changes));
         }
         if (count($set) > 1 || $series !== '') {
-            array_push($lines, '', ($collection ? CoverDesign::COLLECTION : CoverDesign::SERIES)
-                . ' ' . CoverDesign::volumeLine($volumeNumbers, $numbersAsReferences));
+            array_push($lines, '', CoverDesign::unity($cohesion) . ' ' . CoverDesign::volumeLine($volumeNumbers, $numbersAsReferences, $volumeStyle));
         }
         if (count($set) > 1 && $planLines === []) {
             $lines[] = 'The covers of this set, in order:';
@@ -1083,13 +1081,18 @@ final class AiService
         $fix = $corrections === null || trim($corrections) === '' ? '' : CoverDesign::corrections($corrections);
         $final = CoverDesign::INSTRUCTIONS . "\n\n" . $kept . $fix;
         if ($references !== []) {
-            return $this->fromReferences($final, $kept, $references, $pasted, $cohesion, $volumeNumbers, $size);
+            return $this->fromReferences($final, $kept, $references, $pasted, $cohesion, $volumeNumbers, $size, $volumeStyle);
         }
         if ($model === null) {
             return $pasted === [] ? ['bytes' => $this->drawer()->image($final, $size), 'prompt' => $kept, 'fromModel' => false] : $this->fromPasted($final, $kept, $pasted, $size);
         }
         $base = CoverDesign::INSTRUCTIONS . "\n\n" . $kept;
-        if ($collection) {
+        if (CoverDesign::sharesOne($cohesion)) {
+            $sibling = $base . CoverDesign::drawSibling($cohesion, $pasted !== [])
+                . ($volumeNumbers ? "Show this book's own volume number the way the attached cover shows its own. " : 'Do not add any volume number or numeral to the cover. ')
+                . "Do not copy any words or imagery from the attached cover.\n"
+                . ($pasted === [] ? '' : CoverDesign::drawPasted(count($pasted), 1)) . $fix;
+        } elseif ($cohesion !== CoverDesign::COHESION_UNIFORM) {
             $sibling = $base . "\nThe " . ($pasted === [] ? '' : 'first ') . "attached image is another cover from this same publishing collection, shown ONLY as a style swatch for typeface family, illustration medium and surface finish. "
                 . "Do NOT copy its composition, framing, camera angle, silhouette, layout or background colour. "
                 . "Build THIS book's cover fresh from its own planned scene, palette, composition and typography placement above, creating a visibly distinct silhouette, framing and colour ground while matching the attached cover's typeface family and artistic finish. "
@@ -1106,7 +1109,7 @@ final class AiService
                 . ($pasted === [] ? '' : CoverDesign::drawPasted(count($pasted), 1)) . $fix;
         }
         try {
-            return ['bytes' => $this->siblingOf($sibling, $model, $pasted, $collection ? 'low' : 'high', $size), 'prompt' => $kept, 'fromModel' => true];
+            return ['bytes' => $this->siblingOf($sibling, $model, $pasted, $cohesion === CoverDesign::COHESION_UNIFORM ? 'high' : 'low', $size), 'prompt' => $kept, 'fromModel' => true];
         } catch (AiFailure $failure) {
             if ($failure->reason !== 'request_failed') {
                 throw $failure;
@@ -1125,10 +1128,10 @@ final class AiService
      * @return array{bytes: string, prompt: string, fromModel: bool}
      */
     private function fromReferences(string $final, string $kept, array $references, array $pasted = [], string $cohesion = CoverDesign::COHESION_UNIFORM, bool $volumeNumbers = true,
-        array $size = []): array
+        array $size = [], string $volumeStyle = CoverDesign::VOLUME_STYLE_AUTO): array
     {
-        $fidelity = $cohesion === CoverDesign::COHESION_COLLECTION ? 'low' : 'high';
-        $prompt = $final . CoverDesign::drawReferences($references, count($pasted), $cohesion, $volumeNumbers)
+        $fidelity = $cohesion === CoverDesign::COHESION_UNIFORM ? 'high' : 'low';
+        $prompt = $final . CoverDesign::drawReferences($references, count($pasted), $cohesion, $volumeNumbers, $volumeStyle)
             . ($pasted === [] ? '' : CoverDesign::drawPasted(count($pasted), count($references)));
         $images = [...array_map(static fn (array $reference): string => $reference['bytes'], $references), ...$pasted];
         try {
@@ -1279,9 +1282,8 @@ final class AiService
      * @param list<array{title: string, seriesIndex: ?float, bytes: string}> $references covers the reader chose from the library as the series' look
      */
     public function coverPlan(array $books, string $direction, array $tags, ?string $notes, array $references = [], array $pasted = [], ?array $changes = null,
-        string $cohesion = CoverDesign::COHESION_COLLECTION, bool $volumeNumbers = false): array
+        string $cohesion = CoverDesign::COHESION_COLLECTION, bool $volumeNumbers = false, string $volumeStyle = CoverDesign::VOLUME_STYLE_AUTO): array
     {
-        $collection = $cohesion === CoverDesign::COHESION_COLLECTION;
         $lines = ['Plan the covers of this set of ' . count($books) . ' books, in this order.'];
         if (trim($direction) !== '') {
             $lines[] = 'Theme of this set: ' . trim($direction);
@@ -1297,19 +1299,17 @@ final class AiService
                 $lines[] = 'The reader asked for this set in the conversation, which comes first: ' . $changes['change'];
             }
         }
-        $lines[] = $volumeNumbers
-            ? 'Volume numbering: ON. Give each cover a consistent volume mark/numeral matching its position or series number.'
-            : 'Volume numbering: OFF. Do NOT number the volumes on the covers: set volumeMark to "none" and volumeText to "" for every cover.';
+        $lines[] = CoverDesign::volumePlanLine($volumeNumbers, $volumeStyle);
         array_push($lines, ...CoverDesign::direction(null, $tags, $notes));
         array_push($lines, ...self::setBooks($books));
-        $instructions = ($collection ? CoverDesign::PLAN_COLLECTION_INSTRUCTIONS : CoverDesign::PLAN_INSTRUCTIONS)
+        $instructions = CoverDesign::planInstructions($cohesion)
             . "\n\n" . CoverDesign::ART_DIRECTION
             . "\n\nThe standard every cover of the set meets:\n" . CoverDesign::INSTRUCTIONS . "\n"
-            . ($collection ? CoverDesign::COLLECTION : CoverDesign::SERIES);
+            . CoverDesign::unity($cohesion);
         $body = self::responsesBody($instructions, implode("\n", $lines) . "\n", 'foliore_cover_plan', CoverDesign::planSchema());
         if ($references !== []) {
             // The covers chosen go before the set's books: the plans of the series' other sets start the same, which OpenAI reads from its prompt cache.
-            $chosen = [['type' => 'input_text', 'text' => CoverDesign::planReferences($references, $cohesion, $volumeNumbers)]];
+            $chosen = [['type' => 'input_text', 'text' => CoverDesign::planReferences($references, $cohesion, $volumeNumbers, $volumeStyle)]];
             foreach ($references as $reference) {
                 $chosen[] = ['type' => 'input_image', 'image_url' => OpenAi::dataUrl($reference['bytes']), 'detail' => 'high'];
             }
@@ -1364,9 +1364,11 @@ final class AiService
             array_push($lines, '', 'The reader chose covers from the library as the series\' look, which every cover keeps: the themes are only about the image.');
         }
         if ($sets && $cohesion !== null) {
-            array_push($lines, '', $cohesion === CoverDesign::COHESION_COLLECTION
-                ? 'Cohesion mode: same collection (shared editorial voice, typographic craft and artistic medium, while each book gets its own distinct palette, composition and visual metaphor).'
-                : 'Cohesion mode: uniform series (one locked visual architecture and layout shared across volumes, with distinct per-volume colour accents and motifs).');
+            array_push($lines, '', match ($cohesion) {
+                CoverDesign::COHESION_COLLECTION => 'Cohesion mode: same collection (shared editorial voice, typographic craft and artistic medium, while each book gets its own distinct palette, composition and visual metaphor).',
+                CoverDesign::COHESION_UNIFORM => 'Cohesion mode: uniform series (one locked visual architecture and layout shared across volumes, with distinct per-volume colour accents and motifs).',
+                default => 'Cohesion mode: ' . CoverDesign::cohesionLine($cohesion) . '.',
+            });
         }
         array_push($lines, '', 'The reader\'s language: ' . $language . '.',
             $sets ? 'Choose ' . $count . ' ' . ($count === 1 ? 'theme' : 'themes') . ', one for each set of covers of these books, shared by every book of the set.'

@@ -21,7 +21,8 @@ final class CoverPresets
     public const MAX_NAME = 60;
     public const MAX_NOTES = 500;
     /** Built-in starter combo keys shown unless hidden or replaced by the user. */
-    public const BUILTINS = ['hybrid', 'collector', 'swiss', 'noir', 'surrealPop'];
+    public const BUILTINS = ['hybrid', 'collector', 'swiss', 'noir', 'surrealPop', 'literary', 'darkAcademia', 'gothicEngraving', 'fairyTale', 'epicFantasy',
+        'pulpSciFi', 'celestialMap', 'goldenDeco', 'tarotCard', 'ukiyo', 'botanicalPlate', 'photoThriller', 'bauhausPoster', 'punkZine', 'oldMaster', 'softWatercolour'];
 
     public function __construct(private readonly Settings $settings)
     {

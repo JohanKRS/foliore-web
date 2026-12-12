@@ -4,6 +4,17 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Added
+
+- **More styles for the covers.** Choose style has 44 more styles, almost twice as many: art movements (Renaissance, Romantic, Arts and Crafts, Cubist, Futurist, Memphis, street art and more), techniques (engraving, ink wash, mosaic, embroidery, marbled paper, cyanotype, comics, manga, pixel art, airbrush and more), moods (dark academia, ethereal, celestial, duotone, earthy, jewel tones) and a new **Composition** category (central emblem, full scene, extreme close-up, silhouette, double exposure, cut-out window, pattern, frame, bands, split, grid, giant type, bird’s-eye view, wide horizon, portrait, still life). There are 16 more ready combinations, 21 in all, such as Contemporary Literary, Old Library, Gothic Engraving, Nouveau Tarot, Botanical Plate, Punk Collage and Old Master Portrait.
+- **More ways to keep a series together.** Besides Same collection and Same layout, Visual unity can fix the title and the author's name, only the title or only the author's name in the same type and place, keep the technique, the palette or the frame the same on every cover, or make each cover independent. Only what is chosen is carried from the first cover to the others, and the review checks just that.
+- **Volume numbers in a style.** Volumes can be numbered 1, 2, 3, as I, II, III, in words, as Vol. 1, with the series' name, in a badge or as a large number, the same way on every cover of the set; Numbered lets the designer choose, as before.
+
+### Changed
+
+- **Edit with several books opens with every book closed**, instead of the first one open.
+- The descriptions of the styles split evenly over their lines, without one word alone on the last.
+
 ## [1.5.1] - 2026-12-12
 
 ### Fixed

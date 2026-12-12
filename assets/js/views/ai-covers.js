@@ -24,24 +24,47 @@ import { AddImageButton, MAX_PASTED, PastedImages, pasteHandlers, usePasted } fr
 export const COVERS_AT_ONCE = 2;
 /** The style tags (CoverDesign::TAGS), grouped calmly for quick scanning and mixing. */
 const TAG_GROUPS = [
-  { key: 'editorial', tags: ['classic', 'editorial', 'clothbound', 'letterpress', 'retro', 'victorian', 'baroque', 'illuminated', 'pulp'] },
-  { key: 'movements', tags: ['artnouveau', 'artdeco', 'bauhaus', 'constructivist', 'modernist', 'retrofuturist', 'popart', 'psychedelic', 'brutalist', 'typographic'] },
-  { key: 'medium', tags: ['illustrated', 'painterly', 'impressionist', 'expressionist', 'gouache', 'watercolour', 'charcoal', 'lineart', 'printmaking', 'screenprint', 'woodblock', 'risograph', 'folkart', 'stainedglass', 'collage', 'papercut', 'photographic'] },
-  { key: 'mood', tags: ['gothic', 'noir', 'cinematic', 'botanical', 'cartographic', 'minimal', 'abstract', 'surreal', 'playful', 'pastel', 'monochrome', 'neon'] },
+  { key: 'editorial', tags: ['classic', 'editorial', 'clothbound', 'letterpress', 'retro', 'victorian', 'baroque', 'renaissance', 'romantic', 'illuminated', 'miniature',
+    'artscrafts', 'tarot', 'pulp'] },
+  { key: 'movements', tags: ['artnouveau', 'artdeco', 'bauhaus', 'constructivist', 'futurist', 'cubist', 'modernist', 'retrofuturist', 'popart', 'psychedelic', 'memphis',
+    'brutalist', 'streetart', 'zine', 'typographic', 'handlettered', 'blackletter'] },
+  { key: 'medium', tags: ['illustrated', 'painterly', 'impressionist', 'expressionist', 'gouache', 'watercolour', 'inkwash', 'charcoal', 'lineart', 'engraving', 'printmaking',
+    'screenprint', 'woodblock', 'risograph', 'cyanotype', 'folkart', 'stainedglass', 'mosaic', 'embroidery', 'marbled', 'collage', 'papercut', 'comics', 'manga', 'airbrush',
+    'pixel', 'photographic'] },
+  { key: 'composition', tags: ['centered', 'fullbleed', 'macro', 'silhouette', 'doubleexposure', 'window', 'portrait', 'stilllife', 'aerial', 'horizon', 'bigtype', 'frame',
+    'bands', 'split', 'grid', 'pattern'] },
+  { key: 'mood', tags: ['gothic', 'noir', 'darkacademia', 'cinematic', 'ethereal', 'celestial', 'botanical', 'cartographic', 'minimal', 'abstract', 'surreal', 'playful',
+    'pastel', 'earthy', 'jeweltones', 'duotone', 'monochrome', 'neon'] },
 ];
-/** One-click combinations shown first in the style picker. */
+/** One-click combinations shown first in the style picker (CoverPresets::BUILTINS). */
 const STYLE_COMBOS = [
   { key: 'hybrid', tags: ['editorial', 'pulp', 'painterly', 'neon'] },
   { key: 'collector', tags: ['classic', 'printmaking', 'letterpress'] },
   { key: 'swiss', tags: ['modernist', 'typographic', 'monochrome'] },
   { key: 'noir', tags: ['noir', 'cinematic', 'minimal'] },
   { key: 'surrealPop', tags: ['editorial', 'screenprint', 'surreal'] },
+  { key: 'literary', tags: ['editorial', 'bigtype', 'duotone'] },
+  { key: 'darkAcademia', tags: ['darkacademia', 'clothbound', 'stilllife'] },
+  { key: 'gothicEngraving', tags: ['gothic', 'victorian', 'engraving'] },
+  { key: 'fairyTale', tags: ['folkart', 'gouache', 'frame'] },
+  { key: 'epicFantasy', tags: ['romantic', 'painterly', 'horizon'] },
+  { key: 'pulpSciFi', tags: ['pulp', 'retrofuturist', 'airbrush'] },
+  { key: 'celestialMap', tags: ['celestial', 'cartographic', 'lineart'] },
+  { key: 'goldenDeco', tags: ['artdeco', 'centered', 'jeweltones'] },
+  { key: 'tarotCard', tags: ['tarot', 'artnouveau', 'frame'] },
+  { key: 'ukiyo', tags: ['woodblock', 'inkwash', 'minimal'] },
+  { key: 'botanicalPlate', tags: ['botanical', 'watercolour', 'centered'] },
+  { key: 'photoThriller', tags: ['photographic', 'silhouette', 'duotone'] },
+  { key: 'bauhausPoster', tags: ['bauhaus', 'constructivist', 'bigtype'] },
+  { key: 'punkZine', tags: ['zine', 'collage', 'risograph'] },
+  { key: 'oldMaster', tags: ['renaissance', 'baroque', 'portrait'] },
+  { key: 'softWatercolour', tags: ['watercolour', 'pastel', 'ethereal'] },
 ];
 const COUNTS = [1, 2, 3, 4];
 
 // The counts, proportions, cohesion, numbering and review-before-drawing toggle stay as chosen while the page is open,
 // for one book and for a series. The tags and the notes start empty each time covers are opened, and again when a conversation is started over.
-const DEFAULT_CHOICES = { versions: 1, sets: 1, cohesion: 'collection', volumeNumbers: false, ratio: '2:3', planOnly: false };
+const DEFAULT_CHOICES = { versions: 1, sets: 1, cohesion: 'collection', volumeNumbers: false, volumeStyle: 'auto', ratio: '2:3', planOnly: false };
 const kept = { ...DEFAULT_CHOICES };
 export const NO_STYLE = { tags: [], notes: '' };
 

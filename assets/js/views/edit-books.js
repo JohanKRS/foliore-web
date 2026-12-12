@@ -454,7 +454,8 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
   const [loadError, setLoadError] = useState(null);
   // The fields the AI set on each book, until changed by hand.
   const [marks, setMarks] = useState(() => new Map());
-  const [open, setOpen] = useState(() => new Set(one ? ids : ids.slice(0, 1)));
+  // One book opens with its fields shown; several open with every book closed.
+  const [open, setOpen] = useState(() => new Set(one ? ids : []));
   const [all, setAll] = useState(() => Object.fromEntries(ALL.map((field) => [field.name, ''])));
   const allBefore = useRef({});
   const [cards, setCards] = useState({ all: false });

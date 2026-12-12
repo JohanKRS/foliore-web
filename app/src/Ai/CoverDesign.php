@@ -14,7 +14,41 @@ final class CoverDesign
 {
     public const COHESION_COLLECTION = 'collection';
     public const COHESION_UNIFORM = 'uniform';
-    public const COHESIONS = [self::COHESION_COLLECTION, self::COHESION_UNIFORM];
+    /** Each cover of the set its own design, sharing nothing: drawn without the set's first cover beside it. */
+    public const COHESION_FREE = 'free';
+    public const COHESIONS = [self::COHESION_COLLECTION, self::COHESION_UNIFORM, 'lettering', 'title', 'author', 'technique', 'palette', 'frame', self::COHESION_FREE];
+
+    /**
+     * The visual unities that keep one thing identical on every cover of a
+     * set and leave the rest of each cover free: what the covers share, and
+     * what changes from one to the next.
+     */
+    private const SHARED = [
+        'lettering' => [
+            'shares' => "the lettering: the title and the author's name set in the same typefaces, weights, case, letter-spacing, size relative to the cover, colour logic and exact places on every cover",
+            'free' => 'each cover has its own composition, imagery, palette and artistic medium',
+        ],
+        'title' => [
+            'shares' => "only the title's lettering: the same typeface, weight, case, letter-spacing, size relative to the cover, colour logic and exact place on every cover",
+            'free' => "the author's name is placed and styled as each design needs, and each cover has its own composition, imagery, palette and artistic medium",
+        ],
+        'author' => [
+            'shares' => "only the author's name: the same typeface, weight, case, letter-spacing, size relative to the cover, colour logic and exact place on every cover, like a publisher's signature",
+            'free' => "the title's lettering and its place, the composition, the imagery, the palette and the artistic medium change from cover to cover",
+        ],
+        'technique' => [
+            'shares' => 'only the artistic medium: the same image-making technique, brushwork or print process and surface finish on every cover',
+            'free' => 'the typography, the place of the words, the layout and the palette change from cover to cover',
+        ],
+        'palette' => [
+            'shares' => 'only the palette: the same few colours, with hex codes, in the same roles (ground, image and lettering) on every cover',
+            'free' => 'the typography, the place of the words, the layout, the imagery and the artistic medium change from cover to cover',
+        ],
+        'frame' => [
+            'shares' => 'only the frame: the same border, band or panel device, in the same proportions and place on every cover, with the words in the same zone of it',
+            'free' => 'the artwork inside the frame has its own composition, imagery and colour accents on each cover',
+        ],
+    ];
 
     /**
      * Positive execution instructions read by the image model: flat print-ready
@@ -67,13 +101,66 @@ final class CoverDesign
     public const VOLUME_NUMBERS_AS_REFERENCES = 'Number this cover only as the covers of its series the reader chose from the library are numbered: if they show a volume number or mark, show this book\'s number the same way, in the same style and place; if they show none, do NOT print any volume number, Roman numeral, "Book 1" or "Vol. 1" label or numbering mark anywhere on the cover.';
 
     /**
+     * How numbered volumes show their number: as the designer sees fit
+     * (auto), or as the reader chose.
+     */
+    public const VOLUME_STYLE_AUTO = 'auto';
+    private const VOLUME_STYLES = [
+        'arabic' => 'as a plain Arabic numeral (1, 2, 3), with no "Book" or "Vol." label',
+        'roman' => 'as a Roman numeral (I, II, III), with no "Book" or "Vol." label',
+        'words' => 'written out in words in the book\'s own language (for example "Book One" in English or "Livro Um" in Portuguese)',
+        'label' => 'as a short label with its numeral in the book\'s own language (for example "Vol. 1" or "Book 1" in English, "Livro 1" in Portuguese or "Tome 1" in French)',
+        'series' => 'on one small line together with the series\' name (for example "The Expanse · 3")',
+        'badge' => 'inside a small badge, roundel or seal that belongs to the design',
+        'large' => 'as a large, bold graphic numeral that is part of the composition',
+    ];
+
+    /** A volume style the reader can choose, or auto. */
+    public static function volumeStyle(mixed $value): string
+    {
+        return is_string($value) && isset(self::VOLUME_STYLES[$value]) ? $value : self::VOLUME_STYLE_AUTO;
+    }
+
+    /** @return list<string> every volume style, auto first */
+    public static function volumeStyles(): array
+    {
+        return [self::VOLUME_STYLE_AUTO, ...array_keys(self::VOLUME_STYLES)];
+    }
+
+    /** How the volume's number is shown, in the style chosen, after "the volume's number"; '' for auto. */
+    public static function volumeHow(string $style): string
+    {
+        return self::VOLUME_STYLES[$style] ?? '';
+    }
+
+    /** The line of an image prompt that numbers the volume, in the style chosen. */
+    public static function volumeOn(string $style = self::VOLUME_STYLE_AUTO): string
+    {
+        $how = self::volumeHow($style);
+        return $how === '' ? self::VOLUME_NUMBERS_ON
+            : "Show the volume's number " . $how . ', the same way, in the same typeface and place, on every cover of the series.';
+    }
+
+    /**
      * The line about volume numbers in an image prompt: shown, left out, or
      * (a cover of one book beside covers chosen from the library) as those
      * covers show them.
      */
-    public static function volumeLine(bool $volumeNumbers, bool $asReferences = false): string
+    public static function volumeLine(bool $volumeNumbers, bool $asReferences = false, string $style = self::VOLUME_STYLE_AUTO): string
     {
-        return !$volumeNumbers ? self::VOLUME_NUMBERS_OFF : ($asReferences ? self::VOLUME_NUMBERS_AS_REFERENCES : self::VOLUME_NUMBERS_ON);
+        return !$volumeNumbers ? self::VOLUME_NUMBERS_OFF : ($asReferences ? self::VOLUME_NUMBERS_AS_REFERENCES : self::volumeOn($style));
+    }
+
+    /** What the plan of a set is told about volume numbers. */
+    public static function volumePlanLine(bool $volumeNumbers, string $style = self::VOLUME_STYLE_AUTO): string
+    {
+        if (!$volumeNumbers) {
+            return 'Volume numbering: OFF. Do NOT number the volumes on the covers: set volumeMark to "none" and volumeText to "" for every cover.';
+        }
+        $how = self::volumeHow($style);
+        return $how === '' ? 'Volume numbering: ON. Give each cover a consistent volume mark/numeral matching its position or series number.'
+            : 'Volume numbering: ON. Give each cover its volume\'s number, from its position or series number, ' . $how
+                . ', the same way on every cover; volumeText is exactly what is set on the cover.';
     }
 
     /**
@@ -82,7 +169,8 @@ final class CoverDesign
      */
     public static function withoutVolumeNumbers(string $prompt): string
     {
-        $prompt = str_replace([self::VOLUME_NUMBERS_ON, self::VOLUME_NUMBERS_AS_REFERENCES], self::VOLUME_NUMBERS_OFF, $prompt);
+        $numbered = array_map(static fn (string $style): string => self::volumeOn($style), self::volumeStyles());
+        $prompt = str_replace([...$numbered, self::VOLUME_NUMBERS_AS_REFERENCES], self::VOLUME_NUMBERS_OFF, $prompt);
         return (string) preg_replace('/^(Series: .*?) #[0-9.]+$/m', '$1', $prompt);
     }
 
@@ -109,7 +197,12 @@ final class CoverDesign
         $at = 2;
         if ($model) {
             $text .= 'The second attached image is the first cover of this set, already redrawn in the new style: give this cover the same medium, brushwork, finish, colour treatment and lettering'
-                . ($cohesion === self::COHESION_UNIFORM ? ', with the title and the author\'s name set in the same typefaces, sizes and places as far as this cover\'s composition allows' : '')
+                . match ($cohesion) {
+                    self::COHESION_UNIFORM, 'lettering' => ', with the title and the author\'s name set in the same typefaces, sizes and places as far as this cover\'s composition allows',
+                    'title' => ', with the title set in the same typeface, size and place as far as this cover\'s composition allows',
+                    'author' => ', with the author\'s name set in the same typeface, size and place as far as this cover\'s composition allows',
+                    default => '',
+                }
                 . ', so the covers belong together on a shelf. Never take its composition, imagery or words.' . "\n";
             $at++;
         }
@@ -121,10 +214,83 @@ final class CoverDesign
         return $text . ($pasted === 0 ? '' : self::drawPasted($pasted, $at - 1));
     }
 
-    /** How closely a set's covers resemble one another: 'collection' (same editorial family, distinct covers) or 'uniform' (one locked layout system). */
+    /**
+     * How closely a set's covers resemble one another: 'collection' (same
+     * editorial family, distinct covers), 'uniform' (one locked layout
+     * system), one thing kept identical with the rest free (SHARED), or
+     * 'free' (each cover its own design).
+     */
     public static function cohesion(mixed $value, string $default = self::COHESION_COLLECTION): string
     {
         return is_string($value) && in_array($value, self::COHESIONS, true) ? $value : $default;
+    }
+
+    /** Whether the covers share only one thing, the rest of each cover free (SHARED). */
+    public static function sharesOne(string $cohesion): bool
+    {
+        return isset(self::SHARED[$cohesion]);
+    }
+
+    /** Whether the set's other covers are drawn beside its first one: not when each cover is its own design. */
+    public static function followsFirst(string $cohesion): bool
+    {
+        return $cohesion !== self::COHESION_FREE;
+    }
+
+    /** What every cover of a set keeps identical, in a unity that shares one thing, or ''. */
+    public static function shares(string $cohesion): string
+    {
+        return self::SHARED[$cohesion]['shares'] ?? '';
+    }
+
+    /**
+     * The visual unity in a few words, after "Cohesion mode:" or "Visual
+     * unity:", for the themes, the review and the conversation.
+     */
+    public static function cohesionLine(string $cohesion): string
+    {
+        return match (true) {
+            $cohesion === self::COHESION_COLLECTION => 'same collection (shared typographic family, artistic medium and visual finish, with distinct palettes, compositions and motifs per book)',
+            $cohesion === self::COHESION_UNIFORM => 'uniform series (one locked layout grid, typography placement, technique and recurring element, with per-volume colour shifts and motifs)',
+            $cohesion === self::COHESION_FREE => 'independent covers (each cover is its own design, sharing no typography, layout, palette or medium with the others)',
+            default => 'one shared element (the covers share ' . self::SHARED[$cohesion]['shares'] . '; everything else is free: ' . self::SHARED[$cohesion]['free'] . ')',
+        };
+    }
+
+    /** What the image prompt says of the set a cover belongs to, by its visual unity. */
+    public static function unity(string $cohesion): string
+    {
+        if ($cohesion === self::COHESION_COLLECTION) {
+            return self::COLLECTION;
+        }
+        if ($cohesion === self::COHESION_UNIFORM) {
+            return self::SERIES;
+        }
+        if ($cohesion === self::COHESION_FREE) {
+            return 'This cover is one of a set of covers designed together, but each one is its own design: it shares no typography, layout, palette or medium with the others. '
+                . 'Make it a distinct, memorable cover built from its own story.';
+        }
+        return 'This cover is one of a set of covers designed together. The covers share ' . self::SHARED[$cohesion]['shares']
+            . ', so the set is recognisable side by side on a shelf. Everything else is free: ' . self::SHARED[$cohesion]['free']
+            . ', so each cover stands on its own as a distinct, memorable design with its own compositional archetype, colour ground and visual idea from its story.';
+    }
+
+    /**
+     * What a cover drawn beside its set's first cover (attached) takes from
+     * it, in a unity that shares one thing: that thing, and nothing else.
+     */
+    public static function drawSibling(string $cohesion, bool $first): string
+    {
+        $keep = self::SHARED[$cohesion];
+        $other = array_filter([
+            $cohesion !== 'palette' ? 'colours' : null,
+            $cohesion !== 'technique' ? 'artistic medium' : null,
+            !in_array($cohesion, ['lettering', 'title', 'author'], true) ? 'lettering' : null,
+        ]);
+        return "
+The " . ($first ? 'first ' : '') . 'attached image is the first cover of this set, shown ONLY for what the covers share: ' . $keep['shares'] . '. Match exactly that. '
+            . 'Do NOT copy anything else from it: not its composition, framing, camera angle, silhouette, layout or imagery' . ($other === [] ? '' : ', nor its ' . implode(', ', $other))
+            . ". Build THIS book's cover fresh from its own planned scene, palette, composition and words above; " . $keep['free'] . '. ';
     }
 
     /**
@@ -175,7 +341,19 @@ final class CoverDesign
         'popart' => 'pop art, halftone dots, bold outlines and saturated colours',
         'psychedelic' => 'psychedelic, swirling forms and vivid clashing colours',
         'brutalist' => 'brutalist graphic design, raw grids and oversized type',
+        'cubist' => 'Cubist art, fragmented geometric planes, several viewpoints at once and a restrained palette',
+        'futurist' => 'Italian Futurist dynamism, speed lines, repeated motion, fractured light and energetic diagonal type',
+        'memphis' => 'Memphis design, playful 1980s geometric shapes, squiggles, confetti patterns and clashing bright colours',
+        'streetart' => 'street art and graffiti, layered spray paint, stencils, drips and bold urban lettering on a wall',
+        'zine' => 'DIY punk zine, photocopied grain, ransom-note cut-out lettering, tape and stark black and white with one spot colour',
+        'blackletter' => 'blackletter lettering, Fraktur or Textura display type with calligraphic weight and ornate capitals',
+        'handlettered' => 'hand-lettered title, custom drawn or brush lettering woven into the artwork',
         'pulp' => 'vintage pulp paperback, bold painted illustration and punchy colours',
+        'renaissance' => 'Italian Renaissance fine art, harmonious classical composition, soft sfumato modelling, linear perspective and rich tempera and oil pigments',
+        'romantic' => 'Romantic-era landscape painting, the sublime in nature, vast skies, storm light and small human figures against wild scenery',
+        'artscrafts' => 'Arts and Crafts movement, dense hand-drawn foliage patterns in the manner of William Morris, woodcut borders and honest handcrafted ornament',
+        'miniature' => 'Persian and Mughal miniature painting, flat jewel-like colour, intricate patterned detail, gold accents and a raised, many-scened perspective',
+        'tarot' => 'tarot card design, a symbolic central figure or emblem in an arched frame, esoteric symbols and a title banner',
         'gothic' => 'gothic, dark and ornate with engraved textures',
         'noir' => 'noir, hard shadows and a moody, cinematic darkness',
         'typographic' => 'typographic, the lettering itself is the main image',
@@ -187,6 +365,16 @@ final class CoverDesign
         'watercolour' => 'watercolour washes, soft edges and the texture of the paper',
         'charcoal' => 'expressive charcoal and graphite drawing on heavy textured paper with rich tonal smudges and intimate chiaroscuro',
         'lineart' => 'fine line art, ink drawing with few or no fills',
+        'engraving' => 'fine copperplate or wood engraving, dense cross-hatching and stippled line work like classic book illustration',
+        'inkwash' => 'East Asian ink wash painting, expressive brush strokes, graded ink tones and generous empty paper',
+        'mosaic' => 'mosaic of small stone, glass or gold tesserae with visible joints and a shimmering surface',
+        'embroidery' => 'embroidery and needlework, stitched thread textures, satin and cross stitches on fabric',
+        'marbled' => 'marbled paper, swirling combed ink patterns like antique bookbinding endpapers',
+        'cyanotype' => 'cyanotype print, Prussian-blue photographic silhouettes of objects and plants on white paper',
+        'comics' => 'comic-book and graphic-novel art, confident inked outlines, flat colour and clear-line storytelling',
+        'manga' => 'manga illustration, expressive ink linework, screentone shading and dynamic energy',
+        'pixel' => 'pixel art, a crisp low-resolution pixel grid and a limited retro video game palette',
+        'airbrush' => 'airbrushed 1970s and 1980s illustration, smooth gradients, glossy highlights and luminous soft edges',
         'printmaking' => 'printmaking, woodcut, linocut or etching textures in limited colours',
         'screenprint' => 'silkscreen poster print, bold flat matte ink layers, subtle print grain and striking graphic silhouettes',
         'woodblock' => 'Japanese woodblock print, flat areas of colour and fine outlines',
@@ -199,6 +387,22 @@ final class CoverDesign
         'cinematic' => 'cinematic, like a film still or poster with dramatic light',
         'botanical' => 'botanical or natural-history illustration, precise and delicate',
         'cartographic' => 'maps, charts and diagrams as the image',
+        'centered' => 'a single central emblem or medallion, symmetrical and balanced, with the lettering arranged around it',
+        'fullbleed' => 'a full-bleed illustrated scene filling the whole cover, with the lettering set into the scene',
+        'macro' => 'an extreme close-up of one telling object or texture, boldly cropped by the edges of the cover',
+        'silhouette' => 'a strong silhouette with figure-ground play and purposeful negative space',
+        'doubleexposure' => 'double exposure, a silhouette filled with a second image such as a landscape or a city',
+        'window' => 'a cut-out window: the image seen through a shape, a letterform, a keyhole or a circle on a plain ground',
+        'pattern' => 'an all-over repeating pattern built from motifs of the book, with the lettering on a calm panel',
+        'frame' => 'an ornamental frame or border around a central panel that holds the image and the words',
+        'bands' => 'horizontal colour bands dividing the cover, with the title and the author in a band of their own',
+        'split' => 'a split composition: two halves or panels that contrast with or mirror each other',
+        'grid' => 'a grid of small panels or vignettes, each with its own object or scene',
+        'bigtype' => 'oversized lettering filling most of the cover, cropped by the edges or interlocking with the image',
+        'aerial' => 'a bird\'s-eye view looking straight down, with strong map-like geometry',
+        'horizon' => 'a wide landscape with a low horizon and a vast sky or sea, the figures small',
+        'portrait' => 'a striking portrait, a face or bust as the focal point, strongly lit and cropped',
+        'stilllife' => 'a still life: a few telling objects from the story arranged on a surface and carefully lit',
         'minimal' => 'minimalist, one strong idea and generous empty space',
         'abstract' => 'abstract shapes and fields of colour',
         'surreal' => 'surreal, dreamlike juxtapositions',
@@ -206,6 +410,12 @@ final class CoverDesign
         'pastel' => 'a soft pastel palette, light and airy',
         'monochrome' => 'monochrome, one colour or black and white',
         'neon' => 'neon glow and synthwave colours',
+        'darkacademia' => 'dark academia: old libraries, candlelight, worn leather and deep browns, greens and burgundy',
+        'ethereal' => 'ethereal and dreamlike: soft glowing light, haze, translucent layers and luminous highlights',
+        'celestial' => 'celestial: stars, moons, constellations and astronomical charts in deep night blue and gold',
+        'duotone' => 'duotone, the image printed in two strong ink colours',
+        'earthy' => 'an earthy palette of ochre, terracotta, olive, clay and warm sand',
+        'jeweltones' => 'rich jewel tones of emerald, sapphire, ruby and amethyst with gold accents',
     ];
     public const MAX_NOTES = 1000;
     public const MAX_BRIEF = 4000;
@@ -292,12 +502,21 @@ final class CoverDesign
      *
      * @param list<array{title: string, seriesIndex: ?float}> $references
      */
-    public static function planReferences(array $references, string $cohesion = self::COHESION_UNIFORM, bool $volumeNumbers = true): string
+    public static function planReferences(array $references, string $cohesion = self::COHESION_UNIFORM, bool $volumeNumbers = true,
+        string $volumeStyle = self::VOLUME_STYLE_AUTO): string
     {
-        $numbering = $volumeNumbers
-            ? "Continue their numbering for the new books, in the same style, from each book's number in the series, and set the same kinds of words they show (the series' name, for example) and no others. "
-            : "Do NOT number the new covers (set volumeMark to \"none\" and volumeText to \"\" for every cover), and set only the title, subtitle if needed, and author's name (plus series name only if they show it). ";
-        if ($cohesion === self::COHESION_COLLECTION) {
+        $how = self::volumeHow($volumeStyle);
+        $numbering = !$volumeNumbers
+            ? "Do NOT number the new covers (set volumeMark to \"none\" and volumeText to \"\" for every cover), and set only the title, subtitle if needed, and author's name (plus series name only if they show it). "
+            : ($how === '' ? "Continue their numbering for the new books, in the same style, from each book's number in the series, and set the same kinds of words they show (the series' name, for example) and no others. "
+                : "Number the new books from each book's number in the series, " . $how . ", and set the same kinds of words they show (the series' name, for example) and no others. ");
+        if (self::sharesOne($cohesion)) {
+            return "The attached images are " . self::referencesWhat($references) . ", chosen as the look of what the covers share, in this order:\n"
+                . self::referenceList($references)
+                . 'Read them closely and write into the plan exactly how they show ' . self::SHARED[$cohesion]['shares'] . '. Take nothing else from them: ' . self::SHARED[$cohesion]['free'] . '. '
+                . $numbering . "\n";
+        }
+        if ($cohesion === self::COHESION_COLLECTION || $cohesion === self::COHESION_FREE) {
             return "The attached images are " . self::referencesWhat($references) . ", chosen as the editorial voice every new cover must belong to, in this order:\n"
                 . self::referenceList($references)
                 . "Read them closely to capture the collection's shared typographic family, artistic medium, visual finish, margin discipline and level of restraint—write those into concept, typography, layout, technique, recurringElement and volumeMark. "
@@ -318,13 +537,21 @@ final class CoverDesign
      *
      * @param list<array{title: string, seriesIndex: ?float}> $references
      */
-    public static function drawReferences(array $references, int $pasted = 0, string $cohesion = self::COHESION_UNIFORM, bool $volumeNumbers = true): string
+    public static function drawReferences(array $references, int $pasted = 0, string $cohesion = self::COHESION_UNIFORM, bool $volumeNumbers = true,
+        string $volumeStyle = self::VOLUME_STYLE_AUTO): string
     {
         $which = $pasted === 0 ? 'The attached images are' : 'The first ' . count($references) . ' attached images are';
-        $numbering = $volumeNumbers
-            ? "mark the volume as they do, continuing their numbering with this book's own number, and show the same kinds of words they show and no others. "
-            : 'do NOT add any volume number or numeral to the cover, and show only this book\'s own words. ';
-        if ($cohesion === self::COHESION_COLLECTION) {
+        $how = self::volumeHow($volumeStyle);
+        $numbering = !$volumeNumbers ? 'do NOT add any volume number or numeral to the cover, and show only this book\'s own words. '
+            : ($how === '' ? "mark the volume as they do, continuing their numbering with this book's own number, and show the same kinds of words they show and no others. "
+                : "show this book's own number " . $how . ', and show the same kinds of words they show and no others. ');
+        if (self::sharesOne($cohesion)) {
+            return "\n" . $which . ' ' . self::referencesWhat($references) . ", chosen as the look of what this cover shares with them:\n"
+                . self::referenceList($references)
+                . 'Match exactly ' . self::SHARED[$cohesion]['shares'] . ', as they show it; ' . $numbering
+                . 'Do NOT copy anything else from them, not their composition, framing, imagery or layout: ' . self::SHARED[$cohesion]['free'] . ". Do not copy any attached cover's title or image.\n";
+        }
+        if ($cohesion === self::COHESION_COLLECTION || $cohesion === self::COHESION_FREE) {
             return "\n" . $which . ' ' . self::referencesWhat($references, 'collection') . ", chosen as the editorial voice this cover belongs to:\n"
                 . self::referenceList($references)
                 . "Draw this book's cover as a distinct companion from the same publishing collection: keep the attached covers' typographic family, editorial craft, artistic medium and visual finish; "
@@ -409,6 +636,7 @@ final class CoverDesign
         When choosing themes for a set of books:
         - In collection mode, each theme defines a shared editorial voice, typographic personality, artistic medium and conceptual thread so the books clearly belong to the same publishing house while each volume gets its own distinct compositional archetype, colour ground and visual metaphor.
         - In uniform mode, each theme defines one memorable, inventive graphic architecture shared across every volume, with intentional per-volume colour shifts and story-specific imagery.
+        - When the covers share one element only, each theme defines the set's conceptual thread and how that element ties the books together, while every other choice stays each book's own. With independent covers, each theme is a conceptual thread only.
         Priority of choices: the reader's notes come first; then attached reference images, chosen style tags and covers chosen from the library.
         - When the reader chose style tags, honour and fuse EVERY chosen tag visibly into concrete typography, medium/brushwork, lighting and colour choices—never stay silent about technique or palette just because tags were chosen, and never drop a tag when contrasting tags are combined.
         - Only when the reader chose covers from the library as the look to match do technique and palette defer to those attached covers; in that case focus your design on the central image, motif and composition (and write "follow the attached library covers" for technique/palette when those fields are present).
@@ -638,7 +866,44 @@ final class CoverDesign
         - covers: one entry per book, in the order given, with its bookId; the exact words set on it (titleText, subtitleText, authorText, volumeText; an empty string where there are none, and always "" for volumeText when volume numbering is off), keeping each book's spelling and splitting every title the same way; palette (this volume's exact colours with hex codes, applying the set's shared anchor colours plus this volume's distinct dominant/accent colour); composition (how this volume's illustration inhabits and plays with the locked grid—scale, vantage point, cropping and depth, deliberately varied from the other volumes); motif (its own sharp, spoiler-free visual metaphor from its story); and scene (a vivid, self-contained 3 to 5 sentence visual brief written directly for the illustrator/image model: concrete subjects, lighting, textures, foreground/background depth and how the artwork meets the locked typography and frame).
         Only the words, the motif, the scene, the volume's colour shift, the internal framing of the illustration and (when requested) the volume mark change from cover to cover; the type treatment, its sizes and places, the grid, the technique and the recurring element stay locked.
         TEXT;
+
+    /**
+     * Instructions for planning a set whose covers share one thing (SHARED)
+     * or nothing (free): %SHARES% and %FREE% are filled in by planInstructions().
+     */
+    private const PLAN_SHARED_INSTRUCTIONS = <<<'TEXT'
+        You are an acclaimed literary art director planning a set of book covers as a whole, before any cover is drawn. %SHARES%
+        Plan the entire set together first, choreographing bold shelf contrast across all the books:
+        - No two books in the set may share the same compositional archetype, camera vantage point, silhouette or dominant background hue/value, unless that is what the covers share. Alternate background values (dark, light, vibrant) across adjacent books so they never blur into copies.
+        - Follow the direction, the style tags asked for and the reader's notes, and build deeply on the research about each book. When multiple style tags are combined, weave EVERY chosen tag unmistakably into the plan—giving each style a clear role across typography, composition, technique and palette so contrasting styles fuse into an unexpected, cohesive hybrid rather than cancelling each other out. Let the chosen styles, notes and book research completely dictate the aesthetic, medium and surface finish without imposing any unrequested default look.
+        Return only JSON matching the schema. Write in English, except the words set on the covers (use concrete, positive drawable specifics—never repeat negative cliché lists inside cover descriptions):
+        - concept: the set's thematic thread, and what ties the covers together on a shelf.
+        - shelfArc: how the covers converse side by side on a shelf—what stays identical and how composition, colour ground, medium and mood change from book to book.
+        - typography: when the covers share lettering, its exact treatment, identical on every cover: the typeface (name a real typeface or describe it precisely), weight, case, letter-spacing, size relative to the cover, colour logic and exact position. For any lettering they do not share, the principle, adapted to each cover (its exact placement goes in the cover's composition). Include the volume mark only if volume numbering is requested.
+        - layout: when the covers share a frame or a place for the words, the exact frame or grid; otherwise "varies per cover" and the principle.
+        - palette: when the covers share the palette, the exact colours with hex codes and their roles; otherwise the principle, with each book's own colours in its cover entry.
+        - technique: when the covers share the artistic medium, the exact medium and surface finish; otherwise "varies per cover", and each cover's scene names its own medium and finish.
+        - recurringElement: what every cover shares, in one precise line, or "none" when they share nothing.
+        - volumeMark: follow the volume numbering instruction below; set to "none" unless volume numbering is requested.
+        - covers: one entry per book, in the order given, with its bookId; the exact words set on it (titleText, subtitleText, authorText, volumeText; an empty string where there are none, and always "" for volumeText when volume numbering is off), keeping each book's spelling; palette (this book's own 2 to 4 colours with hex codes and roles, or the shared palette when the covers share it); composition (this cover's specific compositional archetype, vantage point, cropping, negative space and exact placement of the words it does not share—deliberately unlike its neighbours); motif (this book's own sharp, spoiler-free conceptual hook from its story); and scene (a vivid, self-contained 3 to 5 sentence visual brief written directly for the illustrator/image model: concrete foreground/midground/background elements, lighting direction, textures, the medium and finish when the covers do not share them, and how the lettering integrates into the artwork).
+        TEXT;
     public const MAX_PLAN_FIELD = 1500;
+
+    /** How the plan of a set is made, by its visual unity. */
+    public static function planInstructions(string $cohesion): string
+    {
+        if ($cohesion === self::COHESION_COLLECTION) {
+            return self::PLAN_COLLECTION_INSTRUCTIONS;
+        }
+        if ($cohesion === self::COHESION_UNIFORM) {
+            return self::PLAN_INSTRUCTIONS;
+        }
+        $shares = $cohesion === self::COHESION_FREE
+            ? 'The reader chose independent covers: each cover is its own design, sharing no typography, layout, palette or medium with the others, so make every cover a striking, individual piece of graphic design with its own compositional archetype, colour ground and visual idea from its story.'
+            : 'The reader chose exactly what the covers share: ' . self::SHARED[$cohesion]['shares'] . '. Keep that identical on every cover, described so precisely that two illustrators would match it. '
+                . 'Everything else is free: ' . self::SHARED[$cohesion]['free'] . '. Use that freedom boldly: each cover is a striking, individual piece of graphic design with its own compositional archetype, colour ground and visual idea from its story, and the one shared element is what ties the set together on a shelf.';
+        return str_replace('%SHARES%', $shares, self::PLAN_SHARED_INSTRUCTIONS);
+    }
 
     /**
      * A plan as the page sends it back with each cover, with only the
@@ -707,6 +972,9 @@ final class CoverDesign
     public static function planSetLines(array $plan, string $cohesion = self::COHESION_UNIFORM, bool $volumeNumbers = true): array
     {
         $collection = $cohesion === self::COHESION_COLLECTION;
+        if ($cohesion !== self::COHESION_UNIFORM && !$collection) {
+            return self::planSharedLines($plan, $cohesion, $volumeNumbers);
+        }
         $lines = ['', $collection
             ? 'The editorial plan for this collection\'s covers, made before any of them was drawn; every cover shares the collection\'s typographic voice, medium and finish while keeping its own planned scene, palette, composition and motif:'
             : 'The plan of this set\'s covers, made before any of them was drawn; every cover follows it exactly:',
@@ -721,6 +989,33 @@ final class CoverDesign
             ($collection ? 'Collection colour philosophy: ' : 'Palette: ') . $plan['palette'],
             'Technique: ' . $plan['technique'],
             'Recurring element: ' . $plan['recurringElement'],
+            'Volume mark: ' . ($volumeNumbers ? $plan['volumeMark'] : 'none — do not add any volume number or numeral to the cover'),
+        );
+        return $lines;
+    }
+
+    /**
+     * The plan's part every cover shares, when they share one thing or
+     * nothing: the rest is each cover's own, as planned for it.
+     *
+     * @return list<string>
+     */
+    private static function planSharedLines(array $plan, string $cohesion, bool $volumeNumbers): array
+    {
+        $lines = ['', $cohesion === self::COHESION_FREE
+            ? 'The plan of this set\'s covers, made before any of them was drawn; each cover is its own design, as planned for it:'
+            : 'The plan of this set\'s covers, made before any of them was drawn. Every cover shares ' . self::SHARED[$cohesion]['shares'] . ', exactly as written here; everything else is its own, as planned for it:',
+            'Concept: ' . $plan['concept'],
+        ];
+        if (($plan['shelfArc'] ?? '') !== '') {
+            $lines[] = 'Shelf rhythm across the set: ' . $plan['shelfArc'];
+        }
+        array_push($lines,
+            'Typography: ' . $plan['typography'],
+            'Layout: ' . $plan['layout'],
+            'Palette: ' . $plan['palette'],
+            'Technique: ' . $plan['technique'],
+            'Shared element: ' . $plan['recurringElement'],
             'Volume mark: ' . ($volumeNumbers ? $plan['volumeMark'] : 'none — do not add any volume number or numeral to the cover'),
         );
         return $lines;
@@ -785,7 +1080,7 @@ final class CoverDesign
         - Words: every word on the cover against the words it must carry, letter by letter. The title, subtitle, author's name and (only when specified) volume mark read exactly as given and are correctly spelled, with no missing, doubled, swapped, garbled or invented letters or accents, and there is no other text: no stray letters, unrequested volume numbers or numerals, captions, taglines, publisher names, barcodes or prices.
         - Typography: text cut off by the edges, unreadable, or lost in the image.
         - Gross defects: obvious artifacts, malformed hands, faces or bodies, melted or broken shapes, smudges, seams, an unintended border or frame, a mock-up or 3D book instead of a flat cover, or an image that does not fill the frame.
-        - The series or collection: when a plan is given or other covers of the set are attached, follow the set's cohesion mode. In uniform mode, flag a cover that plainly breaks their locked system: another typeface or type style, the title, author or volume mark in another place, a missing or wrong volume mark (when volume numbering is enabled), or a clearly different technique (planned per-volume colour shifts and varied internal framing are intentional and never a problem). In collection mode, flag a cover that plainly breaks the collection's shared editorial voice (an unrelated typeface family or a clashing artistic medium/finish) OR lazily clones the attached cover's layout, silhouette, background colour or imagery instead of executing its own planned scene, composition and palette—genuinely distinct palettes, compositions and text placements from the attached cover are intentional and desired.
+        - The series or collection: when a plan is given or other covers of the set are attached, follow the set's cohesion mode. In uniform mode, flag a cover that plainly breaks their locked system: another typeface or type style, the title, author or volume mark in another place, a missing or wrong volume mark (when volume numbering is enabled), or a clearly different technique (planned per-volume colour shifts and varied internal framing are intentional and never a problem). In collection mode, flag a cover that plainly breaks the collection's shared editorial voice (an unrelated typeface family or a clashing artistic medium/finish) OR lazily clones the attached cover's layout, silhouette, background colour or imagery instead of executing its own planned scene, composition and palette—genuinely distinct palettes, compositions and text placements from the attached cover are intentional and desired. When the cohesion mode names one shared element, flag a cover that plainly breaks that element (for a shared title or author, the lettering in another typeface, size or place) OR lazily clones the attached cover in anything it does not share; everything not shared is meant to differ. With independent covers, nothing has to match.
         Everything else is the artist's choice and never a problem: small drawing details, proportions, literal accuracy, exact shades or subtle mood nuances. Do not ask for minor refinements. When in doubt, it is ok.
         Return only JSON matching the schema:
         - verdict: "ok" when the cover can be shown as it is, "fix" only for a problem of the kinds above.
@@ -806,12 +1101,20 @@ final class CoverDesign
     {
         $lines = ['Write the note in this language: ' . $noteLanguage . '.'];
         if ($planSet !== [] || $compare !== []) {
-            $lines[] = $cohesion === self::COHESION_COLLECTION
-                ? 'Cohesion mode: collection (shared typographic family, artistic medium and finish; different palettes, compositions and text placements are intentional).'
-                : 'Cohesion mode: uniform series (locked visual system, grid and typography placement; planned per-volume colour shifts are intentional).';
+            $lines[] = match ($cohesion) {
+                self::COHESION_COLLECTION => 'Cohesion mode: collection (shared typographic family, artistic medium and finish; different palettes, compositions and text placements are intentional).',
+                self::COHESION_UNIFORM => 'Cohesion mode: uniform series (locked visual system, grid and typography placement; planned per-volume colour shifts are intentional).',
+                default => 'Cohesion mode: ' . self::cohesionLine($cohesion) . '.',
+            };
         }
-        if ($compare !== []) {
-            array_push($lines, '', $cohesion === self::COHESION_COLLECTION
+        if ($compare !== [] && self::sharesOne($cohesion)) {
+            array_push($lines, '', 'The ' . (count($compare) === 1 ? 'next attached image is another cover' : count($compare) . ' next attached images are other covers')
+                . ' of the same set, for what the covers share only (' . self::SHARED[$cohesion]['shares'] . '); do not expect anything else to match:');
+            foreach ($compare as $index => $label) {
+                $lines[] = ($index + 1) . '. ' . $label;
+            }
+        } elseif ($compare !== []) {
+            array_push($lines, '', $cohesion === self::COHESION_COLLECTION || $cohesion === self::COHESION_FREE
                 ? 'The ' . (count($compare) === 1 ? 'next attached image is another cover' : count($compare) . ' next attached images are other covers')
                     . ' of the same collection, for typographic voice, medium and finish only (do not expect the same layout, composition, colours, words or motifs):'
                 : 'The ' . (count($compare) === 1 ? 'next attached image is a cover' : count($compare) . ' next attached images are covers')
@@ -1058,7 +1361,7 @@ final class CoverDesign
      * draws those again in their set.
      */
     public const SERIES_CHAT_INSTRUCTIONS = <<<'TEXT'
-        You are the art director of this series' covers, talking with the reader in a conversation beside the covers. The app drew sets of covers with an image model from your plan and the reader's choices: each set gives every book of the set one cohesive voice (either a curated publishing collection with distinct palettes, compositional archetypes and motifs per book, or a unified matching layout), its first cover drawn first and the others as its companions. Every cover was checked before the reader saw it. They are attached as small previews; the sets are numbered, and inside a set the books are numbered in reading order as listed below.
+        You are the art director of this series' covers, talking with the reader in a conversation beside the covers. The app drew sets of covers with an image model from your plan and the reader's choices: each set gives every book of the set one cohesive voice as the reader chose under Visual unity below (a curated publishing collection with distinct palettes, compositional archetypes and motifs per book, a unified matching layout, covers that share only one element such as the title's lettering, the author's name, the medium, the palette or a frame, or independent covers), its first cover drawn first and the others as its companions. Every cover was checked before the reader saw it. They are attached as small previews; the sets are numbered, and inside a set the books are numbered in reading order as listed below.
         The reader asks for changes or asks questions. Answer in the reader's language, given below, briefly and plainly, as a designer talks to a client: one to three short sentences, no jargon, no lists unless asked.
         A cover is never edited: a change is a new drawing from the start, which costs as much as a new cover. So:
         - When the reader asks for a change to a set's look (its palette, type, layout, motif, volume marks), or for a new set, draw a new set: one entry with an empty books list. It plans and draws every book again cleanly, as a new set beside the others.
@@ -1103,7 +1406,7 @@ final class CoverDesign
      * @param list<string> $references titles of the covers the reader chose from the library as the series' look
      */
     public static function seriesChatContext(array $books, array $tags, ?string $notes, array $references, string $language, ?string $cohesion = null, ?bool $volumeNumbers = null,
-        bool $current = false): string
+        bool $current = false, string $volumeStyle = self::VOLUME_STYLE_AUTO): string
     {
         $lines = ['The reader\'s language: ' . $language . '.', '', 'The books of the series, in reading order:', ...$books];
         array_push($lines, ...self::direction(null, $tags, $notes));
@@ -1111,14 +1414,13 @@ final class CoverDesign
             array_push($lines, '', self::FROM_CURRENT);
         }
         if ($cohesion !== null) {
-            array_push($lines, '', $cohesion === self::COHESION_COLLECTION
-                ? 'Visual unity: same collection (shared typographic family, medium and visual finish, with distinct palettes, compositions and motifs per book).'
-                : 'Visual unity: uniform series (matching layout grid, typography placement, technique and recurring element across volumes).');
+            array_push($lines, '', 'Visual unity: ' . self::cohesionLine($cohesion) . '.');
         }
         if ($volumeNumbers !== null) {
-            array_push($lines, '', $volumeNumbers
-                ? 'Volume numbers: on (each cover carries a consistent volume number or mark).'
-                : 'Volume numbers: off (do not put volume numbers or numerals on the covers unless the reader asks).');
+            $how = self::volumeHow($volumeStyle);
+            array_push($lines, '', !$volumeNumbers ? 'Volume numbers: off (do not put volume numbers or numerals on the covers unless the reader asks).'
+                : ($how === '' ? 'Volume numbers: on (each cover carries a consistent volume number or mark).'
+                    : 'Volume numbers: on (each cover carries its volume\'s number ' . $how . ').'));
         }
         if ($references !== []) {
             array_push($lines, '', 'Covers the reader chose from the library as the series\' look, which every cover keeps: ' . implode('; ', $references) . '.');
