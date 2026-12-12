@@ -20,6 +20,8 @@ import { AiDataNotice, AiError, AiWorking, SourceSwitch, StylePicks, applyPrevie
 import { AiCoverDialog, FindCoversDialog } from './ai-covers.js';
 import { CoverDropOverlay, CoverDropPanel, useDroppedCover, usePastedCover } from './cover-drop.js';
 import { shortDate } from './covers.js';
+import { Lightbox } from './lightbox.js';
+import { usePopover } from './popover.js';
 import { BatchLookupDialog, MetadataLookupDialog, applyLookup } from './lookup.js';
 import { AiSeriesCoversDialog, BookThumb, changedFields, fillOrder, inSets, setKey, sharesSet } from './ai-batch.js';
 import { asError, conversationPart, useConversation } from '../conversations.js';
@@ -432,6 +434,23 @@ function SharedChat({ hub, part, beside, draft, setDraft, head, onClose, onStop 
       busy=${Boolean(data?.busy || covers?.busy)} onStop=${onStop} />`;
 }
 
+/** Each title opens just that book's upload and history actions, even on a touch screen. */
+function CoverActions({ title, children }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef(null);
+  const close = usePopover(open, setOpen, root, false);
+  return html`
+    <div class="current-cover-actions" ref=${root} onFocusOut=${(event) => {
+      if (open && event.relatedTarget && !root.current?.contains(event.relatedTarget)) close();
+    }}>
+      <button type="button" class="current-cover-name" aria-expanded=${open} title=${title}
+        aria-label=${`${title} · ${t('edit.coverUpload')} / ${t('book.coverHistory')}`} onClick=${() => setOpen(!open)}>
+        <span>${title}</span><span class=${`icon icon-expand-${open ? 'less' : 'more'}`} aria-hidden="true"></span>
+      </button>
+      ${open && html`<div class="cover-tile-actions" onClick=${close}>${children}</div>`}
+    </div>`;
+}
+
 /**
  * Edit, on one book or several (the library's choice, or a book's page).
  * onSaved(count) once the fields are saved; onChanged(book) when a cover
@@ -461,6 +480,7 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
   const [errors, setErrors] = useState(() => new Map());
   const [saveError, setSaveError] = useState(null);
   const [covers, setCovers] = useState(() => new Map(ordered.map((book) => [book.id, book.cover])));
+  const [zoomedBook, setZoomedBook] = useState(null);
   const [coverBusy, setCoverBusy] = useState(null);
   const [coverError, setCoverError] = useState(null);
   // The book whose cover panel is open (paste, drop or pick an image), and the images sent for one book this time.
@@ -885,32 +905,33 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
       </button>
     </div>`;
 
-  // What can be done with a book's cover by hand, under it: send an image (its panel), see its history.
-  const tileAction = (icon, label, onClick, disabled = false) => html`
-    <button type="button" class="button quiet" aria-label=${label} data-tip=${label} disabled=${disabled} onClick=${onClick}>
-      <span class=${`icon icon-${icon}`} aria-hidden="true"></span>
-    </button>`;
   const upload = (id) => setAdding(id);
+  const titleOfCover = (book) => drafts.get(book.id)?.title.trim() || book.title;
   const coverActions = (book) => html`
-    ${tileAction('upload', coverBusy === book.id ? t('status.saving') : t('edit.coverUpload'), () => upload(book.id), coverBusy !== null)}
-    ${tileAction('restore', t('book.coverHistory'), () => history(book.id))}`;
+    <button type="button" class="button quiet" aria-label=${t('edit.coverUpload')} disabled=${coverBusy !== null} onClick=${() => upload(book.id)}>
+      <span class="icon icon-upload" aria-hidden="true"></span>${coverBusy === book.id ? t('status.saving') : t('edit.coverUploadShort')}
+    </button>
+    <button type="button" class="button quiet" aria-label=${t('book.coverHistory')} onClick=${() => history(book.id)}>
+      <span class="icon icon-restore" aria-hidden="true"></span>${t('edit.coverHistoryShort')}
+    </button>`;
   const coverOf = (book) => html`
-    <${Cover} title=${drafts.get(book.id)?.title || book.title} authors=${book.authors} src=${coverUrl(book.id, covers.get(book.id))} toneKey=${book.id} />`;
-  // Each book's cover with its name, and what can be done with it under it.
-  const currentCovers = !one && html`
-    <div class="current-covers">
-      ${ordered.map((book) => html`
-        <div key=${book.id} class=${`current-cover ${dropOn === book.id ? 'drop-here' : ''}`} data-cover-book=${book.id}
-          onDragOver=${() => { if (dropOn !== book.id) setDropOn(book.id); }} onDragLeave=${(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget)) setDropOn((now) => (now === book.id ? null : now));
-          }}>
-          ${coverOf(book)}
-          <span class="current-cover-name">${drafts.get(book.id)?.title || book.title}</span>
-          <span class="cover-tile-actions">${coverActions(book)}</span>
-        </div>`)}
-    </div>`;
-  // With the AI, the cover (or the covers) come first in its screen, before the new ones.
-  coversEmbed.current = one ? { cover: coverOf(ordered[0]), actions: coverActions(ordered[0]) } : currentCovers;
+    <${Cover} title=${titleOfCover(book)} authors=${book.authors} src=${coverUrl(book.id, covers.get(book.id))} toneKey=${book.id} />`;
+  const preview = (book) => covers.get(book.id) ? html`
+    <button type="button" class="current-cover-zoom" aria-label=${`${t('ai.zoom')} · ${titleOfCover(book)}`} onClick=${() => setZoomedBook(book.id)}>
+      ${coverOf(book)}
+    </button>` : coverOf(book);
+  const zoomItems = zoomedBook && ordered.filter((book) => covers.get(book.id)).map((book) => ({
+    id: book.id, label: titleOfCover(book), src: coverUrl(book.id, covers.get(book.id), true),
+  }));
+  const currentCovers = !one && ordered.map((book) => html`
+    <div key=${book.id} class=${`current-cover ${dropOn === book.id ? 'drop-here' : ''}`} data-cover-book=${book.id}
+      onDragOver=${() => { if (dropOn !== book.id) setDropOn(book.id); }} onDragLeave=${(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setDropOn((now) => (now === book.id ? null : now));
+      }}>
+      <div class="current-cover-frame">${preview(book)}</div>
+      <${CoverActions} title=${titleOfCover(book)}>${coverActions(book)}<//>
+    </div>`);
+  coversEmbed.current = one ? { cover: preview(ordered[0]), actions: coverActions(ordered[0]) } : currentCovers;
   // The covers can be drawn again from the books' own once one has a cover.
   coversEmbed.anyCover = ordered.some((book) => covers.get(book.id));
   // The covers are drawn by OpenAI, whoever writes their prompts: without its key, the books' own covers only.
@@ -921,7 +942,7 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
       ? html`
         <${OwnCovers} book=${ordered[0]} draft=${metadataOf(ordered[0].id)} cover=${covers.get(ordered[0].id)} current=${coverOf(ordered[0])} busy=${coverBusy !== null}
           fresh=${justAdded} onUpload=${() => upload(ordered[0].id)} onHistory=${() => history(ordered[0].id)} onUsed=${coverChanged} />`
-      : currentCovers)}
+      : html`<div class="current-covers">${currentCovers}</div>`)}
     ${coverError && html`<${Notice} tone="danger">${errorText(coverError)}<//>`}`;
 
   const withChat = aiReady && beside;
@@ -944,15 +965,17 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
     : html`<${AiSeriesCoversDialog} books=${ordered} embed=${coversEmbed} onDone=${() => {}} onClose=${() => {}} />`);
 
   return html`
-    <${Dialog} title=${title} onClose=${close} dismissable=${false} actions=${beside ? null : fresh || null}
+    <${Dialog} title=${title} onClose=${close} dismissable=${false} actions=${withChat ? switcher : beside ? null : fresh || null}
       className=${`wide edit-dialog ai-cover-dialog ai-batch-dialog ${withChat ? 'with-chat' : ''} ${onChatTab ? 'chat-open' : ''}`}
       aside=${withChat ? conversation : null}>
       <span ref=${anchor} hidden></span>
-      ${switcher}
+      ${!withChat && switcher}
       ${onChatTab && conversation}
       ${!onChatTab && main === 'data' && dataScreen}
       ${!onChatTab && main === 'covers' && coversScreen}
       ${coversAi}
+      ${zoomItems?.length > 0 && html`
+        <${Lightbox} items=${zoomItems} start=${zoomItems.findIndex((item) => item.id === zoomedBook)} onClose=${() => setZoomedBook(null)} />`}
       ${dropping && one && html`<${CoverDropOverlay} />`}
       ${adding && html`
         <${CoverDropPanel} title=${drafts.get(adding)?.title || ordered.find((book) => book.id === adding)?.title}

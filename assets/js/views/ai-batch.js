@@ -3,7 +3,7 @@
 // and draw covers for a whole series in one look. As with one book, nothing
 // changes until the person applies the previews or uses the covers.
 
-import { html, useEffect, useMemo, useRef, useState } from '../lib.js';
+import { html, useEffect, useLayoutEffect, useMemo, useRef, useState } from '../lib.js';
 import { api } from '../api.js';
 import { t } from '../i18n.js';
 import { authorsLabel, coverUrl, seriesLabel } from '../format.js';
@@ -15,9 +15,9 @@ import {
   AiDataNotice, AiError, AiWorking, MetadataNotes, PREVIEW_ROWS, StylePicks, useLibraryPicks, useMetadataNotes,
 } from './ai.js';
 import {
-  AppliedBadge, AskButton, ChatPresetCard, CoverAsk, CoverChoices, NO_STYLE, PaletteSwatches, RedoButton, ReviewLine,
+  AppliedBadge, AskButton, ChatPresetCard, CoverAsk, NO_STYLE, PaletteSwatches, RedoButton, ReviewLine,
   SavePresetFromCover, SentPrompt, candidateUrl, countChoice, myMessage, ratioChoice, refreshCoverPresets, reviewLabel, shapeOf, styleOf,
-  useImageRatios, useCoverChoices, useOneAtATime, useSeriesReferences,
+  useCoverChoices, useOneAtATime, useSeriesReferences,
 } from './ai-covers.js';
 import { Lightbox, ZoomButton } from './lightbox.js';
 import { asError, useConversation } from '../conversations.js';
@@ -441,6 +441,55 @@ async function coverDraft(book) {
   };
 }
 
+/** Keep long batches on one shelf. Give a mouse the same reach as a swipe or keyboard focus. */
+function CoverRow({ heading, current = false, initiallyOpen = true, children }) {
+  const [open, setOpen] = useState(initiallyOpen);
+  const [edges, setEdges] = useState({ before: false, after: false });
+  const row = useRef(null);
+  useLayoutEffect(() => {
+    const line = row.current;
+    if (!line) return undefined;
+    function measure() {
+      const before = line.scrollLeft > 1;
+      const after = line.scrollWidth - line.clientWidth - line.scrollLeft > 1;
+      setEdges((old) => old.before === before && old.after === after ? old : { before, after });
+    }
+    measure();
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
+    observer?.observe(line);
+    line.addEventListener('scroll', measure);
+    return () => {
+      observer?.disconnect();
+      line.removeEventListener('scroll', measure);
+    };
+  }, [open]);
+  const move = (direction) => {
+    const line = row.current;
+    if (line.children.length < 2) return;
+    const step = line.children[1].offsetLeft - line.children[0].offsetLeft;
+    line.scrollBy({ left: direction * step * Math.max(1, Math.floor(line.clientWidth / step)) });
+  };
+  return html`
+    <div class=${current ? 'current-shelf' : 'set-shelf'}>
+      <div class="cover-row-head">
+        ${current ? html`
+          <h3><button type="button" aria-expanded=${open} onClick=${() => setOpen(!open)}>
+            ${heading}<span class=${`icon icon-expand-${open ? 'less' : 'more'}`} aria-hidden="true"></span>
+          </button></h3>` : heading}
+        ${open && (edges.before || edges.after) && html`
+          <div class="cover-row-steps">
+            <button type="button" class="icon-button" disabled=${!edges.before} aria-label=${t('ai.zoomPrevious')} onClick=${() => move(-1)}>
+              <span class="icon icon-chevron-left" aria-hidden="true"></span>
+            </button>
+            <button type="button" class="icon-button" disabled=${!edges.after} aria-label=${t('ai.zoomNext')} onClick=${() => move(1)}>
+              <span class="icon icon-chevron-right" aria-hidden="true"></span>
+            </button>
+          </div>`}
+      </div>
+      ${open && html`<div class="cover-set-row" ref=${row}>${children}</div>`}
+    </div>`;
+}
+
 /** A cover of a set: chosen unless disabled; drawn again (onRedo) unless locked, while the AI works. */
 function CoverTile({ book, tile, label, note, status, shape = null, selected, applied = false, disabled, locked = disabled, onSelect, onRedo, onZoom }) {
   const candidate = tile?.candidate;
@@ -457,9 +506,9 @@ function CoverTile({ book, tile, label, note, status, shape = null, selected, ap
               : html`<span class="cover-option-empty"><strong>${label}</strong><span>${status ?? note}</span></span>`}
             ${applied
               ? html`<${AppliedBadge} />`
-              : selected && html`<span class="cover-option-badge">${t('ai.optionSelected')}</span>`}
+              : selected && html`<span class="cover-option-badge selected" aria-hidden="true"><span class="icon icon-check"></span></span>`}
           </span>
-          <span class="cover-option-label">${label}</span>
+          <span class="cover-option-label" title=${label}>${label}</span>
           ${note && html`<span class="cover-option-note">${note}</span>`}
           <${ReviewLine} review=${candidate?.review} />
         </button>
@@ -649,8 +698,7 @@ function PlannedSet({ entry, books, working, onDraw, onReplan, onDiscard }) {
  * their set. The person keeps one set, with the covers they leave ticked.
  */
 export function AiSeriesCoversDialog({ books, conversationId = null, title = null, switcher = null, hidden = false, embed = null, onDone, onClose }) {
-  const [choices, change] = useCoverChoices();
-  const ratios = useImageRatios();
+  const [choices, change, ratios] = useCoverChoices();
   const pasted = usePasted();
   const chatPasted = usePasted();
   const sorted = useMemo(() => inSets(books), []);
@@ -664,6 +712,7 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
   const others = ordered.slice(1);
   const references = useSeriesReferences(sorted.map((book) => book.id), sorted.find((book) => book.seriesName)?.seriesName);
   const sets = view ? view.sets : [];
+  const drawnSets = sets.filter((entry) => !entry.planOnly);
   const chat = view ? view.chat : null;
   // The cover used for each book from this conversation, kept with it: those are not offered again.
   const appliedCovers = view && view.applied ? view.applied : {};
@@ -707,9 +756,9 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
   const opened = useRef(false);
   useEffect(() => {
     if (!first || !view) return;
-    if (!opened.current && sets.length) {
+    if (!opened.current && drawnSets.length) {
       opened.current = true;
-      const used = sets.map((entry) => [entry, ordered.filter((book) => isApplied(entry, book)).length])
+      const used = drawnSets.map((entry) => [entry, ordered.filter((book) => isApplied(entry, book)).length])
         .filter(([, count]) => count > 0).sort((a, b) => b[1] - a[1])[0];
       if (used) {
         setChosen(used[0].key);
@@ -717,8 +766,8 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
         return;
       }
     }
-    if (chosen && sets.some((entry) => entry.key === chosen)) return;
-    const ready = sets.find((entry) => entry.tiles[first.id]?.state === 'done');
+    if (chosen && drawnSets.some((entry) => entry.key === chosen)) return;
+    const ready = drawnSets.find((entry) => entry.tiles[first.id]?.state === 'done');
     if (ready) setChosen(ready.key);
   }, [view]);
 
@@ -844,7 +893,7 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
     });
   }
 
-  const chosenSet = sets.find((entry) => entry.key === chosen);
+  const chosenSet = drawnSets.find((entry) => entry.key === chosen);
   const toUse = chosenSet ? ordered.filter((book) => chosenSet.tiles[book.id]?.candidate && !left.has(book.id) && !isApplied(chosenSet, book)) : [];
   // Every cover of the set that was used came from here, and nothing else is ticked.
   const setApplied = Boolean(chosenSet) && toUse.length === 0 && ordered.some((book) => isApplied(chosenSet, book));
@@ -886,7 +935,6 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
   // What the conversation's stop button stops: the research, the plans, the drawing and the answers; not the covers being saved.
   const stoppable = Boolean(view && view.busy) && !saving;
   const shownError = error || (view ? asError(view.error) : null);
-  const drawnSets = sets.filter((entry) => !entry.planOnly);
   const tiles = drawnSets.flatMap((entry) => Object.values(entry.tiles));
   const failed = tiles.some((tile) => tile.state === 'failed');
   const close = () => (saved.current ? onDone(saved.current) : onClose());
@@ -964,33 +1012,37 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
 
   const askLabel = choices.planOnly
     ? t('aiBatch.planSets', { count: choices.sets })
-    : drawnSets.length ? t('aiBatch.generateNewSets') : t('aiBatch.generateSets', { count: choices.sets });
+    : t('aiBatch.generateSets', { count: choices.sets });
   // In the Edit dialog, the covers as they are there, changed or not.
   const anyCover = embed && embed.anyCover !== undefined ? embed.anyCover : books.some((book) => book.cover);
+  const total = t('covers.count', { count: ordered.length * choices.sets });
   const body = html`
-      <${CoverChoices} disabled=${held} items=${[
-        countChoice('cover-sets', t('aiBatch.setsLabel'), choices.sets, (count) => change({ sets: count })),
-        ratioChoice('cover-ratio', choices, change, ratios),
-        {
-          name: 'cover-cohesion', label: t('aiBatch.cohesionLabel'), value: choices.cohesion, onChange: (cohesion) => change({ cohesion }),
-          hint: t(choices.cohesion === 'uniform' ? 'aiBatch.cohesionUniformHint' : 'aiBatch.cohesionCollectionHint'),
-          options: [
-            { value: 'collection', label: t('aiBatch.cohesionCollection'), tipTitle: t('aiBatch.cohesionCollection'), tip: t('aiBatch.cohesionCollectionHint') },
-            { value: 'uniform', label: t('aiBatch.cohesionUniform'), tipTitle: t('aiBatch.cohesionUniform'), tip: t('aiBatch.cohesionUniformHint') },
-          ],
-        },
-        {
-          name: 'cover-volumes', label: t('aiBatch.volumesLabel'), value: choices.volumeNumbers ? 'numbered' : 'plain',
-          onChange: (value) => change({ volumeNumbers: value === 'numbered' }),
-          options: [
-            { value: 'plain', label: t('aiBatch.volumesPlain') },
-            { value: 'numbered', label: t('aiBatch.volumesNumbered'), tip: t('aiBatch.volumeNumbers'),
-              icon: html`<span class="icon icon-numbers" aria-hidden="true"></span>` },
-          ],
-        },
-      ]} />
+      ${embed && embed.current && html`
+        <${CoverRow} key=${sets.length ? 'compare' : 'current'} current heading=${t('aiBatch.currentCovers')} initiallyOpen=${!sets.length}>
+          ${embed.current}
+        <//>`}
       <${CoverAsk} id="series-cover" choices=${choices} onChange=${change} disabled=${held} pasted=${pasted}
-        placeholder=${t('aiBatch.requestPlaceholder')} references=${references} />
+        placeholder=${t('aiBatch.requestPlaceholder')} references=${references} hasResults=${sets.length > 0} items=${[
+          countChoice('cover-sets', t('aiBatch.setsLabel'), choices.sets, (count) => change({ sets: count }), total),
+          ratioChoice('cover-ratio', choices, change, ratios),
+          {
+            name: 'cover-cohesion', label: t('aiBatch.cohesionLabel'), value: choices.cohesion, onChange: (cohesion) => change({ cohesion }),
+            hint: t(choices.cohesion === 'uniform' ? 'aiBatch.cohesionUniformHint' : 'aiBatch.cohesionCollectionHint'),
+            options: [
+              { value: 'collection', label: t('aiBatch.cohesionCollection'), tip: t('aiBatch.cohesionCollectionHint') },
+              { value: 'uniform', label: t('aiBatch.cohesionUniform'), tip: t('aiBatch.cohesionUniformHint') },
+            ],
+          },
+          {
+            name: 'cover-volumes', label: t('aiBatch.volumesLabel'), value: choices.volumeNumbers ? 'numbered' : 'plain',
+            onChange: (value) => change({ volumeNumbers: value === 'numbered' }),
+            options: [
+              { value: 'plain', label: t('aiBatch.volumesPlain') },
+              { value: 'numbered', label: t('aiBatch.volumesNumbered'), tip: t('aiBatch.volumeNumbers'),
+                icon: html`<span class="icon icon-numbers" aria-hidden="true"></span>` },
+            ],
+          },
+        ]} />
       ${busy?.research !== undefined && html`
         <${AiWorking} label=${t('aiBatch.researching', { done: busy.research, total: busy.total })} />`}
       ${busy?.themes && html`<${AiWorking} label=${t('ai.choosingThemes')} />`}
@@ -999,7 +1051,6 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
         <${AiWorking} label=${t('aiBatch.progressSeries', { done: tiles.filter(finished).length, total: tiles.length })} />`}
       ${busy?.done !== undefined && html`<${AiWorking} label=${t('aiBatch.applying', { done: busy.done, total: busy.total })} />`}
       ${shownError && html`<${AiError} error=${shownError} />`}
-      ${embed && embed.current}
 
       ${sets.length > 0 && html`
         <div class="cover-sets" role="radiogroup" aria-label=${t('aiBatch.setsLabel')}>
@@ -1013,14 +1064,13 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
             const ready = entry.tiles[first.id]?.state === 'done';
             return html`
               <section key=${entry.key} class=${`cover-set ${isChosen ? 'chosen' : ''}`}>
-                <label class="cover-set-head">
+                <${CoverRow} heading=${html`<label class="cover-set-head">
                   <input type="radio" name="cover-set" checked=${isChosen} disabled=${!ready || held}
                     onChange=${() => { setChosen(entry.key); setLeft(new Set()); }} />
                   <span class="cover-set-title">${t('aiBatch.setNumber', { number: entry.number })}</span>
                   <span class="cover-set-idea">${setIdea(entry)}</span>
                   ${isChosen && toUse.length > 0 && html`<span class="cover-set-count">${t('aiBatch.setChosen', { count: toUse.length })}</span>`}
-                </label>
-                <div class="cover-set-row">
+                </label>`}>
                   ${ordered.map((book) => {
                     const tile = entry.tiles[book.id];
                     const isModel = book.id === first.id;
@@ -1030,7 +1080,7 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
                         selected=${isChosen && Boolean(tile?.candidate) && !left.has(book.id) && !isApplied(entry, book)} onSelect=${() => pick(entry, book)}
                         onRedo=${finished(tile) ? () => redo(entry, book) : null} onZoom=${tile?.candidate && (() => openZoom(tile.candidate.id))} />`;
                   })}
-                </div>
+                <//>
                 ${others.some((book) => entry.tiles[book.id]?.stale) && html`
                   <div class="cover-set-stale">
                     <button type="button" class="button" disabled=${working} onClick=${() => redoStale(entry)}>
@@ -1044,16 +1094,21 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
 
       <div class="actions covers-foot">
         <${AiDataNotice} compact kind="cover" />
+        <span class="cover-total" aria-live="polite">
+          ${toUse.length ? t('aiBatch.setNumber', { number: chosenSet.number })
+            : html`${t('covers.books', { count: ordered.length })} × ${choices.sets} = <strong>${total}</strong>`}
+        </span>
         ${drawnSets.length > 0 && !working && failed && html`
           <button type="button" class="button" onClick=${retryFailed}>${t('aiBatch.retryFailed')}</button>`}
         ${anyCover && html`
           <${RedoButton} label=${t('aiBatch.redoCurrent')} tip=${t('aiBatch.redoCurrentHint')} disabled=${held || sending || pasted.working}
             series onClick=${(scale) => generate({ current: true, scale })} />`}
-        <${AskButton} label=${askLabel} queue=${Boolean(view && view.busy)} disabled=${held || sending || pasted.working} onClick=${generate} />
-        <button type="button" class="button primary" disabled=${held || toUse.length === 0} onClick=${use}>
-          ${toUse.length ? t('aiBatch.useCovers', { count: toUse.length })
-            : setApplied ? html`<span class="icon icon-check" aria-hidden="true"></span>${t('aiBatch.coversApplied')}` : t('ai.useCover')}
-        </button>
+        <${AskButton} label=${askLabel} primary=${!toUse.length} queue=${Boolean(view && view.busy)} disabled=${held || sending || pasted.working} onClick=${generate} />
+        ${(toUse.length > 0 || setApplied) && html`
+          <button type="button" class="button primary use-covers" disabled=${held || setApplied} onClick=${use}>
+            ${setApplied ? html`<span class="icon icon-check" aria-hidden="true"></span>${t('aiBatch.coversApplied')}`
+              : t('aiBatch.useCovers', { count: toUse.length })}
+          </button>`}
       </div>`;
   const zoomed = html`
       ${zoom && zoomItems.length > 0 && html`

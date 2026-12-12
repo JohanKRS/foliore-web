@@ -9,7 +9,7 @@
 // for instead, with nothing researched. Using one replaces the book's cover
 // right away, as in the app.
 
-import { html, useEffect, useLayoutEffect, useRef, useState } from '../lib.js';
+import { html, useEffect, useRef, useState } from '../lib.js';
 import { api, apiUrl } from '../api.js';
 import { errorText, language, t } from '../i18n.js';
 import { Dialog, sheetWidth } from './common.js';
@@ -29,7 +29,7 @@ const TAG_GROUPS = [
   { key: 'medium', tags: ['illustrated', 'painterly', 'impressionist', 'expressionist', 'gouache', 'watercolour', 'charcoal', 'lineart', 'printmaking', 'screenprint', 'woodblock', 'risograph', 'folkart', 'stainedglass', 'collage', 'papercut', 'photographic'] },
   { key: 'mood', tags: ['gothic', 'noir', 'cinematic', 'botanical', 'cartographic', 'minimal', 'abstract', 'surreal', 'playful', 'pastel', 'monochrome', 'neon'] },
 ];
-/** Curated one-click style mixes shown inside the open style drawer. */
+/** One-click combinations shown first in the style picker. */
 const STYLE_COMBOS = [
   { key: 'hybrid', tags: ['editorial', 'pulp', 'painterly', 'neon'] },
   { key: 'collector', tags: ['classic', 'printmaking', 'letterpress'] },
@@ -116,13 +116,16 @@ export function resetCoverChoices() {
 /** The person's choices for new covers, and change(what) to change some; change(NO_STYLE) empties the tags and notes. */
 export function useCoverChoices() {
   const [choices, setChoices] = useState(() => ({ ...kept, ...NO_STYLE }));
-  return [choices, (change) => {
+  const ratios = useImageRatios();
+  // A different model may no longer support the last proportion. Send the same fallback we show.
+  const shown = Array.isArray(ratios) && !ratios.includes(choices.ratio) ? { ...choices, ratio: '2:3' } : choices;
+  return [shown, (change) => {
     const rest = { ...change };
     delete rest.tags;
     delete rest.notes;
     Object.assign(kept, rest);
     setChoices((current) => ({ ...current, ...change }));
-  }];
+  }, ratios];
 }
 
 /** What a cover request sends of the person's choices, and of the images pasted as references (usePasted). */
@@ -322,170 +325,86 @@ export function ChatPresetCard({ preset, onApply }) {
     </div>`;
 }
 
-/**
- * Where the rows of chips break, so that every row is about as full as the
- * others: the chips then grow a little to fill their rows, and no row is
- * left with two chips stretched across it. Fewest rows that fit, then the
- * least uneven (the sum of the squares of what each row leaves empty).
- */
-function balancedBreaks(widths, room, gap) {
-  const count = widths.length;
-  const width = (from, to) => widths.slice(from, to).reduce((sum, value) => sum + value, 0) + gap * (to - from - 1);
-  // best[i]: [rows, cost, start of the last row] of the best layout of the first i chips.
-  const best = [[0, 0, 0]];
-  for (let end = 1; end <= count; end += 1) {
-    let pick = null;
-    for (let start = end - 1; start >= 0; start -= 1) {
-      const used = width(start, end);
-      if (used > room && start < end - 1) break;
-      const [rows, cost] = best[start];
-      const candidate = [rows + 1, cost + (room - Math.min(used, room)) ** 2, start];
-      if (!pick || candidate[0] < pick[0] || (candidate[0] === pick[0] && candidate[1] < pick[1])) pick = candidate;
-    }
-    best.push(pick);
-  }
-  const breaks = new Set();
-  for (let end = count; end > 0; end = best[end][2]) {
-    if (best[end][2] > 0) breaks.add(best[end][2]);
-  }
-  return breaks;
-}
-
-/**
- * The breaks of a row of chips that fills its rows evenly, again when its
- * width or its chips change. A row that slides sideways (a phone) has no
- * rows to balance.
- */
-function useBalancedRows(row, key) {
-  const [breaks, setBreaks] = useState(() => new Set());
-  useLayoutEffect(() => {
-    const element = row.current;
-    if (!element || typeof ResizeObserver === 'undefined') return undefined;
-    let width = -1;
-    const measure = () => {
-      const style = getComputedStyle(element);
-      if (style.display !== 'flex' || style.flexWrap === 'nowrap') {
-        setBreaks((current) => (current.size ? new Set() : current));
-        return;
-      }
-      element.classList.add('measuring');
-      const chips = [...element.children].filter((child) => !child.classList.contains('style-break'));
-      const widths = chips.map((chip) => chip.getBoundingClientRect().width);
-      element.classList.remove('measuring');
-      const gap = parseFloat(style.columnGap) || 0;
-      const next = balancedBreaks(widths, element.clientWidth, gap);
-      setBreaks((current) => (current.size === next.size && [...next].every((index) => current.has(index)) ? current : next));
-    };
-    let alive = true;
-    const watch = new ResizeObserver(() => {
-      if (element.clientWidth === width) return;
-      width = element.clientWidth;
-      measure();
-    });
-    watch.observe(element);
-    document.fonts?.ready.then(() => { if (alive) measure(); }, () => {});
-    measure();
-    return () => {
-      alive = false;
-      watch.disconnect();
-    };
-  }, [key]);
-  return breaks;
-}
-
-/** Chips (each with its key) in rows that fill evenly: no row ends in a gap. */
-function ChipRows({ className, chips, watch, ...attributes }) {
-  const row = useRef(null);
-  const breaks = useBalancedRows(row, watch);
+/** Active styles stay removable both in the request and while browsing the catalogue. */
+function ActiveStyles({ tags, disabled, onChange }) {
+  if (!tags.length) return null;
   return html`
-    <div class=${className} ref=${row} ...${attributes}>
-      ${chips.map((chip, index) => html`
-        ${breaks.has(index) && html`<span key=${`break-${chip.key}`} class="style-break" aria-hidden="true"></span>`}
-        ${chip}`)}
+    <div class="cover-active-tags" role="group" aria-label=${t('ai.styleHeading')}>
+      ${tags.map((key) => html`
+        <button type="button" key=${key} class="cover-active-tag" disabled=${disabled}
+          aria-label=${t('ai.removeTag', { tag: t(`ai.tag.${key}`) })} data-tip=${t(`ai.tagHint.${key}`)} data-tip-title=${t(`ai.tag.${key}`)}
+          onClick=${() => onChange({ tags: tags.filter((tag) => tag !== key) })}>
+          <span>${t(`ai.tag.${key}`)}</span><span class="icon icon-close" aria-hidden="true"></span>
+        </button>`)}
+      ${tags.length > 1 && html`
+        <button type="button" class="link-button cover-active-clear" disabled=${disabled} onClick=${() => onChange({ tags: [] })}>
+          ${t('ai.clearTags')}
+        </button>`}
     </div>`;
 }
 
+const styleSearch = (text) => text.toLocaleLowerCase(language()).normalize('NFD').replace(/\p{M}/gu, '').trim();
+
 /**
- * The style tags to mix, organized into four calm groups with editable saved
- * combinations and curated starter mixes at the top. Each tag explains what it
- * brings in its tooltip, and on a touch device under the drawer; one chosen only
- * changes colour, so nothing moves. Under them, the covers of the library to
- * keep the look of (children).
+ * One category at a time. A search spans categories, including saved combinations.
+ * While editing a combination, tag changes belong to its draft alone.
  */
-function StyleTags({ id, choices, onChange, disabled, children }) {
+function StylePicker({ choices, onChange, disabled, references, onClose }) {
   const presets = useCoverPresets();
-  const [lastTag, setLastTag] = useState(null);
-  const [editing, setEditing] = useState(false);
+  const [section, setSection] = useState('combos');
+  const [query, setQuery] = useState('');
   const [editor, setEditor] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-
-  const sameTags = (a, b) => a.length === b.length && a.every((tag) => b.includes(tag));
-  const isPresetActive = (preset) => sameTags(choices.tags, preset.tags)
+  const locked = disabled || busy;
+  const tags = editor ? editor.tags : choices.tags;
+  const filter = styleSearch(query);
+  const matches = (label) => !filter || styleSearch(label).includes(filter);
+  const groups = [
+    ...(!editor ? [{ key: 'combos', label: t('ai.combosLabel'), items: presets.all.filter((preset) => matches(preset.name)) }] : []),
+    ...TAG_GROUPS.map((group) => ({
+      key: group.key, label: t(`ai.tagGroup.${group.key}`), items: group.tags.filter((key) => matches(t(`ai.tag.${key}`))),
+      count: group.tags.filter((key) => tags.includes(key)).length,
+    })),
+    ...(!editor && references?.books?.length ? [{ key: 'references', label: t('ai.referencesHeading'), count: references.chosen.length }] : []),
+  ];
+  const visible = groups.filter((group) => filter ? group.items?.length : group.key === section);
+  const selectSection = (key) => {
+    setSection(key);
+    setQuery('');
+  };
+  const changeTags = (next) => {
+    if (editor) setEditor({ ...editor, tags: next });
+    else onChange({ tags: next });
+  };
+  const isActive = (preset) => choices.tags.length === preset.tags.length && choices.tags.every((tag) => preset.tags.includes(tag))
     && (!preset.notes || choices.notes.trim() === preset.notes.trim());
+  const canSave = (choices.tags.length > 0 || Boolean(choices.notes.trim()))
+    && !presets.all.some((preset) => isActive(preset) && (preset.notes || '').trim() === choices.notes.trim());
 
-  // While a combination is being edited, the tags change only in it: the ones chosen for the covers stay as they were.
-  const toggle = (key) => {
-    if (editor) {
-      setEditor((current) => (current
-        ? { ...current, tags: current.tags.includes(key) ? current.tags.filter((tag) => tag !== key) : [...current.tags, key] }
-        : current));
-      return;
-    }
-    setLastTag(key);
-    onChange({ tags: choices.tags.includes(key) ? choices.tags.filter((tag) => tag !== key) : [...choices.tags, key] });
-  };
-
-  const openEditorFor = (preset) => {
+  const edit = (preset) => {
     setError(null);
     setEditor({
-      id: preset.builtin ? '' : preset.id,
-      replacesBuiltin: preset.builtin ? preset.builtinKey : '',
-      deleteId: preset.id,
-      name: preset.name,
-      tags: [...preset.tags],
-      notes: preset.notes || '',
+      id: preset && !preset.builtin ? preset.id : '',
+      replacesBuiltin: preset?.builtinKey || '',
+      deleteId: preset?.id || '',
+      name: preset?.name || '',
+      tags: [...(preset ? preset.tags : choices.tags)],
+      notes: preset ? preset.notes || '' : choices.notes.trim(),
     });
+    selectSection('editorial');
   };
-
-  const openNewEditor = () => {
+  const finishEdit = () => {
+    setEditor(null);
     setError(null);
-    setEditor({
-      id: '',
-      replacesBuiltin: '',
-      deleteId: '',
-      name: '',
-      tags: [...choices.tags],
-      notes: choices.notes.trim(),
-    });
+    selectSection('combos');
   };
-
-  const pickPreset = (preset) => {
-    if (editing) {
-      openEditorFor(preset);
-      return;
-    }
-    if (isPresetActive(preset)) {
-      onChange({ tags: [], ...(preset.notes ? { notes: '' } : {}) });
-      return;
-    }
-    setLastTag(preset.tags[preset.tags.length - 1] || null);
-    onChange({ tags: [...preset.tags], ...(preset.notes ? { notes: preset.notes } : {}) });
-  };
-
-  async function saveEditor() {
-    if (!editor) return;
+  async function updatePresets(task) {
     setBusy(true);
     setError(null);
     try {
-      await presets.save({
-        id: editor.id || undefined,
-        replacesBuiltin: editor.replacesBuiltin || undefined,
-        name: editor.name,
-        tags: editor.tags,
-        notes: editor.notes,
-      });
-      setEditor(null);
+      await task();
+      finishEdit();
     } catch (failure) {
       setError(failure);
     } finally {
@@ -493,133 +412,135 @@ function StyleTags({ id, choices, onChange, disabled, children }) {
     }
   }
 
-  async function deleteEditor() {
-    if (!editor?.deleteId) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await presets.remove(editor.deleteId);
-      setEditor(null);
-    } catch (failure) {
-      setError(failure);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const canSaveCurrent = !editor && (choices.tags.length > 0 || Boolean(choices.notes.trim()))
-    && !presets.all.some((preset) => isPresetActive(preset) && (preset.notes || '').trim() === choices.notes.trim());
-  const captionKey = lastTag && choices.tags.includes(lastTag) ? lastTag : choices.tags[choices.tags.length - 1] || null;
+  const combo = (preset) => {
+    const active = isActive(preset);
+    const summary = [preset.tags.map((key) => t(`ai.tag.${key}`)).join(' · '), preset.notes].filter(Boolean).join(' — ');
+    return html`
+      <div key=${preset.id} class="style-combo">
+        <button type="button" class="style-option" aria-pressed=${active} disabled=${locked}
+          onClick=${() => onChange({ tags: active ? [] : [...preset.tags], ...(preset.notes ? { notes: active ? '' : preset.notes } : {}) })}>
+          <span><strong>${preset.name}</strong><small>${summary}</small></span>
+          ${active && html`<span class="icon icon-check" aria-hidden="true"></span>`}
+        </button>
+        <button type="button" class="icon-button" disabled=${locked} aria-label=${`${t('ai.editCombos')} · ${preset.name}`}
+          data-tip=${t('ai.editComboTip')} onClick=${() => edit(preset)}>
+          <span class="icon icon-edit" aria-hidden="true"></span>
+        </button>
+      </div>`;
+  };
+  const tag = (key) => {
+    const active = tags.includes(key);
+    return html`
+      <button type="button" key=${key} class="style-option" aria-pressed=${active} disabled=${locked}
+        onClick=${() => changeTags(active ? tags.filter((other) => other !== key) : [...tags, key])}>
+        <span><strong>${t(`ai.tag.${key}`)}</strong><small>${t(`ai.tagHint.${key}`)}</small></span>
+        <span class="style-check" aria-hidden="true">${active && html`<span class="icon icon-check"></span>`}</span>
+      </button>`;
+  };
   return html`
-    <div id=${id} class="cover-style-tags">
-      <div class="style-combos-row">
-        <span class="style-combos-label">${t('ai.combosLabel')}</span>
-        <${ChipRows} className="style-combos" role="group" aria-label=${t('ai.combosLabel')}
-          watch=${`${presets.all.map((preset) => `${preset.id}:${preset.name}`).join('|')}:${editing}`}
-          chips=${presets.all.map((preset) => {
-            const active = editing ? editor?.deleteId === preset.id : isPresetActive(preset);
-            const tipParts = [preset.tags.map((tag) => t(`ai.tag.${tag}`)).join(' + '), preset.notes].filter(Boolean);
-            return html`
-              <button type="button" key=${preset.id}
-                class=${`style-combo ${preset.builtin ? '' : 'custom'} ${editing ? 'editing' : ''}`}
-                aria-pressed=${active} disabled=${disabled || busy}
-                data-tip=${editing ? t('ai.editComboTip') : tipParts.join(' · ')} data-tip-title=${preset.name}
-                onClick=${() => pickPreset(preset)}>
-                <span>${preset.name}</span>
-                ${editing && html`<span class="icon icon-edit" aria-hidden="true"></span>`}
-              </button>`;
-          })} />
-        <div class="style-combos-actions">
-          ${canSaveCurrent && html`
-            <button type="button" class="link-button style-combo-action" disabled=${disabled || busy} onClick=${openNewEditor}>
-              + ${t('ai.saveCombo')}
-            </button>`}
-          ${editing && presets.hidden.length > 0 && html`
-            <button type="button" class="link-button style-combo-action" disabled=${disabled || busy} onClick=${() => presets.restore()}>
-              ${t('ai.restoreCombos')}
-            </button>`}
-          <button type="button" class="link-button style-combo-action" disabled=${disabled || busy}
-            onClick=${() => { setEditing(!editing); setEditor(null); setError(null); }}>
-            ${editing ? t('action.done') : t('ai.editCombos')}
-          </button>
-          ${!editing && choices.tags.length > 0 && html`
-            <button type="button" class="link-button style-clear" disabled=${disabled || busy} onClick=${() => onChange({ tags: [] })}>
-              ${t('ai.clearTags')}
-            </button>`}
+    <${Dialog} title=${editor ? t('ai.saveCombo') : t('ai.chooseStyle')} className="wide style-picker" onClose=${() => !busy && (editor ? finishEdit() : onClose())}>
+      ${editor && html`
+        <${PresetEditor} draft=${editor} busy=${locked} error=${error} onChange=${setEditor} onCancel=${finishEdit}
+          onSave=${() => updatePresets(() => presets.save({
+            id: editor.id || undefined, replacesBuiltin: editor.replacesBuiltin || undefined,
+            name: editor.name, tags: editor.tags, notes: editor.notes,
+          }))}
+          onDelete=${editor.deleteId ? () => updatePresets(() => presets.remove(editor.deleteId)) : null} />`}
+      <div class="style-search">
+        <span class="icon icon-search" aria-hidden="true"></span>
+        <input type="search" placeholder=${t('ai.searchStyle')} aria-label=${t('ai.searchStyle')}
+          value=${query} onInput=${(event) => setQuery(event.currentTarget.value)} />
+      </div>
+      <div class="style-browser">
+        <div class="style-categories">
+          ${groups.map((group) => html`
+            <button type="button" key=${group.key} aria-pressed=${!filter && section === group.key} onClick=${() => selectSection(group.key)}>
+              ${group.label}${group.count > 0 && html`<strong>${group.count}</strong>`}
+            </button>`)}
+        </div>
+        <select class="style-category" aria-label=${t('ai.styleHeading')} value=${filter ? '' : section}
+          onChange=${(event) => selectSection(event.currentTarget.value)}>
+          ${filter && html`<option value="" disabled>${t('shortcuts.search')}</option>`}
+          ${groups.map((group) => html`<option key=${group.key} value=${group.key}>${group.label}${group.count ? ` (${group.count})` : ''}</option>`)}
+        </select>
+        <div class="style-results" key=${`${section}:${filter}`}>
+          ${!visible.length && html`<p class="hint" role="status">${t('reader.noResults')}</p>`}
+          ${visible.map((group) => group.key === 'references'
+            ? html`<${SeriesReferences} references=${references} disabled=${locked} />`
+            : html`
+              <div role="group" key=${group.key} aria-label=${group.label}>
+                ${filter && html`<h3>${group.label}</h3>`}
+                ${group.items.map(group.key === 'combos' ? combo : tag)}
+                ${group.key === 'combos' && presets.hidden.length > 0 && html`
+                  <button type="button" class="link-button" disabled=${locked} onClick=${() => updatePresets(presets.restore)}>
+                    ${t('ai.restoreCombos')}
+                  </button>`}
+              </div>`)}
+          ${!editor && error && html`<p class="error-text" role="alert">${errorText(error)}</p>`}
         </div>
       </div>
-      ${editor && html`
-        <${PresetEditor} draft=${editor} busy=${busy} error=${error}
-          onChange=${setEditor}
-          onSave=${saveEditor} onDelete=${editor.deleteId ? deleteEditor : null}
-          onCancel=${() => { setEditor(null); setError(null); }} />`}
-      <div class="style-groups">
-        ${TAG_GROUPS.map((group) => html`
-          <div key=${group.key} class="style-group">
-            <span class="style-group-label" id=${`${id}-group-${group.key}`}>${t(`ai.tagGroup.${group.key}`)}</span>
-            <${ChipRows} className="style-tags" role="group" aria-labelledby=${`${id}-group-${group.key}`} watch=${group.key}
-              chips=${group.tags.map((key) => html`
-                <button type="button" key=${key} class="style-tag" aria-pressed=${(editor ? editor.tags : choices.tags).includes(key)} disabled=${disabled || busy}
-                  data-tip=${t(`ai.tagHint.${key}`)} data-tip-title=${t(`ai.tag.${key}`)} onClick=${() => toggle(key)}>
-                  ${t(`ai.tag.${key}`)}
-                </button>`)} />
-          </div>`)}
-      </div>
-      ${captionKey && html`
-        <p class="style-tag-caption"><strong>${t(`ai.tag.${captionKey}`)}:</strong> ${t(`ai.tagHint.${captionKey}`)}</p>`}
-      ${children}
-    </div>`;
+      ${!editor && html`
+        <div class="style-picker-foot">
+          <${ActiveStyles} tags=${tags} disabled=${locked} onChange=${onChange} />
+          ${canSave && html`
+            <button type="button" class="link-button" disabled=${locked} onClick=${() => edit(null)}>
+              ${t('ai.saveCombo')}
+            </button>`}
+          <button type="button" class="button primary" disabled=${busy} onClick=${onClose}>${t('action.done')}</button>
+        </div>`}
+    <//>`;
 }
 
-/**
- * What new covers are asked with, on one line as high as a button: the
- * style (its tags and the library's covers to keep the look of open under
- * the line, and the button says how many are chosen), and the person's own
- * words with images to go with them, pasted, dropped or added. When the
- * drawer is closed with tags selected, a compact row of removable pills
- * shows the active mix. The buttons that draw are at the foot, beside Use cover.
- */
-export function CoverAsk({ id, choices, onChange, disabled, pasted, placeholder, references = null }) {
+/** The request, its references and the choices for new covers, shared by one book and a batch. */
+export function CoverAsk({ id, choices, onChange, disabled, pasted, placeholder, references, items, hasResults, children }) {
   const [open, setOpen] = useState(false);
-  const covers = references ? references.chosen.length : 0;
-  const count = choices.tags.length + covers;
-  const styleLabel = count
-    ? `${t('ai.styleHeading')}: ${[...choices.tags.map((key) => t(`ai.tag.${key}`)), covers ? t('ai.referencesChosen', { count: covers }) : null].filter(Boolean).join(', ')}`
-    : t('ai.styleHeading');
+  const [editing, setEditing] = useState(false);
+  const covers = references.chosen.length;
+  const styleLabel = choices.tags.length || covers ? t('ai.styleHeading') : t('ai.chooseStyle');
+  // Make room for the results, keeping a summary of what the next request would use.
+  const expanded = !hasResults || editing || open;
+  const summary = !expanded && [
+    ...choices.tags.map((key) => t(`ai.tag.${key}`)),
+    ...items.map((item) => item.count ? `${item.label} (${item.value})` : item.options.find((option) => option.value === item.value)?.label),
+    choices.notes,
+    covers && t('ai.referencesChosen', { count: covers }), pasted.images.length && t('ai.withImages', { count: pasted.images.length }),
+  ].filter(Boolean).join(' · ');
   return html`
-    <div class="cover-ask-box">
-    <div class="cover-ask">
-      <button type="button" class=${`button quiet cover-ask-style ${open ? 'open' : ''} ${count ? 'chosen' : ''}`} aria-expanded=${open}
-        aria-controls=${`${id}-tags`} aria-label=${styleLabel} data-tip=${t('ai.styleHeading')} onClick=${() => setOpen(!open)}>
-        <span class="icon icon-palette" aria-hidden="true"></span>
-        ${count > 0 && html`<span class="cover-ask-count" aria-hidden="true">${count}</span>`}
-      </button>
-      <div class="cover-ask-field notes-box" ...${pasteHandlers(pasted, disabled)}>
-        <input type="text" id=${`${id}-notes`} maxlength="1000" aria-label=${t('ai.notesLabel')} placeholder=${placeholder} autocomplete="off"
-          value=${choices.notes} disabled=${disabled} onInput=${(event) => onChange({ notes: event.currentTarget.value })} />
-        <${PlanBeforeButton} checked=${Boolean(choices.planOnly)} disabled=${disabled} onChange=${(planOnly) => onChange({ planOnly })} />
-        <${AddImageButton} pasted=${pasted} disabled=${disabled} />
+    <section class=${`cover-ask-box ${expanded ? '' : 'folded'}`}>
+      <div class="cover-ask-head">
+        <h3>${hasResults ? html`
+          <button type="button" aria-expanded=${expanded} onClick=${() => setEditing(!expanded)}>
+            ${t('ai.artDirection')}<span class=${`icon icon-expand-${expanded ? 'less' : 'more'}`} aria-hidden="true"></span>
+          </button>` : html`<label for=${`${id}-notes`}>${t('ai.artDirection')}</label>`}</h3>
+        ${expanded ? html`
+          <label class="check-row" data-tip=${t('ai.planOnlyHint')}>
+            <input type="checkbox" checked=${choices.planOnly} disabled=${disabled} aria-label=${t('ai.planOnly')}
+              onChange=${(event) => onChange({ planOnly: event.currentTarget.checked })} />
+            <span class="plan-long">${t('ai.planOnly')}</span><span class="plan-short">${t('ai.planOnlyShort')}</span>
+          </label>` : html`<span class="cover-style-summary" title=${summary}>${summary}</span>`}
       </div>
-    </div>
-    ${!open && choices.tags.length > 0 && html`
-      <div class="cover-active-tags" aria-label=${t('ai.styleHeading')}>
-        ${choices.tags.map((key) => html`
-          <button type="button" key=${key} class="cover-active-tag" disabled=${disabled}
-            aria-label=${t('ai.removeTag', { tag: t(`ai.tag.${key}`) })} data-tip=${t(`ai.tagHint.${key}`)} data-tip-title=${t(`ai.tag.${key}`)}
-            onClick=${() => onChange({ tags: choices.tags.filter((tag) => tag !== key) })}>
-            <span>${t(`ai.tag.${key}`)}</span><span class="icon icon-close" aria-hidden="true"></span>
-          </button>`)}
-        ${choices.tags.length > 1 && html`
-          <button type="button" class="link-button cover-active-clear" disabled=${disabled} onClick=${() => onChange({ tags: [] })}>
-            ${t('ai.clearTags')}
-          </button>`}
-      </div>`}
-    <${PastedImages} images=${pasted.images} onRemove=${pasted.remove} disabled=${disabled} />
-    ${open && html`
-      <${StyleTags} id=${`${id}-tags`} choices=${choices} onChange=${onChange} disabled=${disabled}>
-        ${references && html`<${SeriesReferences} references=${references} disabled=${disabled} />`}
-      <//>`}
-    </div>`;
+      ${expanded && html`
+        <div class="cover-ask" ...${pasteHandlers(pasted, disabled)}>
+          <textarea id=${`${id}-notes`} aria-label=${t('ai.artDirection')} rows="2" maxlength="1000" placeholder=${placeholder} value=${choices.notes}
+            disabled=${disabled} onInput=${(event) => onChange({ notes: event.currentTarget.value })}></textarea>
+          <${PastedImages} images=${pasted.images} onRemove=${pasted.remove} disabled=${disabled} />
+          <div class="cover-ask-tools">
+            <button type="button" class="button quiet cover-ask-style" disabled=${disabled} aria-haspopup="dialog" onClick=${() => setOpen(true)}>
+              <span class="icon icon-palette" aria-hidden="true"></span>${styleLabel}
+            </button>
+            ${covers > 0 && html`
+              <button type="button" class="cover-active-tag" disabled=${disabled} onClick=${() => references.choose([])}
+                aria-label=${`${t('ai.clearTags')} · ${t('ai.referencesChosen', { count: covers })}`}>
+                ${t('ai.referencesChosen', { count: covers })}<span class="icon icon-close" aria-hidden="true"></span>
+              </button>`}
+            <${ActiveStyles} tags=${choices.tags} disabled=${disabled} onChange=${onChange} />
+            <${AddImageButton} pasted=${pasted} disabled=${disabled} />
+          </div>
+        </div>
+        ${children}
+        <${CoverChoices} items=${items} disabled=${disabled} />`}
+      ${open && html`<${StylePicker} choices=${choices} onChange=${onChange} disabled=${disabled} references=${references} onClose=${() => setOpen(false)} />`}
+    </section>`;
 }
 
 /** Extracts up to 5 unique #RRGGBB hex colours from a palette description. */
@@ -642,15 +563,6 @@ export function PaletteSwatches({ text, compact = false }) {
     <span class=${`palette-swatches ${compact ? 'compact' : ''}`} aria-hidden="true">
       ${colors.map((hex) => html`<span key=${hex} class="palette-swatch" style=${{ backgroundColor: hex }} data-tip=${hex.toUpperCase()}></span>`)}
     </span>`;
-}
-
-/** The eye in the request: review the art director's ideas before any image is drawn. On, only its colour changes. */
-function PlanBeforeButton({ checked, disabled, onChange }) {
-  return html`
-    <button type="button" class=${`icon-button cover-ask-plan ${checked ? 'on' : ''}`} aria-pressed=${checked} aria-label=${t('ai.planOnly')}
-      data-tip=${t('ai.planOnlyHint')} data-tip-title=${t('ai.planOnly')} disabled=${disabled} onClick=${() => onChange(!checked)}>
-      <span class="icon icon-visibility" aria-hidden="true"></span>
-    </button>`;
 }
 
 // What drew each cover, once asked for: kept while the page is open, by the cover drawn.
@@ -720,10 +632,10 @@ export function SentPrompt({ request, cacheKey }) {
  * words, or its icon alone on a phone. While the AI works (queue), what it
  * asks for waits in line after what is under way.
  */
-export function AskButton({ label, queue = false, disabled, onClick }) {
+export function AskButton({ label, queue = false, primary, disabled, onClick }) {
   const words = queue ? t('ai.queueCovers') : label;
   return html`
-    <button type="button" class="button cover-ask-go" aria-label=${words} data-tip=${queue ? words : undefined} disabled=${disabled} onClick=${() => onClick()}>
+    <button type="button" class=${`button cover-ask-go generate-covers ${primary ? 'primary' : ''}`} aria-label=${words} data-tip=${queue || !primary ? words : undefined} disabled=${disabled} onClick=${() => onClick()}>
       <span class=${`icon ${queue ? 'icon-playlist-add' : 'icon-auto-awesome'}`} aria-hidden="true"></span><span class="cover-ask-go-label" aria-hidden="true">${words}</span>
     </button>`;
 }
@@ -849,34 +761,45 @@ export function useOneAtATime() {
   return [sending, send];
 }
 
-/**
- * The choices of new covers, each its name and its options in a row: two to
- * a line on a computer, one on a phone. An option says more in its tooltip
- * (tip); a choice whose options need words (hint) has them under it on a
- * phone, where there is no pointer to rest on them.
- */
-export function CoverChoices({ items, disabled }) {
+/** A fixed set of quantities, then the current value of each format setting. */
+function CoverChoices({ items, disabled }) {
   return html`
-    <div class="cover-choices-box"><div class="cover-choices">
-      ${items.map((item, index) => html`
-        <span key=${`${item.name}-label`} id=${`${item.name}-label`} class=${`cover-choice-label ${index % 2 ? 'second' : ''}`}>${item.label}</span>
-        <div key=${item.name} class="segmented" role="radiogroup" aria-labelledby=${`${item.name}-label`}>
-          ${item.options.map((option) => html`
-            <label key=${option.value} class=${[option.value === item.value ? 'selected' : '', option.disabled ? 'unavailable' : ''].filter(Boolean).join(' ')}
-              data-tip=${option.tip || undefined} data-tip-title=${option.tipTitle || undefined}>
-              <input type="radio" name=${item.name} value=${option.value} checked=${option.value === item.value}
-                disabled=${disabled || Boolean(option.disabled)} onChange=${() => item.onChange(option.value)} />
-              ${option.icon}<span>${option.label}</span>
-            </label>`)}
-        </div>
-        ${item.hint && html`<p key=${`${item.name}-hint`} class="cover-choice-hint">${item.hint}</p>`}`)}
-    </div></div>`;
+    <div class="cover-choices">
+      ${items.map((item) => {
+        if (item.count) {
+          return html`
+            <fieldset class="cover-quantity" key=${item.name} disabled=${disabled}>
+              <legend>${item.label}${item.total && html`<span class="quantity-total" aria-live="polite"> · ${item.total}</span>`}</legend>
+              <div class="segmented">
+                ${COUNTS.map((value) => html`
+                  <label key=${value} class=${item.value === value ? 'selected' : ''}>
+                    <input type="radio" name=${item.name} value=${value} checked=${item.value === value} onChange=${() => item.onChange(value)} />
+                    ${value}
+                  </label>`)}
+              </div>
+            </fieldset>`;
+        }
+        const selected = item.options.find((option) => option.value === item.value);
+        return html`
+          <label class="cover-choice" key=${item.name} data-tip=${item.hint || selected?.tip} data-tip-title=${selected?.label}>
+            ${item.label}
+            <span class="cover-select">
+              ${selected?.icon}
+              <select name=${item.name} value=${item.value} disabled=${disabled} aria-describedby=${item.hint && `${item.name}-hint`}
+                onChange=${(event) => item.onChange(event.currentTarget.value)}>
+                ${item.options.map((option) => html`
+                  <option key=${option.value} value=${option.value} disabled=${option.disabled} title=${option.tip}>${option.label}</option>`)}
+              </select>
+              <span class="icon icon-expand-more" aria-hidden="true"></span>
+            </span>
+          </label>`;
+      })}
+      ${items.filter((item) => item.hint).map((item) => html`
+        <p key=${item.name} class="cover-choice-hint" id=${`${item.name}-hint`}>${item.hint}</p>`)}
+    </div>`;
 }
 
-/** How many versions, or series sets, to draw at once. */
-export const countChoice = (name, label, value, onChange) => ({
-  name, label, value, onChange, options: COUNTS.map((count) => ({ value: count, label: String(count) })),
-});
+export const countChoice = (name, label, value, onChange, total = null) => ({ name, label, value, onChange, total, count: true });
 
 // The cover proportions (CoverDesign::RATIOS), width over height. The image models before GPT Image 2 draw only 2:3 and 1:1; Gemini's, all but 5:8.
 const RATIOS = [['5:8', 5 / 8, 'ai.ratio58'], ['2:3', 2 / 3, 'ai.ratio23'], ['3:4', 3 / 4, 'ai.ratio34'], ['1:1', 1, 'ai.ratio11']];
@@ -888,7 +811,7 @@ export function useAnySize() {
 }
 
 /** The proportions the image model in use draws new covers in (null while not known: all are offered). */
-export function useImageRatios() {
+function useImageRatios() {
   const status = useAiStatus();
   return status ? status.imageRatios ?? null : null;
 }
@@ -897,7 +820,7 @@ export function useImageRatios() {
 export function ratioChoice(name, choices, onChange, ratios) {
   const drawable = (value) => !Array.isArray(ratios) || ratios.includes(value);
   return {
-    name, label: t('ai.ratioLabel'), value: drawable(choices.ratio) ? choices.ratio : '2:3', onChange: (ratio) => onChange({ ratio }),
+    name, label: t('ai.ratioLabel'), value: choices.ratio, onChange: (ratio) => onChange({ ratio }),
     options: RATIOS.map(([value, shape, tip]) => ({
       value, label: value, disabled: !drawable(value), tip: drawable(value) ? t(tip) : t('ai.ratioModel'),
       icon: html`<span class="ratio-icon" style=${{ '--ratio': shape }} aria-hidden="true"></span>`,
@@ -914,10 +837,10 @@ export function useSeriesReferences(ids, seriesName) {
   return { ...picks, covers: picks.books };
 }
 
-/** The covers of the series' other books and the author's, to tick the ones whose look the new covers keep: one small line under the style tags. */
+/** All available reference covers can be chosen, including those beyond the first row. */
 function SeriesReferences({ references, disabled }) {
   return html`
-    <${LibraryPicks} picks=${references} max=${MAX_REFERENCES} disabled=${disabled} title=${t('ai.referencesHeading')} compact
+    <${LibraryPicks} picks=${references} max=${MAX_REFERENCES} disabled=${disabled} title=${t('ai.referencesHeading')}
       hint=${t('ai.referencesHint')} chosenText=${t('ai.referencesChosen', { count: references.chosen.length })} />`;
 }
 
@@ -1355,8 +1278,7 @@ function CoverPrompt({ option, conversationId }) {
 export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId = null, embed = null, onUsed, onClose }) {
   // Find opens over the covers; drawing new ones, or the book's own again, is the screen itself.
   const [panel, setPanel] = useState(null);
-  const [choices, change] = useCoverChoices();
-  const ratios = useImageRatios();
+  const [choices, change, ratios] = useCoverChoices();
   const pasted = usePasted();
   const chatPasted = usePasted();
   const [reference, setReference] = useState(null);
@@ -1693,38 +1615,43 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
 
   const askLabel = choices.planOnly
     ? t('ai.planVersions', { count: choices.versions })
-    : stripOptions.length ? t('ai.regenerate') : t('ai.generateVersions', { count: choices.versions });
+    : t('ai.generateVersions', { count: choices.versions });
   const useButton = usedAlready
     ? html`
       <button type="button" class="button primary" disabled>
         <span class="icon icon-check" aria-hidden="true"></span>${t('ai.coverApplied')}
       </button>`
     : html`
-      <button type="button" class="button primary" disabled=${held || !selected.generate} onClick=${use}>
+      <button type="button" class="button primary use-covers" disabled=${held || !selected.generate} onClick=${use}>
         ${busy === 'use' ? t('status.saving') : t('ai.useCover')}
       </button>`;
 
-  // The book's cover as it is, first in the row, with what can be done with it under it.
-  const current = html`
+  const alternatives = added.length > 0 || stripOptions.length > 0;
+  const current = (embed?.current || coverSrc) && html`
     <div class="cover-strip-current">
-      <span class="cover-strip-frame">${embed && embed.current ? embed.current.cover : coverSrc && html`<img src=${coverSrc} alt=${t('ai.currentCover')} />`}</span>
-      <span class="cover-tile-actions">${embed && embed.current && embed.current.actions}</span>
+      <span class="cover-strip-frame">${embed?.current ? embed.current.cover : html`<img src=${coverSrc} alt=${t('ai.currentCover')} />`}</span>
+      ${alternatives && html`<strong class="cover-option-label">${t('ai.currentCover')}</strong>`}
+      ${embed?.current && html`<span class="cover-tile-actions">${embed.current.actions}</span>`}
     </div>`;
-
   const body = html`
-      <${CoverChoices} disabled=${held} items=${[
-        countChoice(`${bookId}-versions`, t('ai.versionsLabel'), choices.versions, (versions) => change({ versions })),
-        ratioChoice(`${bookId}-ratio`, choices, change, ratios),
-      ]} />
-      <${CoverAsk} id=${`${bookId}-cover`} choices=${choices} onChange=${change} disabled=${held} pasted=${pasted}
-        placeholder=${t('ai.requestPlaceholder')} references=${references} />
-      ${reference && !references.chosen.length && html`
-        <div class="cover-toggles">
-          <label class="check-row cover-follow">
-            <input type="checkbox" checked=${follow} disabled=${held} onChange=${(event) => setFollow(event.currentTarget.checked)} />
-            <span>${t('ai.followReference', { title: reference.title })}</span>
-          </label>
-        </div>`}
+      <div class="single-cover-box">
+        <div class="single-cover">
+          ${!alternatives && current}
+          <${CoverAsk} id=${`${bookId}-cover`} choices=${choices} onChange=${change} disabled=${held} pasted=${pasted}
+            placeholder=${t('ai.requestPlaceholder')} references=${references} hasResults=${alternatives} items=${[
+              countChoice(`${bookId}-versions`, t('ai.versionsLabel'), choices.versions, (versions) => change({ versions })),
+              ratioChoice(`${bookId}-ratio`, choices, change, ratios),
+            ]}>
+            ${reference && !references.chosen.length && html`
+              <div class="cover-toggles">
+                <label class="check-row cover-follow">
+                  <input type="checkbox" checked=${follow} disabled=${held} onChange=${(event) => setFollow(event.currentTarget.checked)} />
+                  <span>${t('ai.followReference', { title: reference.title })}</span>
+                </label>
+              </div>`}
+          <//>
+        </div>
+      </div>
 
       ${aiBusy === 'brief' && html`<${AiWorking} label=${t('ai.researching')} />`}
       ${aiBusy === 'themes' && html`<${AiWorking} label=${t('ai.choosingThemes')} />`}
@@ -1734,18 +1661,19 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
       <${PlannedCovers} options=${plannedOptions} busy=${held || sending}
         onDraw=${drawPlanned} onDrawAll=${() => drawPlanned()} onReplan=${replanPlanned} onDiscard=${discardPlanned} />
 
-      <div class="cover-strip-box"><div class="cover-strip">
-        ${current}
-        ${added.map((cover) => html`
-          <${CoverOption} key=${cover.id} bookId=${bookId} label=${t('covers.short.uploaded')}
-            candidate=${{ id: `own:${cover.id}`, history: cover.id, width: cover.width, height: cover.height }}
-            selected=${selected.generate === `own:${cover.id}`} onSelect=${() => choose('generate', `own:${cover.id}`)} />`)}
-        ${stripOptions.map((option) => html`
-          <${CoverOption} key=${option.key} bookId=${bookId} label=${t('ai.versionNumber', { number: option.number })} note=${optionNote(option)}
-            waiting=${['pending', 'running'].includes(option.state) ? waitingStyle(option.style) : null} candidate=${option.candidate} shape=${shapeOf(option.style?.ratio)} selected=${Boolean(option.candidate) && selected.generate === option.candidate.id}
-            applied=${Boolean(option.candidate) && option.candidate.id === appliedId}
-            onSelect=${() => choose('generate', option.candidate.id)} onZoom=${option.candidate && (() => openZoom(option.candidate.id))} />`)}
-      </div></div>
+      ${alternatives && html`
+        <div class="cover-strip-box"><div class="cover-strip">
+          ${current}
+          ${added.map((cover) => html`
+            <${CoverOption} key=${cover.id} bookId=${bookId} label=${t('covers.short.uploaded')}
+              candidate=${{ id: `own:${cover.id}`, history: cover.id, width: cover.width, height: cover.height }}
+              selected=${selected.generate === `own:${cover.id}`} onSelect=${() => choose('generate', `own:${cover.id}`)} />`)}
+          ${stripOptions.map((option) => html`
+            <${CoverOption} key=${option.key} bookId=${bookId} label=${t('ai.versionNumber', { number: option.number })} note=${optionNote(option)}
+              waiting=${['pending', 'running'].includes(option.state) ? waitingStyle(option.style) : null} candidate=${option.candidate} shape=${shapeOf(option.style?.ratio)} selected=${Boolean(option.candidate) && selected.generate === option.candidate.id}
+              applied=${Boolean(option.candidate) && option.candidate.id === appliedId}
+              onSelect=${() => choose('generate', option.candidate.id)} onZoom=${option.candidate && (() => openZoom(option.candidate.id))} />`)}
+        </div></div>`}
 
       <${CoverPrompt} option=${selectedOption} conversationId=${kept?.id} />
 
@@ -1757,8 +1685,8 @@ export function AiCoverDialog({ bookId, draft, coverSrc = null, conversationId =
         ${coverSrc && html`
           <${RedoButton} label=${t('ai.redoCurrent')} tip=${t('ai.redoCurrentHint')} disabled=${held || sending || pasted.working || loading}
             sizesFor=${() => api('ai/enhance-sizes', { id: bookId, ratio: choices.ratio })} onClick=${(scale) => generate({ current: true, scale })} />`}
-        <${AskButton} label=${askLabel} queue=${Boolean(aiBusy)} disabled=${held || sending || pasted.working || loading} onClick=${generate} />
-        ${useButton}
+        <${AskButton} label=${askLabel} primary=${!selected.generate || usedAlready} queue=${Boolean(aiBusy)} disabled=${held || sending || pasted.working || loading} onClick=${generate} />
+        ${selected.generate && useButton}
       </div>`;
 
   // Covers already published, over the covers: a cover used from there is the book's, and Find closes.
