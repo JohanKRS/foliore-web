@@ -4,6 +4,8 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-12
+
 ### Added
 
 - **More styles for the covers.** Choose style has 44 more styles, almost twice as many: art movements (Renaissance, Romantic, Arts and Crafts, Cubist, Futurist, Memphis, street art and more), techniques (engraving, ink wash, mosaic, embroidery, marbled paper, cyanotype, comics, manga, pixel art, airbrush and more), moods (dark academia, ethereal, celestial, duotone, earthy, jewel tones) and a new **Composition** category (central emblem, full scene, extreme close-up, silhouette, double exposure, cut-out window, pattern, frame, bands, split, grid, giant type, bird’s-eye view, wide horizon, portrait, still life). There are 16 more ready combinations, 21 in all, such as Contemporary Literary, Old Library, Gothic Engraving, Nouveau Tarot, Botanical Plate, Punk Collage and Old Master Portrait.
