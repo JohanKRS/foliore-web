@@ -10715,13 +10715,16 @@ a.tile.away .tile-text {
   display: none;
 }
 
-.cover-choices:has(select[aria-describedby]:focus) .cover-choice-hint {
-  display: block;
-  grid-column: 1 / -1;
-  margin: 0;
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.45;
+/* Where the pointer can hover, the choice's tooltip says it; on a touch screen, the line under the choices does. */
+@media (hover: none) {
+  .cover-choices:has(select[aria-describedby]:focus) .cover-choice-hint {
+    display: block;
+    grid-column: 1 / -1;
+    margin: 0;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.45;
+  }
 }
 
 @container (max-width: 570px) {

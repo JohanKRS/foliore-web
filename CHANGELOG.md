@@ -4,6 +4,11 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Changed
+
+- **Redo the current one does what is asked to the book's cover.** A request now changes only what it says in the cover the book has (a figure added, a night sky, a larger title), in its own style, and keeps the rest; the cover is redrawn in another style only when styles or covers to follow are chosen, or the request asks for another style. Before, many requests had the cover redrawn anew, which could come out as a different cover. A cover changed this way is kept in its history as drawn by the AI, not as improved.
+- **The line explaining Visual unity under the choices shows only on touch screens**; on a computer its tooltip says it.
+
 ## [1.6.0] - 2026-12-12
 
 ### Added

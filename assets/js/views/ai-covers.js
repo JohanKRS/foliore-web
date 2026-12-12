@@ -5,8 +5,9 @@
 // ones, or redraw the cover the book has at a better quality. A new cover
 // starts from what the AI learns about the book on the web and from the
 // style tags and notes the person chose, not from the cover in the library;
-// "Redo the current one" draws the book's own cover again in the style asked
-// for instead, with nothing researched. Using one replaces the book's cover
+// "Redo the current one" draws the book's own cover again instead, with
+// nothing researched: changed only as asked, or in another style when one is
+// chosen or asked for. Using one replaces the book's cover
 // right away, as in the app.
 
 import { html, useEffect, useRef, useState } from '../lib.js';
@@ -953,11 +954,12 @@ export const candidateUrl = (bookId, candidate) => (candidate.history ? apiUrl('
 export const waitingStyle = (style) => (style?.tags?.length ? style.tags.map((key) => t(`ai.tag.${key}`)).join(', ') : null);
 
 /**
- * Whether a version is the book's own cover only made better: as the server
- * says once it is drawn, and before that when nothing asks for another look.
+ * Whether a version is the book's own cover only made better, with nothing
+ * asked of it: as the server says once it is drawn, and before that when
+ * nothing asks for another look. One changed as asked is "from the current".
  */
-const improved = (option) => Boolean(option.current) && (option.candidate ? option.candidate.touchUp === true
-  : !option.changes && !option.references && !(option.style?.tags || []).length && !option.style?.notes && !(option.style?.images || []).length);
+const improved = (option) => Boolean(option.current) && !option.changes && !option.style?.notes && (option.candidate ? option.candidate.touchUp === true
+  : !option.references && !(option.style?.tags || []).length && !(option.style?.images || []).length);
 
 const optionNote = (option) => (option.state === 'pending' ? t('ai.optionPending')
   : option.state === 'running' ? t('ai.optionDrawing')

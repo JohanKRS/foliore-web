@@ -575,11 +575,22 @@ final class AiService
         Only restore the quality: remove blur, noise, compression artifacts, moiré and scanning defects, straighten and flatten a scanned cover, and render the lettering crisply.
         TEXT;
 
+    /**
+     * The book's own cover changed as the reader asks, and nothing else
+     * (touchUpCover, with something asked): the same cover, made clean.
+     */
+    public const EDIT_INSTRUCTIONS = <<<'TEXT'
+        This is a book's current cover. Make the change the reader asks for below, and only that change. Keep everything else exactly as it is: the artwork and its style, medium and finish, the composition and the positions of every element, the typefaces and the lettering, the colours and the proportions, so it is plainly the same cover.
+        Whatever the change brings in (an element, a background, a colour, a word) is drawn in the cover's own style, medium, lighting and finish, so it looks as if it had always been part of it. Words keep the cover's typefaces unless the reader asks for others, and are spelled correctly.
+        Render the result clean and sharp, as a flat, print-ready front cover filling the whole image: no blur, noise, compression artifacts or scanning defects.
+        TEXT;
+
     /** Whether what the reader asks of a cover redrawn from the book's own keeps its look (keepsLook). */
     public const KEEPS_LOOK_INSTRUCTIONS = <<<'TEXT'
         A book's cover is about to be redrawn from the cover the book has, as the reader asks below, in any language. Decide how.
-        keepLook is true when the reader wants the same cover, with the same artwork, style, colours and typefaces, only made better or with small changes: sharper or cleaner, a word, logo, price, sticker, tagline, quote or stain taken off or added, a misspelling fixed, an element moved or resized.
-        keepLook is false when the reader asks for a different look: another style, medium, rendering, finish, colour palette, typeface, mood or era, a new illustration or composition, or the cover "like" other covers or artists.
+        keepLook is true when the reader wants this same cover changed: the same artwork in the same style, with what they ask changed in it, small or large. That is any change to what the cover shows or says, made in its own style: sharper or cleaner; an element, figure, object, background, sky or setting added, removed, replaced, moved or resized; another colour, light or time of day for the scene or for an element; the title, the author's name or other words changed, moved, resized, recoloured, added or taken off; a logo, price, sticker, tagline, quote or stain taken off; a misspelling fixed.
+        keepLook is false only when the reader asks to redraw the whole cover in another look: another art style, medium or rendering (as a watercolour, a photograph, an oil painting, a woodcut, anime, art deco, minimalist), another era's look, or a cover "like" other covers or artists.
+        When unsure, keepLook is true.
         Answer with a JSON object.
         TEXT;
 
@@ -598,11 +609,12 @@ final class AiService
     }
 
     /**
-     * Whether a cover redrawn from the book's own keeps its look, only made
-     * better (touchUpCover), or is drawn anew in another (redrawCover): kept
-     * when nothing is asked, or the text model reads what is asked as a
-     * small change; a style, covers to follow or images chosen, or a request
-     * it can't read, ask for another look.
+     * Whether a cover redrawn from the book's own keeps its look, made
+     * better and changed only as asked (touchUpCover), or is drawn anew in
+     * another (redrawCover): kept when nothing is asked, when the text model
+     * reads what is asked as a change to this cover in its own style, and
+     * when it can't read it; a style, covers to follow or images chosen, or
+     * a request for another art style, ask for another look.
      *
      * @throws AiFailure when the key or the account can't be used now
      */
@@ -628,8 +640,8 @@ final class AiService
             if ($failure->reason !== 'request_failed') {
                 throw $failure;
             }
-            // Not read: drawn anew, which also makes the small changes.
-            return false;
+            // Not read: the book's cover is kept, changed as asked.
+            return true;
         }
         return ($payload['keepLook'] ?? false) === true;
     }
@@ -650,8 +662,9 @@ final class AiService
 
     /**
      * The book's cover kept as it is, redrawn at a better quality, with only
-     * the changes the reader asks for (a publisher's logo, a price sticker,
-     * stains of a scan taken off), at the resolution of the scale chosen (or
+     * the changes the reader asks for (a price sticker taken off, a figure
+     * added, the sky made a night sky, the title larger), in its own style,
+     * at the resolution of the scale chosen (or
      * the largest one below it the model can draw), in its own proportions
      * or, when those chosen are not close to them, recomposed to those.
      *
@@ -664,11 +677,10 @@ final class AiService
         $chosen = CoverDesign::ratioValue($ratio);
         $own = ImageSizes::keepsProportions($coverWidth, $coverHeight, $chosen);
         [$width, $height] = ImageSizes::chosen(ImageSizes::redraw($coverWidth, $coverHeight, $own ? null : $chosen, $this->flexible()), $scale);
-        $prompt = self::ENHANCE_INSTRUCTIONS;
         $asked = self::askedOf($notes, $changes);
-        if ($asked !== '') {
-            $prompt .= "\nChange only this, as the reader asks: " . $asked . "\nEverything else stays exactly as it is.\n";
-        }
+        // Asked nothing: the same cover, only better; asked something: the same cover, with that changed.
+        $prompt = $asked === '' ? self::ENHANCE_INSTRUCTIONS
+            : self::EDIT_INSTRUCTIONS . "\nThe change the reader asks for: " . $asked . "\nEverything else stays exactly as it is.\n";
         if (!$own) {
             $prompt .= "\nOnly its proportions change: " . CoverDesign::ratioLine($ratio)
                 . " Recompose it to them by extending or trimming the background and the space around the elements, keeping every element whole and undistorted.\n";
