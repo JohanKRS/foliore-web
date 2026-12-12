@@ -1231,10 +1231,11 @@ function SearchDialog({ publication, onOpen, onClear, onClose }) {
 }
 
 /**
- * The reading options, as Foliore for Kindle's Tт draws them: each section's
- * name over its choices, which are words (the one chosen in brass), switches
- * under them, and Restore defaults. columns: 2 on a computer, the text's on
- * the left and the page's on the right.
+ * The reading options, as Foliore for Kindle's Tт draws them: the text's size
+ * on its name's line, each other section's name over its choices in one
+ * joined block (the ones chosen filled in brass), switches under them, and
+ * Restore defaults. columns: 2 on a computer, under the size's line, the
+ * text's on the left and the page's on the right.
  */
 function ReadingOptions({ value, fixed, scope, onScope, onChange, columns = 1 }) {
   const set = (changes) => onChange({ ...value, ...changes });
@@ -1277,7 +1278,8 @@ function ReadingOptions({ value, fixed, scope, onScope, onChange, columns = 1 })
   if (columns === 2) {
     return html`
       <div class="reading-options two">
-        <div class="ro-column">${size}${font}${spacing}${margins}${justify}${links}${publisher}</div>
+        ${size}
+        <div class="ro-column">${font}${spacing}${margins}${justify}${links}${publisher}</div>
         <div class="ro-column">${theme}${mode}${line}${progress}${illustrations}${reset}${note}</div>
       </div>`;
   }
@@ -1288,8 +1290,9 @@ function ReadingOptions({ value, fixed, scope, onScope, onChange, columns = 1 })
 }
 
 /**
- * A section of the reading options: its name over its choices, as words. value: the one chosen; or many: the
- * options' object, where each choice is a key of its own, on or off. typed: each choice in its own type (the fonts).
+ * A section of the reading options: its name over its choices, in one joined block. value: the one chosen; or many:
+ * the options' object, where each choice is a key of its own, on or off. typed: each choice in its own type (the
+ * fonts).
  */
 function ChoiceRow({ label, choices, value, many = null, disabled = false, typed = false, onPick }) {
   return html`
@@ -1300,7 +1303,7 @@ function ChoiceRow({ label, choices, value, many = null, disabled = false, typed
           const on = many ? many[key] === true : value === key;
           return html`
             <button type="button" class=${`${on ? 'on' : ''} ${typed && key === 'monospace' ? 'mono' : ''}`} aria-pressed=${on} disabled=${disabled}
-              data-word=${t(text)} style=${typed ? { fontFamily: key } : null} onClick=${() => (many ? onPick(key, !on) : !on && onPick(key))}>${t(text)}</button>`;
+              style=${typed ? { fontFamily: key } : null} onClick=${() => (many ? onPick(key, !on) : !on && onPick(key))}>${t(text)}</button>`;
         })}
       </div>
     </section>`;
