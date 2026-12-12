@@ -803,6 +803,87 @@ final class AiTest extends TestCase
         $this->assertTrue(str_contains($revised, "Keep from the earlier set: Futura Bold typography.\nChange, which comes first: Switch to nocturnal palettes.\n"));
     }
 
+    public function testASetCanShareOneThingOrNothingAndNumberItsVolumesInAStyle(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $first = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Duna', 'identifier' => 'urn:uuid:unity-one']));
+        $second = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'O Messias de Duna', 'identifier' => 'urn:uuid:unity-two', 'text' => 'Another text.']));
+        $books = [
+            ['id' => $first, 'metadata' => ['title' => 'Duna', 'authors' => ['Frank Herbert'], 'seriesName' => 'Duna', 'seriesIndex' => 1, 'language' => 'pt-BR']],
+            ['id' => $second, 'metadata' => ['title' => 'O Messias de Duna', 'authors' => ['Frank Herbert'], 'seriesName' => 'Duna', 'seriesIndex' => 2, 'language' => 'pt-BR']],
+        ];
+        $planned = [
+            'concept' => 'Desert worlds.', 'shelfArc' => 'Day to night.', 'typography' => 'Title in Didot Bold caps, top centre, 18% of the height.',
+            'layout' => 'varies per cover', 'palette' => 'Each book its own.', 'technique' => 'varies per cover', 'recurringElement' => 'The title block.', 'volumeMark' => 'Roman numeral under the title.',
+            'covers' => [
+                ['bookId' => $first, 'titleText' => 'DUNA', 'subtitleText' => '', 'authorText' => 'Frank Herbert', 'volumeText' => 'I',
+                    'palette' => '#E3B26B sand', 'composition' => 'Low horizon.', 'motif' => 'The worm.', 'scene' => 'A gouache dune sea.'],
+                ['bookId' => $second, 'titleText' => 'O MESSIAS DE DUNA', 'subtitleText' => '', 'authorText' => 'Frank Herbert', 'volumeText' => 'II',
+                    'palette' => '#1B2340 night', 'composition' => 'Macro of an eye.', 'motif' => 'The blue eyes.', 'scene' => 'A linocut close-up of an eye.'],
+            ],
+        ];
+
+        // Only the title shared, the volumes in Roman numerals: the planner keeps the title's lettering and frees the rest.
+        $this->answers[] = ['status' => 200, 'body' => self::answer($planned)];
+        $plan = self::body($call('POST', 'ai/cover-plan', ['cohesion' => 'title', 'volumeNumbers' => true, 'volumeStyle' => 'roman',
+            'theme' => ['name' => 'Desertos', 'idea' => 'Desert worlds.'], 'books' => $books]))['plan'];
+        $this->assertSame('II', $plan['covers'][1]['volumeText']);
+        $instructions = $this->sent[0]['body']['instructions'];
+        $this->assertTrue(str_starts_with($instructions, 'You are an acclaimed literary art director planning a set of book covers as a whole'));
+        $this->assertTrue(str_contains($instructions, "The reader chose exactly what the covers share: only the title's lettering"));
+        $this->assertTrue(str_contains($instructions, 'The covers share only the title\'s lettering'));
+        $this->assertFalse(str_contains($instructions, '%SHARES%'));
+        $this->assertTrue(str_contains($this->sent[0]['body']['input'][0]['content'][0]['text'], 'Volume numbering: ON. Give each cover its volume\'s number, from its position or series number, as a Roman numeral (I, II, III)'));
+
+        // The first cover is drawn alone; the second beside it, taking the title's lettering and nothing else, at low fidelity.
+        $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(512, 768, [200, 160, 90]))]]])];
+        $model = self::body($call('POST', 'ai/generate-cover', ['id' => $first, 'metadata' => $books[0]['metadata'], 'set' => ['Duna', 'O Messias de Duna'],
+            'theme' => ['name' => 'Desertos', 'idea' => 'Desert worlds.'], 'plan' => $plan, 'cohesion' => 'title', 'volumeNumbers' => true, 'volumeStyle' => 'roman']))['candidate'];
+        $prompt = $this->sent[1]['body']['prompt'];
+        $this->assertTrue(str_contains($prompt, "Series: Duna #1\n"));
+        $this->assertTrue(str_contains($prompt, "Volume mark: I\n"));
+        $this->assertTrue(str_contains($prompt, "Every cover shares only the title's lettering"));
+        $this->assertTrue(str_contains($prompt, "Shared element: The title block.\n"));
+        $this->assertTrue(str_contains($prompt, CoverDesign::volumeOn('roman')));
+        $this->assertTrue(str_contains($prompt, 'The covers share only the title\'s lettering'));
+        $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(512, 768, [30, 40, 80]))]]])];
+        $call('POST', 'ai/generate-cover', ['id' => $second, 'metadata' => $books[1]['metadata'], 'set' => ['Duna', 'O Messias de Duna'],
+            'theme' => ['name' => 'Desertos', 'idea' => 'Desert worlds.'], 'plan' => $plan, 'cohesion' => 'title', 'volumeNumbers' => true, 'volumeStyle' => 'roman',
+            'model' => ['book' => $first, 'candidate' => $model['id']]]);
+        $this->assertSame('https://api.openai.com/v1/images/edits', $this->sent[2]['url']);
+        $this->assertSame('low', $this->sent[2]['body']['input_fidelity']);
+        $sibling = $this->sent[2]['body']['prompt'];
+        $this->assertTrue(str_contains($sibling, "attached image is the first cover of this set, shown ONLY for what the covers share: only the title's lettering"));
+        $this->assertTrue(str_contains($sibling, 'nor its colours, artistic medium'));
+        $this->assertTrue(str_contains($sibling, "Volume mark: II\n"));
+
+        // Independent covers share nothing: the set's first cover is not attached, and the plan says each is its own design.
+        $this->answers[] = ['status' => 200, 'body' => self::answer($planned)];
+        $free = self::body($call('POST', 'ai/cover-plan', ['cohesion' => 'free', 'theme' => ['name' => 'Desertos', 'idea' => 'Desert worlds.'], 'books' => $books]))['plan'];
+        $this->assertTrue(str_contains($this->sent[3]['body']['instructions'], 'The reader chose independent covers'));
+        $this->assertSame('', $free['covers'][0]['volumeText']);
+        $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(512, 768, [30, 40, 80]))]]])];
+        $call('POST', 'ai/generate-cover', ['id' => $second, 'metadata' => $books[1]['metadata'], 'set' => ['Duna', 'O Messias de Duna'],
+            'theme' => ['name' => 'Desertos', 'idea' => 'Desert worlds.'], 'plan' => $free, 'cohesion' => 'free', 'volumeNumbers' => false,
+            'model' => ['book' => $first, 'candidate' => $model['id']]]);
+        $this->assertSame('https://api.openai.com/v1/images/generations', $this->sent[4]['url']);
+        $this->assertTrue(str_contains($this->sent[4]['body']['prompt'], 'each cover is its own design, as planned for it'));
+        $this->assertTrue(str_contains($this->sent[4]['body']['prompt'], CoverDesign::VOLUME_NUMBERS_OFF));
+
+        // Every unity and volume style the page offers is known, and anything else falls back.
+        foreach (['collection', 'uniform', 'lettering', 'title', 'author', 'technique', 'palette', 'frame', 'free'] as $cohesion) {
+            $this->assertSame($cohesion, CoverDesign::cohesion($cohesion));
+            $this->assertTrue(CoverDesign::unity($cohesion) !== '');
+            $this->assertFalse(str_contains(CoverDesign::planInstructions($cohesion), '%'));
+        }
+        $this->assertSame('collection', CoverDesign::cohesion('spine'));
+        $this->assertSame(['auto', 'arabic', 'roman', 'words', 'label', 'series', 'badge', 'large'], CoverDesign::volumeStyles());
+        $this->assertSame('auto', CoverDesign::volumeStyle('gothic'));
+        $this->assertSame(CoverDesign::VOLUME_NUMBERS_ON, CoverDesign::volumeLine(true));
+        // A prompt kept with a numbered cover loses its numbers, whatever their style, for a cover drawn without.
+        $this->assertSame(CoverDesign::VOLUME_NUMBERS_OFF . "\nSeries: Duna", CoverDesign::withoutVolumeNumbers(CoverDesign::volumeOn('badge') . "\nSeries: Duna #2"));
+    }
+
     public function testTheAiChoosesTheCoversThemesFromTheBooks(): void
     {
         [$app, $cookies, $csrf, $call] = $this->withKey();
@@ -2258,6 +2339,46 @@ final class AiTest extends TestCase
         $this->assertTrue(str_contains($this->sent[3]['body']['input'][0]['content'][0]['text'], "unlike all of these:\n- Ilhas: "));
     }
 
+    public function testASeriesSetKeepsItsUnityAndVolumeStyleOnTheServer(): void
+    {
+        [$app, $cookies, $csrf, $call] = $this->withKey();
+        $first = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'One', 'identifier' => 'urn:uuid:one']));
+        $second = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => 'Two', 'identifier' => 'urn:uuid:two', 'text' => 'Another text.']));
+        $image = static fn (array $color): array => ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(1024, 1536, $color))]]])];
+        $ok = ['status' => 200, 'body' => self::answer(['verdict' => 'ok', 'problems' => [], 'fix' => '', 'note' => 'Certo.'])];
+        $worker = new App($this->root, fn (): int => $this->now);
+        $worker->openAiPost = $app->openAiPost;
+        $worker->jobProcess = static fn (string $id, string $token): bool => false;
+        $app->jobProcess = fn (string $id, string $token): bool => (new Jobs($worker))->work($id, $token);
+        $books = [['id' => $first, 'metadata' => ['title' => 'O Mapa', 'authors' => ['Ada Lovelace'], 'seriesName' => 'Mapas', 'seriesIndex' => 1]],
+            ['id' => $second, 'metadata' => ['title' => 'O Mar', 'authors' => ['Ada Lovelace'], 'seriesName' => 'Mapas', 'seriesIndex' => 2]]];
+        $plan = ['concept' => 'Maps.', 'typography' => 'Author in Gill Sans, bottom left.', 'layout' => 'varies per cover', 'palette' => 'Each its own.', 'technique' => 'varies per cover',
+            'recurringElement' => 'The author line.', 'volumeMark' => 'Livro 1, Livro 2.',
+            'covers' => [['bookId' => $first, 'titleText' => 'O Mapa', 'subtitleText' => '', 'authorText' => 'Ada', 'volumeText' => 'Livro 1', 'motif' => 'A map.'],
+                ['bookId' => $second, 'titleText' => 'O Mar', 'subtitleText' => '', 'authorText' => 'Ada', 'volumeText' => 'Livro 2', 'motif' => 'The sea.']]];
+        array_push($this->answers,
+            ['status' => 200, 'body' => self::answer(['brief' => 'Book one.'])], ['status' => 200, 'body' => self::answer(['brief' => 'Book two.'])],
+            ['status' => 200, 'body' => self::answer(['themes' => [['name' => 'Ilhas', 'idea' => 'One island per book.']]])],
+            ['status' => 200, 'body' => self::answer($plan)],
+            $image([10, 60, 40]), $ok, $image([10, 40, 60]), $ok);
+        $conversation = self::body($call('POST', 'ai/conversations/act', ['kind' => 'series-covers', 'bookIds' => [$first, $second], 'action' => 'generate',
+            'books' => $books, 'titles' => ['O Mapa (Mapas #1)', 'O Mar (Mapas #2)'], 'sets' => 1, 'uiLanguage' => 'pt-BR',
+            'cohesion' => 'author', 'volumeNumbers' => true, 'volumeStyle' => 'label']))['conversation'];
+        $set = $conversation['view']['sets'][0];
+        $this->assertSame(['idle', 'author', true, 'label'], [$conversation['status'], $set['cohesion'], $set['volumeNumbers'], $set['volumeStyle']]);
+        $this->assertSame([], $this->answers);
+        $this->assertTrue(str_contains($this->sent[2]['body']['input'][0]['content'][0]['text'], "Cohesion mode: one shared element (the covers share only the author's name"));
+        $this->assertTrue(str_contains($this->sent[3]['body']['input'][0]['content'][0]['text'], 'as a short label with its numeral in the book\'s own language'));
+        $this->assertTrue(str_contains($this->sent[4]['body']['prompt'], CoverDesign::volumeOn('label')));
+        $this->assertSame('https://api.openai.com/v1/images/edits', $this->sent[6]['url']);
+        $this->assertSame('low', $this->sent[6]['body']['input_fidelity']);
+        $this->assertTrue(str_contains($this->sent[6]['body']['prompt'], "shown ONLY for what the covers share: only the author's name"));
+        $this->assertTrue(str_contains($this->sent[6]['body']['prompt'], "Volume mark: Livro 2\n"));
+        $review = $this->sent[7]['body']['input'][0]['content'][0]['text'];
+        $this->assertTrue(str_contains($review, "Cohesion mode: one shared element (the covers share only the author's name"));
+        $this->assertTrue(str_contains($review, "the first cover of this set, for what the covers share only: only the author's name"));
+    }
+
     public function testASeriesCoversAreDrawnOnTheServerSetBySet(): void
     {
         [$app, $cookies, $csrf, $call] = $this->withKey();
@@ -2972,6 +3093,8 @@ final class AiTest extends TestCase
         // Hide a built-in, restore defaults, and delete custom preset.
         $hidden = self::body($call('POST', 'ai/cover-presets', ['action' => 'delete', 'id' => 'builtin:noir']))['presets'];
         $this->assertSame(['swiss', 'noir'], $hidden['hidden']);
+        $hidden = self::body($call('POST', 'ai/cover-presets', ['action' => 'delete', 'id' => 'builtin:tarotCard']))['presets'];
+        $this->assertSame(['swiss', 'noir', 'tarotCard'], $hidden['hidden']);
         $restored = self::body($call('POST', 'ai/cover-presets', ['action' => 'restore']))['presets'];
         $this->assertSame([], $restored['hidden']);
         $deleted = self::body($call('POST', 'ai/cover-presets', ['action' => 'delete', 'id' => $presetId]))['presets'];

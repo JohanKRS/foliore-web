@@ -8240,6 +8240,8 @@ a.tile.away .tile-text {
   font-size: 13px;
   margin-top: 3px;
   line-height: 1.45;
+  /* A description on two lines splits evenly, never leaving one word alone on the last. */
+  text-wrap: balance;
 }
 
 .style-option .icon {

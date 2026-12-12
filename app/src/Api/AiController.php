@@ -1195,7 +1195,8 @@ final class AiController
         $volumeNumbers = array_key_exists('volumeNumbers', $data) ? ($data['volumeNumbers'] === true) : null;
         $context = CoverDesign::seriesChatContext($lines, CoverDesign::tags($data['tags'] ?? null),
             is_string($data['notes'] ?? null) ? mb_substr($data['notes'], 0, CoverDesign::MAX_NOTES) : null,
-            $this->referenceTitles($data['references'] ?? null), $this->uiLanguage($data), $cohesion, $volumeNumbers, ($data['current'] ?? false) === true);
+            $this->referenceTitles($data['references'] ?? null), $this->uiLanguage($data), $cohesion, $volumeNumbers, ($data['current'] ?? false) === true,
+            CoverDesign::volumeStyle($data['volumeStyle'] ?? null));
         $service = $this->service($key);
         $count = count($ids);
         $answer = $this->call(static fn (): array => $service->seriesCoverChat($context, $log, $sets, $count, $pasted));
@@ -1315,7 +1316,9 @@ final class AiController
         $volumeNumbers = array_key_exists('volumeNumbers', $data) ? ($data['volumeNumbers'] === true) : ($references !== []);
         $pasted = $this->pasted($data['images'] ?? null, $key);
         $service = $this->service($key);
-        return (['plan' => $this->call(static fn (): array => $service->coverPlan($books, $direction, $tags, $notes, $references, $pasted, $changes, $cohesion, $volumeNumbers))]);
+        $volumeStyle = CoverDesign::volumeStyle($data['volumeStyle'] ?? null);
+        return (['plan' => $this->call(static fn (): array => $service->coverPlan($books, $direction, $tags, $notes, $references, $pasted, $changes, $cohesion, $volumeNumbers,
+            $volumeStyle))]);
     }
 
     /**
@@ -1440,6 +1443,7 @@ final class AiController
         $numbersAsReferences = !array_key_exists('volumeNumbers', $data) && $plan === null && self::numberedAsReferences($draft, $references);
         $volumeNumbers = array_key_exists('volumeNumbers', $data) ? ($data['volumeNumbers'] === true)
             : ($plan !== null ? CoverDesign::planHasVolumeNumbers($plan) : $numbersAsReferences);
+        $volumeStyle = CoverDesign::volumeStyle($data['volumeStyle'] ?? null);
         $planLines = $plan === null ? [] : CoverDesign::planLines($plan, $bookId, $cohesion, $volumeNumbers);
         $themeLines = ($plan === null && CoverDesign::isRichTheme($theme)) ? CoverDesign::themeLines($theme, $references !== []) : [];
         // New covers are new: an earlier cover of the series is followed only when the person asks.
@@ -1452,7 +1456,8 @@ final class AiController
             : $this->call(static fn (): bool => $service->keepsLook($tags, $references, $pasted, $notes, $changes)));
         $model = null;
         // Covers the person chose from the library are the look; a model of the set is then not needed, unless the covers are redrawn from the books' own.
-        if (!$touchUp && ($references === [] || $current !== null) && is_array($data['model'] ?? null)) {
+        // Covers that share nothing are drawn each on its own.
+        if (!$touchUp && ($references === [] || $current !== null) && is_array($data['model'] ?? null) && CoverDesign::followsFirst($cohesion)) {
             [$model, $modelReference] = $this->model($data['model'], $key);
             $reference = $modelReference ?? $reference;
         }
@@ -1464,7 +1469,7 @@ final class AiController
         }
         $ratio = CoverDesign::ratio($data['ratio'] ?? null);
         $draw = static fn (?string $corrections = null): array => $service->generateCover($draft, $prompt, $style, $reference, $model, $set, $brief, $tags, $notes,
-            $planLines, $references, $corrections, $changes, $pasted, $cohesion, $volumeNumbers, $ratio, $current, $scale, $touchUp, $numbersAsReferences, $themeLines);
+            $planLines, $references, $corrections, $changes, $pasted, $cohesion, $volumeNumbers, $ratio, $current, $scale, $touchUp, $numbersAsReferences, $themeLines, $volumeStyle);
         $cover = $this->call(static fn (): array => $draw());
         if (!AiService::usableCover($cover['bytes'], true)) {
             throw new HttpError(502, 'ai_request_failed', 'The image is not a usable cover.');
@@ -1482,9 +1487,11 @@ final class AiController
                 // Redrawn from the book's own cover: the set's first one redrawn is the style this one must share, not its layout.
                 array_unshift($compare, ['label' => 'the first cover of this set, already redrawn in the new style this cover must share (not its composition or words)', 'bytes' => $model]);
             } elseif ($compare === [] && $model !== null) {
-                $compare[] = ['label' => $cohesion === CoverDesign::COHESION_COLLECTION
-                    ? 'the first cover of this collection, for typographic voice, medium and visual finish'
-                    : 'the first cover of this set, the model every other cover of the set follows', 'bytes' => $model];
+                $compare[] = ['label' => match (true) {
+                    $cohesion === CoverDesign::COHESION_COLLECTION => 'the first cover of this collection, for typographic voice, medium and visual finish',
+                    CoverDesign::sharesOne($cohesion) => 'the first cover of this set, for what the covers share only: ' . CoverDesign::shares($cohesion),
+                    default => 'the first cover of this set, the model every other cover of the set follows',
+                }, 'bytes' => $model];
             }
             // A cover redrawn from the book's own is checked against what the person asked of it, and keeps its own layout.
             $asked = $changes['change'] ?? ($current !== null && $notes !== null && trim($notes) !== '' ? trim($notes) : null);
