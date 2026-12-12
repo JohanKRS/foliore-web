@@ -4,6 +4,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Changed
+
+- **Editing covers** starts with the current books. Open a cover to view it full size, or use the menu by its title to upload a file or see its history. Art direction brings the request, references and settings together, with a searchable style picker. For a batch, the editor shows how many covers each request will draw. Once sets arrive, the books and settings fold away so the new covers can be compared and selected.
+
 ## [1.4.0] - 2026-12-10
 
 ### Added
