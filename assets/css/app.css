@@ -2992,7 +2992,8 @@ html:has(.sheet-layer) {
 
 .account-popup {
   position: absolute;
-  top: calc(100% + 8px);
+  /* A few pixels under the header's line, as Organize and the AI's list. */
+  top: calc(100% + 17px);
   right: 0;
   z-index: 40;
   min-width: 260px;
@@ -6999,7 +7000,7 @@ a.tile.away .tile-text {
 
 /* A computer's header: the day drops from Read, inside the window's edge. */
 .read-mark.header .read-on-popup {
-  top: calc(100% + 12px);
+  top: calc(100% + 17px);
   right: -8px;
 }
 

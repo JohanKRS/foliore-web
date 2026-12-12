@@ -4,6 +4,12 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-12
+
+### Fixed
+
+- **The account's menu, and the day a book was read on a computer's book page, open a few pixels under the header's line**, as Organize and the ✦'s list do since 1.5.0, instead of over or right on it.
+
 ## [1.5.0] - 2026-12-12
 
 ### Changed
