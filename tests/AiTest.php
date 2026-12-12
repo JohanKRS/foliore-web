@@ -1417,9 +1417,26 @@ final class AiTest extends TestCase
         $this->assertFalse(isset($read['tools']));
         $this->assertSame(AiService::KEEPS_LOOK_INSTRUCTIONS, $read['instructions']);
         $this->assertSame("The reader asks:\nRemove the price sticker.", $read['input'][0]['content'][0]['text']);
-        $this->assertTrue(str_contains($this->sent[3]['body']['prompt'], "Change only this, as the reader asks: Remove the price sticker.\n"));
+        $this->assertTrue(str_starts_with($this->sent[3]['body']['prompt'], AiService::EDIT_INSTRUCTIONS));
+        $this->assertTrue(str_contains($this->sent[3]['body']['prompt'], "The change the reader asks for: Remove the price sticker.\n"));
         $this->assertFalse(isset($this->sent[3]['body']['input_fidelity']));
         $this->assertSame(200, $call('POST', 'ai/use-cover', ['id' => $bookId, 'candidate' => $candidate['id']])->status);
+
+        // A change to what the cover shows is made in this cover, in its own style, at high fidelity; it is kept as drawn, not as improved.
+        $sent = count($this->sent);
+        array_push($this->answers, ['status' => 200, 'body' => self::answer(['keepLook' => true])], $image(1024, 1536));
+        $answer = self::body($call('POST', 'ai/generate-cover', $redraw(['notes' => 'Put a lighthouse on the cliff and make it night.'])));
+        $this->assertSame([true, null], [$answer['touchUp'], $answer['candidate']['review']]);
+        $edit = $this->sent[$sent + 1]['body'];
+        $this->assertTrue(str_starts_with($edit['prompt'], AiService::EDIT_INSTRUCTIONS));
+        $this->assertTrue(str_contains($edit['prompt'], "The change the reader asks for: Put a lighthouse on the cliff and make it night.\n"));
+        $this->assertSame('high', $edit['input_fidelity']);
+        $this->assertSame('generated', self::body($get('covers', ['book' => $bookId]))['covers'][0]['source']);
+
+        // What is asked can't be read: the book's cover is kept and changed as asked, never drawn anew.
+        array_push($this->answers, ['status' => 400, 'body' => '{"error":{"message":"Bad request."}}'], $image(1024, 1536));
+        $this->assertTrue(self::body($call('POST', 'ai/generate-cover', $redraw(['notes' => 'Make the title gold.'])))['touchUp']);
+        $this->assertTrue(str_starts_with(end($this->sent)['body']['prompt'], AiService::EDIT_INSTRUCTIONS));
 
         // Proportions far from its own: recomposed to them.
         $this->answers[] = $image(1248, 1248);
@@ -2587,7 +2604,8 @@ final class AiTest extends TestCase
         $this->assertSame([], $this->answers);
         $this->assertSame(['https://api.openai.com/v1/responses', 'https://api.openai.com/v1/images/edits', 'https://api.openai.com/v1/images/edits'],
             array_column(array_slice($this->sent, 2), 'url'));
-        $this->assertTrue(str_contains($this->sent[4]['body']['prompt'], 'Change only this, as the reader asks: Sem os selos de prêmio.'));
+        $this->assertTrue(str_starts_with($this->sent[4]['body']['prompt'], AiService::EDIT_INSTRUCTIONS));
+        $this->assertTrue(str_contains($this->sent[4]['body']['prompt'], 'The change the reader asks for: Sem os selos de prêmio.'));
     }
 
     /** The colour near the lower right corner of an image, away from the light square of the test covers. */

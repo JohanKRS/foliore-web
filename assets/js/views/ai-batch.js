@@ -535,9 +535,11 @@ const offModel = (tile) => tile?.candidate?.fromModel === false;
 const coverNote = (tile, isModel, book) => (offModel(tile) && tile.references ? t('ai.offReferences')
   : tile?.stale ? t('aiBatch.staleModel')
     : offModel(tile) && !isModel ? t('aiBatch.offModel') : tile?.label || seriesLabel(book) || authorsLabel(book.authors));
+/** A set of the books' own covers only made better, with nothing asked of them; one changed as asked is "from the current". */
+const improvedSet = (entry) => Boolean(entry.current && entry.touchUp) && !entry.changes && !entry.style?.notes;
 /** What a set is: its idea, or the change asked for in the conversation it was drawn with. */
 const setIdea = (entry) => (entry.from ? t('aiBatch.fromSet', { number: entry.from, label: entry.label })
-  : entry.current && entry.touchUp ? t('aiBatch.improvedCurrent')
+  : improvedSet(entry) ? t('aiBatch.improvedCurrent')
   : entry.current ? (entry.label ? t('aiBatch.fromCurrentWith', { label: entry.label }) : t('aiBatch.fromCurrent'))
     : entry.label || entry.theme?.name || '');
 /** A set's number, with its idea when it has one. */
@@ -986,7 +988,7 @@ export function AiSeriesCoversDialog({ books, conversationId = null, title = nul
       // Sets of the books' own covers: nothing was researched or planned.
       const redrawn = round.length > 0 && round.every((set) => set.current);
       // Only made better: nothing was looked at either.
-      const better = redrawn && round.every((set) => set.touchUp);
+      const better = redrawn && round.every(improvedSet);
       if (entry.after && messages.length) {
         const last = messages[messages.length - 1];
         last.content = [...last.content, cards];

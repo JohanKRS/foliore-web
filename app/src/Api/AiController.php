@@ -1499,8 +1499,9 @@ final class AiController
                 $current !== null ? CoverDesign::COHESION_COLLECTION : $cohesion, $volumeNumbers);
             $review = $cover['review'];
         }
-        // Every cover drawn is kept in the book's cover history, used or not.
-        $kept = $this->history()->keep($bookId, $touchUp ? 'enhanced' : 'generated', $cover['bytes'], $key->publicKey, $this->app->now(), Importer::timestamp($this->app->now()),
+        // Every cover drawn is kept in the book's cover history, used or not: the book's own only made better, with nothing asked of it, as improved.
+        $enhanced = $touchUp && ($notes === null || trim($notes) === '') && $changes === null;
+        $kept = $this->history()->keep($bookId, $enhanced ? 'enhanced' : 'generated', $cover['bytes'], $key->publicKey, $this->app->now(), Importer::timestamp($this->app->now()),
             array_filter(['theme' => ($theme['name'] ?? '') !== '' ? $theme['name'] : null, 'review' => $review, 'series' => $planLines !== [] || $references !== [] || $model !== null,
                 'current' => $current !== null, 'scale' => $current !== null && $scale !== '1' ? $scale : null,
                 'change' => $changes === null ? null : ($changes['label'] !== '' ? $changes['label'] : $changes['change'])],
