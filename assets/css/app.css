@@ -6156,7 +6156,8 @@ a.tile.away .tile-text {
 
 .organize-pop {
   position: absolute;
-  top: calc(100% + 10px);
+  /* A few pixels under the header's line, as the reading options under the reader's. */
+  top: calc(100% + 17px);
   right: -6px;
   z-index: 40;
   width: 420px;
@@ -14383,7 +14384,7 @@ a.tile.away .tile-text {
 
 .ai-works {
   position: absolute;
-  top: calc(100% + 10px);
+  top: calc(100% + 17px);
   right: -6px;
   z-index: 40;
   width: 392px;
