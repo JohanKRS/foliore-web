@@ -8157,10 +8157,6 @@ a.tile.away .tile-text {
   min-height: 12rem;
 }
 
-.style-category {
-  display: none;
-}
-
 .style-categories,
 .style-results {
   overflow-y: auto;
@@ -8195,7 +8191,11 @@ a.tile.away .tile-text {
 }
 
 .style-categories button {
+  border-radius: 22px;
+  padding-inline: 16px;
+  font-size: 15px;
   font-weight: 500;
+  color: var(--nav-muted);
 }
 
 .style-categories strong {
@@ -8271,12 +8271,21 @@ a.tile.away .tile-text {
   color: var(--on-accent);
 }
 
-.style-categories button:hover,
 .style-option:hover:not(:disabled) {
   background: var(--surface-variant);
 }
 
-.style-categories button[aria-pressed='true'],
+.style-categories button:hover {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+
+.style-categories button[aria-pressed='true'] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--primary) 13%, transparent);
+  font-weight: 700;
+}
+
 .style-option[aria-pressed='true'] {
   background: color-mix(in srgb, var(--primary) 12%, transparent);
   color: var(--primary);
@@ -8306,6 +8315,10 @@ a.tile.away .tile-text {
   flex: none;
 }
 
+.style-picker-foot .cover-active-tags {
+  flex: 0 1 auto;
+}
+
 .style-picker-foot .link-button {
   flex: none;
   font-size: 14px;
@@ -8328,13 +8341,40 @@ a.tile.away .tile-text {
   }
 
   .style-categories {
+    display: flex;
+    gap: 8px;
+    padding: 0;
+    border: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+
+  .style-categories::-webkit-scrollbar {
     display: none;
   }
 
-  .style-category {
-    display: block;
-    padding: 0.5rem;
-    min-height: 42px;
+  .style-categories button {
+    flex: none;
+    width: auto;
+    min-height: 0;
+    height: 32px;
+    padding: 0 14px;
+    border: 1px solid var(--chip-outline);
+    border-radius: 8px;
+    font-size: 14px;
+    color: var(--ink);
+  }
+
+  .style-categories button strong {
+    margin-left: 2px;
+  }
+
+  .style-categories button[aria-pressed='true'] {
+    border-color: color-mix(in srgb, var(--brass) 50%, transparent);
+    background: var(--warning-bg);
+    color: var(--brass-ink);
+    font-weight: 500;
   }
 
   .style-results {
@@ -10510,30 +10550,26 @@ a.tile.away .tile-text {
   margin-bottom: 0;
 }
 
-.cover-ask-head .plan-short {
-  display: none;
-}
-
 .cover-ask-head h3 label {
   font: inherit;
 }
 
-.cover-ask-head .check-row {
-  align-items: center;
-  gap: 0.5rem;
-  margin: 0;
-  font-size: 13.5px;
-  color: var(--muted);
-  font-weight: 400;
+/* Review the ideas first: the eye beside the image button, only its colour changes when on. */
+.cover-ask-tools .cover-ask-plan {
+  margin-left: auto;
 }
 
-.cover-ask-head .check-row input {
-  width: 16px;
-  height: 16px;
-  margin: 0;
+.cover-ask-tools .cover-ask-plan + .add-image {
+  margin-left: 0;
 }
 
-.cover-ask-head .check-row:has(:checked) {
+.cover-ask-plan .icon {
+  width: 20px;
+  height: 20px;
+}
+
+.cover-ask-plan.on,
+.cover-ask-plan.on:hover {
   color: var(--primary);
 }
 
@@ -10714,13 +10750,6 @@ a.tile.away .tile-text {
   line-height: 1.45;
 }
 
-/* The footer shows the total until there are sets to choose from. */
-@container (min-width: 531px) {
-  .cover-ask-box:not(:has(.cover-ask-head button)) .quantity-total {
-    display: none;
-  }
-}
-
 @container (max-width: 570px) {
   .single-cover:has(.cover-strip-current) {
     grid-template-columns: minmax(0, 1fr);
@@ -10743,14 +10772,6 @@ a.tile.away .tile-text {
 
   .cover-ask-head {
     margin-bottom: 0.65rem;
-  }
-
-  .cover-ask-head .plan-long {
-    display: none;
-  }
-
-  .cover-ask-head .plan-short {
-    display: inline;
   }
 
   .cover-ask textarea,
@@ -10800,22 +10821,6 @@ a.tile.away .tile-text {
   align-items: center;
 }
 
-.covers-foot .ai-data.compact:has(+ .cover-total) {
-  margin-right: 0;
-}
-
-.cover-total {
-  margin-right: auto;
-  font-size: 13.5px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.cover-total strong {
-  color: var(--ink);
-  font-weight: 600;
-}
-
 @container (max-width: 740px) {
   .covers-foot .cover-ask-go,
   .covers-foot .lookup-start {
@@ -10830,14 +10835,6 @@ a.tile.away .tile-text {
 }
 
 @container (max-width: 530px) {
-  .covers-foot .cover-total {
-    display: none;
-  }
-
-  .covers-foot .ai-data.compact:has(+ .cover-total) {
-    margin-right: auto;
-  }
-
   .covers-foot .button {
     padding-inline: 0.55rem;
     font-size: 13px;
@@ -10906,26 +10903,6 @@ a.tile.away .tile-text {
   .edit-dialog > .dialog-body > .actions.covers-foot {
     margin-top: 0.5rem;
     padding-bottom: calc(1rem + env(safe-area-inset-bottom));
-  }
-
-  .edit-dialog .covers-foot:has(.lookup-start) .lookup-start {
-    flex: 1 0 auto;
-  }
-
-  .covers-foot .lookup-start .covers-foot-label {
-    display: inline;
-  }
-
-  .edit-dialog .covers-foot:has(.lookup-start) .generate-covers.primary {
-    flex: 1 0 100%;
-  }
-
-  .edit-dialog .covers-foot:has(.lookup-start) .generate-covers:not(.primary) .cover-ask-go-label {
-    display: inline;
-  }
-
-  .cover-ask-head .check-row {
-    min-height: 28px;
   }
 }
 
@@ -11021,13 +10998,21 @@ a.tile.away .tile-text {
   margin: 0.6rem 0 0;
 }
 
-/* The same active mix in the request, the style picker and the preset editor. */
-/* One line that slides sideways when it does not fit, so no short line is left under it. */
+/* The same active mix in the request and the style picker. */
+/* The chips slide sideways in one line; Clear stays beside them, so nothing is cut off or left alone on a line. */
 .cover-active-tags {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 8px;
+  min-width: 0;
   margin: 0.5rem 0 0;
+}
+
+.cover-active-list {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
   padding: 3px 0;
   overflow-x: auto;
   overscroll-behavior-x: contain;
@@ -11037,21 +11022,14 @@ a.tile.away .tile-text {
 .cover-ask-tools .cover-active-tags,
 .style-picker-foot .cover-active-tags {
   margin: 0;
-  min-width: 0;
 }
 
-.style-picker-foot .cover-active-tags {
-  flex-wrap: wrap;
-  max-height: 5rem;
-  overflow-y: auto;
-  scrollbar-width: thin;
-}
-
-.cover-active-tags::-webkit-scrollbar {
+.cover-active-list::-webkit-scrollbar {
   height: 0;
 }
 
-.cover-active-tags > * {
+.cover-active-list > *,
+.cover-active-clear {
   flex: none;
   white-space: nowrap;
 }
@@ -11093,7 +11071,6 @@ a.tile.away .tile-text {
 }
 
 .cover-active-clear {
-  margin-left: 4px;
   font-size: 12.5px;
   color: var(--muted);
 }
@@ -11705,6 +11682,12 @@ a.tile.away .tile-text {
 
 .current-cover-actions .icon {
   color: var(--primary);
+}
+
+/* The current cover in the row of versions opens the same menu, one action per line. */
+.cover-strip-current .current-cover-actions .button {
+  flex-direction: row;
+  min-height: 36px;
 }
 
 .cover-set-row :focus-visible {
