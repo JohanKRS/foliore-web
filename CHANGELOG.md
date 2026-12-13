@@ -4,6 +4,10 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Fixed
+
+- **Reopening an edit in progress** takes you to Covers while the AI works on covers and to Details while it fills in book metadata. This works for one book and for batches. Switching tabs afterwards keeps your choice.
+
 ## [1.7.1] - 2026-12-13
 
 ### Changed

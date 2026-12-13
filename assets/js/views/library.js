@@ -1651,7 +1651,7 @@ export function LibraryView({ books, error, onReload, onImport, onTrash, banner,
         const close = () => setReopened(null);
         const done = (message) => async (count) => { close(); await onReload(); setNotice(t(message, { count })); };
         if (reopened.kind === 'edit') {
-          return html`<${EditDialog} key=${reopened.id} books=${chosen} aiReady=${true} coversReady=${!ai || ai.canDraw} conversationId=${reopened.id} ...${editHandlers(close)} />`;
+          return html`<${EditDialog} key=${reopened.id} books=${chosen} aiReady=${true} coversReady=${!ai || ai.canDraw} reopened=${reopened} ...${editHandlers(close)} />`;
         }
         return reopened.kind === 'batch'
           ? html`<${AiBatchFillDialog} key=${reopened.id} books=${chosen} conversationId=${reopened.id} onClose=${close} onDone=${done('batch.done')} />`
