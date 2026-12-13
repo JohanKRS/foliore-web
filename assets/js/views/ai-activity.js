@@ -6,6 +6,7 @@
 import { WIDE, html, useEffect, useMedia, useMemo, useRef, useState } from '../lib.js';
 import { apiUrl } from '../api.js';
 import { language, t } from '../i18n.js';
+import { activityKind } from '../edit-activity.js';
 import { coverUrl, placeholderTone } from '../format.js';
 import { conversationHref, isNew, markAllSeen, openConversation, stopConversation, useConversations } from '../conversations.js';
 import { useAiStatus } from './ai.js';
@@ -13,7 +14,7 @@ import { openLibraryChat } from './library-chat.js';
 import { SHEET_TIME, useSheetDrag } from './sheet.js';
 import { usePopover } from './popover.js';
 
-export const KIND_LABELS = {
+const KIND_LABELS = {
   covers: 'conversations.kindCovers',
   'series-covers': 'conversations.kindSeries',
   metadata: 'conversations.kindMetadata',
@@ -22,6 +23,8 @@ export const KIND_LABELS = {
   edit: 'conversations.kindEdit',
   library: 'conversations.kindLibrary',
 };
+
+export const activityLabel = (conversation) => t(KIND_LABELS[activityKind(conversation)]);
 
 /** The books of a conversation that are still in the library. */
 export const booksOf = (conversation, byId) => conversation.bookIds.map((id) => byId.get(id)).filter(Boolean);
@@ -182,7 +185,7 @@ function WorkList({ conversations, byId, onOpen }) {
             <button type="button" class="ai-work-open" disabled=${!canOpen(conversation, byId)} onClick=${() => onOpen(conversation)}>
               <${Thumbs} conversation=${conversation} byId=${byId} />
               <span class="ai-work-text">
-                <span class="kind">${t(KIND_LABELS[conversation.kind])}</span>
+                <span class="kind">${activityLabel(conversation)}</span>
                 <span class="title">${titleOf(conversation, byId)}</span>
                 ${line.text && html`
                   <span class=${`status ${fresh ? 'ready' : ''} ${line.failed ? 'failed' : ''}`}>

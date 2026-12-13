@@ -178,7 +178,13 @@ final class EditWork extends Work
             }
         }
         $state['work'] = [];
-        $state['meta'] = ['status' => $working ? 'working' : 'idle', 'progress' => $working ? $this->progress($state) : [], 'summary' => $this->summary($state)];
+        $progress = $working ? $this->progress($state) : [];
+        // Planning and redrawing can finish without adding a chat entry. Keep the
+        // last part that was actually working, even after progress clears.
+        if ($working) {
+            $state['lastPart'] = $progress['part'];
+        }
+        $state['meta'] = ['status' => $working ? 'working' : 'idle', 'progress' => $progress, 'summary' => $this->summary($state)];
         return $state;
     }
 
@@ -196,6 +202,7 @@ final class EditWork extends Work
     {
         return [
             'bookIds' => $state['bookIds'],
+            'part' => $state['meta']['progress']['part'] ?? $state['meta']['summary']['part'] ?? $this->summary($state)['part'],
             'data' => (new BatchWork())->view($state['data']),
             'covers' => $state['covers'] === null ? null : $this->part($state, 'covers')->view($state['covers']),
         ];
@@ -250,7 +257,13 @@ final class EditWork extends Work
         return [];
     }
 
-    /** The last thing said, in either part; with the covers drawn, for the list. */
+    /** Older counts already identify the part. Only ambiguous rows need the full conversation read again. */
+    public function outdated(array $summary): bool
+    {
+        return !isset($summary['part']) && !isset($summary['drawn']) && !isset($summary['sets']) && !isset($summary['filled']);
+    }
+
+    /** The last activity, with the covers drawn for the list. Older conversations have just the ordered log. */
     protected function summary(array $state): array
     {
         $last = null;
@@ -268,9 +281,10 @@ final class EditWork extends Work
                 $last = $part;
             }
         }
-        $said = $last === null ? [] : array_diff_key($state[$last]['meta']['summary'], ['covers' => true, 'failed' => true]);
+        $last = $state['lastPart'] ?? $state['meta']['progress']['part'] ?? $last ?? ($state['covers'] === null ? 'data' : 'covers');
+        $said = array_diff_key($state[$last]['meta']['summary'] ?? [], ['covers' => true, 'failed' => true, 'v' => true]);
         $covers = $state['covers']['meta']['summary']['covers'] ?? [];
-        return $said + ($covers === [] ? [] : ['covers' => $covers]) + ['failed' => $failed];
+        return ['part' => $last] + $said + ($covers === [] ? [] : ['covers' => $covers]) + ['failed' => $failed];
     }
 
     private function part(array $state, string $part): Work

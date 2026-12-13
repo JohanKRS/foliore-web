@@ -7,7 +7,7 @@ import { language, t } from '../i18n.js';
 import { deleteConversation, isNew, markAllSeen, refreshConversations, useConversations } from '../conversations.js';
 import { ConfirmDialog } from './common.js';
 import { BottomBar, TopChrome } from './chrome.js';
-import { KIND_LABELS, Line, Thumbs, anyNew, canOpen, openFrom, timeOf, titleOf } from './ai-activity.js';
+import { Line, Thumbs, activityLabel, anyNew, canOpen, openFrom, timeOf, titleOf } from './ai-activity.js';
 
 const FILTERS = [
   { key: 'all', label: 'conversations.filterAll', kinds: null },
@@ -79,7 +79,7 @@ function Row({ conversation, byId, onDelete }) {
         onContextMenu=${(event) => { if (press.current !== null || pressed.current) event.preventDefault(); }}>
         <${Thumbs} conversation=${conversation} byId=${byId} />
         <span class="conv-text">
-          <span class="kind">${t(KIND_LABELS[conversation.kind])}</span>
+          <span class="kind">${activityLabel(conversation)}</span>
           <span class="title">${titleOf(conversation, byId)}</span>
           <${Line} conversation=${conversation} />
         </span>

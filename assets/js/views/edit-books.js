@@ -24,6 +24,7 @@ import { Lightbox } from './lightbox.js';
 import { BatchLookupDialog, MetadataLookupDialog, applyLookup } from './lookup.js';
 import { AiSeriesCoversDialog, BookThumb, changedFields, fillOrder, inSets, setKey, sharesSet } from './ai-batch.js';
 import { asError, conversationPart, useConversation } from '../conversations.js';
+import { editPart, progressPart } from '../edit-activity.js';
 
 /** The fields of a book, in the order shown, with their icon and how they are typed. */
 const FIELDS = [
@@ -370,7 +371,7 @@ function OwnCovers({ book, draft, cover, current, busy, fresh, onUpload, onHisto
 /** The phone's three tabs: the data, the covers and the conversation, with how many answers came since it was seen. */
 function EditTabs({ value, onChange, unread, chat }) {
   const tab = (key, label, count = 0) => html`
-    <button type="button" role="tab" aria-selected=${value === key} class=${value === key ? 'on' : ''} onClick=${() => onChange(key)}>
+    <button type="button" role="tab" aria-selected=${value === key} autofocus=${value === key} class=${value === key ? 'on' : ''} onClick=${() => onChange(key)}>
       ${label}${count > 0 && html`<span class="chat-tabs-count">${count}</span>`}
     </button>`;
   return html`
@@ -422,7 +423,9 @@ function SharedChat({ hub, part, beside, draft, setDraft, head, onClose, onStop 
   useHub(hub);
   const data = hub.parts.data;
   const covers = hub.parts.covers;
-  const active = (part === 'covers' ? covers : data) || data || covers;
+  // The cover controls register after the books load. Never offer the
+  // metadata composer in their place, even for a single frame.
+  const active = hub.parts[part];
   if (!active) return null;
   const messages = [data, covers].filter(Boolean).flatMap((one) => one.messages.map((message) => ({ ...message, key: `${one === data ? 'd' : 'c'}-${message.key}` })))
     .sort((a, b) => (a.at || 0) - (b.at || 0));
@@ -444,10 +447,9 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, reopened = n
   const ordered = useMemo(() => inSets(books), []);
   const ids = useMemo(() => ordered.map((book) => book.id), [ordered]);
   const one = ordered.length === 1;
-  // Start on the work shown in the list. Later progress updates must leave the reader's tab alone.
-  const startTab = startAdding || reopened?.progress?.part === 'covers' ? 'covers' : 'data';
-  const [tab, setTab] = useState(startTab);
-  const [main, setMain] = useState(startTab);
+  const aiCovers = aiReady && coversReady;
+  const [chosenTab, setTab] = useState(null);
+  const [chosenMain, setMain] = useState(null);
   const beside = useChatBeside();
   // Each book as saved, and as its fields are now.
   const [details, setDetails] = useState(() => new Map());
@@ -501,6 +503,13 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, reopened = n
 
   // The conversation, kept on the server: its data part and its covers part.
   const shared = useConversation('edit', ids, { id: reopened?.id, off: !aiReady });
+  // Live work can open immediately. A finished row may still have the
+  // previous round's summary, so confirm it before showing either form.
+  // Take the first answer only: polling must never change the chosen tab.
+  const initial = useRef(startAdding ? 'covers' : reopened ? progressPart(reopened.progress) : 'data');
+  if (!initial.current && !shared.loading) initial.current = editPart(shared.conversation) || editPart(reopened) || 'data';
+  const main = chosenMain || initial.current;
+  const tab = chosenTab || main;
   const dataPart = conversationPart(shared, 'data');
   const coversPart = conversationPart(shared, 'covers');
   const draftsNow = () => Object.fromEntries(ordered.filter((book) => drafts.has(book.id))
@@ -816,7 +825,7 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, reopened = n
   };
   const fresh = aiReady && html`<${EditNewChat} hub=${hub} kept=${Boolean(shared.conversation)} busy=${working} onClick=${startOver} />`;
   const conversation = aiReady && html`
-    <${SharedChat} hub=${hub} part=${main} beside=${beside} draft=${message} setDraft=${setMessage} head=${fresh}
+    <${SharedChat} hub=${hub} part=${aiCovers ? main : 'data'} beside=${beside} draft=${message} setDraft=${setMessage} head=${fresh}
       onClose=${close} onStop=${() => shared.act('stop').catch(() => {})} />`;
 
   // The books whose fields have what the AI brought.
@@ -920,8 +929,8 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, reopened = n
   // The covers can be drawn again from the books' own once one has a cover.
   coversEmbed.anyCover = ordered.some((book) => covers.get(book.id));
   // The covers are drawn by OpenAI, whoever writes their prompts: without its key, the books' own covers only.
-  const aiCovers = aiReady && coversReady;
   const coversScreen = html`
+    ${loadError && html`<${Notice} tone="danger">${errorText(loadError)}<//>`}
     ${aiCovers && !ready && !loadError && html`<${AiWorking} label=${t('status.loading')} />`}
     ${!aiCovers && (one
       ? html`
@@ -933,10 +942,14 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, reopened = n
   const withChat = aiReady && beside;
   const onChatTab = aiReady && !beside && tab === 'chat';
   const title = one ? t('edit.title') : t('batch.dialogTitle', { count: ordered.length });
+  if (!main) return html`
+    <${Dialog} title=${title} onClose=${close} dismissable=${false} className="wide edit-dialog">
+      <${AiWorking} label=${t('status.loading')} />
+    <//>`;
   const switcher = beside
     ? html`
       <div class="edit-tabs">
-        <${SourceSwitch} value=${main} onChange=${showTab} options=${[
+        <${SourceSwitch} value=${main} onChange=${showTab} autofocus options=${[
           { value: 'data', label: html`<span class="icon icon-short-text" aria-hidden="true"></span>${t('edit.tabData')}` },
           { value: 'covers', label: html`<span class="icon icon-image" aria-hidden="true"></span>${t('edit.tabCovers')}` },
         ]} />
