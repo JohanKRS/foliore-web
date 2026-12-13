@@ -247,8 +247,9 @@ export function BookView({ id, open = null, neighbours, onChanged, onTrash, bann
   const [actionError, setActionError] = useState(null);
   const [dialog, setDialog] = useState(null);
   // A conversation about the book's covers or details opened again from the AI's list, once the book is here whole.
-  const [reopen, setReopen] = useState(null);
-  const [conversationId, setConversationId] = useState(null);
+  const [pendingConversation, setPendingConversation] = useState(null);
+  const [reopened, setReopened] = useState(null);
+  const conversationId = reopened?.id ?? null;
   const [kindle, setKindle] = useState(null);
   // The book as it goes to share.js, from the tap on Share until its menu or dialog closes.
   const [sharing, setSharing] = useState(null);
@@ -256,13 +257,13 @@ export function BookView({ id, open = null, neighbours, onChanged, onTrash, bann
   const aiReady = Boolean(ai && ai.hasApiKey);
   // The book's own conversations: Edit's (its details and covers), and those of before it, about one or the other.
   useOpening((conversation) => conversation.bookIds[0] === id
-    && (conversation.kind === 'covers' || conversation.kind === 'metadata' || (conversation.kind === 'edit' && conversation.bookIds.length === 1)), setReopen);
+    && (conversation.kind === 'covers' || conversation.kind === 'metadata' || (conversation.kind === 'edit' && conversation.bookIds.length === 1)), setPendingConversation);
   useEffect(() => {
-    if (!reopen || !book || book.partial || book.trashedAt) return;
-    setConversationId(reopen.id);
-    setDialog({ covers: 'covers', edit: 'edit' }[reopen.kind] || 'lookup');
-    setReopen(null);
-  }, [reopen, book]);
+    if (!pendingConversation || !book || book.partial || book.trashedAt) return;
+    setReopened(pendingConversation);
+    setDialog({ covers: 'covers', edit: 'edit' }[pendingConversation.kind] || 'lookup');
+    setPendingConversation(null);
+  }, [pendingConversation, book]);
   // The link for a new cover: the address becomes the book's own first, so that the panel and Edit close back to the book.
   const opened = useRef(null);
   useEffect(() => {
@@ -273,7 +274,7 @@ export function BookView({ id, open = null, neighbours, onChanged, onTrash, bann
   }, [open, book]);
   const closeAi = () => {
     setDialog(null);
-    setConversationId(null);
+    setReopened(null);
   };
   const ids = useId();
 
@@ -690,8 +691,8 @@ export function BookView({ id, open = null, neighbours, onChanged, onTrash, bann
       <${AiCoverDialog} bookId=${book.id} draft=${metadataFrom(draft, book)} coverSrc=${coverSrc} conversationId=${conversationId} onClose=${closeAi}
         onUsed=${(next) => updated(next, t('book.coverUpdated'))} />`}
     ${(dialog === 'edit' || dialog === 'edit-cover') && html`
-      <${EditDialog} books=${[book]} aiReady=${aiReady || conversationId !== null} coversReady=${!ai || ai.canDraw} conversationId=${conversationId}
-        startTab=${dialog === 'edit-cover' ? 'covers' : 'data'} startAdding=${dialog === 'edit-cover'}
+      <${EditDialog} key=${conversationId} books=${[book]} aiReady=${aiReady || conversationId !== null} coversReady=${!ai || ai.canDraw}
+        reopened=${reopened} startAdding=${dialog === 'edit-cover'}
         onSaved=${() => { closeAi(); edited(t('edit.saved')); }}
         onChanged=${(next) => updated(next, t('book.coverUpdated'))}
         onClose=${(changed) => { closeAi(); if (changed) edited(); }}

@@ -440,12 +440,14 @@ function SharedChat({ hub, part, beside, draft, setDraft, head, onClose, onStop 
  * goes to another screen (a cover's history). startAdding: on one book,
  * it opens with the panel for a new cover (a link from the MCP connector).
  */
-export function EditDialog({ books, aiReady, coversReady = aiReady, conversationId = null, startTab = 'data', startAdding = false, onSaved, onChanged = () => {}, onClose, onLeave }) {
+export function EditDialog({ books, aiReady, coversReady = aiReady, reopened = null, startAdding = false, onSaved, onChanged = () => {}, onClose, onLeave }) {
   const ordered = useMemo(() => inSets(books), []);
   const ids = useMemo(() => ordered.map((book) => book.id), [ordered]);
   const one = ordered.length === 1;
+  // Start on the work shown in the list. Later progress updates must leave the reader's tab alone.
+  const startTab = startAdding || reopened?.progress?.part === 'covers' ? 'covers' : 'data';
   const [tab, setTab] = useState(startTab);
-  const [main, setMain] = useState(startTab === 'covers' ? 'covers' : 'data');
+  const [main, setMain] = useState(startTab);
   const beside = useChatBeside();
   // Each book as saved, and as its fields are now.
   const [details, setDetails] = useState(() => new Map());
@@ -498,7 +500,7 @@ export function EditDialog({ books, aiReady, coversReady = aiReady, conversation
   const ready = details.size === ordered.length;
 
   // The conversation, kept on the server: its data part and its covers part.
-  const shared = useConversation('edit', ids, { id: conversationId, off: !aiReady });
+  const shared = useConversation('edit', ids, { id: reopened?.id, off: !aiReady });
   const dataPart = conversationPart(shared, 'data');
   const coversPart = conversationPart(shared, 'covers');
   const draftsNow = () => Object.fromEntries(ordered.filter((book) => drafts.has(book.id))
