@@ -8123,6 +8123,25 @@ a.tile.away .tile-text {
   margin: 0;
 }
 
+.style-lookup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.45rem 0.75rem;
+}
+
+.style-lookup small,
+.style-lookup .error-text {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.style-lookup small {
+  color: var(--muted);
+}
+
 .style-search {
   position: relative;
 }
@@ -8327,6 +8346,16 @@ a.tile.away .tile-text {
   .style-picker .dialog-body {
     height: calc(100% - 28px);
     gap: 0.65rem;
+  }
+
+  .style-lookup {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .style-lookup .button {
+    min-height: 36px;
+    justify-self: start;
+    font-size: 14px;
   }
 
   .style-browser {

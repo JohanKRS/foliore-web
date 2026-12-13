@@ -156,6 +156,7 @@ final class Router
         'POST ai/cover-brief' => [AiController::class, 'coverBrief'],
         'POST ai/cover-plan' => [AiController::class, 'coverPlan'],
         'POST ai/cover-themes' => [AiController::class, 'coverThemes'],
+        'POST ai/cover-preset-from-description' => [AiController::class, 'coverPresetFromDescription'],
         'GET ai/cover-presets' => [AiController::class, 'coverPresets'],
         'POST ai/cover-presets' => [AiController::class, 'saveCoverPresets'],
         'POST ai/cover-preset-from-cover' => [AiController::class, 'coverPresetFromCover'],

@@ -12,7 +12,8 @@
 
 import { html, useEffect, useRef, useState } from '../lib.js';
 import { api, apiUrl } from '../api.js';
-import { errorText, language, t } from '../i18n.js';
+import { errorText, language, searchDictionaries, t } from '../i18n.js';
+import { LETTERING, STYLE_COMBOS, TAG_GROUPS, searchStyles, styleIndex } from '../cover-styles.js';
 import { Dialog, sheetWidth } from './common.js';
 import { usePopover } from './popover.js';
 import { AiDataNotice, AiError, AiWorking, FINAL_FAILURES, GoogleSuggestions, LibraryPicks, useAiStatus, useLibraryPicks } from './ai.js';
@@ -23,44 +24,6 @@ import { AddImageButton, MAX_PASTED, PastedImages, pasteHandlers, usePasted } fr
 
 /** Covers drawn at the same time: each one holds one of the host's PHP processes for up to a minute or two. */
 export const COVERS_AT_ONCE = 2;
-/** The style tags (CoverDesign::TAGS), grouped calmly for quick scanning and mixing. */
-const TAG_GROUPS = [
-  { key: 'editorial', tags: ['classic', 'editorial', 'clothbound', 'letterpress', 'retro', 'victorian', 'baroque', 'renaissance', 'romantic', 'illuminated', 'miniature',
-    'artscrafts', 'tarot', 'pulp'] },
-  { key: 'movements', tags: ['artnouveau', 'artdeco', 'bauhaus', 'constructivist', 'futurist', 'cubist', 'modernist', 'retrofuturist', 'popart', 'psychedelic', 'memphis',
-    'brutalist', 'streetart', 'zine', 'typographic', 'handlettered', 'blackletter'] },
-  { key: 'medium', tags: ['illustrated', 'painterly', 'impressionist', 'expressionist', 'gouache', 'watercolour', 'inkwash', 'charcoal', 'lineart', 'engraving', 'printmaking',
-    'screenprint', 'woodblock', 'risograph', 'cyanotype', 'folkart', 'stainedglass', 'mosaic', 'embroidery', 'marbled', 'collage', 'papercut', 'comics', 'manga', 'airbrush',
-    'pixel', 'photographic'] },
-  { key: 'composition', tags: ['centered', 'fullbleed', 'macro', 'silhouette', 'doubleexposure', 'window', 'portrait', 'stilllife', 'aerial', 'horizon', 'bigtype', 'frame',
-    'bands', 'split', 'grid', 'pattern'] },
-  { key: 'mood', tags: ['gothic', 'noir', 'darkacademia', 'cinematic', 'ethereal', 'celestial', 'botanical', 'cartographic', 'minimal', 'abstract', 'surreal', 'playful',
-    'pastel', 'earthy', 'jeweltones', 'duotone', 'monochrome', 'neon'] },
-];
-/** One-click combinations shown first in the style picker (CoverPresets::BUILTINS). */
-const STYLE_COMBOS = [
-  { key: 'hybrid', tags: ['editorial', 'pulp', 'painterly', 'neon'] },
-  { key: 'collector', tags: ['classic', 'printmaking', 'letterpress'] },
-  { key: 'swiss', tags: ['modernist', 'typographic', 'monochrome'] },
-  { key: 'noir', tags: ['noir', 'cinematic', 'minimal'] },
-  { key: 'surrealPop', tags: ['editorial', 'screenprint', 'surreal'] },
-  { key: 'literary', tags: ['editorial', 'bigtype', 'duotone'] },
-  { key: 'darkAcademia', tags: ['darkacademia', 'clothbound', 'stilllife'] },
-  { key: 'gothicEngraving', tags: ['gothic', 'victorian', 'engraving'] },
-  { key: 'fairyTale', tags: ['folkart', 'gouache', 'frame'] },
-  { key: 'epicFantasy', tags: ['romantic', 'painterly', 'horizon'] },
-  { key: 'pulpSciFi', tags: ['pulp', 'retrofuturist', 'airbrush'] },
-  { key: 'celestialMap', tags: ['celestial', 'cartographic', 'lineart'] },
-  { key: 'goldenDeco', tags: ['artdeco', 'centered', 'jeweltones'] },
-  { key: 'tarotCard', tags: ['tarot', 'artnouveau', 'frame'] },
-  { key: 'ukiyo', tags: ['woodblock', 'inkwash', 'minimal'] },
-  { key: 'botanicalPlate', tags: ['botanical', 'watercolour', 'centered'] },
-  { key: 'photoThriller', tags: ['photographic', 'silhouette', 'duotone'] },
-  { key: 'bauhausPoster', tags: ['bauhaus', 'constructivist', 'bigtype'] },
-  { key: 'punkZine', tags: ['zine', 'collage', 'risograph'] },
-  { key: 'oldMaster', tags: ['renaissance', 'baroque', 'portrait'] },
-  { key: 'softWatercolour', tags: ['watercolour', 'pastel', 'ethereal'] },
-];
 const COUNTS = [1, 2, 3, 4];
 
 // The counts, proportions, cohesion, numbering and review-before-drawing toggle stay as chosen while the page is open,
@@ -225,7 +188,7 @@ export async function inTurns(items, limit, work) {
 }
 
 /** Compact inline editor for naming, tweaking tags/notes, saving or deleting a style combination. */
-export function PresetEditor({ draft, busy = false, error = null, onChange, onSave, onDelete = null, onCancel }) {
+export function PresetEditor({ draft, busy = false, error = null, onChange, onSave, onDelete = null, onApply = null, onCancel }) {
   const canSave = Boolean(draft.name.trim()) && (draft.tags.length > 0 || Boolean(draft.notes.trim()));
   return html`
     <div class="preset-editor">
@@ -251,6 +214,10 @@ export function PresetEditor({ draft, busy = false, error = null, onChange, onSa
             ${t('action.delete')}
           </button>`}
         <button type="button" class="button quiet cover-plan-btn" disabled=${busy} onClick=${onCancel}>${t('action.cancel')}</button>
+        ${onApply && html`
+          <button type="button" class="button quiet cover-plan-btn" disabled=${busy || !(draft.tags.length || draft.notes.trim())} onClick=${onApply}>
+            ${t('ai.applyCombo')}
+          </button>`}
         <button type="button" class="button cover-plan-btn cover-plan-draw" disabled=${busy || !canSave} onClick=${onSave}>
           ${busy ? t('status.saving') : t('action.save')}
         </button>
@@ -372,7 +339,21 @@ function ActiveStyles({ tags, disabled, onChange }) {
     </div>`;
 }
 
-const styleSearch = (text) => text.toLocaleLowerCase(language()).normalize('NFD').replace(/\p{M}/gu, '').trim();
+// The local index contains only shipped translations. Account-specific presets are passed at search time.
+let catalogue;
+
+function useStyleSearch(filter, presets) {
+  const [index, setIndex] = useState(null);
+  const searching = Boolean(filter);
+  useEffect(() => {
+    if (!searching || index) return;
+    let active = true;
+    catalogue ??= searchDictionaries().then(styleIndex);
+    catalogue.then((ready) => { if (active) setIndex(ready); });
+    return () => { active = false; };
+  }, [searching, index]);
+  return searching && index ? searchStyles(index, filter, presets) : null;
+}
 
 /**
  * One category at a time. A search spans categories, including saved combinations.
@@ -385,19 +366,22 @@ function StylePicker({ choices, onChange, disabled, references, onClose }) {
   const [editor, setEditor] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const locked = disabled || busy;
+  const [creating, setCreating] = useState(false);
+  const pending = useRef(null);
+  useEffect(() => () => pending.current?.abort(), []);
+  const locked = disabled || busy || creating;
   const tags = editor ? editor.tags : choices.tags;
-  const filter = styleSearch(query);
-  const matches = (label) => !filter || styleSearch(label).includes(filter);
+  const filter = query.trim();
+  const matches = useStyleSearch(filter, editor ? [] : presets.all);
   const groups = [
-    ...(!editor ? [{ key: 'combos', label: t('ai.combosLabel'), items: presets.all.filter((preset) => matches(preset.name)) }] : []),
+    ...(!editor ? [{ key: 'combos', label: t('ai.combosLabel'), items: presets.all }] : []),
     ...TAG_GROUPS.map((group) => ({
-      key: group.key, label: t(`ai.tagGroup.${group.key}`), items: group.tags.filter((key) => matches(t(`ai.tag.${key}`))),
+      key: group.key, label: t(`ai.tagGroup.${group.key}`), items: group.tags,
       count: group.tags.filter((key) => tags.includes(key)).length,
     })),
     ...(!editor && references?.books?.length ? [{ key: 'references', label: t('ai.referencesHeading'), count: references.chosen.length }] : []),
   ];
-  const visible = groups.filter((group) => filter ? group.items?.length : group.key === section);
+  const visible = filter ? [] : groups.filter((group) => group.key === section);
   const selectSection = (key) => {
     setSection(key);
     setQuery('');
@@ -411,6 +395,27 @@ function StylePicker({ choices, onChange, disabled, references, onClose }) {
   const canSave = (choices.tags.length > 0 || Boolean(choices.notes.trim()))
     && !presets.all.some((preset) => isActive(preset) && (preset.notes || '').trim() === choices.notes.trim());
 
+  // A description becomes a draft only on request. No typing, search or preview draws a cover.
+  async function createCombination() {
+    if (!filter || locked || pending.current) return;
+    const request = new AbortController();
+    pending.current = request;
+    setCreating(true);
+    setError(null);
+    try {
+      const { draft } = await api('ai/cover-preset-from-description', { description: filter, uiLanguage: language() }, {}, { signal: request.signal });
+      if (!request.signal.aborted) {
+        setEditor({ ...draft, generated: true, description: query });
+        selectSection('lettering');
+      }
+    } catch (failure) {
+      if (!request.signal.aborted) setError(failure);
+    } finally {
+      pending.current = null;
+      setCreating(false);
+    }
+  }
+
   const edit = (preset) => {
     setError(null);
     setEditor({
@@ -423,10 +428,11 @@ function StylePicker({ choices, onChange, disabled, references, onClose }) {
     });
     selectSection('editorial');
   };
-  const finishEdit = () => {
+  const finishEdit = (restoreQuery = false) => {
     setEditor(null);
     setError(null);
     selectSection('combos');
+    if (restoreQuery && editor?.description) setQuery(editor.description);
   };
   async function updatePresets(task) {
     setBusy(true);
@@ -467,40 +473,54 @@ function StylePicker({ choices, onChange, disabled, references, onClose }) {
       </button>`;
   };
   return html`
-    <${Dialog} title=${editor ? t('ai.saveCombo') : t('ai.chooseStyle')} className="wide style-picker" onClose=${() => !busy && (editor ? finishEdit() : onClose())}>
+    <${Dialog} title=${editor ? t('ai.saveCombo') : t('ai.chooseStyle')} className="wide style-picker" onClose=${() => !busy && (editor ? finishEdit(true) : onClose())}>
       ${editor && html`
-        <${PresetEditor} draft=${editor} busy=${locked} error=${error} onChange=${setEditor} onCancel=${finishEdit}
+        <${PresetEditor} draft=${editor} busy=${locked} error=${error} onChange=${setEditor} onCancel=${() => finishEdit(true)}
+          onApply=${editor.generated ? () => { onChange({ tags: [...editor.tags], notes: editor.notes.trim() }); onClose(); } : null}
           onSave=${() => updatePresets(() => presets.save({
             id: editor.id || undefined, replacesBuiltin: editor.replacesBuiltin || undefined,
-            name: editor.name, tags: editor.tags, notes: editor.notes,
+            name: editor.name, tags: editor.tags, notes: editor.notes, createOnly: editor.generated,
           }))}
           onDelete=${editor.deleteId ? () => updatePresets(() => presets.remove(editor.deleteId)) : null} />`}
-      <div class="style-search">
-        <span class="icon icon-search" aria-hidden="true"></span>
-        <input type="search" placeholder=${t('ai.searchStyle')} aria-label=${t('ai.searchStyle')}
-          value=${query} onInput=${(event) => setQuery(event.currentTarget.value)} />
+      <div class="style-lookup">
+        <div class="style-search">
+          <span class="icon icon-search" aria-hidden="true"></span>
+          <input type="search" maxlength="500" placeholder=${t('ai.searchStyle')} aria-label=${t('ai.searchStyle')}
+            value=${query} disabled=${creating} onInput=${(event) => { setQuery(event.currentTarget.value); if (!editor) setError(null); }} />
+        </div>
+        ${!editor && html`
+          <button type="button" class="button quiet" disabled=${locked || !filter} onClick=${createCombination}
+            aria-describedby=${filter ? 'style-ai-hint' : undefined}>
+            <span class="icon icon-auto-awesome" aria-hidden="true"></span>
+            ${creating ? t('ai.creatingCombo') : t('ai.styleAI')}
+          </button>
+          ${filter && html`<small id="style-ai-hint">${t('ai.styleAIHint')}</small>`}`}
+        ${!editor && error && html`<p class="error-text" role="alert">${errorText(error)}</p>`}
       </div>
       <div class="style-browser">
         <div class="style-categories" role="group" aria-label=${t('ai.styleHeading')}>
           ${groups.map((group) => html`
-            <button type="button" key=${group.key} aria-pressed=${!filter && section === group.key} onClick=${() => selectSection(group.key)}>
+            <button type="button" key=${group.key} aria-pressed=${!filter && section === group.key} disabled=${creating} onClick=${() => selectSection(group.key)}>
               ${group.label}${group.count > 0 && html`<strong>${group.count}</strong>`}
             </button>`)}
         </div>
         <div class="style-results" key=${`${section}:${filter}`}>
-          ${!visible.length && html`<p class="hint" role="status">${t('reader.noResults')}</p>`}
+          ${filter && !matches && html`<p class="hint" role="status">${t('status.loading')}</p>`}
+          ${matches?.length === 0 && html`<p class="hint" role="status">${t('reader.noResults')}</p>`}
+          ${matches?.map((item) => typeof item === 'string' ? tag(item) : combo(item))}
           ${visible.map((group) => group.key === 'references'
             ? html`<${SeriesReferences} references=${references} disabled=${locked} />`
             : html`
               <div role="group" key=${group.key} aria-label=${group.label}>
-                ${filter && html`<h3>${group.label}</h3>`}
-                ${group.items.map(group.key === 'combos' ? combo : tag)}
+                ${group.key === 'lettering'
+                  ? Object.entries(LETTERING).map(([kind, keys]) => html`
+                    <section key=${kind}><h3>${t(`ai.lettering.${kind}`)}</h3>${keys.map(tag)}</section>`)
+                  : group.items.map(group.key === 'combos' ? combo : tag)}
                 ${group.key === 'combos' && presets.hidden.length > 0 && html`
                   <button type="button" class="link-button" disabled=${locked} onClick=${() => updatePresets(presets.restore)}>
                     ${t('ai.restoreCombos')}
                   </button>`}
               </div>`)}
-          ${!editor && error && html`<p class="error-text" role="alert">${errorText(error)}</p>`}
         </div>
       </div>
       ${!editor && html`
@@ -1214,6 +1234,8 @@ function PlannedCovers({ options, busy, onDraw, onDrawAll, onReplan, onDiscard }
               ${option.state === 'failed' && html`<p class="cover-plan-idea muted">${t('aiBatch.failed')}</p>`}
               ${theme && html`
                 ${theme.idea && html`<p class="cover-plan-idea">${theme.idea}</p>`}
+                ${theme.typography && !option.picked?.length && html`<p class="cover-plan-meta"><strong>${t('ai.blueprint.typography')}</strong> · ${theme.typography}</p>`}
+                ${theme.interaction && html`<p class="cover-plan-meta"><strong>${t('ai.blueprint.interaction')}</strong> · ${theme.interaction}</p>`}
                 ${(theme.scene || theme.composition) && html`<p class="cover-plan-scene">${theme.scene || theme.composition}</p>`}`}
               <div class="cover-plan-actions">
                 ${canEdit && html`
@@ -1253,7 +1275,8 @@ function CoverPrompt({ option, conversationId }) {
     ['idea', theme?.idea ? (theme.name ? `${theme.name} — ${theme.idea}` : theme.idea) : ''],
     ['palette', theme?.palette || ''],
     ['composition', theme?.composition || ''],
-    ['typography', theme?.typography || ''],
+    ['typography', option.picked?.length ? '' : theme?.typography || ''],
+    ['interaction', theme?.interaction || ''],
     ['technique', theme?.technique || ''],
     ['scene', theme?.scene || ''],
   ].filter(([, value]) => Boolean(value));

@@ -243,21 +243,18 @@ final class CoversWork extends Work
                     return ['themes' => null];
                 }
                 // Unlike the themes of the versions before (and any planned ideas replaced/discarded), with composition so new ones diverge.
-                $drawn = is_array($state['rejectedThemes'] ?? null) ? $state['rejectedThemes'] : [];
-                foreach ($state['options'] as $other) {
+                $drawn = [];
+                foreach (array_reverse($state['options']) as $other) {
                     $skip = $targetKeys !== null ? in_array($other['key'], $targetKeys, true) : $other['round'] === $item['round'];
                     if (!$skip && is_array($other['theme'] ?? null) && is_string($other['theme']['name'] ?? null)) {
-                        $drawn[] = [
-                            'name' => $other['theme']['name'],
-                            'idea' => is_string($other['theme']['idea'] ?? null) ? $other['theme']['idea'] : '',
-                            'composition' => is_string($other['theme']['composition'] ?? null) ? $other['theme']['composition'] : '',
-                        ];
+                        $drawn[] = $other['theme'];
                     }
                 }
-                $drawn = CoverDesign::drawnThemes($drawn);
+                $drawn = CoverDesign::drawnThemes(array_merge($drawn, $state['rejectedThemes'] ?? []));
                 return self::lenient(static fn (): array => $ask('ai/cover-themes', self::compact([
                     'books' => [self::compact($book + ['brief' => $state['research']['brief'] ?? null])],
                     'count' => $item['count'],
+                    'ratio' => $option['style']['ratio'] ?? null,
                     'tags' => $option['style']['tags'],
                     'notes' => $option['style']['notes'],
                     'images' => $option['style']['images'],
@@ -598,11 +595,7 @@ final class CoversWork extends Work
             return $state;
         }
         $list = is_array($state['rejectedThemes'] ?? null) ? $state['rejectedThemes'] : [];
-        $list[] = [
-            'name' => $theme['name'],
-            'idea' => is_string($theme['idea'] ?? null) ? $theme['idea'] : '',
-            'composition' => is_string($theme['composition'] ?? null) ? $theme['composition'] : '',
-        ];
+        $list[] = $theme;
         $state['rejectedThemes'] = CoverDesign::drawnThemes($list);
         return $state;
     }

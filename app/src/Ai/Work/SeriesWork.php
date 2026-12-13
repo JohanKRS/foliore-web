@@ -146,7 +146,7 @@ final class SeriesWork extends Work
         if (($set['planOnly'] ?? false) !== true) {
             throw new HttpError(409, 'conflict', 'Only planned sets can be replanned.');
         }
-        $state = self::rememberRejected($state, $set['theme'] ?? null);
+        $state = self::rememberRejected($state, $set);
         unset($state['plans'][$set['key']]);
         $state = $this->changeSet($state, $set['key'], static fn (array $one): array => ['theme' => null] + $one);
         return $this->run($state, [$set['key']], []);
@@ -158,7 +158,7 @@ final class SeriesWork extends Work
         if (($set['planOnly'] ?? false) !== true) {
             throw new HttpError(409, 'conflict', 'Only planned sets can be discarded.');
         }
-        $state = self::rememberRejected($state, $set['theme'] ?? null);
+        $state = self::rememberRejected($state, $set);
         unset($state['plans'][$set['key']]);
         $state['sets'] = array_values(array_filter($state['sets'], static fn (array $one): bool => $one['key'] !== $set['key']));
         return $state;
@@ -308,16 +308,15 @@ final class SeriesWork extends Work
             case 'themes':
                 $set = self::set($state, $item['sets'][0]);
                 // With what each was about (and any replaced/discarded planned concepts), so new sets take other directions.
-                $drawn = is_array($state['rejectedThemes'] ?? null) ? $state['rejectedThemes'] : [];
-                foreach ($state['sets'] as $one) {
-                    if (is_array($one['theme'])) {
-                        $drawn[] = ['name' => $one['theme']['name'], 'idea' => is_string($one['theme']['idea'] ?? null) ? $one['theme']['idea'] : ''];
-                    }
+                $drawn = [];
+                foreach (array_reverse($state['sets']) as $one) {
+                    $drawn[] = self::previousDesign($state, $one);
                 }
-                $drawn = CoverDesign::drawnThemes($drawn);
+                $drawn = CoverDesign::drawnThemes(array_merge($drawn, $state['rejectedThemes'] ?? []));
                 return self::lenient(static fn (): array => $ask('ai/cover-themes', self::compact([
                     'books' => self::researched($state), 'count' => count($item['sets']), 'sets' => true,
                     'cohesion' => $set['cohesion'] ?? CoverDesign::COHESION_COLLECTION,
+                    'ratio' => $set['style']['ratio'] ?? null,
                     'tags' => $set['style']['tags'], 'notes' => $set['style']['notes'], 'images' => $set['style']['images'],
                     'references' => $set['picked'] === [] ? null : $set['picked'], 'drawn' => $drawn === [] ? null : $drawn,
                     'uiLanguage' => $state['language'],
@@ -331,6 +330,7 @@ final class SeriesWork extends Work
                         'cohesion' => $set['cohesion'] ?? CoverDesign::COHESION_COLLECTION,
                         'volumeNumbers' => ($set['volumeNumbers'] ?? false) === true,
                         'volumeStyle' => $set['volumeStyle'] ?? null,
+                        'ratio' => $set['style']['ratio'] ?? null,
                         'tags' => $set['style']['tags'], 'notes' => $set['style']['notes'], 'images' => $set['style']['images'],
                         'references' => $set['picked'] === [] ? null : $set['picked'],
                     ]));
@@ -788,17 +788,22 @@ final class SeriesWork extends Work
         ];
     }
 
-    /** Keeps a replaced or discarded planned theme in history so future sets avoid repeating it. */
-    private static function rememberRejected(array $state, mixed $theme): array
+    /** A set's lettering and layout live in its plan, not the two-field theme. */
+    private static function previousDesign(array $state, array $set): array
     {
-        if (!is_array($theme) || !is_string($theme['name'] ?? null) || trim($theme['name']) === '') {
-            return $state;
-        }
-        $list = is_array($state['rejectedThemes'] ?? null) ? $state['rejectedThemes'] : [];
-        $list[] = [
-            'name' => $theme['name'],
-            'idea' => is_string($theme['idea'] ?? null) ? $theme['idea'] : '',
+        $plan = $state['plans'][$set['key']] ?? [];
+        return [
+            'name' => $set['theme']['name'] ?? $set['label'] ?? '',
+            'idea' => $set['theme']['idea'] ?? $plan['concept'] ?? '',
+            'composition' => $plan['layout'] ?? '',
+            'typography' => $plan['typography'] ?? '',
         ];
+    }
+
+    private static function rememberRejected(array $state, array $set): array
+    {
+        $list = is_array($state['rejectedThemes'] ?? null) ? $state['rejectedThemes'] : [];
+        $list[] = self::previousDesign($state, $set);
         $state['rejectedThemes'] = CoverDesign::drawnThemes($list);
         return $state;
     }

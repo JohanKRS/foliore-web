@@ -4,6 +4,15 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+### Added
+
+- **More ways to letter a cover.** Choose style now offers 41 lettering options in four groups, 14 new choices for composition, medium and colour, and 24 new combinations.
+- **Find or invent a style.** Local search matches names and descriptions across all eight interface languages, related terms, typos and saved combinations. Create combination with AI turns a description into an editable suggestion using the configured text model. Use it once or save it.
+
+### Changed
+
+- **Cover art direction.** Plans show how the title meets the image, how the letters are drawn and how words fit the canvas. The series plan keeps the chosen visual identity across different title lengths. Replanning takes earlier lettering and layouts into account. Review checks the requested interaction and legibility at thumbnail size.
+
 ## [1.6.1] - 2026-12-12
 
 ### Changed

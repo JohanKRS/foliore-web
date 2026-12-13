@@ -34,6 +34,11 @@ function fetchStrings(language) {
   return request;
 }
 
+/** The service worker caches the catalogues. Reuse them lazily without switching the UI language. */
+export function searchDictionaries() {
+  return Promise.all(Object.keys(LANGUAGES).map((code) => fetchStrings(code).catch(() => ({}))));
+}
+
 export async function loadLanguage(language) {
   const code = Object.hasOwn(LANGUAGES, language) ? language : 'en';
   const needEnglish = !Object.keys(english).length;
