@@ -5,9 +5,10 @@
 // that do the work where it can; where it can't, the page starts them (kick),
 // as any request that runs in the background.
 
-import { useEffect, useRef, useState } from './lib.js';
+import { useEffect, useLayoutEffect, useRef, useState } from './lib.js';
 import { api, apiDetached, ApiError } from './api.js';
 import { language } from './i18n.js';
+import { summaryPart } from './edit-activity.js';
 import { useAiStatus } from './views/ai.js';
 
 /** How often a conversation the AI works on is asked again, and the list while something works or not. */
@@ -88,6 +89,11 @@ function changed(conversation, { refresh = true } = {}) {
   const row = { ...conversation };
   delete row.view;
   const previous = list.find((one) => one.id === row.id);
+  // A poll can finish before the new list arrives. Drop the previous
+  // part's caption as soon as the editor knows what just finished.
+  if (row.kind === 'edit' && conversation.view?.part && summaryPart(previous?.summary) !== conversation.view.part) {
+    row.summary = { part: conversation.view.part, covers: previous?.summary?.covers };
+  }
   const others = list.filter((one) => one.id !== row.id);
   publish([{ ...(previous || { summary: {} }), ...row }, ...others]);
   // Refresh the summary only when needed (actions or status changes), not on every 1.5s working poll.
@@ -205,7 +211,8 @@ export function openConversation(conversation, navigate = true) {
 export function useOpening(claims, open) {
   const latest = useRef(null);
   latest.current = { claims, open };
-  useEffect(() => {
+  // Claim the destination before the browser paints the underlying page.
+  useLayoutEffect(() => {
     const opener = (conversation) => {
       if (!latest.current.claims(conversation)) return false;
       latest.current.open(conversation);

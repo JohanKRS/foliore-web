@@ -2706,6 +2706,31 @@ final class AiTest extends TestCase
         }
     }
 
+    public function testReopeningAnEditKeepsTheLastWorkWhenProgressClears(): void
+    {
+        $work = Work::for('edit');
+        $this->assertTrue($work->outdated(['who' => 'ai', 'text' => 'Done.', 'v' => 2]));
+        $this->assertFalse($work->outdated(['drawn' => 3]));
+        $this->assertFalse($work->outdated(['sets' => 1, 'v' => 2]));
+        foreach ([['one'], ['one', 'two']] as $ids) {
+            $books = array_map(static fn (string $id): array => ['id' => $id, 'metadata' => ['title' => $id]], $ids);
+            $input = ['bookIds' => $ids, 'books' => $books, 'metadata' => $books[0]['metadata'], 'titles' => $ids];
+            // A request for a plan has no chat entry at this point.
+            $state = $work->act($work->fresh($input), 'generate', ['part' => 'covers', 'planOnly' => true, 'sets' => 1, 'versions' => 3] + $input);
+            $this->assertSame('covers', $state['meta']['progress']['part']);
+            $this->assertSame('covers', $work->view($state)['part']);
+            $state = $work->stop($state);
+            $this->assertSame([], $state['meta']['progress']);
+            $this->assertSame('covers', $state['meta']['summary']['part']);
+            $this->assertFalse($work->outdated($state['meta']['summary']));
+            $state = $work->act($state, 'generate', ['part' => 'data', 'order' => $ids, 'prompt' => 'Fill these in.']);
+            $this->assertSame('data', $state['meta']['progress']['part']);
+            $state = $work->stop($state);
+            $this->assertSame('data', $state['meta']['summary']['part']);
+            $this->assertSame('data', $work->view($state)['part']);
+        }
+    }
+
     public function testDetailsAndCoversAreOneConversationAndEachBookIsResearchedOnce(): void
     {
         [$app, $cookies, $csrf, $call] = $this->withKey();
@@ -2743,6 +2768,8 @@ final class AiTest extends TestCase
         $this->assertSame([], $this->answers);
         $this->assertTrue(str_contains($this->sent[1]['body']['input'][0]['content'][0]['text'], 'Research brief: Sea fantasy.'), 'the themes start from the details\' research');
         $this->assertSame(['done', 2], [$view['covers']['options'][0]['state'], $view['covers']['chat']['log'][0]['at']]);
+        $this->assertSame('covers', $view['part']);
+        $this->assertSame('covers', self::body($call('GET', 'ai/conversations'))['conversations'][0]['summary']['part']);
 
         // A message about the details goes on in the same conversation, after the covers.
         $this->answers[] = ['status' => 200, 'body' => self::answer(['reply' => 'Mudei o título.', 'books' => [['book' => 1, 'preview' => array_diff_key($book($first, 'O Mapa Antigo', 1, null), ['id' => 1, 'brief' => 1])]]])];
@@ -2752,6 +2779,7 @@ final class AiTest extends TestCase
         $this->assertTrue(str_contains($this->sent[4]['body']['input'][0]['content'][0]['text'], 'Casa'), 'the AI hears the fields edited by hand');
         $listed = self::body($call('GET', 'ai/conversations'))['conversations'][0];
         $this->assertSame(['edit', 'Mudei o título.', 1, false], [$listed['kind'], $listed['summary']['text'], count($listed['summary']['covers']), $listed['summary']['failed']]);
+        $this->assertSame('data', $listed['summary']['part'], 'older thumbnails do not change the destination');
         $this->assertSame($conversation['id'], self::body($call('POST', 'ai/conversations/find', ['kind' => 'edit', 'bookIds' => [$first]]))['conversation']['id']);
         $used = $view['covers']['options'][0]['candidate']['id'];
         $this->assertSame($used, self::body($call('POST', 'ai/conversations/act', ['id' => $conversation['id'], 'part' => 'covers', 'action' => 'applied', 'candidate' => $used]))['conversation']['view']['covers']['applied']);
@@ -2772,12 +2800,16 @@ final class AiTest extends TestCase
         $this->assertSame([], $this->answers, 'the first book\'s research was kept with it');
         $this->assertSame([$first, $second], $series['view']['covers']['bookIds'], 'the first book of the page is every set\'s model');
         $this->assertSame(['done', 'done'], array_column(array_values($series['view']['covers']['sets'][0]['tiles']), 'state'));
+        $byId = array_column(self::body($call('GET', 'ai/conversations'))['conversations'], null, 'id');
+        $this->assertSame('covers', $byId[$series['id']]['summary']['part']);
+        $this->assertSame('covers', $series['view']['part']);
         $this->assertSame(['text' => $this->sent[3]['body']['prompt']], self::body($call('POST', 'ai/conversations/prompt', ['id' => $series['id'], 'set' => 's1', 'book' => $first]))['sent']);
         array_push($this->answers, ['status' => 200, 'body' => self::answer(['books' => [array_diff_key($book($first, 'O Mapa', 1, null), ['brief' => 1])]])],
             ['status' => 200, 'body' => self::answer(['books' => [array_diff_key($book($second, 'O Mar', 2, null), ['brief' => 1])]])]);
         $view = self::body($call('POST', 'ai/conversations/act', ['id' => $series['id'], 'part' => 'data', 'action' => 'generate', 'prompt' => 'Fill these in.',
             'order' => [$first, $second], 'sets' => [$first => 'series:mapas', $second => 'series:mapas']]))['conversation']['view'];
         $this->assertSame(['O Mapa', 'O Mar'], [$view['data']['results'][$first]['preview']['title'], $view['data']['results'][$second]['preview']['title']]);
+        $this->assertSame('data', $view['part']);
         $this->assertTrue(str_contains($this->sent[7]['body']['input'][0]['content'][0]['text'], "for its cover (context only: still check bibliographic facts):\nSea fantasy."));
         $this->assertTrue(str_contains($this->sent[8]['body']['input'][0]['content'][0]['text'], "for its cover (context only: still check bibliographic facts):\nBook two."));
         $this->assertFalse(isset($this->sent[8]['body']['text']['format']['schema']['properties']['books']['items']['properties']['brief']), 'nothing more to research');

@@ -608,11 +608,11 @@ export const FINAL_FAILURES = new Set(['ai_not_configured', 'ai_openai_needed', 
   'ai_anthropic_key_rejected', 'ai_anthropic_quota', 'ai_gemini_key_rejected', 'ai_gemini_quota', 'ai_needs_curl', 'not_signed_in']);
 
 /** The equal buttons the app uses to switch a dialog between sources or modes. */
-export function SourceSwitch({ options, value, onChange, disabled = false }) {
+export function SourceSwitch({ options, value, onChange, disabled = false, autofocus = false }) {
   return html`
     <div class="source-switch" role="group">
       ${options.map((option) => html`
-        <button type="button" class="button" aria-pressed=${option.value === value}
+        <button type="button" class="button" aria-pressed=${option.value === value} autofocus=${autofocus && option.value === value}
           disabled=${disabled && option.value !== value} onClick=${() => onChange(option.value)}>${option.label}</button>`)}
     </div>`;
 }

@@ -4,6 +4,12 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [1.7.3] - 2026-12-13
+
+### Fixed
+
+- **Reopening AI conversations** takes you straight to Covers for a single book or a batch, even after generation finishes. The header and conversation history identify the current or most recent task. The editor keeps the Details form and its chat controls out of view while covers load.
+
 ## [1.7.2] - 2026-12-13
 
 ### Fixed

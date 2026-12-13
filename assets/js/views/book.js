@@ -258,7 +258,7 @@ export function BookView({ id, open = null, neighbours, onChanged, onTrash, bann
   // The book's own conversations: Edit's (its details and covers), and those of before it, about one or the other.
   useOpening((conversation) => conversation.bookIds[0] === id
     && (conversation.kind === 'covers' || conversation.kind === 'metadata' || (conversation.kind === 'edit' && conversation.bookIds.length === 1)), setPendingConversation);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!pendingConversation || !book || book.partial || book.trashedAt) return;
     setReopened(pendingConversation);
     setDialog({ covers: 'covers', edit: 'edit' }[pendingConversation.kind] || 'lookup');
@@ -466,7 +466,7 @@ export function BookView({ id, open = null, neighbours, onChanged, onTrash, bann
     await onChanged();
   });
 
-  if (error || !book) {
+  if (error || !book || (pendingConversation && book.partial && !book.trashedAt)) {
     return html`
       <${BackChrome} title=${t('edit.title')} backHref=${libraryHome()} />
       <section class="page-body">
