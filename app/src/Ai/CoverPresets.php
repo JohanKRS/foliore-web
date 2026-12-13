@@ -21,7 +21,10 @@ final class CoverPresets
     public const MAX_NAME = 60;
     public const MAX_NOTES = 500;
     /** Built-in starter combo keys shown unless hidden or replaced by the user. */
-    public const BUILTINS = ['hybrid', 'collector', 'swiss', 'noir', 'surrealPop', 'literary', 'darkAcademia', 'gothicEngraving', 'fairyTale', 'epicFantasy',
+    public const BUILTINS = ['hybrid', 'acidPress', 'orbitalFlight', 'cutSignal', 'carvedSaga', 'skyGeometry', 'strata', 'electricScript', 'softRelief',
+        'paperTheatre', 'midnightJazz', 'hiddenFigure', 'stoneArchive', 'wildSilk', 'splitCity', 'chromeDream', 'ribbonDance',
+        'cordelPrint', 'velvetNight', 'concreteDream', 'secretFile', 'flowerStitch', 'rockGig', 'tornGlass', 'wordPicture',
+        'collector', 'swiss', 'noir', 'surrealPop', 'literary', 'darkAcademia', 'gothicEngraving', 'fairyTale', 'epicFantasy',
         'pulpSciFi', 'celestialMap', 'goldenDeco', 'tarotCard', 'ukiyo', 'botanicalPlate', 'photoThriller', 'bauhausPoster', 'punkZine', 'oldMaster', 'softWatercolour'];
 
     public function __construct(private readonly Settings $settings)
@@ -94,7 +97,15 @@ final class CoverPresets
                 }
             }
         }
-        if ($matchIndex === null) {
+        if ($id === '' && ($data['createOnly'] ?? false) === true) {
+            // A generated name may coincide with an existing personal combination.
+            $taken = array_map('mb_strtolower', array_column($state['items'], 'name'));
+            $base = $clean['name'];
+            for ($n = 2; in_array(mb_strtolower($clean['name']), $taken, true); $n++) {
+                $suffix = ' (' . $n . ')';
+                $clean['name'] = rtrim(mb_substr($base, 0, self::MAX_NAME - mb_strlen($suffix))) . $suffix;
+            }
+        } elseif ($matchIndex === null) {
             $folded = mb_strtolower($clean['name']);
             foreach ($state['items'] as $index => $item) {
                 if (mb_strtolower($item['name']) === $folded) {

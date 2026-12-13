@@ -936,6 +936,21 @@ final class AiController
         return ['answer' => $this->saveAgentPreset($answer)];
     }
 
+    /** Draft only. Saving goes through the same editor and route as a handmade combination. */
+    public function coverPresetFromDescription(Request $request): Response
+    {
+        $session = Guard::session($this->app, $request);
+        $data = $request->json();
+        $description = trim(Guard::string($data, 'description', CoverPresets::MAX_NOTES * 4));
+        if ($description === '' || mb_strlen($description) > CoverPresets::MAX_NOTES) {
+            throw new HttpError(400, 'invalid_field', 'Enter a style description of up to 500 characters.', ['field' => 'description']);
+        }
+        $service = $this->service(Guard::libraryKey($this->app, $session));
+        $language = $this->uiLanguage($data);
+        $draft = $this->call(static fn (): array => $service->designCoverPreset($description, $language));
+        return Response::json(['draft' => $draft]);
+    }
+
     /** Lists the account's saved cover style combinations and hidden built-in starter keys. */
     public function coverPresets(Request $request): Response
     {
@@ -1318,7 +1333,7 @@ final class AiController
         $service = $this->service($key);
         $volumeStyle = CoverDesign::volumeStyle($data['volumeStyle'] ?? null);
         return (['plan' => $this->call(static fn (): array => $service->coverPlan($books, $direction, $tags, $notes, $references, $pasted, $changes, $cohesion, $volumeNumbers,
-            $volumeStyle))]);
+            $volumeStyle, CoverDesign::ratio($data['ratio'] ?? null)))]);
     }
 
     /**
@@ -1351,7 +1366,7 @@ final class AiController
         $pasted = $this->pasted($data['images'] ?? null, $key);
         $service = $this->service($key);
         return (['themes' => $this->call(static fn (): array => $service->coverThemes($books, $count, $sets, $tags, $notes, $references, $pasted,
-            $drawn, $language, $cohesion))]);
+            $drawn, $language, $cohesion, CoverDesign::ratio($data['ratio'] ?? null)))]);
     }
 
     /**
@@ -1494,9 +1509,9 @@ final class AiController
                 }, 'bytes' => $model];
             }
             // A cover redrawn from the book's own is checked against what the person asked of it, and keeps its own layout.
-            $asked = $changes['change'] ?? ($current !== null && $notes !== null && trim($notes) !== '' ? trim($notes) : null);
+            $asked = $changes['change'] ?? ($notes !== null && trim($notes) !== '' ? trim($notes) : null);
             $cover = $service->reviewed($cover, $draw, $draft, $plan, $bookId, $compare, $this->uiLanguage($data), $asked,
-                $current !== null ? CoverDesign::COHESION_COLLECTION : $cohesion, $volumeNumbers);
+                $current !== null ? CoverDesign::COHESION_COLLECTION : $cohesion, $volumeNumbers, $current === null ? $themeLines : []);
             $review = $cover['review'];
         }
         // Every cover drawn is kept in the book's cover history, used or not: the book's own only made better, with nothing asked of it, as improved.

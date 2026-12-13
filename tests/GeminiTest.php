@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Foliore\Tests;
 
 use Foliore\Ai\AiFailure;
+use Foliore\Ai\AiService;
 use Foliore\Ai\BookChat;
+use Foliore\Ai\CoverDesign;
 use Foliore\Ai\Gemini;
 use Foliore\Ai\GeminiModels;
 
@@ -213,6 +215,27 @@ final class GeminiTest extends TestCase
         }
         $this->assertSame(['request_failed', 'Google answered HTTP 502'], [AiFailure::fromGemini(502, '<html>Bad gateway</html>')->reason,
             AiFailure::fromGemini(502, '<html>Bad gateway</html>')->detail]);
+    }
+
+    public function testGeminiGetsTheSameLetteringBriefWithoutExampleImages(): void
+    {
+        $gemini = $this->gemini('gemini-4-carbon', 'medium', [], 'high');
+        $service = new AiService(null, $gemini, $gemini);
+        $draft = ['name' => 'Sinal', 'tags' => ['monoline', 'orbit'], 'notes' => 'Letras orbitais.'];
+        $this->answers[] = self::interaction([['type' => 'model_output', 'content' => [['type' => 'text', 'text' => json_encode($draft)]]]]);
+        $this->assertSame($draft, $service->designCoverPreset('space', 'pt-BR'));
+        $this->assertFalse(isset($this->sent[0]['body']['tools']));
+
+        $this->answers[] = self::drawn(self::jpeg(832, 1248, [120, 30, 30]));
+        $service->generateCover(['title' => 'Órbita', 'subtitle' => 'Céu e chão', 'authors' => ['José Luz']], '', '', null,
+            tags: CoverDesign::tags($draft['tags']), ratio: '5:8', themeLines: CoverDesign::themeLines(['idea' => 'An eclipse.', 'interaction' => 'The Ó holds the sun.']));
+        $request = $this->sent[1]['body'];
+        $this->assertSame(['text'], array_column($request['input'], 'type'));
+        $this->assertSame('2:3', $request['response_format']['aspect_ratio']);
+        $prompt = $request['input'][0]['text'];
+        foreach (['Title: "Órbita"', 'Subtitle: "Céu e chão"', 'Author(s): "José Luz"', 'The Ó holds the sun.', '2:3 vertical ratio'] as $line) {
+            $this->assertTrue(str_contains($prompt, $line), $line);
+        }
     }
 
     public function testCoversAreDrawnAtTheSizeAskedFor(): void

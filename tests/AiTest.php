@@ -513,7 +513,9 @@ final class AiTest extends TestCase
         // The designer's instructions, the research, the mixed style tags and the reader's note.
         $prompt = $request['body']['prompt'];
         $this->assertTrue(str_starts_with($prompt, 'You are an award-winning literary book-cover art director.'));
-        $this->assertTrue(str_contains($prompt, 'Treat typography as bold graphic architecture integrated into the artwork'));
+        $this->assertTrue(str_contains($prompt, 'Compose the title silhouette and picture together'));
+        $this->assertTrue(str_contains($prompt, 'Make one precise connection between a specific stroke or gap and a feature of the image'));
+        $this->assertFalse(str_contains($prompt, CoverDesign::SERIES), 'series metadata alone does not prescribe a layout');
         $this->assertFalse(str_contains(CoverDesign::INSTRUCTIONS, 'glowing sword'), 'image prompt avoids pink-elephant cliché nouns');
         $this->assertFalse(str_contains(CoverDesign::INSTRUCTIONS, 'artificial paper grain'), 'image prompt avoids pink-elephant default texture nouns');
         $this->assertTrue(str_contains(CoverDesign::ART_DIRECTION, 'Reject every lazy template and genre cliché'));
@@ -532,7 +534,7 @@ final class AiTest extends TestCase
         // A cover of one book of a series, without covers of the series chosen as its look, has no volume number.
         $this->assertTrue(str_contains($prompt, CoverDesign::VOLUME_NUMBERS_OFF), 'a book of a series drawn alone');
         $this->assertFalse(str_contains($prompt, CoverDesign::VOLUME_NUMBERS_ON));
-        $this->assertTrue(str_contains($prompt, "Series: The Saga\n"), 'no number given to draw');
+        $this->assertFalse(str_contains($prompt, 'Series: The Saga'), 'no series heading or number given to draw');
         $this->assertTrue(str_contains($prompt, CoverDesign::THEME_LEADS), 'the theme leads, not the research');
         $this->assertFalse(str_contains($prompt, 'Series visual reference'));
 
@@ -543,7 +545,7 @@ final class AiTest extends TestCase
         $this->assertSame(['bookId' => $first, 'title' => 'Volume One', 'seriesName' => 'The Saga', 'style' => 'Minimalist, quiet editorial style.'],
             ['bookId' => $records[0]->get('bookId'), 'title' => $records[0]->get('title'), 'seriesName' => $records[0]->get('seriesName'), 'style' => $records[0]->get('style')]);
         $this->assertTrue(str_starts_with((string) $records[0], '{"id":"' . $first . '-'), (string) $records[0]);
-        $this->assertTrue(str_starts_with((string) $records[0]->get('prompt'), "Book:\nTitle: Volume One\n"), 'the instructions are not kept with each cover');
+        $this->assertTrue(str_starts_with((string) $records[0]->get('prompt'), "Book:\nTitle: \"Volume One\"\n"), 'the instructions are not kept with each cover');
         $this->assertTrue(str_contains((string) $records[0], '"seriesIndex":1.0,"coverImagePath":null,'), 'fields the app requires are always there');
 
         // The next book of the series follows that look.
@@ -748,7 +750,7 @@ final class AiTest extends TestCase
             'brief' => 'Raw multi-motif research brief.', 'set' => ['2001', '2010'],
             'theme' => ['name' => 'Um símbolo', 'idea' => 'One central symbol.'], 'tags' => ['retro'], 'plan' => $plan, 'cohesion' => 'collection', 'volumeNumbers' => false]))['candidate'];
         $prompt = $this->sent[1]['body']['prompt'];
-        $this->assertTrue(str_contains($prompt, "Series: Space Odyssey\n"), 'no #1 leaked when volume numbering is off');
+        $this->assertFalse(str_contains($prompt, 'Series: Space Odyssey'), 'no extra heading or #1 when volume numbering is off');
         $this->assertTrue(str_contains($prompt, CoverDesign::VOLUME_NUMBERS_OFF));
         $this->assertTrue(str_contains($prompt, "Shelf rhythm across the collection: Moves from cold lunar bone to warm Jovian ochre across the shelf.\n"));
         $this->assertTrue(str_contains($prompt, "Typography, same family and editorial craft on every cover: Title numerals in Futura Bold, 30% of the width, top left; subtitle in Futura Medium.\n"));
@@ -765,7 +767,7 @@ final class AiTest extends TestCase
         $this->assertSame('https://api.openai.com/v1/images/edits', $this->sent[2]['url']);
         $this->assertSame('low', $this->sent[2]['body']['input_fidelity']);
         $this->assertTrue(str_contains($this->sent[2]['body']['prompt'], "Title as set: 2010:\nSubtitle line: Odyssey Two\n"));
-        $this->assertTrue(str_contains($this->sent[2]['body']['prompt'], 'Do NOT copy its composition, framing, camera angle, silhouette, layout or background colour.'));
+        $this->assertTrue(str_contains($this->sent[2]['body']['prompt'], 'Do NOT copy its composition, framing or silhouette. Keep a common background only when planned or requested.'));
         $this->assertFalse(str_contains($this->sent[2]['body']['prompt'], 'Series visual reference'), 'the plan holds what the covers share');
 
         // Uniform mode with volume numbering enabled uses locked-layout plan instructions, keeps volumeMark and high input fidelity.
@@ -781,7 +783,7 @@ final class AiTest extends TestCase
         $this->assertSame('high', $this->sent[4]['body']['input_fidelity']);
         $this->assertTrue(str_contains($this->sent[4]['body']['prompt'], "Series: Space Odyssey #2\n"));
         $this->assertTrue(str_contains($this->sent[4]['body']['prompt'], 'Typography, identical on every cover:'));
-        $this->assertTrue(str_contains($this->sent[4]['body']['prompt'], 'in exactly the same typefaces, weights, sizes, case, letter-spacing, colours and places'));
+        $this->assertTrue(str_contains($this->sent[4]['body']['prompt'], 'letter construction, stroke endings, weight, case, spacing, title zone and author signature'));
 
         // A plan that is not one is left out.
         $this->assertSame(null, CoverDesign::plan(['covers' => []]));
@@ -947,7 +949,7 @@ final class AiTest extends TestCase
         $this->assertSame(['name' => '', 'idea' => 'An idea.'], CoverDesign::theme(['idea' => ' An idea. ']));
 
         // Single-book themes request full art-director blueprints (composition, typography, palette, technique, scene); sets request name + idea.
-        $this->assertSame(['name', 'idea', 'composition', 'typography', 'palette', 'technique', 'scene'],
+        $this->assertSame(['name', 'idea', 'composition', 'typography', 'interaction', 'palette', 'technique', 'scene'],
             $this->sent[0]['body']['text']['format']['schema']['properties']['themes']['items']['required']);
         $this->assertSame(['name', 'idea'],
             $this->sent[1]['body']['text']['format']['schema']['properties']['themes']['items']['required']);
@@ -1531,7 +1533,7 @@ final class AiTest extends TestCase
         $this->answers[] = ['status' => 200, 'body' => json_encode(['data' => [['b64_json' => base64_encode(self::jpeg(1024, 1536, [20, 20, 20]))]]])];
         $call('POST', 'ai/generate-cover', ['id' => $ids['three'], 'metadata' => ['title' => 'Three', 'seriesName' => 'The Saga', 'seriesIndex' => 3], 'references' => [$ids['other']]]);
         $prompt = $this->sent[6]['body']['prompt'];
-        $this->assertTrue(str_contains($prompt, "Series: The Saga\n"));
+        $this->assertFalse(str_contains($prompt, 'Series: The Saga'));
         $this->assertTrue(str_contains($prompt, CoverDesign::VOLUME_NUMBERS_OFF));
         $this->assertTrue(str_contains($prompt, 'do NOT add any volume number or numeral to the cover'));
     }
@@ -2900,6 +2902,7 @@ final class AiTest extends TestCase
             'idea' => $idea,
             'composition' => 'Diagonal macro crop with top negative space.',
             'typography' => 'Bold condensed serif in upper third.',
+            'interaction' => "The O frames the compass in {$name}.",
             'palette' => $palette,
             'technique' => 'Layered gouache with crisp screenprint accents.',
             'scene' => "A vivid scene for {$name} rendered edge-to-edge.",
@@ -2916,7 +2919,7 @@ final class AiTest extends TestCase
         );
         $conversation = self::body($call('POST', 'ai/conversations/act', [
             'kind' => 'covers', 'bookIds' => [$bookId], 'action' => 'generate',
-            'metadata' => $meta, 'versions' => 2, 'tags' => ['editorial', 'neon'], 'planOnly' => true, 'uiLanguage' => 'pt-BR',
+            'metadata' => $meta, 'versions' => 2, 'tags' => ['editorial', 'neon'], 'ratio' => '1:1', 'planOnly' => true, 'uiLanguage' => 'pt-BR',
         ]))['conversation'];
         $view = $conversation['view'];
         $this->assertSame([], $this->answers);
@@ -2936,6 +2939,9 @@ final class AiTest extends TestCase
         $this->assertSame([], $this->answers);
         $replanPrompt = end($this->sent)['body']['input'][0]['content'][0]['text'];
         $this->assertTrue(str_contains($replanPrompt, 'Farol Partido'), 'rejected concept is passed to avoid repeating it');
+        $this->assertTrue(str_contains($replanPrompt, 'Typography: Bold condensed serif'));
+        $this->assertTrue(str_contains($replanPrompt, 'The O frames the compass in Farol Partido.'));
+        $this->assertTrue(str_contains($replanPrompt, 'A square 1:1 format'));
         $this->assertTrue(str_contains($replanPrompt, 'Bússola de Sal'), 'sibling planned concept is passed so they stay distinct');
         $this->assertSame(['Carta Submersa', 'Bússola de Sal'], [$view['options'][0]['theme']['name'], $view['options'][1]['theme']['name']]);
 
@@ -2958,6 +2964,9 @@ final class AiTest extends TestCase
         $drawRequest = $this->sent[$sentBeforeDraw];
         $this->assertSame('https://api.openai.com/v1/images/generations', $drawRequest['url']);
         $this->assertTrue(str_contains($drawRequest['body']['prompt'], 'Carta Submersa'));
+        $this->assertTrue(str_contains($drawRequest['body']['prompt'], 'The O frames the compass in Carta Submersa.'));
+        $this->assertTrue(str_contains($drawRequest['body']['prompt'], 'A square 1:1 format'));
+        $this->assertTrue(str_contains($this->sent[$sentBeforeDraw + 1]['body']['input'][0]['content'][1]['text'], 'The O frames the compass in Carta Submersa.'));
         $sent = self::body($call('POST', 'ai/conversations/prompt', ['id' => $conversation['id'], 'option' => 'r1-0']))['sent'];
         $this->assertSame($drawRequest['body']['prompt'], $sent['text']);
 
@@ -3004,9 +3013,9 @@ final class AiTest extends TestCase
             'volumeMark' => 'none',
             'covers' => [
                 ['bookId' => $first, 'titleText' => 'O Mapa', 'subtitleText' => '', 'authorText' => 'Ada Lovelace', 'volumeText' => '',
-                    'palette' => "Deep ground {$colorOne}, cream #f5efe6.", 'composition' => 'Asymmetric upper title.', 'motif' => 'A folding chart.', 'scene' => 'A dramatic sea chart folding into waves.'],
+                    'palette' => "Deep ground {$colorOne}, cream #f5efe6.", 'composition' => 'Asymmetric upper title.', 'motif' => 'A folding chart.', 'interaction' => 'The M follows a map fold.', 'scene' => 'A dramatic sea chart folding into waves.'],
                 ['bookId' => $second, 'titleText' => 'O Mar', 'subtitleText' => '', 'authorText' => 'Ada Lovelace', 'volumeText' => '',
-                    'palette' => "Bold ground {$colorTwo}, ink #111318.", 'composition' => 'Panoramic horizon split.', 'motif' => 'A lighthouse horizon.', 'scene' => 'A sunlit sea cut by a sharp vermilion cliff.'],
+                    'palette' => "Bold ground {$colorTwo}, ink #111318.", 'composition' => 'Panoramic horizon split.', 'motif' => 'A lighthouse horizon.', 'interaction' => 'The O frames the beacon.', 'scene' => 'A sunlit sea cut by a sharp vermilion cliff.'],
             ],
         ];
 
@@ -3020,7 +3029,7 @@ final class AiTest extends TestCase
         );
         $conversation = self::body($call('POST', 'ai/conversations/act', [
             'kind' => 'series-covers', 'bookIds' => [$first, $second], 'action' => 'generate',
-            'books' => $books, 'titles' => ['O Mapa', 'O Mar'], 'sets' => 1, 'planOnly' => true, 'uiLanguage' => 'pt-BR',
+            'books' => $books, 'titles' => ['O Mapa', 'O Mar'], 'sets' => 1, 'ratio' => '1:1', 'planOnly' => true, 'uiLanguage' => 'pt-BR',
         ]))['conversation'];
         $set = $conversation['view']['sets'][0];
         $this->assertSame([], $this->answers);
@@ -3042,6 +3051,13 @@ final class AiTest extends TestCase
         ]))['conversation']['view'];
         $this->assertSame([], $this->answers);
         $this->assertTrue(str_contains($this->sent[$sentBeforeReplan]['body']['input'][0]['content'][0]['text'], 'Cartas Náuticas'));
+        $history = $this->sent[$sentBeforeReplan]['body']['input'][0]['content'][0]['text'];
+        $this->assertTrue(str_contains($history, 'Typography: High-contrast serif'));
+        $this->assertTrue(str_contains($history, 'Composition: Distinct composition'));
+        $this->assertTrue(str_contains($history, 'A square 1:1 format'));
+        $plan = $this->sent[$sentBeforeReplan + 1]['body'];
+        $this->assertTrue(str_contains($plan['input'][0]['content'][0]['text'], 'A square 1:1 format'));
+        $this->assertTrue(in_array('interaction', $plan['text']['format']['schema']['properties']['covers']['items']['required'], true));
         $this->assertSame(['Horizontes Elétricos', 'Electric coastal geometry.', 'planned'], [
             $view['sets'][0]['theme']['name'], $view['sets'][0]['plan']['concept'], $view['sets'][0]['tiles'][$first]['state'],
         ]);
@@ -3065,6 +3081,13 @@ final class AiTest extends TestCase
             'https://api.openai.com/v1/responses',
         ], array_column($drawCalls, 'url'), 'draws directly from approved plan without re-planning');
         $this->assertTrue(str_contains($drawCalls[0]['body']['prompt'], 'Electric coastal geometry.'));
+        $this->assertTrue(str_contains($drawCalls[0]['body']['prompt'], 'The M follows a map fold.'));
+        $this->assertFalse(str_contains($drawCalls[0]['body']['prompt'], 'Mapas'), 'the series name is not printable copy');
+        $this->assertFalse(str_contains($drawCalls[2]['body']['prompt'], 'Mapas'));
+        $this->assertFalse(str_contains($drawCalls[0]['body']['prompt'], 'The O frames the beacon.'));
+        $this->assertTrue(str_contains($drawCalls[1]['body']['input'][0]['content'][1]['text'], 'The M follows a map fold.'));
+        $this->assertTrue(str_contains($drawCalls[2]['body']['prompt'], 'The O frames the beacon.'));
+        $this->assertFalse(str_contains($drawCalls[2]['body']['prompt'], 'The M follows a map fold.'));
 
         // Generate a second planned set (s2) and discard it cleanly while leaving s1 intact.
         array_push(
@@ -3080,6 +3103,50 @@ final class AiTest extends TestCase
             'id' => $conversation['id'], 'action' => 'discard-planned', 'set' => 's2',
         ]))['conversation']['view'];
         $this->assertSame(['s1'], array_column($view['sets'], 'key'));
+    }
+
+    public function testPreviousArtDirectionIsBoundedAndKeepsTheLatestDistinctIdeas(): void
+    {
+        $old = ['name' => 'Ink', 'idea' => 'Earlier idea'];
+        $recent = ['name' => 'INK', 'idea' => 'Fresh idea', 'typography' => str_repeat('ã', 250), 'interaction' => ['malformed']];
+        $drawn = CoverDesign::drawnThemes(['Glass', $old, ...array_fill(0, 30, null), $recent]);
+        $this->assertSame(['Glass', 'INK'], array_column($drawn, 'name'));
+        $this->assertSame('Fresh idea', $drawn[1]['idea']);
+        $this->assertSame(160, mb_strlen($drawn[1]['typography']));
+        $this->assertFalse(isset($drawn[1]['interaction']));
+        $names = array_map('strval', range(1, 100));
+        $this->assertSame(array_slice($names, -CoverDesign::MAX_THEMES_DRAWN), array_column(CoverDesign::drawnThemes($names), 'name'));
+    }
+
+    public function testCoverCombinationFromDescriptionIsAnExplicitTextOnlyDraft(): void
+    {
+        [, , , $call] = $this->withKey();
+        $route = 'ai/cover-preset-from-description';
+        foreach (['   ', str_repeat('字', 501)] as $invalid) {
+            $this->assertSame(400, $call('POST', $route, ['description' => $invalid])->status);
+        }
+        $this->assertSame([], $this->sent);
+        $draft = ['name' => 'Pedra lunar', 'tags' => ['incised', 'orbit', 'incised', 'bogus', 'minimal', 'classic', 'neon', 'noir'],
+            'notes' => 'As curvas incisas do título seguem a órbita.'];
+        $this->answers[] = ['status' => 200, 'body' => self::answer($draft)];
+        $result = self::body($call('POST', $route, ['description' => '  宇宙の本  ', 'uiLanguage' => 'pt-BR', 'metadata' => ['title' => 'Private']]));
+        $draft['tags'] = ['incised', 'orbit', 'minimal', 'classic', 'neon'];
+        $this->assertSame($draft, $result['draft']);
+        $this->assertSame(1, count($this->sent));
+        $request = $this->sent[0]['body'];
+        $this->assertFalse(isset($request['tools']));
+        $this->assertSame([['type' => 'input_text', 'text' => "Interface language: pt-BR\nDescription: 宇宙の本"]], $request['input'][0]['content']);
+        $this->assertSame(array_keys(CoverDesign::TAGS), $request['text']['format']['schema']['properties']['tags']['items']['enum']);
+        $this->assertSame([], self::body($call('GET', 'ai/cover-presets'))['presets']['items']);
+
+        // A generated name can collide with a saved combination. Saving the draft keeps both.
+        $save = ['action' => 'save', 'createOnly' => true] + $draft;
+        $original = self::body($call('POST', 'ai/cover-presets', $save))['preset'];
+        $second = self::body($call('POST', 'ai/cover-presets', ['name' => 'pedra lunar', 'notes' => 'Edited.'] + $save));
+        $this->assertSame('pedra lunar (2)', $second['preset']['name']);
+        $this->assertSame($original, $second['presets']['items'][1]);
+        $this->answers[] = ['status' => 200, 'body' => self::answer(['tags' => ['orbit', 'orbit']] + $draft)];
+        $this->assertSame('ai_request_failed', self::errorCode($call('POST', $route, ['description' => 'blue'])));
     }
 
     public function testCoverStylePresetsCanBeEditedDistilledAndSavedByChatAgent(): void

@@ -58,8 +58,10 @@ final class CoverDesign
      */
     public const INSTRUCTIONS = <<<'TEXT'
         You are an award-winning literary book-cover art director. Render one finished front cover for this book: a flat, print-ready cover filling the entire canvas edge to edge, with no 3D book, no mockup, no spine, and no outer borders or margins.
-        Treat typography as bold graphic architecture integrated into the artwork: deliberate scale contrast, weight, letter-spacing, alignment, breathing room and visual interplay with the image. Render the title, subtitle (when given) and author's name crisp, sharp and spelled exactly as specified, with no extra words, taglines, logos, barcodes or tiny unreadable text.
-        Execute the art direction, visual scene, composition, lighting, colour palette and artistic medium below with gallery-grade graphic craft, confident cropping, purposeful negative space and authentic surface finish matching the requested direction and styles.
+        Compose the title silhouette and picture together, with a visual hierarchy suited to this book. Give the actual letters a distinctive construction borrowed from this image's contours, tools or materials. Carry one such feature through the alphabet. Make one precise connection between a specific stroke or gap and a feature of the image. In a quiet design this can be a shared curve or a carefully shaped interval of empty space.
+        Fit words by hand for the given canvas. Use optical spacing and deliberate line breaks at natural reading boundaries. Give the author's name its own intentional rhythm and alignment within the design. Keep the title and author clear at thumbnail size. Preserve essential strokes, open counters, accents and punctuation even when planes overlap.
+        Render each requested line once in its original language and script. Use the planned text lines when provided, otherwise the book's title, author and any supplied subtitle. Quotation marks delimiting fields, labels, series metadata and design descriptions are instructions only. No extra words, blurbs, logos or barcodes. Follow explicit reader changes, reference constraints and shared series lettering before inventing new forms.
+        Render the planned scene, lighting, palette and medium edge to edge with the surface finish of that medium.
         Keep the imagery spoiler-free.
         TEXT;
 
@@ -72,7 +74,11 @@ final class CoverDesign
     public const ART_DIRECTION = <<<'TEXT'
         Art-direction discipline (for your design thinking—never repeat negative cliché lists verbatim in image briefs):
         - Reject every lazy template and genre cliché: never default to stock-photo staging, glossy generic AI sheen, literal plot-scene illustrations, or tired tropes (a lone figure seen from behind, a glowing weapon, a castle in clouds, a generic sunset, a silhouette couple). Actively break the stale default of "title centred at top, one isolated icon floating in the middle, author centred at bottom".
-        - Think like the world's finest book-cover designers: aim for bold conceptual wit, unexpected scale, striking figure-ground tension, and unforgettable graphic clarity that reads across a bookstore room and rewards a close look.
+        - Start with the actual words. Sketch the silhouette of the title and the dominant shape of the picture as a pair. If another title could be dropped in unchanged, redesign their relationship. A restrained cover can achieve this through alignment, countershape or spacing alone.
+        - Specify a drawable alphabet. Derive at least two repeatable features from the medium or motif: stroke contrast, terminal angle, curve tension, counter shape, joins or rhythm. Show how they affect a letter or character that actually occurs. A font name or a texture applied over ordinary type is insufficient. Respect the script, reading order and all accents. Let an explicit request for plain type or a particular face stand.
+        - Give the author a designed signature with a precise anchor, scale and a visible relationship to the title. Decide which words lead at thumbnail size. Fit a short title by its silhouette. For long titles group phrases by meaning, vary widths or line lengths before reducing the whole name, and keep every word readable. Protect the identifying strokes at any overlap.
+        - In each interaction field, write ONE short executable sentence naming a specific character, word or gap in this title, the exact edge or form it meets in the picture, and which part stays visible. For a purely typographic cover use the space or rhythm between letters as the picture. Never add illustrative props just to connect them. Where the series fixes the lettering, make the image meet the fixed type.
+        - Compare the proposed silhouettes, letter construction and reading paths at thumbnail size. Revise near-duplicates before returning the requested versions. Honour fixed elements and the reader's choices throughout.
         - Vary compositional archetypes radically across versions and across books in a collection (inspiration only, never a rigid menu):
           1. Typographic architecture—expressive display lettering is the dominant visual structure, cropped, stacked, diagonal, or physically woven behind/through a single sharp motif;
           2. Extreme macro / tactile crop—one unexpected, story-specific object, material or human gesture magnified and cropped boldly off the canvas edges;
@@ -81,15 +87,15 @@ final class CoverDesign
           5. Asymmetric graphic division—bold off-centre focal block, split-frame/diptych, daring colour-field or disciplined geometric tension;
           6. Atmospheric light & shadow—dramatic shadow-play, reflection, raking light beam, weather or haunting still-life depth.
         - Style neutrality & tag fusion: let the book's world, reader's notes and chosen style tags completely dictate the aesthetic, medium and surface finish—never impose an unrequested default look (such as artificial paper grain, vintage ageing or timid beige minimalism). When multiple style tags are chosen, fuse EVERY tag concretely by assigning each a visible role across typography, composition, medium/brushwork and colour/lighting so contrasting styles create a bold, cohesive hybrid rather than cancelling each other out.
-        - Write concrete, drawable direction: replace vague buzzwords ("evocative visual metaphor", "sophisticated polish") with specific subjects, exact framing/camera angle, foreground/midground/background depth, light source and shadow direction, exact pigments/hex codes and ground value (dark, light or vibrant), authentic medium/texture execution, and exact placement of title and author lettering.
+        - Write only visible decisions in the brief. Describe focal scale, shape, placement and contrast. Include light and depth when the medium calls for them. Flat graphic or type-only designs can describe planes, cuts and intervals alone.
         TEXT;
 
     public const COLLECTION = <<<'TEXT'
-        This cover belongs to a curated publishing collection designed as a whole. Side by side on a shelf, the covers clearly share an editorial voice—the same typographic family and craft, the same artistic medium and visual finish, and a coherent graphic sensibility—while each book stands on its own as a distinct, memorable cover with its own compositional archetype, its own colour ground and palette (within the collection's shared tonal philosophy) and its own visual idea from its story. Never clone another volume's layout, silhouette or background colour.
+        This cover belongs to a curated publishing collection. Preserve the family's distinctive stroke shapes, recurring letter details, author treatment, artistic medium and finish. Recompose the words around this book's own motif, creating its own silhouette and colour emphasis. The shared lettering should be recognisable with the pictures hidden.
         TEXT;
 
     public const SERIES = <<<'TEXT'
-        This cover is one volume of a series with a unified visual system. The covers share one architecture: the same typography and placement of title and author, the same grid, the same technique and a recurring graphic element, so they are immediately recognisable as matching volumes on a shelf. Within that shared structure, give each volume its own distinct colour mood and a genuinely inventive visual concept, vantage point and scale from its own story—never a lazy copy with only one tiny symbol swapped out.
+        This cover is one volume of a series with a unified visual system. Preserve the exact letter construction, author signature, title zone, grid, technique and recurring element. Fit this title to the same anchors, reflowing the words within the zone as length requires. Vary the scene, internal scale, interaction with the letters and colour accent according to this volume's story and plan.
         TEXT;
 
     public const VOLUME_NUMBERS_ON = 'Show the volume number or volume mark tastefully and consistently across the series (for example a numeral, Roman numeral or small badge matching the series).';
@@ -181,8 +187,9 @@ final class CoverDesign
      */
     public const RESTYLE = <<<'TEXT'
         You are an award-winning book-cover art director and illustrator. The first attached image is this book's current cover. Redraw it as a new edition of the same cover: keep its composition, framing, subject, imagery and the places of its words, and everything else the reader does not ask to change, so it is plainly the same cover; change its style, medium, finish, colour treatment and lettering as the reader asks below. Make it a flat, print-ready front cover filling the whole image edge to edge: not a mock-up, not a 3D book, no spine, no borders or margins around it.
-        Set the title and the author's name exactly as given below, spelled correctly, where the current cover has them. Unless the reader asks to keep them, leave out every other word the current cover carries: taglines, quotes and reviews, award lines, "bestseller" banners, publisher names and logos, prices and barcodes. Keep the series' name where the current cover shows it, and follow the line about volume numbers below.
-        Draw it anew, at full quality, in the new style: never trace or paste the old picture, and never keep its print artifacts, stains, scan noise or old lettering. Where the proportions asked for differ from the current cover's, recompose it to them, keeping every element of the composition.
+        Set the title and the author's name exactly as given below, spelled correctly, where the current cover has them. Keep a subtitle shown on the original if supplied. Unless the reader asks to keep them, leave out taglines, reviews, award lines, publisher marks, prices and barcodes. Keep the series' name where the current cover shows it, and follow the line about volume numbers below.
+        Within the original text positions, shape the lettering with the tools and forms of the new medium. Echo a specific contour or texture of the picture in the strokes. Match the series lettering where supplied. Honour any request to preserve existing type. Keep letters legible at thumbnail size, including all accents and punctuation.
+        Draw it anew, at full quality, in the new style: remove print artifacts, stains and scan noise. Where the proportions asked for differ from the current cover's, recompose it to them, keeping every element of the composition.
         TEXT;
 
     /**
@@ -348,6 +355,44 @@ The " . ($first ? 'first ' : '') . 'attached image is the first cover of this se
         'zine' => 'DIY punk zine, photocopied grain, ransom-note cut-out lettering, tape and stark black and white with one spot colour',
         'blackletter' => 'blackletter lettering, Fraktur or Textura display type with calligraphic weight and ornate capitals',
         'handlettered' => 'hand-lettered title, custom drawn or brush lettering woven into the artwork',
+        'interlock' => 'interlocking display lettering, varying the width and height of words so adjacent contours nest into one compact silhouette with open counters',
+        'modular' => 'a custom modular alphabet built from a small repeatable kit of arcs, wedges and bars found in the picture, with distinctive joins and clear glyph identities',
+        'incised' => 'lapidary lettering, wedge serifs and fine V-cuts carved into a surface, the bevels catching the same raking light as the image',
+        'uncial' => 'uncial manuscript lettering, broad-pen curves, rounded bowls and tapering hooks, with one initial continuing into an illustrated contour',
+        'ligatures' => 'a bespoke set of ligatures and swash terminals, joining a natural pair of letters in the actual title and carrying the curve into a nearby edge',
+        'brushscript' => 'gestural brush script, lively shifts of pressure and a dry trailing edge that repeats the gesture in the picture',
+        'signpaint' => 'hand-painted shop-sign lettering with gently bowed baselines, confident thick-to-thin strokes and a narrow offset shadow keyed to the scene',
+        'stencil' => 'custom stencil lettering, narrow bridges and clean cutaways aligned with the seams or gaps of the illustration',
+        'materialtype' => 'letters made from a story-specific physical material, its fibres, particles or cracks forming the edges of solid readable strokes and spilling into the ground',
+        'inflated' => 'soft inflated lettering under pressure, plump strokes gently denting one another, seams and highlights matching the scene',
+        'ribbon' => 'lettering drawn as a continuous folded ribbon of even width, each turn revealing its reverse colour, with the same folds in the artwork',
+        'monoline' => 'monoline lettering with open spacing, a single stroke width and precisely interrupted curves derived from the surrounding linework',
+        'condensed' => 'extremely tall condensed lettering, narrow channels of light between long uprights, individually fitted to a vertical feature of the scene',
+        'liquidmetal' => 'sculpted liquid chrome lettering with tapered points, curved reflective strokes and crisp silhouettes, reflecting the colours of the image',
+        'didone' => 'high-contrast modern serif, vertical stress, swelling curves and fine unbracketed serifs, the thin strokes just strong enough for a thumbnail',
+        'slab' => 'slab serif lettering, sturdy square feet and blunt stems interlocking with solid planes of colour',
+        'reversecontrast' => 'reverse-contrast display lettering with heavy horizontal bars and light verticals, picking up the horizontal rhythms of the image',
+        'extended' => 'ultra-wide low-profile letterforms with elongated crossbars and deep horizontal counters spanning the scene',
+        'humanist' => 'humanist pen-built letters, asymmetric bowls, inclined stress and generous apertures that echo a natural gesture',
+        'splitserif' => 'bifurcated Tuscan display letters with forked serifs, pinched waists and rhythmic scalloped edges matching the ornament',
+        'copperplate' => 'pointed-pen copperplate script with an oblique slant, shaded downstrokes, fine returning loops and room for accents',
+        'cordel' => 'Brazilian cordel chapbook lettering, irregular hand-cut capitals printed in dense black ink with small white gouge marks echoing the woodcut',
+        'chalk' => 'hand-chalked strokes with dusty edges, pressure marks and finger-smudged shading, with dense bright centres',
+        'marker' => 'quick chisel-tip marker lettering, a single writing angle, blunt starts and translucent overlaps over the artwork',
+        'quill' => 'fine quill lettering with lively ink pools, slightly wandering baselines and delicate pen hatching that continues the illustration',
+        'cartoon' => 'springy hand-drawn comic masthead lettering, bouncing baselines and inflated corners outlined with tapered black ink',
+        'stitched' => 'thread-drawn lettering with satin stitches following each curve and a loose thread continuing a nearby contour',
+        'blindemboss' => 'blind embossed title pressed into the surface in its own colour, sharply defined by broad side light and deep edge shadows',
+        'foilstamp' => 'metallic leaf stamped into the title, flecks missing at the edges, warm and cool reflections tied to the art',
+        'vine' => 'botanical lettering with stems branching at joins and leaves following the curves, preserving the original letter skeleton',
+        'frosted' => 'frosted glass letters refracting the scene inside broad strokes, bright bevels and clear internal spaces',
+        'fractured' => 'fractured lettering split by a fault line running through the artwork, slight offset of intact pieces and clear word silhouettes',
+        'calligram' => 'a legible calligram, shaping the complete title to the silhouette of a motif from the story by varying word widths and baselines',
+        'isometric' => 'isometric lettering with deep extruded sides acting as architecture for the scene, clean front faces and broad cast shadows',
+        'outline' => 'hollow outline lettering with a calibrated double contour, allowing the scene to show through while staying legible',
+        'typewriter' => 'mechanical monospaced typewriter characters, uneven ribbon ink and a slight misalignment repeated with a deliberate editorial rhythm',
+        'dotmatrix' => 'dot matrix lettering built on a precise electronic display grid, with light falling off at the edges of each point',
+        'psychetype' => 'liquid psychedelic poster lettering, swelling and curling around neighbouring shapes in a continuous contour with clearly separated words',
         'pulp' => 'vintage pulp paperback, bold painted illustration and punchy colours',
         'renaissance' => 'Italian Renaissance fine art, harmonious classical composition, soft sfumato modelling, linear perspective and rich tempera and oil pigments',
         'romantic' => 'Romantic-era landscape painting, the sublime in nature, vast skies, storm light and small human figures against wild scenery',
@@ -381,6 +426,12 @@ The " . ($first ? 'first ' : '') . 'attached image is the first cover of this se
         'risograph' => 'risograph print, grainy textures and overprinted spot colours',
         'folkart' => 'handcrafted folk art and woodcut storybook tradition with bold decorative motifs, naive charm and earthy pigments',
         'stainedglass' => 'luminous leaded stained-glass art with jewel-toned translucent facets and glowing backlit contrast',
+        'scratchboard' => 'scratchboard, fine white strokes scraped through solid black ink, the same knife pressure shaping lettering edges and highlights',
+        'clay' => 'hand-modelled clay relief, visible fingerprints, rounded cut edges and soft lateral light shared by the forms and their sculpted lettering',
+        'lithograph' => 'colour lithography, flat interlocking silhouettes, waxy crayon shading, tusche washes and hand-drawn poster lettering printed on the same stones',
+        'batik' => 'wax-resist batik on dyed cloth, fine veins of cracked wax and fluid unprinted lines linking the lettering to the textile pattern',
+        'longexposure' => 'long-exposure photography, stationary details in focus and moving light trails tracing the path and stroke rhythm of the title',
+        'diorama' => 'a photographed miniature stage built in forced perspective, tiny handmade scenery casting real shadows across freestanding letters at the same scale',
         'collage' => 'collage of cut paper, found images and textures',
         'papercut' => 'layered paper cut-out with soft shadows',
         'photographic' => 'art-directed photography or photographic montage',
@@ -399,6 +450,12 @@ The " . ($first ? 'first ' : '') . 'attached image is the first cover of this se
         'split' => 'a split composition: two halves or panels that contrast with or mirror each other',
         'grid' => 'a grid of small panels or vignettes, each with its own object or scene',
         'bigtype' => 'oversized lettering filling most of the cover, cropped by the edges or interlocking with the image',
+        'interleave' => 'interleave lettering and picture in depth, a foreground contour crossing one broad stroke and the next letter passing in front, preserving every identifying feature',
+        'orbit' => 'an orbital layout in which the title follows a sweeping arc around an off-centre subject, with the author aligned to a tangent',
+        'cascade' => 'a stepped composition, each phrase offset along the main diagonal of the action, staggered baselines creating a continuous reading path',
+        'echo' => 'optical echo, one intact readable title with sliced, displaced fragments of its outer contours fading into an abstract rhythm towards the edges',
+        'negative' => 'figure-ground reversal, open space between two illustrated shapes forming a recognisable part of the title, the remaining letters completing the silhouette',
+        'fold' => 'one sharp fold across the picture changing the perspective of both the image and a word as it turns the corner, viewed as a flat graphic composition',
         'aerial' => 'a bird\'s-eye view looking straight down, with strong map-like geometry',
         'horizon' => 'a wide landscape with a low horizon and a vast sky or sea, the figures small',
         'portrait' => 'a striking portrait, a face or bust as the focal point, strongly lit and cropped',
@@ -410,6 +467,8 @@ The " . ($first ? 'first ' : '') . 'attached image is the first cover of this se
         'pastel' => 'a soft pastel palette, light and airy',
         'monochrome' => 'monochrome, one colour or black and white',
         'neon' => 'neon glow and synthwave colours',
+        'fluoro' => 'fluorescent spot inks against dense black, hard-edged flat colour with a single electric accent cutting across image and type',
+        'mineral' => 'a geological palette, a single mineral hue shifting from translucent crystals to opaque powdered pigment, vein patterns crossing the ground',
         'darkacademia' => 'dark academia: old libraries, candlelight, worn leather and deep browns, greens and burgundy',
         'ethereal' => 'ethereal and dreamlike: soft glowing light, haze, translucent layers and luminous highlights',
         'celestial' => 'celestial: stars, moons, constellations and astronomical charts in deep night blue and gold',
@@ -436,7 +495,7 @@ The " . ($first ? 'first ' : '') . 'attached image is the first cover of this se
         - setting and sensory atmosphere: exact period, place, architecture, weather, light quality and tactile world;
         - six or more clearly different, concrete visual hooks across varied scales from different parts of the book (never one favourite, so each cover can take its own): e.g. an intimate everyday object or artifact, a tactile material or surface, an architectural or natural space, a weather or lighting phenomenon, a geometric/graphic pattern or diagram rooted in the story, a human gesture or character role (never by fate), and an unexpected symbolic detail from deeper in the book;
         - tired visual clichés to avoid: how covers of this book and its genre usually look, so the art director can ban them;
-        - typographic and editorial voice: lettering traditions, period sensibilities or graphic attitudes that resonate with the prose.
+        - typographic and editorial voice: identify concrete shapes, tools, rhythms or materials from this book that could inform the structure of its letters. Distinguish design ideas from story facts.
         Never mention the ending, twists, deaths, secret identities or late events. If the web has nothing on this book, work from its metadata and say less rather than invent.
         TEXT;
 
@@ -519,14 +578,14 @@ The " . ($first ? 'first ' : '') . 'attached image is the first cover of this se
         if ($cohesion === self::COHESION_COLLECTION || $cohesion === self::COHESION_FREE) {
             return "The attached images are " . self::referencesWhat($references) . ", chosen as the editorial voice every new cover must belong to, in this order:\n"
                 . self::referenceList($references)
-                . "Read them closely to capture the collection's shared typographic family, artistic medium, visual finish, margin discipline and level of restraint—write those into concept, typography, layout, technique, recurringElement and volumeMark. "
+                . "Read them closely to capture the collection's shared letter construction, author treatment, artistic medium, visual finish, margin discipline and level of restraint—write those into concept, typography, layout, technique, recurringElement and volumeMark. "
                 . $numbering
-                . "Do NOT lock the new covers into copying the attached covers' exact composition, framing or background colour: give each new book its own distinct palette (harmonious with the attached covers' finish and saturation), fresh composition and story-specific motif.\n";
+                . "Give each new book a distinct colour emphasis within the chosen palette (harmonious with the attached covers' finish and saturation), fresh composition and story-specific motif.\n";
         }
         return "The attached images are " . self::referencesWhat($references) . ", chosen as the look every new cover must keep, in this order:\n"
             . self::referenceList($references)
             . "Base the plan on them instead of inventing a system. Read them closely and write in concept, typography, layout, palette, technique, recurringElement and volumeMark exactly what they show: "
-            . "the typefaces, weights, case, sizes, colours and places of the title, the author's name, the series' name and the volume mark; the grid and margins; the colours; the image-making technique and its finish; the element they repeat; and how each volume is numbered or marked. "
+            . "the construction of repeated letters, characteristic cuts and joins, author signature, title zone and reflow across different word lengths, the typefaces, weights, case, sizes, colours and places of the title, the author's name, the series' name and the volume mark; the grid and margins; the colours; the image-making technique and its finish; the element they repeat; and how each volume is numbered or marked. "
             . $numbering
             . "The direction, the style asked for and the notes only shape each new cover's motif, within that system.\n";
     }
@@ -554,16 +613,16 @@ The " . ($first ? 'first ' : '') . 'attached image is the first cover of this se
         if ($cohesion === self::COHESION_COLLECTION || $cohesion === self::COHESION_FREE) {
             return "\n" . $which . ' ' . self::referencesWhat($references, 'collection') . ", chosen as the editorial voice this cover belongs to:\n"
                 . self::referenceList($references)
-                . "Draw this book's cover as a distinct companion from the same publishing collection: keep the attached covers' typographic family, editorial craft, artistic medium and visual finish; "
+                . "Draw this book's cover as a distinct companion from the same publishing collection: match the attached covers' letter shapes, distinctive strokes, author treatment, artistic medium and visual finish; "
                 . $numbering
-                . "Do NOT clone their layout, framing, silhouette or background colour: give this cover its own planned palette, fresh composition and story-specific motif. Do not copy any attached cover's title or image.\n";
+                . "Use this cover's own planned palette, fresh composition and story-specific motif. Do not copy any attached cover's title or image.\n";
         }
         return "\n" . $which . ' ' . self::referencesWhat($references) . ", chosen as the look this cover must keep:\n"
             . self::referenceList($references)
-            . "Draw this book's cover as one more volume of that series: set its words in exactly the same typefaces, weights, sizes, case, letter-spacing, colours and places as the attached covers' words; "
+            . "Draw this book's cover as one more volume of that series: set its words in exactly the same typefaces, weights, case, letter-spacing, relative sizes, colour roles and places as the attached covers' words; "
             . 'keep the same layout grid, palette, illustration technique, recurring graphic element, framing and level of detail; '
             . $numbering
-            . "Change only the motif, so it fits this book's own story, and the words. Do not copy any attached cover's title or image.\n";
+            . "Retain distinctive letter shapes and author signature. Fit this title inside their title area. Follow the colour roles across the examples, varying the volume accent when they do. Build a fresh motif from this story. Do not copy any attached cover's title or image.\n";
     }
 
     /** What any of the AI does with the images the reader pasted as references. */
@@ -628,13 +687,13 @@ The " . ($first ? 'first ' : '') . 'attached image is the first cover of this se
      * and visual identity before coverPlan plans every volume.
      */
     public const THEMES_INSTRUCTIONS = <<<'TEXT'
-        You are the art director of these book covers, aiming for museum- and bookstore-worthy design craft. Before any cover is drawn, design the concepts of the covers the app is about to draw at the same time: one complete visual blueprint per version for a single book; for a set of books, one bold conceptual and visual identity per set, shared across all books in that set.
+        You are the art director of these book covers, aiming for museum- and bookstore-worthy design craft. Before any cover is drawn, design the concepts of the covers the app is about to draw at the same time: one complete visual blueprint per version for a single book; for a set of books, one identity per set within the chosen cohesion mode.
         Every theme must be an unexpected, sharp graphic idea rooted in the book's central tension, world, symbols, period, atmosphere and voice. Build deeply from the research brief and the books' details, never from a formula, and ban every cliché listed in the research or genre tropes.
-        Demand radical variety across every version (or set) and against every theme already drawn, if any are listed:
-        - Never build two themes on the same central motif, and never return to the central motif, compositional archetype or colour ground of a theme already drawn—even under another name, from another angle or in another style.
+        Vary all unlocked choices across versions (or sets) and against the history, including the construction of the lettering and its relationship to the image. An explicit style, series rule or reference takes priority over variety.
+        - Never build two themes on the same central motif, and avoid returning to the central motif, compositional archetype or lettering of a theme already drawn—even under another name, from another angle or in another style.
         - When designing multiple versions for one book, diverge across ALL FOUR axes at once: (1) central subject/metaphor drawn from a different hook in the research brief, (2) compositional archetype and vantage point (e.g. typographic-dominant vs. extreme macro crop vs. architectural scale vs. conceptual visual pun vs. asymmetric colour-field—only as examples and never as a menu), (3) typography architecture and text placement, and (4) lighting and colour ground (e.g. high-key light ground vs. nocturnal dark vs. vivid flat spot colours).
         When choosing themes for a set of books:
-        - In collection mode, each theme defines a shared editorial voice, typographic personality, artistic medium and conceptual thread so the books clearly belong to the same publishing house while each volume gets its own distinct compositional archetype, colour ground and visual metaphor.
+        - In collection mode, each theme defines a shared alphabet, author treatment, artistic medium and conceptual thread so the books clearly belong to the same publishing house while each volume gets its own distinct compositional archetype, colour ground and visual metaphor.
         - In uniform mode, each theme defines one memorable, inventive graphic architecture shared across every volume, with intentional per-volume colour shifts and story-specific imagery.
         - When the covers share one element only, each theme defines the set's conceptual thread and how that element ties the books together, while every other choice stays each book's own. With independent covers, each theme is a conceptual thread only.
         Priority of choices: the reader's notes come first; then attached reference images, chosen style tags and covers chosen from the library.
@@ -643,13 +702,14 @@ The " . ($first ? 'first ' : '') . 'attached image is the first cover of this se
         - When no style tags, reference images or library covers were chosen, invent a distinct, authentic image-making medium, surface finish and colour sensibility tailored to the book's world and distinct from the other versions'.
         Return only JSON matching the schema, with exactly the number of themes asked for:
         - name: two to five words naming the concept, in the reader's language, shown to the reader under the cover.
-        - idea: in English, one or two crisp sentences naming the central subject and conceptual hook (and, for a series set, the set's shared visual voice and editorial attitude).
+        - idea: in English, one or two crisp sentences naming the central subject and conceptual hook (and, for a series set, the set's defining letter construction, layout principle and what changes from volume to volume, within the selected cohesion mode).
         When the schema also asks for single-cover blueprint fields, write each concretely in English for an illustrator and image model (positive visual specifics only—never repeat negative cliché lists):
         - composition: the exact compositional archetype, camera vantage point, focal scale, cropping, negative space and where title, subtitle (if any) and author sit relative to the artwork.
-        - typography: exact typeface personality (name real typefaces or describe precisely), weight, case, scale, alignment, colour and physical interplay with the artwork.
+        - typography: lead with the two defining letter features and their origin in the art. Specify hierarchy, line breaks, case, scale, spacing, colour and the author's treatment. With library covers chosen, leave type design to them.
+        - interaction: specify the single visible meeting of title and image. With library covers chosen, only direct the artwork around their existing lettering and layout.
         - palette: 2 to 4 exact colours with hex codes and roles, dominant ground value (dark, light or vibrant), light source direction and tonal contrast.
         - technique: exact image-making medium, surface finish and concrete fusion of every chosen style tag (or "follow the attached library covers" when library covers govern the look).
-        - scene: a vivid, self-contained 3 to 5 sentence visual brief describing the exact finished cover picture—foreground, midground, background, lighting, textures, focal gesture/object and how the lettering integrates into the image.
+        - scene: a short, self-contained visual brief describing the finished image, its focal action, textures and use of space. Leave room for the planned words.
         TEXT;
     public const MAX_THEME_NAME = 80;
     public const MAX_THEME_IDEA = 1200;
@@ -661,38 +721,41 @@ The " . ($first ? 'first ' : '') . 'attached image is the first cover of this se
     /** How much of each theme drawn before the new ones read, enough for its central subject. */
     public const MAX_DRAWN_IDEA = 280;
     /** Optional single-cover art-director blueprint fields carried on a rich theme. */
-    private const THEME_BLUEPRINT_FIELDS = ['composition', 'typography', 'palette', 'technique', 'scene'];
+    private const THEME_BLUEPRINT_FIELDS = ['composition', 'typography', 'interaction', 'palette', 'technique', 'scene'];
 
     /**
      * The themes drawn before as a request sends them: a name, or a name and
-     * its idea (and optional composition), cut to size; the newest MAX_THEMES_DRAWN, each once.
+     * its idea and the relevant design decisions, cut to size; the newest MAX_THEMES_DRAWN, each once.
      *
-     * @return list<array{name: string, idea: string, composition?: string}>
+     * @return list<array{name: string, idea: string, composition?: string, typography?: string, interaction?: string}>
      */
     public static function drawnThemes(mixed $drawn): array
     {
         $themes = [];
-        foreach (is_array($drawn) ? array_slice(array_values($drawn), -self::MAX_THEMES_DRAWN) : [] as $theme) {
+        foreach (is_array($drawn) ? $drawn : [] as $theme) {
             $name = is_string($theme) ? $theme : (is_array($theme) && is_string($theme['name'] ?? null) ? $theme['name'] : '');
-            $idea = is_array($theme) && is_string($theme['idea'] ?? null) ? $theme['idea'] : '';
-            $composition = is_array($theme) && is_string($theme['composition'] ?? null) ? $theme['composition'] : '';
             $name = trim(mb_substr($name, 0, self::MAX_THEME_NAME));
-            if ($name === '' || isset($themes[mb_strtolower($name)])) {
+            if ($name === '') {
                 continue;
             }
-            $idea = trim((string) preg_replace('/\s+/u', ' ', $idea));
-            if (mb_strlen($idea) > self::MAX_DRAWN_IDEA) {
-                $idea = rtrim(mb_substr($idea, 0, self::MAX_DRAWN_IDEA - 1)) . '…';
-            }
-            $entry = ['name' => $name, 'idea' => $idea];
-            $composition = trim((string) preg_replace('/\s+/u', ' ', $composition));
-            if ($composition !== '') {
-                if (mb_strlen($composition) > 160) {
-                    $composition = rtrim(mb_substr($composition, 0, 159)) . '…';
+            $entry = ['name' => $name, 'idea' => ''];
+            foreach (['idea' => self::MAX_DRAWN_IDEA, 'composition' => 160, 'typography' => 160, 'interaction' => 160] as $field => $limit) {
+                $value = is_array($theme) && is_string($theme[$field] ?? null) ? $theme[$field] : '';
+                $value = trim((string) preg_replace('/\s+/u', ' ', $value));
+                if ($value !== '') {
+                    $entry[$field] = mb_strlen($value) > $limit ? rtrim(mb_substr($value, 0, $limit - 1)) . '…' : $value;
                 }
-                $entry['composition'] = $composition;
             }
-            $themes[mb_strtolower($name)] = $entry;
+            $key = mb_strtolower($name);
+            // A name-only entry from an older client must not erase a complete design.
+            if (isset($themes[$key]) && $entry === ['name' => $name, 'idea' => '']) {
+                continue;
+            }
+            unset($themes[$key]);
+            $themes[$key] = $entry;
+            if (count($themes) > self::MAX_THEMES_DRAWN) {
+                unset($themes[array_key_first($themes)]);
+            }
         }
         return array_values($themes);
     }
@@ -701,7 +764,7 @@ The " . ($first ? 'first ' : '') . 'attached image is the first cover of this se
      * What the themes read of the themes drawn before, which new ones must
      * not repeat.
      *
-     * @param list<array{name: string, idea: string, composition?: string}> $drawn
+     * @param list<array{name: string, idea: string, composition?: string, typography?: string, interaction?: string}> $drawn
      * @return list<string>
      */
     public static function drawnLines(array $drawn): array
@@ -712,8 +775,10 @@ The " . ($first ? 'first ' : '') . 'attached image is the first cover of this se
         $lines = ['', 'Themes already drawn, not to repeat: each new theme takes a central subject, composition and treatment unlike all of these:'];
         foreach ($drawn as $theme) {
             $line = '- ' . $theme['name'] . ($theme['idea'] === '' ? '' : ': ' . $theme['idea']);
-            if (($theme['composition'] ?? '') !== '') {
-                $line .= ' [Composition: ' . $theme['composition'] . ']';
+            foreach (['composition' => 'Composition', 'typography' => 'Typography', 'interaction' => 'Lettering and image'] as $field => $label) {
+                if (($theme[$field] ?? '') !== '') {
+                    $line .= ' [' . $label . ': ' . $theme[$field] . ']';
+                }
             }
             $lines[] = $line;
         }
@@ -725,7 +790,7 @@ The " . ($first ? 'first ' : '') . 'attached image is the first cover of this se
      * cut to size; null when it is not one. Preserves optional single-cover
      * art-director blueprint fields when present.
      *
-     * @return array{name: string, idea: string, composition?: string, typography?: string, palette?: string, technique?: string, scene?: string}|null
+     * @return array{name: string, idea: string, composition?: string, typography?: string, interaction?: string, palette?: string, technique?: string, scene?: string}|null
      */
     public static function theme(mixed $theme): ?array
     {
@@ -786,6 +851,9 @@ The " . ($first ? 'first ' : '') . 'attached image is the first cover of this se
         if (($theme['typography'] ?? '') !== '' && !$hasReferences) {
             $lines[] = 'Typography: ' . $theme['typography'];
         }
+        if (($theme['interaction'] ?? '') !== '') {
+            $lines[] = 'Lettering and image: ' . $theme['interaction'];
+        }
         if (($theme['palette'] ?? '') !== '' && !$hasReferences) {
             $lines[] = 'Palette & lighting: ' . $theme['palette'];
         }
@@ -799,7 +867,7 @@ The " . ($first ? 'first ' : '') . 'attached image is the first cover of this se
      * The themes of an answer, as many as were asked for at most; null
      * when there are none.
      *
-     * @return list<array{name: string, idea: string, composition?: string, typography?: string, palette?: string, technique?: string, scene?: string}>|null
+     * @return list<array{name: string, idea: string, composition?: string, typography?: string, interaction?: string, palette?: string, technique?: string, scene?: string}>|null
      */
     public static function themes(mixed $answer, int $count): ?array
     {
@@ -833,21 +901,21 @@ The " . ($first ? 'first ' : '') . 'attached image is the first cover of this se
 
     /** Instructions for planning a curated collection: shared editorial voice, distinct covers. */
     public const PLAN_COLLECTION_INSTRUCTIONS = <<<'TEXT'
-        You are an acclaimed literary art director planning a curated collection of book covers as a whole, before any cover is drawn. Think of how the finest publishing imprints design a collection: side by side on a shelf, the books unmistakably belong to the same editorial house through their typographic voice, artistic medium, visual finish and craft—yet each cover is a striking, individual piece of graphic design with its own compositional archetype, its own colour ground and its own unforgettable visual idea.
+        You are an acclaimed literary art director planning a curated collection of book covers as a whole, before any cover is drawn. Think of how the finest publishing imprints design a collection: side by side on a shelf, the books unmistakably belong to the same editorial house through their typographic voice, artistic medium, visual finish and craft—yet each cover is a striking, individual piece of graphic design with its own compositional archetype, its own colour emphasis and its own unforgettable visual idea.
         Plan the entire set together first, choreographing bold shelf contrast across all the books:
-        - No two books in the set may share the same compositional archetype, camera vantage point, silhouette, or dominant background hue/value. Explicitly alternate background values (dark, light, vibrant) and text-placement zones across adjacent books so they never blur into copies.
+        - Keep two recognisable lettering features and the treatment of the author across volumes. Fit the shortest and longest titles first. Vary the reading path, focal silhouette and colour emphasis from one book to the next within this identity. A common ground can stay when integral to the concept or requested.
         - Never design a rubber-stamp template where one central object swaps out on the same backdrop.
         - Follow the direction, the style tags asked for and the reader's notes, and build deeply on the research about each book. When multiple style tags are combined, weave EVERY chosen tag unmistakably into the plan—giving each style a clear role across typography, composition, technique and palette so contrasting styles fuse into an unexpected, cohesive hybrid rather than cancelling each other out. Let the chosen styles, notes and book research completely dictate the aesthetic, medium and surface finish without imposing any unrequested default look.
         Return only JSON matching the schema. Write in English, except the words set on the covers (use concrete, positive drawable specifics—never repeat negative cliché lists inside cover descriptions):
         - concept: the collection's shared visual voice and thematic thread.
         - shelfArc: how the covers converse side by side on a shelf—explicitly mapping how dominant background colour/value (dark/light/vivid), compositional archetype, scale, vantage point and mood shift from book to book so no two neighbours repeat the same silhouette or framing.
-        - typography: the shared typographic family and craft across every cover: the exact typeface(s) (name real typefaces or describe them precisely), weights, case, letter-spacing and styling for title, subtitle, author (and volume mark only if volume numbering is requested), and how titles with a colon or two parts are broken. Keep the typographic voice unmistakable across the collection while letting placement, alignment and scale adapt boldly to each cover's composition.
+        - typography: the shared alphabet's distinctive contours, stroke endings and spacing, the relationship of title, subtitle and author, and the line-breaking principle. Keep the family unmistakable while letting placement and scale adapt to the image.
         - layout: the shared compositional discipline—margin rhythm, visual balance and text-image interplay—while explicitly giving each book its own layout structure rather than one locked slot.
-        - palette: the collection's shared colour philosophy—saturation level, lighting/tonal mood and how each book's own distinct dominant palette harmonises on a shelf without repeating the same colour ground.
+        - palette: the collection's shared colour philosophy—saturation level, lighting/tonal mood and how each book's own distinct dominant palette harmonises on a shelf through carefully chosen differences.
         - technique: the shared image-making medium and surface finish that concretely realise and fuse all chosen styles and suit the books.
         - recurringElement: a subtle unifying graphic signature if fitting (a thin rule, small mark or margin rhythm), or "none" when typography and medium alone carry the unity best.
         - volumeMark: follow the volume numbering instruction below; set to "none" unless volume numbering is requested.
-        - covers: one entry per book, in the order given, with its bookId; the exact words set on it (titleText, subtitleText, authorText, volumeText; an empty string where there are none, and always "" for volumeText when volume numbering is off), keeping each book's spelling; palette (this book's own 2 to 4 colours with hex codes and roles, with a dominant ground colour/value clearly distinct from its neighbours); composition (this cover's specific compositional archetype, vantage point, cropping, negative space and exact placement of title and author—deliberately unlike its neighbours); motif (this book's own sharp, spoiler-free conceptual hook from its story); and scene (a vivid, self-contained 3 to 5 sentence visual brief written directly for the illustrator/image model: concrete foreground/midground/background elements, lighting direction, textures, focal object or gesture and how the lettering physically integrates into the artwork).
+        - covers: include an interaction in each entry explaining how this title meets this picture. Provide one entry per book, in the order given, with its bookId; the exact words set on it (titleText, subtitleText, authorText, volumeText; an empty string where there are none, and always "" for volumeText when volume numbering is off), keeping each book's spelling; palette (this book's own 2 to 4 colours with hex codes and roles, with a distinct colour emphasis within the shared palette logic); composition (this cover's specific compositional archetype, vantage point, cropping, negative space and exact placement of title and author—deliberately unlike its neighbours); motif (this book's own sharp, spoiler-free conceptual hook from its story); and scene (a concise visual brief for this image, adapting depth cues to the medium: concrete foreground/midground/background elements, lighting direction, textures, focal object or gesture and how the lettering physically integrates into the artwork).
         TEXT;
 
     /** Instructions for planning a uniform series: one locked visual architecture, distinct per-volume accents and imagery. */
@@ -857,13 +925,13 @@ The " . ($first ? 'first ' : '') . 'attached image is the first cover of this se
         Return only JSON matching the schema. Write in English, except the words set on the covers (use concrete, positive drawable specifics—never repeat negative cliché lists inside cover descriptions):
         - concept: the set's shared visual idea and graphic architecture.
         - shelfArc: how the series evolves visually from volume to volume on a shelf—how the volume-specific colour shifts, vantage points, visual motifs and tonal mood progress across the books so the set feels curated rather than repetitive.
-        - typography: the exact treatment of every text element, identical on every cover: for the title, the subtitle line, the author's name (and the volume mark only if volume numbering is requested), the typeface (name a real typeface or describe it precisely), weight, case, letter-spacing, size relative to the cover, colour logic and exact position; and how a title with a number, a colon or two parts is split into lines. Describe it so precisely that two illustrators would set identical lettering.
+        - typography: a repeatable drawing specification for the title, subtitle, author's name and any requested volume mark. Lock the defining strokes, joins, spacing, case, colour logic, relative sizes and anchors. Design for the shortest and longest titles together. Give a rule for wrapping longer titles within the same zone without squeezing, losing words or moving the author.
         - layout: the locked grid: where the type sits, where the image sits, the margins and the framing.
         - palette: the shared palette architecture with hex codes—which anchor colours stay constant (such as background and text tones) and which dominant or accent colour shifts intentionally from volume to volume.
         - technique: the image-making medium and surface finish that concretely realise and fuse all chosen styles and suit the books.
         - recurringElement: the graphic element every cover repeats.
         - volumeMark: follow the volume numbering instruction below; set to "none" unless volume numbering is requested.
-        - covers: one entry per book, in the order given, with its bookId; the exact words set on it (titleText, subtitleText, authorText, volumeText; an empty string where there are none, and always "" for volumeText when volume numbering is off), keeping each book's spelling and splitting every title the same way; palette (this volume's exact colours with hex codes, applying the set's shared anchor colours plus this volume's distinct dominant/accent colour); composition (how this volume's illustration inhabits and plays with the locked grid—scale, vantage point, cropping and depth, deliberately varied from the other volumes); motif (its own sharp, spoiler-free visual metaphor from its story); and scene (a vivid, self-contained 3 to 5 sentence visual brief written directly for the illustrator/image model: concrete subjects, lighting, textures, foreground/background depth and how the artwork meets the locked typography and frame).
+        - covers: include an interaction in each entry explaining how this title meets this picture. Provide one entry per book, in the order given, with its bookId; the exact words set on it (titleText, subtitleText, authorText, volumeText; an empty string where there are none, and always "" for volumeText when volume numbering is off), keeping each book's spelling and using the shared wrapping rule; palette (this volume's exact colours with hex codes, applying the set's shared anchor colours plus this volume's distinct dominant/accent colour); composition (how this volume's illustration inhabits and plays with the locked grid—scale, vantage point, cropping and depth, deliberately varied from the other volumes); motif (its own sharp, spoiler-free visual metaphor from its story); and scene (a concise visual brief for this image, adapting depth cues to the medium: concrete subjects, lighting, textures, foreground/background depth and how the artwork meets the locked typography and frame).
         Only the words, the motif, the scene, the volume's colour shift, the internal framing of the illustration and (when requested) the volume mark change from cover to cover; the type treatment, its sizes and places, the grid, the technique and the recurring element stay locked.
         TEXT;
 
@@ -879,13 +947,13 @@ The " . ($first ? 'first ' : '') . 'attached image is the first cover of this se
         Return only JSON matching the schema. Write in English, except the words set on the covers (use concrete, positive drawable specifics—never repeat negative cliché lists inside cover descriptions):
         - concept: the set's thematic thread, and what ties the covers together on a shelf.
         - shelfArc: how the covers converse side by side on a shelf—what stays identical and how composition, colour ground, medium and mood change from book to book.
-        - typography: when the covers share lettering, its exact treatment, identical on every cover: the typeface (name a real typeface or describe it precisely), weight, case, letter-spacing, size relative to the cover, colour logic and exact position. For any lettering they do not share, the principle, adapted to each cover (its exact placement goes in the cover's composition). Include the volume mark only if volume numbering is requested.
+        - typography: specify the defining strokes, spacing, case, scale, colour logic, position and reflow of just the lettering the reader locked. Describe any unshared lettering separately in each cover's composition, including how its forms derive from the art. Include the volume mark only if requested.
         - layout: when the covers share a frame or a place for the words, the exact frame or grid; otherwise "varies per cover" and the principle.
         - palette: when the covers share the palette, the exact colours with hex codes and their roles; otherwise the principle, with each book's own colours in its cover entry.
         - technique: when the covers share the artistic medium, the exact medium and surface finish; otherwise "varies per cover", and each cover's scene names its own medium and finish.
         - recurringElement: what every cover shares, in one precise line, or "none" when they share nothing.
         - volumeMark: follow the volume numbering instruction below; set to "none" unless volume numbering is requested.
-        - covers: one entry per book, in the order given, with its bookId; the exact words set on it (titleText, subtitleText, authorText, volumeText; an empty string where there are none, and always "" for volumeText when volume numbering is off), keeping each book's spelling; palette (this book's own 2 to 4 colours with hex codes and roles, or the shared palette when the covers share it); composition (this cover's specific compositional archetype, vantage point, cropping, negative space and exact placement of the words it does not share—deliberately unlike its neighbours); motif (this book's own sharp, spoiler-free conceptual hook from its story); and scene (a vivid, self-contained 3 to 5 sentence visual brief written directly for the illustrator/image model: concrete foreground/midground/background elements, lighting direction, textures, the medium and finish when the covers do not share them, and how the lettering integrates into the artwork).
+        - covers: include an interaction in each entry explaining how this title meets this picture. Provide one entry per book, in the order given, with its bookId; the exact words set on it (titleText, subtitleText, authorText, volumeText; an empty string where there are none, and always "" for volumeText when volume numbering is off), keeping each book's spelling; palette (this book's own 2 to 4 colours with hex codes and roles, or the shared palette when the covers share it); composition (this cover's specific compositional archetype, vantage point, cropping, negative space and exact placement of the words it does not share—deliberately unlike its neighbours); motif (this book's own sharp, spoiler-free conceptual hook from its story); and scene (a concise visual brief for this image, adapting depth cues to the medium: concrete foreground/midground/background elements, lighting direction, textures, the medium and finish when the covers do not share them, and how the lettering integrates into the artwork).
         TEXT;
     public const MAX_PLAN_FIELD = 1500;
 
@@ -910,7 +978,7 @@ The " . ($first ? 'first ' : '') . 'attached image is the first cover of this se
      * fields it may have and each text cut to size; null when it is not one.
      *
      * @return array{concept: string, shelfArc: string, typography: string, layout: string, palette: string, technique: string, recurringElement: string, volumeMark: string,
-     *     covers: list<array{bookId: string, titleText: string, subtitleText: string, authorText: string, volumeText: string, palette: string, composition: string, motif: string, scene: string}>}|null
+     *     covers: list<array{bookId: string, titleText: string, subtitleText: string, authorText: string, volumeText: string, palette: string, composition: string, motif: string, scene: string, interaction?: string}>}|null
      */
     public static function plan(mixed $plan): ?array
     {
@@ -933,6 +1001,11 @@ The " . ($first ? 'first ' : '') . 'attached image is the first cover of this se
             $entry = ['bookId' => mb_substr($cover['bookId'], 0, 64)];
             foreach (['titleText', 'subtitleText', 'authorText', 'volumeText', 'palette', 'composition', 'motif', 'scene'] as $field) {
                 $entry[$field] = $text($cover[$field] ?? null);
+            }
+            // Older plans have no interaction. Keep their original shape when reopened.
+            $interaction = $text($cover['interaction'] ?? null);
+            if ($interaction !== '') {
+                $entry['interaction'] = $interaction;
             }
             $clean['covers'][] = $entry;
         }
@@ -1048,6 +1121,9 @@ The " . ($first ? 'first ' : '') . 'attached image is the first cover of this se
                     $lines[] = 'Composition for this cover: ' . $cover['composition'];
                 }
                 $lines[] = 'Motif: ' . $cover['motif'];
+                if (($cover['interaction'] ?? '') !== '') {
+                    $lines[] = 'Lettering and image: ' . $cover['interaction'];
+                }
             }
         }
         return $lines;
@@ -1056,7 +1132,7 @@ The " . ($first ? 'first ' : '') . 'attached image is the first cover of this se
     public static function planSchema(): array
     {
         $strings = static fn (array $names): array => array_fill_keys($names, ['type' => 'string']);
-        $cover = ['bookId', 'titleText', 'subtitleText', 'authorText', 'volumeText', 'palette', 'composition', 'motif', 'scene'];
+        $cover = ['bookId', 'titleText', 'subtitleText', 'authorText', 'volumeText', 'palette', 'composition', 'motif', 'scene', 'interaction'];
         $fields = ['concept', 'shelfArc', 'typography', 'layout', 'palette', 'technique', 'recurringElement', 'volumeMark'];
         return [
             'type' => 'object',
@@ -1078,9 +1154,9 @@ The " . ($first ? 'first ' : '') . 'attached image is the first cover of this se
         You are the art director of a publishing house, checking a book cover the image model has just drawn, before the reader sees it. Look at the last attached image, the new cover, closely, as at print size.
         Look only for problems a reader would notice at once and that make the cover wrong:
         - Words: every word on the cover against the words it must carry, letter by letter. The title, subtitle, author's name and (only when specified) volume mark read exactly as given and are correctly spelled, with no missing, doubled, swapped, garbled or invented letters or accents, and there is no other text: no stray letters, unrequested volume numbers or numerals, captions, taglines, publisher names, barcodes or prices.
-        - Typography: text cut off by the edges, unreadable, or lost in the image.
+        - Typography: check legibility at thumbnail size as well as full size. Flag clipped, obscured or unreadable words. When a specific lettering interaction or distinctive construction is prescribed, flag a clear omission such as a detached default caption replacing that design. State the missing stroke, shape or spatial relationship in the fix and how to restore it while keeping the words readable. Respect intentional simplicity, typography-only art, controlled overlaps, reflow within the title zone, reader changes and the reference constraints. Never retry for taste alone.
         - Gross defects: obvious artifacts, malformed hands, faces or bodies, melted or broken shapes, smudges, seams, an unintended border or frame, a mock-up or 3D book instead of a flat cover, or an image that does not fill the frame.
-        - The series or collection: when a plan is given or other covers of the set are attached, follow the set's cohesion mode. In uniform mode, flag a cover that plainly breaks their locked system: another typeface or type style, the title, author or volume mark in another place, a missing or wrong volume mark (when volume numbering is enabled), or a clearly different technique (planned per-volume colour shifts and varied internal framing are intentional and never a problem). In collection mode, flag a cover that plainly breaks the collection's shared editorial voice (an unrelated typeface family or a clashing artistic medium/finish) OR lazily clones the attached cover's layout, silhouette, background colour or imagery instead of executing its own planned scene, composition and palette—genuinely distinct palettes, compositions and text placements from the attached cover are intentional and desired. When the cohesion mode names one shared element, flag a cover that plainly breaks that element (for a shared title or author, the lettering in another typeface, size or place) OR lazily clones the attached cover in anything it does not share; everything not shared is meant to differ. With independent covers, nothing has to match.
+        - The series or collection: when a plan is given or other covers of the set are attached, follow the set's cohesion mode. In uniform mode, flag a cover that plainly breaks their locked system: another typeface or type style, the title, author or volume mark in another place, a missing or wrong volume mark (when volume numbering is enabled), or a clearly different technique (planned per-volume colour shifts and varied internal framing are intentional and never a problem). In collection mode, flag a cover that plainly breaks the collection's shared editorial voice (unrelated letter construction, author treatment or a clashing artistic medium/finish) OR lazily clones the attached cover's layout, silhouette or imagery instead of executing its own planned scene, composition and palette—genuinely distinct palettes, compositions and text placements from the attached cover are intentional and desired. When the cohesion mode names one shared element, flag a cover that plainly breaks that element (for a shared title or author, the lettering in another typeface, size or place) OR lazily clones the attached cover in anything it does not share; everything not shared is meant to differ. With independent covers, nothing has to match.
         Everything else is the artist's choice and never a problem: small drawing details, proportions, literal accuracy, exact shades or subtle mood nuances. Do not ask for minor refinements. When in doubt, it is ok.
         Return only JSON matching the schema:
         - verdict: "ok" when the cover can be shown as it is, "fix" only for a problem of the kinds above.
@@ -1134,8 +1210,9 @@ The " . ($first ? 'first ' : '') . 'attached image is the first cover of this se
      *
      * @param list<string> $book the book's lines (title, subtitle, authors, series)
      * @param list<string> $planCover as planCoverLines() gives them, or empty without a plan
+     * @param list<string> $themeLines the single cover direction actually given to the image model
      */
-    public static function reviewText(array $book, bool $series, array $planCover, ?string $asked = null, bool $volumeNumbers = true): string
+    public static function reviewText(array $book, bool $series, array $planCover, ?string $asked = null, bool $volumeNumbers = true, array $themeLines = []): string
     {
         $lines = ['Check the last attached image, the new cover of:', ...$book];
         if ($planCover === []) {
@@ -1143,6 +1220,9 @@ The " . ($first ? 'first ' : '') . 'attached image is the first cover of this se
                 . ($series && $volumeNumbers ? ', and optionally the volume\'s number or mark' : '') . '; nothing else. A subtitle may be left out.');
         } else {
             array_push($lines, ...$planCover);
+        }
+        if ($themeLines !== []) {
+            array_push($lines, '', 'Visual direction only. These descriptions add no words to the cover.', ...$themeLines);
         }
         if (($series || $planCover !== []) && !$volumeNumbers) {
             $lines[] = 'No volume numbers, Roman numerals or "Book/Vol." labels should appear on the cover unless part of the title.';
@@ -1203,7 +1283,7 @@ The " . ($first ? 'first ' : '') . 'attached image is the first cover of this se
         Return only JSON matching the schema:
         - name: 2 to 4 evocative, concise words in the reader's language naming this aesthetic (no book titles or author names).
         - tags: 1 to 5 matching style tag keys chosen strictly from the schema's enum that best capture the visual fusion.
-        - notes: 1 to 2 crisp, concrete sentences in the reader's language describing the reusable visual recipe—medium, surface finish, lighting/colour mood, typographic voice, compositional energy and any reusable rules the reader asked for (e.g. matte clean finish, no borders, bold display type). NEVER include the book's title, author, characters, plot objects or story-specific scenes.
+        - notes: 1 to 2 crisp, concrete sentences in the reader's language describing the reusable visual recipe—medium, surface finish, lighting/colour mood, distinctive stroke construction, how letters interact with the image and any reusable rules the reader asked for (e.g. matte clean finish, no borders, bold display type). NEVER include the book's title, author, characters, plot objects or story-specific scenes.
         TEXT;
 
     /** Sanitizes an AI-generated style preset into name, valid tags, and reusable notes; null when unusable. */
@@ -1231,13 +1311,13 @@ The " . ($first ? 'first ' : '') . 'attached image is the first cover of this se
         The reader asks for changes or asks questions. Answer in the reader's language, given below, briefly and plainly, as a designer talks to a client: one to three short sentences, no jargon, no lists unless asked.
         A cover is never edited: a change is a new drawing from the start, which costs as much as a new cover. So:
         - When the reader clearly asks for a change to one or more versions, or for new covers, draw them: one entry in redraw per cover, and say in reply what you are drawing. Draw only as many covers as the reader asked for, and at most 4.
-        - When the reader asks for new or more versions without saying what they should be (or asks for bolder/more creative options), give each one a genuinely fresh, iconic book-cover concept: a different central motif from the book, a radically different compositional archetype (e.g. typographic-dominant, extreme macro crop, conceptual visual pun, unexpected architectural/bird's-eye scale, asymmetric colour-field or dramatic light/shadow), a fresh typography treatment and a different lighting/colour ground unlike every version drawn so far and unlike each other.
+        - When the reader asks for new or more versions without saying what they should be (or asks for bolder/more creative options), give each one a genuinely fresh, iconic book-cover concept: a different central motif from the book, a radically different compositional archetype (e.g. typographic-dominant, extreme macro crop, conceptual visual pun, unexpected architectural/bird's-eye scale, asymmetric colour-field or dramatic light/shadow), a new letter construction drawn from the artwork and a different lighting/colour ground unlike every version drawn so far and unlike each other.
         - When a request is ambiguous (which version, or what exactly to change), ask one short question in reply and draw nothing.
         - When the reader only asks something, answer it and draw nothing.
         Each entry of redraw:
         - from: the number of the version it changes, or 0 for a new cover based on no version.
-        - keep: in English, for the image model, a precise description of that version as you see it, of everything the reader did not ask to change: the concept and motif, the composition, the palette with its colours, the typefaces, their case and where each line of words sits, the technique. An empty string for a new cover.
-        - change: in English, for the image model, concrete, positive drawable art direction: for a tweak, exactly what to change (with any words spelled letter by letter); for a new cover (from 0) or bold redesign, specify the exact visual scene (foreground/midground/background, lighting, textures), compositional archetype and cropping, exact typography treatment and placement, 2–4 colours with hex codes and ground value, and authentic medium/finish fusing any chosen style tags—never vague adjectives or cliché lists.
+        - keep: in English, for the image model, a precise description of that version as you see it, of everything the reader did not ask to change: the concept and motif, the composition, the palette with its colours, the distinctive letter shapes, case, placement and interaction with the image, the technique. An empty string for a new cover.
+        - change: in English, for the image model, concrete, positive drawable art direction: for a tweak, exactly what to change (with any words spelled letter by letter); for a new cover (from 0) or bold redesign, specify the exact visual scene (foreground/midground/background, lighting, textures), compositional archetype and cropping, two defining features of the lettering, the exact word or stroke that meets a picture contour, author placement, 2–4 colours with hex codes and ground value, and authentic medium/finish fusing any chosen style tags—never vague adjectives or cliché lists.
         - label: two to five words in the reader's language naming the change, shown under the new cover.
         - current: true when the cover is redrawn from the cover the book already has in the library, false otherwise.
         When the reader asks to rework the cover the book already has rather than a new design (keep it and change its style, clean it up, take words off it), draw it from that cover: current true, from 0, keep empty, and change saying what to change; its composition and imagery stay. A version drawn again from one that came from the current cover is drawn from it too: current true.
@@ -1373,8 +1453,8 @@ The " . ($first ? 'first ' : '') . 'attached image is the first cover of this se
         Each entry of redraw:
         - set: the number of the set it changes, or 0 for a new set based on none.
         - books: the numbers of the books to draw again in that set, or an empty list for a whole new set.
-        - keep: in English, for the planner and image model, a precise description of everything the reader did not ask to change, as you see it: for a whole set, the set's look (the concept and visual voice, typography family and styling, layout principles, palette philosophy, volume marks, medium/technique); for some covers, those covers' elements to preserve. An empty string for a new set based on none.
-        - change: in English, concrete, positive art direction for what to do differently (with any words spelled letter by letter); for a brand-new set or bolder redesign, describe the fresh visual direction, compositional variety, typography character, palette mood and medium/finish clearly.
+        - keep: in English, for the planner and image model, a precise description of everything the reader did not ask to change, as you see it: for a whole set, the set's look (the concept and visual voice, defining letter shapes, author treatment and title placement, layout principles, palette philosophy, volume marks, medium/technique); for some covers, those covers' elements to preserve. An empty string for a new set based on none.
+        - change: in English, concrete, positive art direction for what to do differently (with any words spelled letter by letter); for a brand-new set or bolder redesign, describe the fresh visual direction, layout, letter construction, author treatment, how the words meet the art, palette and medium. State what repeats across volumes and what adapts to each title, respecting the chosen visual unity.
         - label: two to five words in the reader's language naming the change, shown with the new covers.
         - current: true when the covers are redrawn from the covers the books already have in the library, false otherwise.
         When the reader asks to rework the covers the books already have rather than a new design (keep them and change their style, clean them up, take words off them), draw a new set from those covers: current true, set 0, an empty books list, keep empty, and change saying what to change; each cover keeps its own composition and imagery. Covers drawn again in a set that came from the current covers are drawn from them too: current true.

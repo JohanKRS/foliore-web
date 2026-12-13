@@ -664,6 +664,7 @@ function PlannedSet({ entry, books, working, onDraw, onReplan, onDiscard }) {
             <span class="set-prompt-tag">${unity}</span>
           </div>
           ${plan.concept && html`<p class="cover-plan-idea">${plan.concept}</p>`}
+          ${plan.typography && html`<p class="cover-plan-meta"><strong>${t('ai.blueprint.typography')}</strong> · ${plan.typography}</p>`}
           ${plan.technique && html`<p class="cover-plan-meta"><strong>${t('ai.blueprint.technique')}:</strong> ${plan.technique}</p>`}
           <div class="cover-plan-books">
             ${books.map((book) => {
@@ -675,6 +676,7 @@ function PlannedSet({ entry, books, working, onDraw, onReplan, onDiscard }) {
                     <${PaletteSwatches} text=${cover?.palette || plan.palette} compact />
                   </div>
                   ${cover?.motif && html`<p class="cover-plan-motif">${cover.motif}</p>`}
+                  ${cover?.interaction && html`<p class="cover-plan-meta"><strong>${t('ai.blueprint.interaction')}</strong> · ${cover.interaction}</p>`}
                   ${(cover?.scene || cover?.composition) && html`<p class="cover-plan-scene">${cover.scene || cover.composition}</p>`}
                 </div>`;
             })}
