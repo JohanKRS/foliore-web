@@ -22,6 +22,17 @@ final class MetadataStandard
     /** The library's tags sent with a request, most used first. */
     public const MAX_LIBRARY_TAGS = 200;
 
+    /** The same editorial brief reaches the editor, the library conversation and MCP's metadata_standard. */
+    public const ABOUT_INSTRUCTIONS = <<<'TEXT'
+        When writing description/about, write original jacket copy in the requested language. Give it the warmth and judgement of an editor who knows this particular book. Let its humour, unease, tenderness or sense of scale come through in the telling. A passage from the middle is for tone and cadence alone. Never tell, quote or hint at its events or imitate the author's prose.
+        For fiction, open with a moment, a peculiar rule, an object out of place or a precise fact that could only introduce this work. Show who it matters to, what they want and the complication that follows. Use a telling everyday detail to give even the largest stakes a human scale. Vary the rhythm. A short sentence can change the meaning of the one before it.
+        For nonfiction, start with a real incident, discovery or puzzle and follow the author's argument through specific people or examples. Attribute claims and predictions. For a collection, bring a few distinct premises into conversation around a shared idea.
+        Leave the reader with a live tension, an irony or a fresh echo of the opening. When it adds something, a brief editorial last line can place the book in its series, capture its particular appeal or mention a verified distinction. Vary the ending. Cut any sentence that could sell a dozen other books.
+        Usually three paragraphs of unequal length, sometimes two or four. In English aim for roughly 130–190 words, with comparable depth in other languages. Follow the natural rhythm of the language and the reader's chosen examples. Never pad.
+        Stay spoiler-free. Use only verified details of the opening premise. Protect twists, outcomes, deaths, hidden identities and the endings of earlier volumes. Never invent scenes, dialogue, motives, awards, sales or praise. Use sources for facts alone and never copy or paraphrase blurbs or reviews. If reliable material is too thin, preserve the existing About. Return null only if it is missing.
+        Write it as simple HTML with each paragraph in its own <p>. Use <em> for titles of works, foreign words or occasional emphasis and <strong> very sparingly. No other tags, attributes, links, headings or lists.
+        TEXT;
+
     /**
      * Rules for the model. $textLanguage is the language for tags and the
      * About text, or null for each book's own language; $libraryTags are
@@ -50,6 +61,7 @@ final class MetadataStandard
             $name = class_exists(\Locale::class) ? (string) \Locale::getDisplayName($textLanguage, 'en') : $textLanguage;
             $lines[] = "Write description/about and tags in $name ($textLanguage), even when the book is in another language. The language field still names the book's own language.";
         }
+        $lines[] = self::ABOUT_INSTRUCTIONS;
         $lines[] = 'Tags follow the Thema subject categories, the international standard of the book trade, written as their readable category names and never as Thema codes. Return 1 to 3 genre tags first, at the most specific level that is still useful (for example "Science fiction", then "Hard science fiction"), then at most 3 subject tags, only for topics central to the book (for example "Space exploration"). Use sentence case, like a catalog heading. Never tag the format, the author, the title, the series, a year, or catch-alls such as "Fiction", "Novel", "Book" or "eBook".';
         if ($libraryTags !== []) {
             $lines[] = 'Tags already used in this library: ' . implode(', ', $libraryTags) . '. When one of them names the same category in the language required above, return it exactly as written instead of a new variant.';

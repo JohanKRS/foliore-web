@@ -42,7 +42,7 @@ was last used.
 | `get_book` | A book's details, with its cover and, if asked, a passage from the middle of the book. |
 | `update_book` | Changes the fields given (title, authors, series, language, tags, About…); `null` clears one. |
 | `update_books` | Gives several books the same author, publisher, tags or language, or numbers them in a series. |
-| `metadata_standard` | Foliore's rules for details (Thema tags, BCP 47 languages, the About's HTML) and the tags the library already uses. |
+| `metadata_standard` | Foliore's rules for details (Thema tags, BCP 47 languages, the editorial guidance and HTML for About) and the tags the library already uses. |
 | `fill_details` | Foliore's AI researches a book and fills in every field to that standard; it shows a preview, or saves it with `apply`. |
 | `generate_covers` | Foliore's cover designer draws one to four covers, with the style tags and notes given, or in the look of other books of the series. |
 | `find_covers` | Looks for the published covers of a book on the web. |
@@ -52,6 +52,17 @@ was last used.
 | `set_cover` | Sets a cover from a public `https` address, from the image itself or from an image attached to the chat. |
 | `add_covers` | Adds images to a book's covers (its cover history, as Sent) without changing its cover, from addresses, the images themselves, images attached to the chat or ZIPs of them, up to 12 at a time. With nothing to add, it gives a link for you instead (see below). |
 | `replace_file` | Replaces a book's EPUB with another edition, from a public `https` address, the file itself or a file attached to the chat, keeping its details, cover and reading. |
+
+### Styles and writing guidance
+
+`generate_covers` uses the app's art direction even when you omit `style_tags`.
+The server lists all available style keys in the tool's schema and accepts up
+to six together. If the assistant still lists older choices after a Foliore
+update, refresh the client's tool list. You can also describe a look in `notes`.
+
+`fill_details` uses the app's About guidance. Pass up to six `style_book_ids`
+to follow specific library examples. An assistant writing the description
+itself can read the same guidance with `metadata_standard`.
 
 ### Images from another assistant
 

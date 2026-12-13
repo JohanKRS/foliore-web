@@ -27,12 +27,6 @@ final class AiService
         You help Foliore prepare clean EPUB metadata.
         Return only JSON matching the schema.
         Do not invent bibliographic facts. When a fact cannot be verified, keep the current value if it is plausible, cleaned to the standard below, or return null.
-        The description/about field is an original back-cover text, written as if by the book's own author: in the author's voice, diction, rhythm and register, so that it reads like the book itself. When a passage of the book is given, take the voice from it; otherwise from what is reliably known of the author's style, or the book's genre and period.
-        The passage is only a sample of the voice. Never tell, quote or hint at its events, characters' fates or revelations: it comes from the middle of the book.
-        The description/about must be spoiler-free: present the premise, the main characters and what is at stake at the start of the story, and stop there. Do not reveal endings, twists, deaths, secret identities, or late-story revelations.
-        Give it room: two paragraphs, three at most when the book has that much to say (a premise with several layers, a wide cast, a nonfiction book with several threads). A slight book can take less, but never pad. Write it as simple HTML, which the EPUB's description holds and reading apps show: each paragraph in its own <p>, <em> for titles of works and foreign words, <strong> only rarely, for a single word that carries the premise; no other tags, no attributes, links, headings or lists. Avoid generic marketing copy, hype, superlatives, rhetorical questions, melodrama, stock phrases such as "a gripping tale" or "invites the reader", and anything cringe or embarrassing.
-        Write it yourself. Do not copy or paraphrase publisher blurbs, reviews or summaries found on the web; use the web only to check facts.
-        Only when neither the passage nor reliable sources give enough to write a genuinely good description/about, keep the current one or return null rather than vague catalog copy.
         When the current EPUB metadata is incomplete, ambiguous, missing ISBN, or lacks enough context for the about field, use web search to verify public bibliographic facts from reliable sources before filling fields.
         Prefer publisher, author, library, ISBN registry, Open Library, WorldCat, or other reputable book pages.
         Inspect isbn and every identifier. If any identifier is an ISBN-10 or ISBN-13, return it in isbn.
@@ -61,8 +55,9 @@ final class AiService
      */
     private const BATCH_INSTRUCTIONS = <<<'TEXT'
         You receive several books at once. Fill in each of them, and return one entry per book with its id exactly as given.
-        Treat them as one set. Books of the same series, or by the same author in the same edition line, must be written the same way: the identical series name and author spelling, consecutive series numbers, the same title pattern, the same publisher form, a shared tag vocabulary (the same genre tags across a series; subject tags only differ when a book's central topic does), and About texts with the same voice, person, tense and a comparable length.
-        The About of a later volume must not reveal how earlier volumes end.
+        Treat them as one set. Within a series or edition line, keep shared details consistent. Match the spelling of the series and author, the numbering, title pattern, publisher form and genre tags. Vary subject tags with each book's central topic. Keep a recognizable editorial voice across a series.
+        Give each volume its own point of entry. Start with its new predicament and use only the backstory needed to understand it. The About of a later volume must not reveal how earlier volumes end.
+        Vary openings, paragraph rhythms and last lines across the batch. Check for repeated formulas against earlier examples. Unrelated books each need their own tone.
         One web search about a series can serve all of its books; search again only for what is still unverified.
         TEXT;
 
@@ -91,7 +86,7 @@ final class AiService
         The library is given as one line per book, each starting with its number (#12). A line has what is filled in: title, subtitle, authors, series and number, year of first publication, publisher, language, tags, "no isbn" and "no about" when they are missing, the reader's rating (1 to 5 stars), "read" with the day they finished it, "reading" with how far they are, or "abandoned" (started and left) with how far they got, and when the book was added. The books' text and their About texts are not in it.
         books lists the numbers of the books your reply is about, in the order you mention them, at most 24: the reader sees their covers below your words. An empty list when the reply is about no book in particular.
         lookup asks for the whole details of some books (their About texts, ISBN and every field), at most 40 numbers, when the answer needs more than their lines say: then reply is empty, books and changes are empty lists, and the details come in the next message. Ask only for what you need, all at once. Otherwise lookup is an empty list.
-        changes proposes new values for books' details when the reader asks for a change, a review or a correction (for example "check every publication year"): one entry per book and field, with the book's number, the field, and the new value. Nothing is saved until the reader applies them, so propose every change the request calls for, at most 400, and leave out the fields that stay as they are. For authors and tags give the whole new list in values and value as null; for every other field give the new text in value (or null to clear it) and values as null; seriesIndex as a number written as text, such as "2" or "2.5". description is the About text: write one only when the reader asks for it, as simple HTML in <p> paragraphs, spoiler-free and in your own words, never copied from the web. Say in reply what you propose and why, briefly; the reader sees each change listed below it.
+        changes proposes new values for books' details when the reader asks for a change, a review or a correction (for example "check every publication year"): one entry per book and field, with the book's number, the field, and the new value. Nothing is saved until the reader applies them, so propose every change the request calls for, at most 400, and leave out the fields that stay as they are. For authors and tags give the whole new list in values and value as null; for every other field give the new text in value (or null to clear it) and values as null; seriesIndex as a number written as text, such as "2" or "2.5". Write description (the About text) only when the reader asks for it. Omit that change if there is too little reliable material. Say in reply what you propose and why, briefly; the reader sees each change listed below it.
         When the reader only asks or talks, answer and return changes as an empty list. When a request is ambiguous, ask one short question.
         Never invent bibliographic facts. Use what you reliably know, and search the web only to verify what you are not sure of (an original publication year, a series order). When a value cannot be verified, leave the field as it is and say so.
         TEXT;
@@ -342,7 +337,7 @@ final class AiService
         }
         if ($examples !== []) {
             $parts[] = '';
-            $parts[] = 'Books of this batch already filled in by an earlier request. Follow their style, and write what they share in the same way:';
+            $parts[] = 'Earlier previews in this batch. Match shared details and series tone. Use a fresh opening and ending for each book.';
             foreach ($examples as $example) {
                 $parts[] = '- ' . self::summarize($example);
             }
@@ -543,13 +538,13 @@ final class AiService
         return ['reply' => $reply, 'books' => $ints($payload['books'] ?? null, 24), 'changes' => array_slice($changes, 0, 400), 'lookup' => $lookup];
     }
 
-    /** The passage of the book for the author's voice, after its metadata. */
+    /** The passage of the book for tone and cadence, after its metadata. */
     private static function sample(?string $sample): string
     {
         if ($sample === null || trim($sample) === '') {
             return '';
         }
-        return "Passage from the middle of the book, only as a sample of the author's voice (never tell its events):\n\"\"\"\n"
+        return "Passage from the middle of the book, for tone and cadence only (never tell its events):\n\"\"\"\n"
             . trim($sample) . "\n\"\"\"\n";
     }
 
@@ -566,9 +561,9 @@ final class AiService
             return '';
         }
         $lines = ['', 'Books already in the reader\'s library, chosen by the reader as the style to keep (other books of the same series or by the same author). '
-            . 'Write this book the way they are written: when it belongs to their series, the series name exactly as they write it, continuing their numbering (never give it a series it is not in); the same pattern for the title and subtitle; '
-            . 'the same form of the authors\' names, the sort author and the publisher; the same tags, in the same language, where they fit this book; '
-            . 'and an About of the same voice, person, tense and length. Take only their style: their facts and stories belong to them.'];
+            . 'For a book in their series, match its exact name and follow its numbering (never give it a series it is not in). Match the title and subtitle pattern, '
+            . 'the form of the authors\' names, sort author and publisher, and the same tags in the requested language where they fit. '
+            . 'For About, favour their tone, pacing, length and way of closing. Give this book its own opening and last line. Never borrow wording or transfer plot details from an example.'];
         foreach ($references as $reference) {
             $lines[] = '- ' . self::summarize($reference);
         }
@@ -830,6 +825,10 @@ final class AiService
     private static function summarize(array $book): string
     {
         $about = (string) ($book['description'] ?? '');
+        // Keep the closing beat as well as the opening, even for very long style references.
+        if (mb_strlen($about) > 1500) {
+            $about = mb_substr($about, 0, 1000) . ' […] ' . mb_substr($about, -500);
+        }
         return implode(' | ', array_filter([
             'Title: ' . ($book['title'] ?? ''),
             ($book['subtitle'] ?? null) ? 'Subtitle: ' . $book['subtitle'] : null,
@@ -839,7 +838,7 @@ final class AiService
             'Language: ' . ($book['language'] ?? ''),
             'Publisher: ' . ($book['publisher'] ?? ''),
             'Tags: ' . implode(', ', $book['tags'] ?? []),
-            'About: ' . (mb_strlen($about) > 600 ? mb_substr($about, 0, 600) . '…' : $about),
+            'About: ' . $about,
         ]));
     }
 

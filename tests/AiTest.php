@@ -17,6 +17,7 @@ use Foliore\Ai\CoverDownload;
 use Foliore\Ai\CoverDesign;
 use Foliore\Ai\CoverPrompts;
 use Foliore\Ai\ImageSizes;
+use Foliore\Ai\MetadataStandard;
 use Foliore\Ai\OpenAi;
 use Foliore\Library\Books;
 use Foliore\App;
@@ -154,6 +155,7 @@ final class AiTest extends TestCase
         $request = $this->sent[1]['body'];
         $this->assertSame('foliore_metadata_chat', $request['text']['format']['name']);
         $this->assertSame('foliore_metadata_chat', $request['prompt_cache_key']);
+        $this->assertTrue(str_contains($request['instructions'], MetadataStandard::ABOUT_INSTRUCTIONS));
         $this->assertTrue(str_contains($request['instructions'], 'Rewrite every field to this standard'), 'the same standard');
         $this->assertTrue(str_contains($request['instructions'], 'return in preview every field as it should now be'));
         $this->assertTrue(str_starts_with($request['input'][0]['content'][0]['text'], "Fill in the details.\n\nCurrent EPUB metadata:\nTitle: O Mapa\n"));
@@ -431,6 +433,7 @@ final class AiTest extends TestCase
         $this->assertSame('A Saga dos Mapas', $answer['books'][0]['preview']['seriesName']);
         $request = $this->sent[0]['body'];
         $this->assertSame('foliore_metadata_batch_chat', $request['prompt_cache_key']);
+        $this->assertTrue(str_contains($request['instructions'], MetadataStandard::ABOUT_INSTRUCTIONS));
         $this->assertTrue(str_contains($request['instructions'], 'return in books every book whose preview changes, by its number'));
         $this->assertTrue(str_contains($request['input'][0]['content'][0]['text'], "The 2 books of this batch, as they are now:\n\nBook 1\nTitle: O Mapa\n"));
         $this->assertTrue(str_contains($request['input'][0]['content'][0]['text'], "\nBook 2\nTitle: O Outro Mapa\n"));
@@ -590,8 +593,9 @@ final class AiTest extends TestCase
             $book($ids['one'], 'O Primeiro Mapa', 1, ['Ficção científica', 'aventura', 'Aventura', 'Mapas', 'Ilhas', 'Mar', 'Navios'], 'pt-BR'),
             $book('someone-else', 'Not asked for', 9, [], 'en'),
         ]])];
+        $example = '<p>Começo. ' . str_repeat('á', 1100) . 'Omit this middle.' . str_repeat('界', 600) . '</p><p>Última frase.</p>';
         $answer = self::body($call('POST', 'ai/metadata-batch', ['ids' => [$ids['one'], $ids['two']], 'prompt' => 'Fill these in.',
-            'examples' => [['title' => 'O Mapa Zero', 'seriesName' => 'A Saga dos Mapas', 'seriesIndex' => 0, 'tags' => ['Ficção científica']], 'not a book']]))['books'];
+            'examples' => [['title' => 'O Mapa Zero', 'seriesName' => 'A Saga dos Mapas', 'seriesIndex' => 0, 'tags' => ['Ficção científica'], 'description' => $example], 'not a book']]))['books'];
 
         $this->assertSame([$ids['one'], $ids['two']], array_column($answer, 'id'), 'in the order asked, only the books asked for');
         $this->assertSame('saga 1 - the first map (epub)', $answer[0]['current']['title'], 'what the book has now, to compare');
@@ -611,7 +615,12 @@ final class AiTest extends TestCase
         $text = $request['body']['input'][0]['content'][0]['text'];
         $this->assertTrue(str_starts_with($text, "Fill these in.\n\nFill in these 2 books together.\n\nBook 1 (id: {$ids['one']})\nTitle: saga 1 - the first map (epub)\n"), $text);
         $this->assertTrue(str_contains($text, "Book 2 (id: {$ids['two']})\nTitle: The Second Map\n"));
-        $this->assertTrue(str_contains($text, "Follow their style, and write what they share in the same way:\n- Title: O Mapa Zero | Authors:  | Sort author:  | Series: A Saga dos Mapas #0 |"), $text);
+        $this->assertTrue(str_contains($text, "Use a fresh opening and ending for each book.\n- Title: O Mapa Zero | Authors:  | Sort author:  | Series: A Saga dos Mapas #0 |"), $text);
+
+        $this->assertTrue(str_contains($text, 'About: <p>Começo.') && str_contains($text, '<p>Última frase.</p>'));
+        $this->assertFalse(str_contains($text, 'Omit this middle.'), 'long examples have a bounded excerpt');
+        $this->assertTrue(str_contains($instructions, 'The About of a later volume must not reveal how earlier volumes end.'));
+        $this->assertTrue(str_contains($instructions, 'Unrelated books each need their own tone.'));
 
         // Nothing is saved until the person applies the previews.
         $stored = $this->request($app, 'GET', 'books/get', null, $cookies, [], '203.0.113.7', ['id' => $ids['two']]);
@@ -1542,12 +1551,13 @@ final class AiTest extends TestCase
     {
         [$app, $cookies, $csrf, $call] = $this->withKey();
         $ids = [];
+        $about = '<p>Primeira frase.</p><p>' . str_repeat('O céu ainda está azul. ', 40) . '</p><p>Até amanhã.</p>';
         foreach ([['one', 'The Saga', '1', 'Ada Lovelace', true], ['two', 'the saga', '2', 'Ada Lovelace', false], ['other', 'Another', '1', 'Lovelace, Ada', true],
             ['stranger', null, null, 'Charles Babbage', true], ['gone', 'The Saga', '3', 'Ada Lovelace', true], ['new', null, null, 'Ada Lovelace', false]] as [$name, $series, $index, $author, $cover]) {
             $ids[$name] = $this->upload($app, $cookies, $csrf, $this->makeEpub(['title' => $name, 'identifier' => "urn:uuid:$name", 'text' => "Text $name.",
                 'cover' => $cover ? self::jpeg(600, 900, [10, 20, 30]) : false]));
             $this->assertSame(200, $call('POST', 'books/update', ['id' => $ids[$name], 'metadata' => ['title' => ucfirst($name), 'authors' => [$author],
-                'seriesName' => $series, 'seriesIndex' => $index, 'tags' => ['Fantasia'], 'description' => "About $name."]])->status);
+                'seriesName' => $series, 'seriesIndex' => $index, 'tags' => ['Fantasia'], 'description' => $name === 'two' ? $about : "About $name."]])->status);
         }
         $this->assertSame(200, $call('POST', 'books/trash', ['ids' => [$ids['gone']]])->status);
         $list = static fn (array $books): array => array_map(static fn (array $book): array => [$book['title'], $book['sameSeries']], $books);
@@ -1572,6 +1582,7 @@ final class AiTest extends TestCase
         $this->assertTrue(str_contains($text, 'never give it a series it is not in'));
         $this->assertTrue(str_contains($text, "\n- Title: One | Authors: Ada Lovelace | Sort author:  | Series: The Saga #1 | Language: "), $text);
         $this->assertTrue(str_contains($text, "| Tags: Fantasia | About: About one.\n- Title: Two |"));
+        $this->assertTrue(str_contains($text, $about), 'a typical style reference includes all its paragraphs, even past 600 characters');
         $this->assertFalse(str_contains($text, 'Title: New |') || str_contains($text, 'Title: Gone'));
         $this->assertSame('book_not_found', self::errorCode($call('POST', 'ai/metadata', ['id' => $ids['new'], 'metadata' => ['title' => 'new'], 'prompt' => 'Fill.', 'references' => ['missing']])));
 
@@ -1944,7 +1955,7 @@ final class AiTest extends TestCase
         $this->assertSame('gpt-5.5', $this->sent[array_key_last($this->sent)]['body']['model'], 'the fallback');
     }
 
-    public function testAboutTextHearsTheBooksVoice(): void
+    public function testAboutUsesTheEditorialBriefAndThePassageForToneOnly(): void
     {
         [$app, $cookies, $csrf, $call] = $this->withKey();
         $voice = str_repeat('The river kept its own counsel, and the town learned to keep it too. ', 12);
@@ -1953,10 +1964,12 @@ final class AiTest extends TestCase
         $this->assertSame(200, $call('POST', 'ai/metadata', ['id' => $bookId, 'metadata' => ['title' => 'Book'], 'prompt' => 'Fill.'])->status);
         $request = $this->sent[0]['body'];
         $text = $request['input'][0]['content'][0]['text'];
-        $this->assertTrue(str_contains($text, "Passage from the middle of the book, only as a sample of the author's voice"));
+        $this->assertTrue(str_contains($text, "Passage from the middle of the book, for tone and cadence only"));
         $this->assertTrue(str_contains($text, 'The river kept its own counsel'));
         $instructions = $request['instructions'];
-        $this->assertTrue(str_contains($instructions, "written as if by the book's own author"));
+        $this->assertTrue(str_contains($instructions, MetadataStandard::ABOUT_INSTRUCTIONS));
+        $this->assertTrue(str_contains($instructions, 'original jacket copy'));
+        $this->assertTrue(str_contains($instructions, 'For nonfiction') && str_contains($instructions, 'For a collection'));
         $this->assertTrue(str_contains($instructions, 'spoiler-free'));
         $this->assertTrue(str_contains($instructions, 'Never tell, quote or hint at its events'));
 
@@ -1970,6 +1983,7 @@ final class AiTest extends TestCase
         $this->answers[] = ['status' => 200, 'body' => self::answer(['books' => [['id' => $bookId] + self::emptyMetadata()]])];
         $call('POST', 'ai/metadata-batch', ['ids' => [$bookId], 'prompt' => 'Fill.', 'notes' => '  Tags in Portuguese.  ']);
         $text = $this->sent[2]['body']['input'][0]['content'][0]['text'];
+        $this->assertTrue(str_contains($this->sent[2]['body']['instructions'], MetadataStandard::ABOUT_INSTRUCTIONS));
         $this->assertTrue(str_contains($text, 'The river kept its own counsel'), 'the passage reaches a batch');
         $this->assertTrue(str_starts_with($text, "Fill.\n\nNotes from the reader, which come first: Tags in Portuguese.\n"));
     }
@@ -2719,7 +2733,7 @@ final class AiTest extends TestCase
         $this->assertTrue(str_contains($request['input'][0]['content'][0]['text'], "Series: Mapas"), 'with the series typed on the page');
         $this->assertTrue(str_contains($request['input'][0]['content'][0]['text'], 'Research this book for its cover too (brief).'));
         $this->assertTrue(str_contains($request['instructions'], CoverDesign::BRIEF_POINTS));
-        $this->assertTrue(str_contains($request['instructions'], 'two paragraphs, three at most'), 'the About has room');
+        $this->assertTrue(str_contains($request['instructions'], MetadataStandard::ABOUT_INSTRUCTIONS), 'the same About guidance with cover research');
         $this->assertSame(['type' => ['string', 'null']], $request['text']['format']['schema']['properties']['books']['items']['properties']['brief']);
 
         // Then its covers, from that research: nothing is searched for again.
@@ -2814,6 +2828,8 @@ final class AiTest extends TestCase
             $this->assertFalse(str_contains(json_encode($this->sent[0]['body'], JSON_UNESCAPED_UNICODE), $text), $text . ' is not sent');
         }
         $instructions = $this->sent[0]['body']['instructions'];
+        $this->assertTrue(str_contains($instructions, MetadataStandard::ABOUT_INSTRUCTIONS));
+        $this->assertTrue(str_contains($instructions, 'Write description (the About text) only when the reader asks for it.'));
         $this->assertTrue(str_contains($instructions, 'Every value you write follows this standard') && !str_contains($instructions, 'Rewrite every field'));
         $this->assertTrue(str_contains($instructions, 'Dom Casmurro is 1899'), 'the original year');
         $details = json_encode($this->sent[1]['body']['input'], JSON_UNESCAPED_UNICODE);

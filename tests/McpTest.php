@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Foliore\Tests;
 
+use Foliore\Ai\MetadataStandard;
 use Foliore\App;
 use Foliore\Background\Jobs;
 use Foliore\Http\Request;
@@ -191,6 +192,11 @@ final class McpTest extends TestCase
         $this->assertSame(['Dom Casmurro', ['Machado de Assis'], '1899'], [$preview['preview']['title'], $preview['preview']['authors'], $preview['preview']['published_date']]);
         $this->assertTrue(in_array('title', $preview['would_change'], true) && in_array('description', $preview['would_change'], true));
         $text = $this->sent[0]['body']['input'][0]['content'][0]['text'];
+        $standard = self::content($this->tool($app, $token, 'metadata_standard'));
+        $this->assertTrue(str_contains($standard['rules'], MetadataStandard::ABOUT_INSTRUCTIONS));
+        $this->assertTrue(str_contains($this->sent[0]['body']['instructions'], $standard['rules']));
+        $this->assertTrue(str_contains($standard['what_foliores_ai_is_asked'], 'jacket copy'));
+        $this->assertTrue(str_contains($text, $standard['what_foliores_ai_is_asked']));
         $this->assertTrue(str_contains($text, 'Notes from the reader, which come first: Edição brasileira.'), 'the notes go first');
         $this->assertSame('dom casmurro (1)', self::content($this->tool($app, $token, 'get_book', ['book_id' => $bookId, 'include_cover' => false]))['title'], 'nothing saved');
 
