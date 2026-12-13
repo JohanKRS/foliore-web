@@ -4,6 +4,16 @@ All notable changes to Foliore Web are listed here. Versions follow [Semantic Ve
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-13
+
+### Changed
+
+- **About reads like jacket copy.** The editor, batch tools, library chat and MCP share guidance for vivid, spoiler-free descriptions. Each book gets its own opening and ending, with room for the humour or tension of a story, the argument of a nonfiction work or the range of a collection. Installing the update leaves saved descriptions untouched.
+
+### Fixed
+
+- **Style references keep their endings.** About texts used as examples now fit up to 1,500 characters in full. For longer examples, the AI sees both the beginning and the closing lines.
+
 ## [1.7.0] - 2026-12-13
 
 ### Added
